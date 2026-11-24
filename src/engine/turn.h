@@ -110,6 +110,7 @@ int  turn_respond(Turn *t, const char *id_json, const char *result_json);   /* A
 int  turn_respond_error(Turn *t, const char *id_json, int code, const char *message);   /* ACP: ...or its error */
 int  turn_answer(Turn *t, int choice);       /* the waiting approval: 0 allow, 1 always (if offered), 2 deny. 1 if there was one */
 void turn_closed(Turn *t);
+void turn_closed_why(Turn *t, const char *how);   /* the same, with how it ended (roadmap 32: "Claude Code stopped (exit code 1): ..."), for the trace */
 /* traces (roadmap 21): each turn from here on becomes a span, given to sink.trace as it ends (after turn_init).
  * agent: its slug ("claude", "codex", "gemini"...); capture: prompts, outputs and tool arguments too (they can hold code
  * and secrets: off unless you turn it on). on 0: off */

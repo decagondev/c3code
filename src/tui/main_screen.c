@@ -217,6 +217,8 @@ MainScreen *ms_new(Engine *e, const Theme *th, const char *folder)
     keymap_defaults(&m->km);
     load_list(m);
     load_thread(m);
+    char n[400];
+    if (e->notice && e->notice(e, n, sizeof n)) say(m, n);   /* the agent's sign-in, if it ends soon (roadmap 32) */
     return m;
 }
 
@@ -365,7 +367,8 @@ static void next_waiting(MainScreen *m)
         int i = (m->lv.sel + k) % m->n;
         if (m->list[i].waiting) { open_thread(m, m->list[i].id); return; }
     }
-    say(m, "Nothing needs you right now.");
+    char n[400];
+    say(m, m->e->notice && m->e->notice(m->e, n, sizeof n) ? n : "Nothing needs you right now.");   /* (no thread does, but the sign-in might) */
 }
 
 static void team_reload(MainScreen *m)   /* the team as it stands, as a document: the plan (or the planner at work), the graph */

@@ -31,8 +31,11 @@ static void inbox_refresh(void)
                                   strstr(t->test_summary, "\xE2\x9C\x97") || strstr(t->test_summary, "failing"), strstr(t->ci_summary, "failing") != NULL,
                                   t->offer == 1 && !t->session.busy, t->unread && !t->session.busy, t->updated };
     }
-    int n = focus_items(ft, nf, fi, MAX_THREADS);
-    for (int i = 0; i < n; i++) { g_inbox_ids[i] = fi[i].id; g_inbox_kind[i] = fi[i].kind; snprintf(g_inbox_reason[i], sizeof g_inbox_reason[i], "%s", fi[i].reason); }
+    int n = focus_items(ft, nf, fi, MAX_THREADS - 1), top = 0;
+    wchar_t notice[400];
+    if (agent_health_notice(notice, 400) >= AH_SOON) { g_inbox_ids[0] = 0; g_inbox_kind[0] = -1; g_inbox_reason[0][0] = 0; top = 1; }   /* the agent's sign-in (roadmap 32): no thread's, first */
+    for (int i = 0; i < n; i++) { g_inbox_ids[top + i] = fi[i].id; g_inbox_kind[top + i] = fi[i].kind; snprintf(g_inbox_reason[top + i], sizeof g_inbox_reason[top + i], "%s", fi[i].reason); }
+    n += top;
     g_inbox_n = n;
     if ((int)SendMessageW(g_inbox_list, LB_GETCOUNT, 0, 0) != g_inbox_n) {
         SendMessageW(g_inbox_list, LB_RESETCONTENT, 0, 0);
@@ -51,6 +54,13 @@ static void inbox_refresh(void)
 static void inbox_act(int which)   /* 0 allow, 1 always, 2 deny, 3 open, 4 allow everywhere it matches + remember */
 {
     int i = (int)SendMessageW(g_inbox_list, LB_GETCURSEL, 0, 0);
+    if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -1) {   /* the sign-in: what to type, on the clipboard */
+        if (which == 0 || which == 3) {
+            clipboard_set_utf8("claude auth login");
+            SetWindowTextW(g_inbox, L"Everything that needs you \x2014 copied: claude auth login (paste it in a terminal)");
+        }
+        return;
+    }
     Thread *t = i >= 0 && i < g_inbox_n ? thread_by_id(g_inbox_ids[i]) : NULL;
     if (!t) return;
     if (which == 3 || !t->session.approval_id) {   /* open it (not an approval: allow and deny don't apply) */
@@ -85,6 +95,11 @@ static void inbox_act(int which)   /* 0 allow, 1 always, 2 deny, 3 open, 4 allow
 static BOOL inbox_acc_item(HWND h, int i, AccItem *o)   /* for screen readers (ui/accessible.c): who needs you, and for what */
 {
     (void)h;
+    if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -1) {
+        agent_health_notice(o->name, 400);
+        wcscpy(o->desc, L"Enter copies claude auth login, to paste in a terminal");
+        return TRUE;
+    }
     Thread *t = i >= 0 && i < g_inbox_n ? thread_by_id(g_inbox_ids[i]) : NULL;
     if (!t) return FALSE;
     int kind = g_inbox_kind[i];
@@ -133,6 +148,19 @@ static LRESULT CALLBACK inbox_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         HBRUSH bg = CreateSolidBrush((d->itemState & ODS_SELECTED) ? C_HOVER : C_BG);
         FillRect(d->hDC, &d->rcItem, bg);
         DeleteObject(bg);
+        if ((int)d->itemID >= 0 && (int)d->itemID < g_inbox_n && g_inbox_kind[d->itemID] == -1) {   /* the sign-in */
+            wchar_t m[400];
+            agent_health_notice(m, 400);
+            RECT hr = { d->rcItem.left + S(14), d->rcItem.top + S(6), d->rcItem.right - S(12), d->rcItem.top + S(28) };
+            draw_text(d->hDC, L"Claude Code  \x00B7  its sign-in", &hr, g_ui_bold, C_ATTENTION, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            wchar_t *when = wcsstr(m, L". It");   /* what to do, then (below) when it ends */
+            if (when) when[1] = 0;
+            RECT br = { d->rcItem.left + S(14), d->rcItem.top + S(30), d->rcItem.right - S(12), d->rcItem.top + S(50) };
+            draw_text(d->hDC, m, &br, g_ui_font, C_TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            RECT sr = { d->rcItem.left + S(14), d->rcItem.top + S(50), d->rcItem.right - S(12), d->rcItem.bottom - S(4) };
+            if (when) draw_text(d->hDC, when + 2, &sr, g_small_font, C_DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            return TRUE;
+        }
         Thread *t = (int)d->itemID >= 0 && (int)d->itemID < g_inbox_n ? thread_by_id(g_inbox_ids[d->itemID]) : NULL;
         if (!t) return TRUE;
         int kind = g_inbox_kind[d->itemID];
@@ -231,4 +259,5 @@ void inbox_open(void)
 /* ---- its commands in the palette (ui/commands.h) ---- */
 
 static void cmd_inbox_run(Thread *t) { (void)t; inbox_open(); }
+void inbox_changed(void) { inbox_refresh(); }   /* something that needs you came or went, not a thread's (the sign-in) */
 CMD(k_cmd_inbox, 45, L"Everything that needs you", L"approvals and questions, then failing checks and CI, errors, replies you haven't read", L"Ctrl+Shift+A", NULL, NULL, NULL, cmd_inbox_run)

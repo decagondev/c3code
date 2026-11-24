@@ -1,0 +1,34 @@
+/* c3code work: when an agent fails, say why (roadmap 32), portable. Two readings every front end shares:
+ *  - how an agent's process ended: its exit code and what it wrote to stderr, as one message for the thread (the error
+ *    line, not the stack) and, for the causes c3code knows, what fixes it;
+ *  - Claude Code's sign-in: `claude auth status`'s JSON (loginExpiresAt, since Claude Code 2.1.318), and whether it's
+ *    time to say so (from a week before; a sign-in can end up to three days before that time).
+ * The front end runs the agent and `claude auth status`, keeps the stderr, and shows what this returns. */
+#ifndef C3_AGENT_HEALTH_H
+#define C3_AGENT_HEALTH_H
+#include <stddef.h>
+
+/* The message for a process that ended (a new string). agent: "Claude Code", "Codex"...; started: whether it had begun
+ * its session (a failure before is "failed to start"); code: its exit code, or -1 if unknown; err: its stderr (or NULL).
+ * "Claude Code stopped (exit code 1): Credit balance is too low" / "... (exit code 1), and didn't say why". */
+char *agent_exit_message(const char *agent, int started, int code, const char *err);
+
+/* What fixes it, for the causes c3code knows (NULL if none): signin is the agent's own sign-in command. */
+const char *agent_exit_hint(const char *message, const char *signin);
+
+enum { AH_UNKNOWN, AH_FINE, AH_SOON, AH_ENDED, AH_SIGNED_OUT };   /* the sign-in */
+
+typedef struct {
+    int logged_in;        /* 1, 0, or -1 if the JSON didn't say */
+    long long expires;    /* loginExpiresAt, in seconds since 1970 (UTC); 0 if none (an API key, a token, or older) */
+    char method[32];      /* authMethod, if given */
+} AhAuth;
+
+/* `claude auth status`'s output (its JSON; the text after any lines before it): 1 if it read, 0 if not */
+int agent_auth_parse(const char *out, AhAuth *a);
+/* AH_*, and the message for it (empty for AH_FINE and AH_UNKNOWN): now in seconds since 1970 */
+int agent_auth_state(const AhAuth *a, long long now, char *msg, size_t cap);
+/* "2026-12-03T20:14:46.229Z" -> seconds since 1970, or 0 */
+long long agent_iso_time(const char *s);
+
+#endif

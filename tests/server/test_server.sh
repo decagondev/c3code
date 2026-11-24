@@ -739,5 +739,19 @@ kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- when an agent fails, say why (roadmap 32): its exit code and error in the thread, what fixes it; the sign-in ---
+EXP=$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=5)).strftime('%Y-%m-%dT%H:%M:%S.000Z'))")
+export FAKE_AUTH_JSON="{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"loginExpiresAt\": \"$EXP\"}" FAKE_DIE_MID_TURN="write failed: ENOSPC: no space left on device, write"; start; unset FAKE_DIE_MID_TURN
+ok "sign-in: ends within a week: said by /api/agent_health and /api/me, and on the server's output" "for i in \$(seq 1 40); do api /api/agent_health | grep -q '\"soon\"' && break; sleep 0.25; done && api /api/agent_health | grep -q 'claude auth login' && api /api/me | grep -q '\"notice\":\"Sign in to Claude Code again soon: claude auth login' && api /api/me | grep -q 'Its sign-in ends between' && grep -q 'c3code-server: Sign in to Claude Code again soon' '$T/out.txt'"
+FT=$(api /api/new "{\"folder\":\"$T/keep\"}" | num id)
+api /api/send "{\"id\":$FT,\"text\":\"tidy up\"}" >/dev/null; wait_idle $FT >/dev/null
+ok "an agent that stops mid-turn: its exit code and its error in the thread, and what fixes it" "said $FT 'Claude stopped (exit code 1): write failed: ENOSPC: no space left on device' && said $FT 'The disk is full'"
+ok "and in the turn's trace" "sleep 0.5; cat '$T'/data/traces/*.jsonl | grep -q 'Claude stopped (exit code 1): write failed: ENOSPC'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_AUTH_JSON='{"loggedIn": false, "authMethod": "none"}' FAKE_FAIL_START="Error: Invalid API key · Please run /login"; start; unset FAKE_FAIL_START FAKE_AUTH_JSON
+api /api/send "{\"id\":$FT,\"text\":\"again\"}" >/dev/null; wait_idle $FT >/dev/null
+ok "an agent that fails to start: said so, with its error, not its stack, and the sign-in to fix it" "said $FT 'Claude failed to start (exit code 1): Invalid API key' && ! api '/api/thread?id=$FT' | grep -q 'cli.js:1:1' && said $FT 'Sign in again: claude auth login'"
+ok "sign-in: signed out, said" "for i in \$(seq 1 40); do api /api/agent_health | grep -q '\"signed_out\"' && break; sleep 0.25; done && api /api/me | grep -q 'isn.t signed in'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

@@ -168,7 +168,8 @@ struct Engine {
     int (*races)(Engine *e, EngRace **out);          /* every race, newest first (a new array); how many */
     int (*race_start)(Engine *e, int id, const char *task, const char *const *agents, int n, char *err, unsigned errcap);   /* its id, or 0 */
     int (*race_judge)(Engine *e, int race, char *err, unsigned errcap);   /* a judge compares the attempts; 1 if it started */
-    int (*race_resume)(Engine *e, int race, char *err, unsigned errcap);  /* after a restart: the interrupted attempts go on; 1 if any did */
+    int (*race_resume)(Engine *e, int race, char *err, unsigned errcap);
+    int (*notice)(Engine *e, char *out, unsigned cap);   /* what the server says needs you beyond the threads (roadmap 32: the agent's sign-in); 1 if any */  /* after a restart: the interrupted attempts go on; 1 if any did */
     /* after a restart, a held trial: how "go_on" (both sides carry on) or "report" (as things stand); 1 if done */
     int (*plain_trial_resume)(Engine *e, int trial, const char *how, char *err, unsigned errcap);
     int (*race_pick)(Engine *e, int race, int attempt, int discard_others, char *msg, unsigned msgcap);   /* 1 if merged; msg says what happened */

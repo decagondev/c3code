@@ -765,6 +765,21 @@ int main(void)
         pl_pty_write(p, "\x1b", 1);
         wait_for("Message", 3000);
     }
+    {   /* when an agent fails, say why (32): the sign-in that ends within a week, said by Alt+N when no thread needs you */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "EXP=$(python3 -c \"import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=4)).strftime('%%Y-%%m-%%dT%%H:%%M:%%S.000Z'))\"); "
+                 "kill $(cat %s/pid); sleep 0.5; FAKE_AUTH_JSON=\"{\\\"loggedIn\\\": true, \\\"loginExpiresAt\\\": \\\"$EXP\\\"}\" FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid", dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        { struct timespec gap = { 1, 500000000L }; nanosleep(&gap, NULL); }
+        pump();
+        int said = 0;
+        for (int tries = 0; tries < 6 && !said; tries++) {
+            pl_pty_write(p, "\x1bn", 2);
+            said = wait_for("Sign in to Claude Code again soon: claude auth login", 1500);
+        }
+        check("the agent's sign-in, ending within a week: Alt+N says it when no thread needs you", said);   /* (nothing to close: an Esc here would join F1's) */
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

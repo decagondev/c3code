@@ -391,6 +391,11 @@ void remote_autostart(void);
 void report_show(const wchar_t *title, const char *md);
 BOOL agent_exe_path(int provider, wchar_t *out);
 void doctor_run(void);
+int agent_health_notice(wchar_t *out, size_t cap);   /* features/agent_health_ui.c (roadmap 32): the sign-in's AH_* state; from AH_SOON, what to say */
+void agent_health_check(void);
+void agent_health_tick(void);
+void agent_health_doctor(char **md, size_t *l, size_t *c);
+void inbox_changed(void);
 cJSON *loops_to_json(void);
 void loops_from_json(const cJSON *a);
 cJSON *batch_to_json(void);

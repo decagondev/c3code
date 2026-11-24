@@ -48,6 +48,7 @@
 #include "work/ste_check.h"
 #include "work/plain_trial.h"
 #include "work/review_gate.h"
+#include "work/agent_health.h"
 #include "git/risk_rules.h"
 #include "core/version.h"
 #include "work/pack_core.h"
@@ -90,6 +91,7 @@ typedef struct {
     int related;                 /* an earlier thread in its project about the same thing (work/memory_rank), 0 none */
     int committing;              /* a commit / push / pull request is under way (git/git_core's flow), or waits for the review gate */
     int gate_of;                 /* the review gate's reviewer (work/review_gate): the thread whose commit it reviews; a helper */
+    int lines_seen; char *exit_msg; const char *exit_hint;   /* (roadmap 32) whether the agent said anything; how its process ended, and what fixes it */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
@@ -364,6 +366,13 @@ static int is_acp(const void *t)
     const char *a = ((const HThread *)t)->agent;
     return !strcmp(a, "grok") || !strcmp(a, "opencode") || !strcmp(a, "cursor") || !strcmp(a, "gemini") || !strcmp(a, "qwen") || !strcmp(a, "goose") || !strcmp(a, "copilot");
 }
+static const char *agent_signin(const HThread *t)   /* the agent's own sign-in command, for "sign in again" */
+{
+    const char *a = t->agent;
+    return !strcmp(a, "codex") ? "codex login" : !strcmp(a, "gemini") ? "gemini (then /auth)" : !strcmp(a, "copilot") ? "copilot (then /login)" : !strcmp(a, "cursor") ? "cursor-agent login"
+         : !strcmp(a, "claude") || !a[0] ? "claude auth login (for a server, claude setup-token)" : "the agent's own sign-in";
+}
+
 static const char *agent_name(const void *t)
 {
     const char *a = ((const HThread *)t)->agent;
@@ -2046,7 +2055,10 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
     sloop_turn_done(t, failed);   /* a loop's iteration ended: its check, then the core decides */
     if (t->race_id) srace_turn_done(t);   /* a race's attempt ended: its time stops */
     char m[200];
-    if (why && !strcmp(why, "the agent stopped")) add_entry(t, "error", "The agent stopped before finishing the turn (see the thread's .stderr file).", 1);
+    if (why && !strcmp(why, "the agent stopped")) {   /* how, if its process ended by itself (roadmap 32) */
+        add_entry(t, "error", t->exit_msg ? t->exit_msg : "The agent stopped before finishing the turn.", 1);
+        if (t->exit_hint) add_entry(t, "info", t->exit_hint, 1);
+    }
     else if (t->tn.kind == TK_CLAUDE) {
         t->cost += cost;
         snprintf(m, sizeof m, "%s in %.1fs \xC2\xB7 $%.4f", failed ? "Stopped" : "Done", secs, cost);
@@ -2090,7 +2102,7 @@ static void on_agent_line_main(void *arg)
 {
     LinePost *lp = arg;
     HThread *t = by_id(lp->id);
-    if (t && t->gen == lp->gen) turn_line(&t->tn, lp->line);
+    if (t && t->gen == lp->gen) { if (lp->line[0] == '{') t->lines_seen = 1; turn_line(&t->tn, lp->line); }
     free(lp);
 }
 
@@ -2110,9 +2122,22 @@ static void on_agent_done_main(void *arg)
     DonePost *d = arg;
     HThread *t = by_id(d->id);
     if (t && t->gen == d->gen && t->proc) {
-        pl_proc_finish(t->proc, 2000);
+        int code = pl_proc_finish(t->proc, 2000);
         t->proc = NULL;
-        turn_closed(&t->tn);   /* a turn in progress ends as an error (sk_done) */
+        free(t->exit_msg);
+        t->exit_msg = NULL;
+        t->exit_hint = NULL;
+        if (t->tn.busy) {   /* how it ended, from its exit code and stderr (work/agent_health), for the thread and the trace */
+            char errp[1100];
+            path_of(errp, sizeof errp, t, ".stderr");
+            size_t n = 0;
+            char *err = pl_read_file(errp, &n);
+            if (err && n > 16384) memmove(err, err + n - 16384, 16385);   /* its last 16 KB */
+            t->exit_msg = agent_exit_message(agent_name(t), t->lines_seen, code, err);
+            t->exit_hint = agent_exit_hint(t->exit_msg, agent_signin(t));
+            free(err);
+        }
+        turn_closed_why(&t->tn, t->exit_msg);   /* a turn in progress ends as an error (sk_done) */
     }
     free(d);
 }
@@ -2364,6 +2389,7 @@ static int agent_start(HThread *t)
     }
     path_of(errp, sizeof errp, t, ".stderr");
     t->gen = (t->gen + 1) & 0xFFFF;
+    t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
                       .approval = sk_approval, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
     turn_free(&t->tn);
@@ -2803,6 +2829,55 @@ static void strials_load(const cJSON *a)   /* back: a report kept; one not yet m
 
 
 static int strial_settled(const HThread *t) { return t && !t->tn.busy && t->ne && !t->done_running && !t->done_sending && !t->ste_handback_sent; }
+/* ---- Claude Code's sign-in (roadmap 32): `claude auth status` at start and once a day; from a week before it ends,
+ * said in /api/me (as "notice") and /api/agent_health, so c3 tui and the remote page say it, and on the server's stderr ---- */
+static AhAuth g_auth;
+static int g_auth_read, g_auth_busy, g_auth_said = -1;
+static time_t g_auth_checked;
+static void sauth_deliver(void *arg)
+{
+    char *out = arg, msg[400];
+    g_auth_read = agent_auth_parse(out, &g_auth);
+    int st = agent_auth_state(&g_auth, (long long)time(NULL), msg, sizeof msg);
+    if (st != g_auth_said && msg[0]) fprintf(stderr, "c3code-server: %s\n", msg);
+    g_auth_said = st;
+    g_auth_busy = 0;
+    free(out);
+}
+static void sauth_worker(void *arg)
+{
+    (void)arg;
+    char cmd[1200];
+    int code = 0;
+    snprintf(cmd, sizeof cmd, "\"%s\" auth status", g_claude);
+    char *o = pl_run(cmd, NULL, NULL, 16384, 20000, &code);
+    if (!pl_post_main(sauth_deliver, o ? o : calloc(1, 1))) free(o);
+}
+static void sauth_check(void)
+{
+    if (g_auth_busy || !g_claude[0]) return;
+    g_auth_busy = 1;
+    g_auth_checked = time(NULL);
+    pl_thread_start(sauth_worker, NULL);
+}
+static int sauth_notice(char *msg, size_t cap)   /* AH_*, and what to say (now) */
+{
+    if (cap) msg[0] = 0;
+    return g_auth_read ? agent_auth_state(&g_auth, (long long)time(NULL), msg, cap) : AH_UNKNOWN;
+}
+static cJSON *sauth_json(void)
+{
+    static const char *k[] = { "unknown", "fine", "soon", "ended", "signed_out" };
+    char msg[400];
+    int st = sauth_notice(msg, sizeof msg);
+    cJSON *o = cJSON_CreateObject(), *c = cJSON_AddObjectToObject(o, "claude");
+    cJSON_AddStringToObject(c, "state", k[st]);
+    cJSON_AddStringToObject(c, "message", msg);
+    cJSON_AddNumberToObject(c, "expires", (double)g_auth.expires);
+    cJSON_AddNumberToObject(o, "checked", (double)g_auth_checked);
+    return o;
+}
+
 static void strial_tick(void)   /* (the main loop) both sides quiet for a few seconds: the report */
 {
     static unsigned long long last;
@@ -2967,7 +3042,12 @@ static void api_main(void *arg)
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "name", g_actor);
         cJSON_AddBoolToObject(o, "admin", g_admin);
+        char nmsg[400];
+        if (sauth_notice(nmsg, sizeof nmsg) >= AH_SOON) cJSON_AddStringToObject(o, "notice", nmsg);   /* the sign-in, from a week before it ends (roadmap 32) */
         j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/agent_health")) {   /* the agents' sign-ins (roadmap 32); POST: check again now */
+        if (!strcmp(r->method, "POST")) sauth_check();
+        j->resp = reply(200, sauth_json(), &j->resp_len);
     } else if (!strncmp(r->path, "/api/people", 11)) {   /* the server's owner: the team (work/share_core) */
         const char *nm = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name")) : NULL;
         const char *pwhy = NULL;
@@ -4708,7 +4788,7 @@ int main(int argc, char **argv)
     printf("Keep the link private. No encryption: across the internet, use a private network (Tailscale, WireGuard).\n");
     fflush(stdout);
     pl_thread_start(accept_loop, NULL);
-    while (g_run) { pl_run_posted(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
+    while (g_run) { pl_run_posted(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
     save_index();
     pl_sock_close(g_listener);

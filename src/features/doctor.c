@@ -131,7 +131,7 @@ static void doctor_worker(void *arg)
     size_t l = 0, c = 0;
     char *md = NULL, line[600];
     md_put(&md, &l, &c, "# Agent doctor\n\nWhat c3code finds on this computer. Nothing here costs tokens.\n\n");
-    for (int p = 0; p < PROV_COUNT; p++) doctor_agent(p, &md, &l, &c);
+    for (int p = 0; p < PROV_COUNT; p++) { doctor_agent(p, &md, &l, &c); if (p == PROV_CLAUDE) agent_health_doctor(&md, &l, &c); }   /* Claude's sign-in (roadmap 32) */
     md_put(&md, &l, &c, "### Tools\n\n");
     char path[1024];
     int code;

@@ -1142,6 +1142,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == TIMER_TICK) {
             static int ticks;
             if (any_busy() || ++ticks % 30 == 0 || (g_cur && g_cur->shell_running)) invalidate_chrome();
+            if (ticks % 600 == 0) agent_health_tick();   /* the sign-in: once a day (features/agent_health_ui.c) */
             for (int i = 0; i < g_nthreads; i++) if (g_threads[i]->session.interrupt_tick) interrupt_watchdog(g_threads[i]);
             for (int i = 0; i < g_nthreads; i++) dispatch_queue(g_threads[i]);   /* safety net */
             for (int i = 0; i < g_nthreads; i++) {
@@ -1519,6 +1520,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     UpdateWindow(hwnd);
     cli_after_start();   /* a folder given on the command line */
     updates_startup();   /* features/updates.c */
+    agent_health_check();   /* features/agent_health_ui.c: Claude Code's sign-in (roadmap 32) */
     keymap_desktop_load();   /* ui/keymap_desktop.c: keys.json */
     if (keymap_desktop_problems()[0]) {
         char m[700];

@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.51: when an agent fails, say why (round 5, feature 32; plan of record step 28). Round 5 is written in ROADMAP.
+- A turn whose agent stops by itself now says how: "Claude stopped (exit
+  code 1): write failed: ENOSPC: no space left on device", the error
+  line from what it wrote to stderr, not the stack, then what fixes it
+  (sign in again, free some space, check the account's credit, wait for
+  a busy service, install the agent). One that fails to start says that.
+  On the desktop, c3code-server (and the turn's trace there) and so in
+  c3 tui. The desktop now keeps Claude Code's stderr too, as it did for
+  Codex and the ACP agents.
+- Claude Code's sign-in: c3code asks `claude auth status` (Claude Code
+  2.1.318 and later say when a claude.ai sign-in ends) at start and once
+  a day. From a week before, it's first in everything that needs you on
+  the desktop (Enter copies `claude auth login`), said to a screen
+  reader, and in the agent doctor; on c3code-server, in /api/me's
+  "notice", /api/agent_health and its output; in c3 tui, when it starts
+  and from Alt+N when no thread needs you.
+
 v1.50: the rewind check, settled (round 4, feature 31; plan of record step 27). Round 4 is complete.
 - The TUI test's rewind check, which failed now and then before v1.11,
   was run 100 times in a row: all 78 checks passed every time. It's

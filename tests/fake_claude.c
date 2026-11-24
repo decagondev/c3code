@@ -62,6 +62,11 @@ int main(void) {
     }
 #endif
     if (strstr(GetCommandLineA(), " --version")) { printf("fake-claude 1.0.0\n"); return 0; }
+    if (strstr(GetCommandLineA(), " auth status")) {   /* the sign-in (roadmap 32): FAKE_AUTH_JSON, as Claude Code 2.1.318 prints it */
+        printf("%s\n", getenv("FAKE_AUTH_JSON") ? getenv("FAKE_AUTH_JSON") : "{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"loginExpiresAt\": null}");
+        return 0;
+    }
+    if (getenv("FAKE_FAIL_START")) { fprintf(stderr, "%s\n    at main (cli.js:1:1)\n", getenv("FAKE_FAIL_START")); fflush(stderr); return 1; }   /* as claude -p does since 2.1.314 */
     InitializeCriticalSection(&out_lock);
     { FILE *a = fopen("fake_claude_args.txt", "a"); if (a) { fprintf(a, "%s\n", GetCommandLineA()); fclose(a); } }
     {   /* a local model's environment, as it was started with it (work/local_models) */
@@ -80,6 +85,7 @@ int main(void) {
             InterlockedDecrement(&pending_msgs);
             n++;
             InterlockedExchange(&interrupted, 0);
+            if (getenv("FAKE_DIE_MID_TURN")) { fprintf(stderr, "%s\n", getenv("FAKE_DIE_MID_TURN")); fflush(stderr); fflush(stdout); _exit(1); }   /* (not exit: the reader holds stdin's lock) its writes lost, say (roadmap 32) */
             int i, stopped = 0, steps = getenv("FAKE_STEPS") ? atoi(getenv("FAKE_STEPS")) : 6;
             for (i = 1; i <= steps && !stopped; i++) {
                 for (int k = 0; k < 10; k++) { Sleep(100); if (interrupted) { stopped = 1; break; } }

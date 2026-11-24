@@ -516,7 +516,9 @@ int turn_answer(Turn *t, int choice)
     return 1;
 }
 
-void turn_closed(Turn *t)   /* the process ended */
+void turn_closed(Turn *t) { turn_closed_why(t, NULL); }
+
+void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if known (its exit code, its error), goes in the trace */
 {
     acp_flush(t);
     int was = t->busy;
@@ -525,7 +527,7 @@ void turn_closed(Turn *t)   /* the process ended */
     clear_appr(t);
     free(t->pending);
     t->pending = NULL;
-    if (t->trace && t->trace->active) tr_emit(t, 1, "the agent stopped", 0);
+    if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0);
     if (was && t->sink.turn_done) t->sink.turn_done(t->sink.ctx, 1, "the agent stopped", 0, 0);
 }
 

@@ -50,6 +50,7 @@
 #include "work/spec_parse.h"
 #include "work/memory_rank.h"
 #include "work/linear_api.h"
+#include "work/agent_health.h"
 #include "app/types.h"
 #include "app/globals.h"
 #include "app/protos.h"

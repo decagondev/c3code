@@ -16,7 +16,7 @@ static BOOL cursor_command(wchar_t *cmd, size_t cap, const wchar_t *args);
 static BOOL find_known_install(int provider, wchar_t *out);
 static BOOL find_codex_native(wchar_t *out);
 static void agent_on_exited(Thread *t);
-static void report_startup_error(Thread *t, const char *err, const wchar_t *log_path);
+static void report_startup_error(Thread *t, int code, const char *err, const wchar_t *log_path);
 static DWORD WINAPI tray_remove_worker(LPVOID arg);
 
 /* c3code: core/agent_process.c. Part of the single translation unit built from src/main.c (see ARCHITECTURE.md). */
@@ -396,7 +396,7 @@ BOOL agent_start(Thread *t)
     cmd[4095] = 0;
 
     char *err8 = NULL;
-    if (codex || acp) {   /* these log to stderr: keep it out of the JSON stream, in a file shown on failure */
+    {   /* every agent's stderr: out of the JSON stream, in a file read when it fails (Claude Code's too, roadmap 32) */
         wchar_t path[MAX_PATH];
         thread_log_path(t, path);
         wcscat(path, L".stderr");
@@ -475,19 +475,18 @@ static void agent_on_exited(Thread *t)
     BOOL quiet = t->session.quiet_stop;
     t->session.quiet_stop = FALSE;
     if (quiet) turn_finished(t);
-    if (!quiet) {
-        snprintf(msg, sizeof msg, "Session ended (exit code %lu)", (unsigned long)code);
-        log_c3(t, "info", msg);
-    }
-    if ((t->provider == PROV_CODEX || IS_ACP(t->provider)) && !t->session.stopping && code != 0) {
-        /* show the tail of codex's stderr: usually "not logged in" or a config error */
+    if (!quiet && !t->session.stopping && code != 0) {   /* it ended by itself, with an error: how, from its stderr (roadmap 32) */
         wchar_t path[MAX_PATH];
         thread_log_path(t, path);
         wcscat(path, L".stderr");
         size_t len = 0;
         char *err = read_file(path, &len);
-        if (err && len) report_startup_error(t, err, path);
+        if (err && len > 16384) memmove(err, err + len - 16384, 16385);   /* its last 16 KB */
+        report_startup_error(t, (int)code, err, path);
         free(err);
+    } else if (!quiet) {
+        snprintf(msg, sizeof msg, "Session ended (exit code %lu)", (unsigned long)code);
+        log_c3(t, "info", msg);
     }
     clear_codex_state(t);
     if (!t->session.got_init && t->session.id[0] && !t->session.stopping) {
@@ -520,90 +519,41 @@ void clear_codex_state(Thread *t)
     if (t == g_cur) update_approval_ui();
 }
 
-/* Turn a crashed agent's stderr into one clear message: the error line(s), not the stack. */
-static void report_startup_error(Thread *t, const char *err, const wchar_t *log_path)
+/* How an agent's process ended, as one clear message (work/agent_health: the error line(s), not the stack; roadmap 32),
+ * and what fixes it: the Windows causes c3code knows first, then the ones every front end knows. */
+static void report_startup_error(Thread *t, int code, const char *err, const wchar_t *log_path)
 {
-    /* normalise: strip \r, split into lines */
-    char *copy = xstrdup(err), *lines[400];
-    int n = 0;
-    for (char *p = copy; *p && n < 400; ) {
-        char *nl = strchr(p, '\n');
-        if (nl) *nl = 0;
-        size_t len = strlen(p);
-        while (len && (p[len - 1] == '\r' || p[len - 1] == ' ')) p[--len] = 0;
-        if (len) lines[n++] = p;
-        if (!nl) break;
-        p = nl + 1;
-    }
-    /* the last line that looks like an error message: "Error: ...", "TypeError: ...", "error: ..." */
-    int hit = -1;
-    for (int i = n - 1; i >= 0 && hit < 0; i--) {
-        const char *l = lines[i];
-        while (*l == ' ') l++;
-        if (!strncmp(l, "at ", 3)) continue;
-        const char *colon = strstr(l, "rror:");
-        if (colon && colon - l < 40) hit = i;
-        else if (!strncmp(l, "error", 5) || !strncmp(l, "ERROR", 5)) hit = i;
-    }
-    char *msg = NULL;
-    size_t ml = 0, mc = 0;
-    if (hit >= 0) {
-        const char *l = lines[hit];
-        while (*l == ' ') l++;
-        if (!strncmp(l, "Error: ", 7)) l += 7;
-        buf_add(&msg, &ml, &mc, l, strlen(l));
-        for (int i = hit + 1, k = 0; i < n && k < 3; i++, k++) {   /* continuation lines, not the stack */
-            const char *c = lines[i];
-            while (*c == ' ') c++;
-            if (!strncmp(c, "at ", 3) || !strncmp(c, "Node.js v", 9)) break;
-            buf_add(&msg, &ml, &mc, "\n", 1);
-            buf_add(&msg, &ml, &mc, c, strlen(c));
-        }
-    } else {
-        for (int i = n > 6 ? n - 6 : 0; i < n; i++) {
-            const char *c = lines[i];
-            while (*c == ' ') c++;
-            if (!strncmp(c, "at ", 3)) continue;
-            if (ml) buf_add(&msg, &ml, &mc, "\n", 1);
-            buf_add(&msg, &ml, &mc, c, strlen(c));
-        }
-    }
-    char head[64];
-    snprintf(head, sizeof head, "%s failed to start: ", k_prov_names_a[t->provider]);
-    char *full = malloc(strlen(head) + (msg ? ml : 0) + 1);
-    strcpy(full, head);
-    if (msg) strcat(full, msg);
+    char *full = agent_exit_message(k_prov_names_a[t->provider], t->session.got_init, code, err);
+    if (!full) return;
     log_c3(t, "error", full);
-
-    /* known causes, with the fix */
+    const char *msg = strchr(full, ':') ? strchr(full, ':') + 1 : "";
     const char *hint = NULL;
-    if (msg && strstr(msg, "is not recognized as an internal or external command") && t->provider != PROV_CODEX)
+    if (strstr(msg, "is not recognized as an internal or external command") && t->provider != PROV_CODEX)
         hint = k_prov_install_hint[t->provider];
-    else if (msg && strstr(msg, "is not recognized as an internal or external command"))
-        hint = t->provider == PROV_CODEX
-            ? "Windows couldn't find codex. If you just installed it, this build re-reads PATH on every start, so "
-              "check that codex --version works in a new terminal. c3code also looks in "
-              "%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin (the official installer's folder)."
-            : "Windows couldn't find claude. Check that claude --version works in a new terminal.";
-    else if (msg && strstr(msg, "Missing optional dependency"))
+    else if (strstr(msg, "is not recognized as an internal or external command"))
+        hint = "Windows couldn't find codex. If you just installed it, this build re-reads PATH on every start, so "
+               "check that codex --version works in a new terminal. c3code also looks in "
+               "%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin (the official installer's folder).";
+    else if (strstr(msg, "Missing optional dependency"))
         hint = "Codex's npm install is missing its native Windows binary (npm skipped the optional platform "
                "package). Reinstall it in a terminal: npm install -g @openai/codex@latest  \xE2\x80\x94 if that "
                "doesn't help, run npm uninstall -g @openai/codex first, and check that npm isn't set to skip "
                "optional dependencies (npm config get omit).";
-    else if (msg && (strstr(msg, "not logged in") || strstr(msg, "Not logged in") || strstr(msg, "login") ||
-                     strstr(msg, "Unauthorized") || strstr(msg, "401")))
-        hint = k_prov_signin[t->provider];
-    else if (msg && strstr(msg, "Unsupported platform"))
+    else if (strstr(msg, "Unsupported platform"))
         hint = "This Codex build doesn't support this version of Windows or CPU.";
+    else if (agent_exit_hint(msg, NULL) && strstr(agent_exit_hint(msg, NULL), "Sign in again"))
+        hint = k_prov_signin[t->provider];
+    else if (strstr(msg, "not logged in") || strstr(msg, "Not logged in") || strstr(msg, "login"))
+        hint = k_prov_signin[t->provider];
+    else hint = agent_exit_hint(msg, NULL);
     if (hint) log_c3(t, "info", hint);
-
-    char *up = wide_to_utf8(log_path), note[MAX_PATH * 3 + 32];
-    snprintf(note, sizeof note, "Full output: %s", up ? up : "");
-    log_c3(t, "info", note);
-    free(up);
+    if (err && *err) {
+        char *up = wide_to_utf8(log_path), note[MAX_PATH * 3 + 32];
+        snprintf(note, sizeof note, "Full output: %s", up ? up : "");
+        log_c3(t, "info", note);
+        free(up);
+    }
     free(full);
-    free(msg);
-    free(copy);
 }
 
 BOOL agent_write_line(Thread *t, const char *json)
