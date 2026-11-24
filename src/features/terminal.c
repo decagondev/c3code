@@ -2,6 +2,8 @@
  * history persist), a command line with history, output you can hand to the agent. Pipes, not a pseudo-console: line
  * programs work (git, npm, builds, test runners, REPLs); full-screen ones (vim, htop) don't. */
 #include "app/c3.h"
+#include "ui/uia_text.h"
+#include "ui/uia_vt.h"
 
 #define MAX_TERMS 16
 typedef struct {
@@ -121,7 +123,7 @@ static void pty_deliver(void *arg)   /* main thread: what the program wrote, ont
     if (T->gen == b->gen && T->vt) {
         T->pty_bytes += b->n;
         vt_feed(T->vt, b->data, b->n);
-        if (g_term_shown == b->idx && g_term_grid) InvalidateRect(g_term_grid, NULL, FALSE);
+        if (g_term_shown == b->idx && g_term_grid) { InvalidateRect(g_term_grid, NULL, FALSE); uia_text_changed(g_term_grid); uia_text_caret_moved(g_term_grid); }   /* (and said to a screen reader) */
     }
     free(b);
 }
@@ -163,6 +165,17 @@ static BOOL term_start(Term *T)   /* cmd.exe in the thread's folder; the prompt 
     char err[100];
     T->gen = (T->gen + 1) & 0xFFFFFF;
     intptr_t ctx = (intptr_t)(T - g_terms) | ((intptr_t)T->gen << 8);
+    const char *screen = getenv("C3_TEST_TERM_SCREEN");   /* (the tests: the grid, showing what a file holds, as a program wrote it; no shell) */
+    if (screen) {
+        int cols, rows;
+        size_t n = 0;
+        char *d = pl_read_file(screen, &n);
+        grid_size(&cols, &rows);
+        if (!T->vt) T->vt = vt_new(cols, rows, 2000);
+        if (d) vt_feed(T->vt, d, n);
+        free(d);
+        return TRUE;
+    }
     if (g_term_pty && !T->no_pty && pl_pty_available()) {   /* full-screen programs work here (experimental: Windows' ConPTY) */
         int cols, rows;
         grid_size(&cols, &rows);
@@ -332,12 +345,19 @@ static void grid_paint(HWND h)   /* the emulator's screen: runs of cells with th
 
 static void grid_send(const char *s, size_t n) { Term *T = g_term_shown >= 0 ? &g_terms[g_term_shown] : NULL; if (T && T->pty) pl_pty_write(T->pty, s, n); }
 
+/* ---------- screen readers (roadmap 34): the grid as a document, through UI Automation's text pattern (ui/uia_text.c).
+ * Its lines: the history above the screen, then the screen down to the caret or its last text. ---------- */
+static Vt *grid_vt(HWND h) { (void)h; Term *T = g_term_shown >= 0 ? &g_terms[g_term_shown] : NULL; return T ? T->vt : NULL; }
+
+
 static LRESULT CALLBACK grid_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)   /* the keys go to the program */
 {
     Term *T = g_term_shown >= 0 ? &g_terms[g_term_shown] : NULL;
     switch (msg) {
     case WM_PAINT: grid_paint(h); return 0;
     case WM_ERASEBKGND: return 1;
+    case WM_GETOBJECT: { LRESULT r = uia_text_window(h, wp, lp, uia_vt_source(grid_vt, &g_cell_w, &g_cell_h)); if (r) return r; break; }   /* screen readers (roadmap 34) */
+    case WM_DESTROY: uia_text_destroyed(h); break;
     case WM_GETDLGCODE: return DLGC_WANTALLKEYS | DLGC_WANTCHARS | DLGC_WANTARROWS | DLGC_WANTTAB;
     case WM_LBUTTONDOWN: SetFocus(h); return 0;
     case WM_SETFOCUS: case WM_KILLFOCUS: InvalidateRect(h, NULL, FALSE); return 0;
@@ -480,6 +500,8 @@ static void term_window(void)
     SendMessageW(g_term_out, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
     dark_control(g_term_out);
     g_term_in = CreateWindowExW(0, L"EDIT", NULL, WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, g_termwin, NULL, GetModuleHandleW(NULL), NULL);
+    acc_label(g_term_out, NULL, L"Terminal output");   /* (the simple mode: standard controls, named) */
+    acc_label(g_term_in, NULL, L"Terminal command");
     WNDCLASSEXW gc = { 0 };   /* full-screen mode's grid */
     gc.cbSize = sizeof gc; gc.lpfnWndProc = grid_proc; gc.hInstance = GetModuleHandleW(NULL); gc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_IBEAM); gc.lpszClassName = L"C3TermGrid";
     RegisterClassExW(&gc);

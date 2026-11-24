@@ -19,6 +19,8 @@ build_fakes() {   # the stand-in agents (and gh), built once per run
     $CC -O2 -o "$BIN/gh.exe" "$ROOT/tests/fake_gh.c" || return 1
     $CC -O2 -o "$BIN/msedge.exe" "$ROOT/tests/fake_msedge.c" || return 1
     $CC -O2 -municode -o "$BIN/acc_probe.exe" "$ROOT/tests/acc_probe.c" -loleacc -lole32 -loleaut32 -luuid || return 1   # what a screen reader reads (t90)
+    $CC -O2 -municode -o "$BIN/uia_probe.exe" "$ROOT/tests/uia_probe.c" -lole32 -loleaut32 -luuid || return 1   # the terminal, through UI Automation (t93)
+    $CC -O2 -std=c11 -municode -I"$ROOT/src" -I"$ROOT/vendor" -o "$BIN/uia_text_test.exe" "$ROOT/tests/uia_text_test.c" "$ROOT/src/ui/uia_text.c" "$ROOT/src/ui/uia_vt.c" "$ROOT/src/text/vt.c" "$ROOT/src/text/wcwidth.c" -lole32 -loleaut32 -luuid || return 1   # its text, in-process (t93)
     cp "$ROOT/build/c3code.exe" "$BIN/c3code.exe"
 }
 

@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.53: screen readers, the terminal (round 5, feature 34; plan of record step 30).
+- The terminal's full-screen grid is now a document to Narrator, NVDA
+  and JAWS, through UI Automation's text pattern: its history and screen
+  read line by line, by word and by character, from the caret (where
+  the program's cursor is); new output said as it arrives. Its name is
+  "Terminal" (and the program's title, when it sets one).
+- The simple mode's output and command line are named for them too.
+- Tested from another process (the terminal's element, its name and
+  type) and, because Wine's UI Automation client can't read the text
+  pattern across processes, in-process over the same code. Reading it
+  across processes on Windows is the next step (feature 35).
+
 v1.52: the remote page goes on with what a restart held (round 5, feature 33; plan of record step 29).
 - c3code-server's remote page lists what a restart held, above the
   threads: races whose attempts were cut off ("Go on"), for the
