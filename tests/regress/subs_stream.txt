@@ -1,0 +1,6 @@
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"task1","name":"Task","input":{"description":"Find the auth code","subagent_type":"Explore","prompt":"Where is login handled?"}}]}}
+{"type":"assistant","parent_tool_use_id":"task1","message":{"content":[{"type":"tool_use","id":"r1","name":"Read","input":{"file_path":"C:\\proj\\src\\auth.js"}}]}}
+{"type":"user","parent_tool_use_id":"task1","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":"function login() {}"}]}}
+{"type":"assistant","parent_tool_use_id":"task1","message":{"content":[{"type":"tool_use","id":"g1","name":"Grep","input":{"pattern":"login"}}]}}
+{"type":"user","parent_tool_use_id":"task1","message":{"content":[{"type":"tool_result","tool_use_id":"g1","content":"src/auth.js:1"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"task1","content":"Login is in src/auth.js."}]}}

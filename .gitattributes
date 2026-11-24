@@ -1,0 +1,2 @@
+# keep line endings exactly as they are: the shell scripts and tests need LF, on Windows too
+* -text

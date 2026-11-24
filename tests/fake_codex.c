@@ -1,0 +1,149 @@
+/* Scripted stand-in for `codex app-server`: speaks the JSON-RPC flow c3code uses. */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include "fake_posix.h"
+#endif
+#ifdef _WIN32   /* agent teams (FAKE_WRITE): in a worktree, not the planner in the project */
+static int in_worktree(void) { char d[1024]; DWORD n = GetCurrentDirectoryA(sizeof d, d); return n && n < sizeof d && strstr(d, ".worktrees"); }
+static unsigned long my_pid(void) { return (unsigned long)GetCurrentProcessId(); }
+#else
+#include <unistd.h>
+static int in_worktree(void) { char d[1024]; return getcwd(d, sizeof d) && strstr(d, ".worktrees"); }
+static unsigned long my_pid(void) { return (unsigned long)getpid(); }
+#endif
+static FILE *logf;
+static char line[1 << 16];
+static int rd(void) {
+    if (!fgets(line, sizeof line, stdin)) return 0;
+    fprintf(logf, "<< %s", line); fflush(logf); return 1;
+}
+static void wr(const char *s) { fputs(s, stdout); fputc('\n', stdout); fflush(stdout); fprintf(logf, ">> %s\n", s); fflush(logf); }
+static int get_id(void) { char *p = strstr(line, "\"id\":"); return p ? atoi(p + 5) : -1; }
+static void wait_for(const char *needle) { while (rd()) if (strstr(line, needle)) return; exit(0); }
+int main(int argc, char **argv) {
+#ifndef _WIN32
+    {   /* what it was started with: /proc/self/cmdline, NULs between the arguments */
+        FILE *c = fopen("/proc/self/cmdline", "rb"), *a = fopen("fake_codex_args.txt", "a");
+        if (c && a) { int ch; while ((ch = fgetc(c)) != EOF) fputc(ch ? ch : ' ', a); fputc('\n', a); }
+        if (c) fclose(c);
+        if (a) fclose(a);
+    }
+#endif
+#ifdef _WIN32
+    { FILE *a = fopen("fake_codex_args.txt", "a"); if (a) { fprintf(a, "%s\n", GetCommandLineA()); fclose(a); } }
+    {   /* a local model's environment, as it was started with it (work/local_models) */
+        static const char *const ev[] = { "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "C3_LOCAL_API_KEY", "OPENAI_BASE_URL", NULL };
+        FILE *ef = NULL;
+        for (int k = 0; ev[k]; k++) if (getenv(ev[k])) { if (!ef) ef = fopen("fake_env.txt", "a"); if (ef) fprintf(ef, "%s=%s\n", ev[k], getenv(ev[k])); }
+        if (ef) fclose(ef);
+    }
+#endif
+#ifndef _WIN32
+    {   /* (the same, natively) */
+        static const char *const ev[] = { "C3_LOCAL_API_KEY", "OPENAI_BASE_URL", NULL };
+        FILE *ef = NULL;
+        for (int k = 0; ev[k]; k++) if (getenv(ev[k])) { if (!ef) ef = fopen("fake_env.txt", "a"); if (ef) fprintf(ef, "%s=%s\n", ev[k], getenv(ev[k])); }
+        if (ef) fclose(ef);
+    }
+#endif
+    for (int vi = 1; vi < argc; vi++) if (!strcmp(argv[vi], "--version")) { printf("fake-codex 1.0.0\n"); return 0; }
+    (void)argc; (void)argv;
+    logf = fopen("fake_codex_log.txt", "a");
+    fprintf(stderr, "fake codex starting (this goes to the stderr log)\n");
+    char buf[4096];
+    wait_for("\"initialize\"");
+    sprintf(buf, "{\"id\":%d,\"result\":{\"userAgent\":\"fake-codex/0.1\"}}", get_id()); wr(buf);
+    wait_for("\"initialized\"");
+    while (rd()) {
+        if (strstr(line, "\"model/list\"")) {
+            sprintf(buf, "{\"id\":%d,\"result\":{\"data\":["
+                "{\"id\":\"gpt-5.5-codex\",\"model\":\"gpt-5.5-codex\",\"displayName\":\"GPT-5.5 Codex\",\"description\":\"Best for agentic coding\",\"hidden\":false,\"isDefault\":true,\"defaultReasoningEffort\":\"medium\",\"availableAccessPrograms\":{\"cyber\":[\"standard\",\"daybreakBlue\"]},"
+                "\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\",\"description\":\"Fast responses with lighter reasoning\"},{\"reasoningEffort\":\"medium\",\"description\":\"Balanced speed and depth\"},{\"reasoningEffort\":\"high\",\"description\":\"Deeper reasoning for complex tasks\"},{\"reasoningEffort\":\"xhigh\",\"description\":\"Maximum reasoning depth\"}]},"
+                "{\"id\":\"gpt-5.5-mini\",\"model\":\"gpt-5.5-mini\",\"displayName\":\"GPT-5.5 Mini\",\"description\":\"Cheaper, faster\",\"hidden\":false,\"isDefault\":false,\"defaultReasoningEffort\":\"low\",\"availableAccessPrograms\":{\"cyber\":[\"standard\"]},"
+                "\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"minimal\",\"description\":\"Fastest\"},{\"reasoningEffort\":\"low\",\"description\":\"Light reasoning\"}]},"
+                "{\"id\":\"gpt-daybreak-blue-latest\",\"model\":\"gpt-daybreak-blue-latest\",\"displayName\":\"Daybreak Blue\",\"description\":\"Cyber defense model\",\"hidden\":true,\"isDefault\":false,\"defaultReasoningEffort\":\"high\",\"availableAccessPrograms\":{\"cyber\":[\"daybreakBlue\"]},\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"medium\",\"description\":\"Balanced\"},{\"reasoningEffort\":\"high\",\"description\":\"Thorough\"}]}"
+                "],\"nextCursor\":null}}", get_id());
+            wr(buf);
+        } else if (strstr(line, "\"thread/compact/start\"")) {   /* compaction: done at once */
+            sprintf(buf, "{\"id\":%d,\"result\":{}}", get_id()); wr(buf);
+            Sleep(300);
+            wr("{\"method\":\"thread/compacted\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\"}}");
+        } else if (strstr(line, "\"thread/fork\"")) {
+            sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_forked456\"},\"model\":\"gpt-5-codex\"}}", get_id()); wr(buf);
+        } else if (strstr(line, "\"thread/metadata/update\"")) {
+            sprintf(buf, "{\"id\":%d,\"result\":{}}", get_id()); wr(buf);
+        } else if (strstr(line, "\"thread/start\"") || strstr(line, "\"thread/resume\"")) {
+            sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fake123\"},\"model\":\"gpt-5-codex\"}}", get_id()); wr(buf);
+            wr("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"th_fake123\"}}}");
+        } else if (strstr(line, "\"turn/start\"")) {
+            static int turn = 0; turn++;
+            sprintf(buf, "{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\",\"items\":[]}}}", get_id(), turn); wr(buf);
+            sprintf(buf, "{\"method\":\"turn/started\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\"}}}", turn); wr(buf);
+            if (getenv("FAKE_WRITE") && in_worktree()) {   /* agent teams: a file of its own in its folder, then done */
+                char fn[64];
+                snprintf(fn, sizeof fn, "work_codex_%lu.txt", my_pid());
+                FILE *wf = fopen(fn, "wb");
+                if (wf) { fputs("codex was here\n", wf); fclose(wf); }
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Wrote my part.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (getenv("FAKE_CODEX_REPLY_FILE") && fopen(getenv("FAKE_CODEX_REPLY_FILE"), "rb")) {   /* a canned reply while the file's there (goals' PROGRESS lines) */
+                FILE *rf = fopen(getenv("FAKE_CODEX_REPLY_FILE"), "rb");
+                char txt[2000] = "", esc[4200];
+                size_t n = rf ? fread(txt, 1, sizeof txt - 1, rf) : 0;
+                if (rf) fclose(rf);
+                txt[n] = 0;
+                size_t k = 0;
+                for (size_t q = 0; txt[q] && k + 3 < sizeof esc; q++) { if (txt[q] == '\n') { esc[k++] = '\\'; esc[k++] = 'n'; } else if (txt[q] == '"' || txt[q] == '\\') { esc[k++] = '\\'; esc[k++] = txt[q]; } else if (txt[q] != '\r') esc[k++] = txt[q]; }
+                esc[k] = 0;
+                static char big[4600];
+                snprintf(big, sizeof big, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"%s\"}}}", esc);
+                wr(big);
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "Rewrite the request below")) {   /* the plain-language mode's tightening helper: the request, rewritten */
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Find where the project sets the port.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "edit the file")) {   /* an edit with its diff (the engine's richer events, end to end) */
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"fileChange\",\"id\":\"fc1\",\"changes\":[{\"path\":\"app.js\",\"diff\":\"@@ -1 +1 @@\\n-const port = 3000;\\n+const port = process.env.PORT || 3000;\"}]}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Edited app.js.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (turn == 1) {
+                Sleep(600);
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd1\",\"command\":\"npm test -- --runInBand\",\"cwd\":\"C:\\\\proj\",\"status\":\"inProgress\"}}}");
+                wr("{\"id\":\"srv-1\",\"method\":\"item/commandExecution/requestApproval\",\"params\":{\"itemId\":\"cmd1\",\"threadId\":\"th_fake123\",\"turnId\":\"turn_1\",\"reason\":\"runs the test suite\"}}");
+                while (rd() && !strstr(line, "\"srv-1\"") && !strstr(line, "turn/interrupt")) ;
+                if (strstr(line, "turn/interrupt")) {
+                    sprintf(buf, "{\"id\":%d,\"result\":{}}", get_id()); wr(buf);
+                    wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd1\",\"status\":\"declined\"}}}");
+                    wr("{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_1\",\"status\":\"interrupted\",\"items\":[]}}}");
+                    continue;
+                }
+                int ok = strstr(line, "accept") != NULL;
+                Sleep(400);
+                if (ok) wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd1\",\"command\":\"npm test -- --runInBand\",\"status\":\"completed\",\"exitCode\":0,\"aggregatedOutput\":\"PASS test/randomNumber.test.js\\nTests: 3 passed\\n\"}}}");
+                else wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd1\",\"status\":\"declined\"}}}");
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"fileChange\",\"id\":\"fc1\",\"status\":\"inProgress\",\"changes\":[{\"path\":\"C:\\\\proj\\\\app.js\",\"kind\":\"update\",\"diff\":\"@@ -1,3 +1,3 @@\\n const express = require('express');\\n-const port = 3000;\\n+const port = process.env.PORT || 3100;\\n\"}]}}}");
+                wr("{\"id\":\"srv-2\",\"method\":\"item/fileChange/requestApproval\",\"params\":{\"itemId\":\"fc1\",\"threadId\":\"th_fake123\",\"turnId\":\"turn_1\"}}");
+                wait_for("\"srv-2\"");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"fileChange\",\"id\":\"fc1\",\"status\":\"completed\",\"changes\":[]}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Tests pass and the port is now configurable.\\n\\n| File | Change |\\n|---|---|\\n| `app.js` | reads **PORT** from the environment |\\n\\n```js\\nconst port = process.env.PORT || 3100;\\napp.listen(port, () => console.log(`listening on ${port}`));\\n```\"}}}");
+                wr("{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_1\",\"status\":\"completed\",\"items\":[]},\"usage\":{\"totalTokens\":4321}}}");
+            } else {
+                Sleep(300);
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"r2\",\"summary\":[\"**Checking the config** I'll look at how the port is read before changing anything.\"],\"content\":[]}}}");
+                { static const char *pc[] = { "Second ", "turn ", "works ", "too.", NULL };
+                  for (int k = 0; pc[k]; k++) {
+                      sprintf(buf, "{\"method\":\"item/agentMessage/delta\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"m2\",\"delta\":\"%s\"}}", pc[k]);
+                      wr(buf); Sleep(150);
+                  } }
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m2\",\"text\":\"Second turn works too.\"}}}");
+                wr("{\"method\":\"thread/tokenUsage/updated\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"tokenUsage\":{\"total\":{\"totalTokens\":23456,\"inputTokens\":20000,\"cachedInputTokens\":15000,\"outputTokens\":3456,\"reasoningOutputTokens\":900},\"last\":{\"totalTokens\":5000,\"inputTokens\":4000,\"cachedInputTokens\":3000,\"outputTokens\":1000,\"reasoningOutputTokens\":200},\"modelContextWindow\":400000}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            }
+        }
+    }
+    return 0;
+}

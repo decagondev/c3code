@@ -1,0 +1,2451 @@
+# c3code
+
+A native Win32 front-end for Claude Code and Codex, written in C.
+
+v1.49: screen readers, part two: c3code's other windows (round 4, feature 30 slice 30b; plan of record step 26b). Feature 30 is done, but for the terminal.
+- The board: a list named Board: the project filter, "Add a card" and
+  "Import issues", then the cards, each saying its column ("Working,
+  2 of 3; ..."); the arrows move the focus and a screen reader says the
+  card; opening a card as its default action.
+- The trace viewer: the totals, the turns (the chosen one has the focus;
+  Up and Down move it), then the chosen turn's timeline as text.
+- The spending chart, read as a list: the 30 days' total, each day with
+  what each agent spent, each agent's total, each project's.
+- The slash-command popup (saved prompts, or files after "@"): the one
+  Enter picks has the focus while you type.
+- Twelve owner-drawn lists, answered from the list box itself (items,
+  where they are, which is chosen, the caret) with what each row shows:
+  loops, batch tasks, the inbox, the review panel's changed files,
+  races, pull requests, processes, replay, the outline, the changes
+  overview, automations, triage results. Their default action is a
+  double-click's.
+- Left out: the terminal's grid (a screen reader reads a terminal as a
+  document, which needs a text provider; a known open item).
+- t91_screen_readers_more checks the board, the review panel, the
+  outline, the loops board, the spending chart, the trace viewer and the
+  slash popup (the other lists share the list box code). Desktop suite:
+  91 tests.
+
+v1.48: screen readers, part one: the main window (round 4, feature 30 slice 30a; plan of record step 26a).
+- ui/accessible.c: one IAccessible, in plain C, answered on WM_GETOBJECT
+  (Active Accessibility, which Windows' UI Automation passes on to
+  Narrator, NVDA and JAWS). A window c3code draws describes its items;
+  a standard control can be given a name of its own.
+- The thread list: an outline named Threads (its projects or sections,
+  expanded or collapsed; its threads, with what they're doing, the agent
+  and the folder; the current one selected; a running thread's
+  subagents); opening, expanding and collapsing as default actions.
+- The tabs: a page tab list, the current tab selected, then New thread.
+- The palette: a list of what matches; the one Enter runs has the focus,
+  and the arrows move it (a screen reader says each); its box named.
+- Named: the conversation, the message box, the folder, the filter, the
+  agent, model and mode pickers ("Agent: Claude").
+- An announcer (a polite live region): what the status bar says, a turn
+  that ended or failed, and a thread that needs you, said where you are.
+- tests/acc_probe.c reads all this from another process, as a screen
+  reader does; t90_screen_readers checks it, and t02 the announcement of
+  an approval. Desktop suite: 90 tests.
+
+v1.47: nothing lost on a restart, on c3code-server (round 4, feature 29; plan of record step 25). Feature 29 is done.
+- Saved as they change, in <data>/index.json, and back after a restart,
+  held where they were: nothing starts an agent by itself (a goal still
+  goes on by itself, as since v1.27). Each says so in its thread.
+- The custom, UPER, QA and spec loops: one that was running comes back
+  paused at its iteration, with the same number; resume it to go on
+  (POST /api/loops/pause, as before; c3 tui's Loops view, p).
+- Races: the attempts' threads and worktrees as they were; one cut off
+  mid-turn is "interrupted" (its time stops), a judge's reading is lost
+  ("ask it again"). POST /api/races/resume {"race"}: the interrupted
+  attempts are told to go on where they left off; or judge them as they
+  stand. In c3 tui, the Races view's g.
+- Plain trials: a report is kept; one not yet made comes back "held".
+  POST /api/plain/trial/resume {"trial", "how": "go_on" or "report"}:
+  both sides carry on and the report comes when they've settled, or the
+  report as things stand. In c3 tui, the trial's report command asks.
+- The review gate's question still waits after a restart, with the
+  commit it holds; a review that was under way is lost, and said so.
+- Server checks: 10 more (a server stopped mid-turn, started again).
+  TUI checks: 78 (1 more: a trial cut off by a restart, reported).
+
+v1.46: the review gate on c3code-server, on its remote page and in c3 tui (round 4, feature 28 slice 28b; plan of record step 24b). Feature 28 is done: every desktop workflow is in c3 tui now.
+- c3code-server: GET /api/review_gate?id=N (on or off for the thread's
+  project; "none", "reviewing" or "waiting", the verdict, the findings);
+  POST {"id", "on"} switches it, the server's owner's
+  (<data>/review_gate.json, by the project's main working copy). With it
+  on, a commit (POST /api/commit, the flow's or the review panel's)
+  waits while another agent reviews the diff, read-only (Claude when
+  it's there and the project isn't local-only, else the thread's agent
+  on its model): approved, it goes on; changes asked for, or no verdict,
+  it waits for you, listed as needing you: POST /api/review_gate/answer
+  {"id", "choice": "commit", "send" or "neither"} (who may answer
+  approvals may answer it). A second commit while it waits is refused.
+- The remote page: the question, the findings and three buttons, as an
+  approval's.
+- c3 tui: Review gate: on or off for this project; Review gate: answer
+  it... (and Answer the approval opens it when that's what waits).
+- Server checks: 15 more. TUI checks: 77 (1 more).
+
+v1.45: the review gate's core, portable, and the desktop's gate on it (round 4, feature 28 slice 28a; plan of record step 24a). Round 4 ("closing what's open") is written into ROADMAP.md: features 28-31, steps 24a-27.
+- work/review_gate (portable, for the desktop and c3code-server): the
+  reviewer's prompt (AGENTS.md, the new files, the diff, each capped; it
+  says when the diff was cut), the verdict (the first line that is
+  APPROVE, APPROVED or CHANGES, after any narration, markdown around it
+  allowed; findings may start on the verdict's own line), the findings
+  counted, what goes in the thread, the message that sends them to the
+  agent, and your choices (commit anyway, send, neither).
+- The desktop's gate runs on it, as before to you; when changes are
+  asked for, the thread says how many problems, and what you chose.
+- Unit checks: 1100 (16 more). Desktop suite: t22_review_gate also
+  checks changes asked for (the findings, No sends them, no commit).
+
+v1.44: does plain language help? The trial on c3code-server and in c3 tui (round 3, stage P, feature 27 slice 27b; plan of record step 23b). Feature 27 is done, and with it stage P and the plan of record.
+- c3code-server: POST /api/plain/trial {"id", "text", "level"} (a git
+  repository's thread: the task twice on its agent and model, in two
+  worktrees, the mode off and at the level); when both sides have
+  settled, the report (GET /api/plain/trial[?trial=N]: "running" or
+  "done", and the report), and a line in the thread it came from. The
+  sides aren't offered related earlier threads.
+- c3 tui: Plain language: does it help? Try what you typed both ways (the
+  level asked), and Plain language: the trial's report (or that it's
+  still running).
+- Server checks: 4 more. TUI checks: 76 (1 more).
+
+v1.43: does plain language help? The trial, on the desktop (round 3, stage P, feature 27 slice 27a; plan of record step 23a).
+- Plain language: does it help? Try a task both ways... : the task goes
+  to the thread's agent twice, each in its own worktree: one side with
+  the mode off, the other at the level you pick. When both have settled
+  (their turns over, nothing handed back still going, a few seconds
+  quiet), the report goes into the thread you started from: the
+  definition of done (met or not, and its hand-backs), the turns and the
+  cost each took, the risk rules' flags on each change, the checker's
+  score of each last reply (at the trial's level, both sides), its
+  length, the change's size; then what was better with the mode, worse,
+  or about the same (within 10%, or 5 points of the score), and how far
+  to trust it: one run of each. Plain language: compare the trial now
+  gives the report as things stand.
+- The sides aren't offered related earlier threads (each other).
+- work/plain_trial (portable): the comparison and the report.
+- Unit checks: 1084 (5 more). Desktop suite: 89 tests (t89_plain_trial).
+
+v1.42: the plain-language checker on c3code-server and in c3 tui (round 3, stage P, feature 26 slice 26b; plan of record step 22b). Feature 26 is done.
+- c3code-server: after each turn in the mode, the reply's score (GET
+  /api/plain?id=N: "last_reply"); GET /api/plain/check?id=N (the last
+  reply's marks, as JSON and as a report), or POST /api/plain/check
+  {"text", "level"} for text you give it. The owner's settings, POST
+  /api/plain/settings {"handback", "dictionary"} (<data>/plain.json):
+  the worst sentences handed back to the agent, as on the desktop (off
+  unless turned on; standard or strict; at most twice a request; said in
+  the thread; not in races or running loops), and a dictionary (a path
+  on the server).
+- c3 tui: Plain language: check the last reply (the report in the
+  document view), and hand back the worst sentences (or not).
+- Server checks: 7 more. TUI checks: 75 (1 more).
+
+v1.41: the plain-language checker, on the desktop (round 3, stage P, feature 26 slice 26a; plan of record step 22a).
+- work/ste_check (portable, no model): code left out (fenced blocks,
+  `spans`, indented lines, URLs, paths, file names); prose split into
+  paragraphs and sentences (a list item is one; "e.g." and app.js don't
+  end one); marked: a sentence too long for its kind (an instruction 20
+  words, a description 25), more than one instruction in a sentence, the
+  passive, more than 3 nouns together, a paragraph's 7th sentence, vague
+  words and phrases (c3code's own list), contractions (strict), and,
+  with a copy of the ASD-STE100 dictionary you provide (a word a line;
+  its -s, -ed, -ing forms), words outside it (names and numbers left
+  alone). A score: the sentences that keep to the rules, of 100. They're
+  heuristics, and it says so.
+- After each turn in the mode, the score in the status bar. Plain
+  language: check the last reply puts the marks in the thread, the words
+  marked in bold. Plain language: hand back the worst sentences (off
+  unless you turn it on; standard or strict): up to three go back to the
+  agent to rewrite, at most twice a request, and the thread says so.
+  Plain language: use your STE dictionary...
+- Unit checks: 1079 (17 more). Desktop suite: 88 tests (t88_plain_check).
+
+v1.40: the plain-language mode on c3code-server and in c3 tui (round 3, stage P, feature 25 slice 25b; plan of record step 21b). Feature 25 is done.
+- c3code-server: GET /api/plain?id=N (the thread's own level or
+  "project", the project's, the one it's at, and what that means), POST
+  /api/plain {"id", "level": "off" | "light" | "standard" | "strict" |
+  "project", "scope": "project" for the project's own, in
+  .c3code/language.json}. What c3code sends a thread's agent gets the
+  rules, then a reminder, as on the desktop; its hidden helpers don't;
+  the thread shows what you typed. A thread's level is kept.
+- Tighten: POST /api/plain/tighten {"id", "text"} starts a read-only
+  helper (Claude when it's there, unless the thread is on a local model
+  or the project keeps to them); GET /api/plain/tighten?id=N says how
+  it's going, and gives the rewritten request when it's done.
+- c3 tui: Plain language: for this thread... / for this project... (the
+  levels, and "As the project"), and Tighten this to plain language: what
+  you typed comes back into the box, rewritten, for you to check.
+- Server checks: 10 more. TUI checks: 74 (1 more).
+
+v1.39: the plain-language mode, on the desktop (round 3, stage P, feature 25 slice 25a; plan of record step 21a).
+- Plain language: for this project... / for this thread...: off, light
+  (4 rules: short sentences, one instruction each, the active voice, one
+  word for one thing), standard (10 rules, about 80% of ASD-STE100
+  Simplified Technical English) or strict (14). A project's level is in
+  .c3code/language.json, to commit and share; a thread's own is over it
+  ("As the project" puts it back).
+- What it does: the rules (c3code's own paraphrase; the standard's text
+  and dictionary aren't shipped) go before what c3code sends a thread's
+  agent, your messages and c3code's own (a definition of done's failures,
+  a review request, a rewind's context...): the full block the first
+  time an agent gets it, and when the level changes; a one-line
+  reminder after. They're for the prose the agent writes back (plans,
+  summaries, explanations, commit messages), never for code. c3code's
+  hidden helpers (judges, planners...), whose answers it reads, don't
+  get them. The thread shows what you typed.
+- Tighten this to plain language (STE): what you've typed, rewritten to
+  the rules by a helper (as Sharpen does), for you to check before it
+  goes; Restore my original prompt undoes it.
+- work/plain_lang (portable): the levels, the rules, the block and the
+  reminder, the project's file, the tightening prompt.
+- Unit checks: 1062 (12 more). Desktop suite: 87 tests (t87_plain_mode).
+
+v1.38: running a tracing tool locally (round 3, stage O, feature 24; plan of record step 20). Feature 24 is done, and with it stage O.
+- Traces: run a tracing tool locally... : Langfuse (its Docker Compose
+  setup), Jaeger (all-in-one) or Arize Phoenix. For each: What it takes
+  (what it needs, the commands to start it, how you know it's up, what's
+  left to do in its UI: in the thread, where the commands can be
+  copied; c3code doesn't install anything), Check it's running (its
+  health check, then whether it takes OTLP; if nothing answers, said,
+  with how long it takes to start), and Use it for traces (its address,
+  Langfuse's keys from its project settings, then the export preset for
+  everything and the check).
+- c3code-server (the owner's): GET /api/trace_local (the tools and their
+  guides), POST /api/trace_local/check and /use ({"tool", "url",
+  "public_key", "key" or "key_env", "folder"}): on the server's machine.
+- c3 tui: Traces: run a tracing tool locally... (what it takes in the
+  document view; check; use it, its address and keys asked in turn).
+- work/trace_local (portable): the tools, their guides, the check, the
+  presets.
+- Unit checks: 1050 (10 more). Server checks: 7 more. TUI checks: 73
+  (1 more). Desktop suite: 86 tests (t86_trace_local).
+
+v1.37: the trace viewer on c3code-server, its remote page, and in c3 tui (round 3, stage O, feature 23 slice 23b; plan of record step 19b). Feature 23 is done.
+- c3code-server (the owner's): GET /api/trace_view (the recorded turns,
+  newest first: ?agent, ?project (it or inside it), ?day, ?failed=1,
+  ?limit; the totals; the agents, projects and days there are to filter
+  by) and GET /api/trace_view/turn?trace=...&day=... (a turn with its
+  steps, its timeline, and its prompt and reply if they were recorded).
+- The remote page: a Traces button (shown only where the turns are
+  served, to the owner): the turns with their totals, filters for agent,
+  project, day and only what failed, and a turn's timeline as bars when
+  you tap it. Nothing leaves the server.
+- c3 tui: Traces: the viewer: the turns and their totals; a, p and d go
+  round the agents, projects and days, f shows only what failed, r
+  refreshes; Enter shows a turn's timeline.
+- Turns are listed by when they started (they're recorded as they end).
+- Server checks: 5 more (one drives the page in a browser). TUI checks:
+  72 (1 more).
+
+v1.36: a built-in trace viewer, on the desktop (round 3, stage O, feature 23 slice 23a; plan of record step 19a).
+- Traces: open the viewer (also Settings > Traces...): every recorded
+  turn, newest first, with when, the agent, the project, how long, the
+  tokens, the cost, its steps, and whether it failed and why; the turn
+  you choose as a timeline: the turn, then each step where it fell, how
+  long it took, the failed ones in red; its prompt and reply when those
+  were recorded. The totals of what's shown above.
+- Filtered by agent, project or day (a menu of what there is; A, P and
+  D go round them), or only what failed (F, a failed turn or a turn
+  with a failed step); R refreshes. Traces: export the turns shown as
+  CSV... Nothing here leaves the machine.
+- work/trace_view (portable): the turns read back from the trace files,
+  the filters, the totals, a timeline as text, JSON for an API (for
+  c3code-server and c3 tui, next).
+- Unit checks: 1040 (20 more). Desktop suite: 85 tests (t85_trace_viewer).
+
+v1.35: trace export on c3code-server and in c3 tui (round 3, stage O, feature 22 slice 22b; plan of record step 18b). Feature 22 is done.
+- c3code-server (the owner's): GET /api/trace_export[?folder=...] (where
+  traces go, for everything or a project; what happened last, how many
+  sent and waiting), POST /api/trace_export {"kind": "langfuse" |
+  "langsmith" | "collector" | "off", "region", "url", "public_key",
+  "project", "headers", "key" or "key_env", "folder", "inherit"}, and
+  POST /api/trace_export/test (whether it arrived, in words). Kept in
+  <data>/trace_export.json; sent in the background from the trace files,
+  as on the desktop (work/trace_export).
+- Keys: sealed in the system's keyring (secret-tool, the macOS Keychain);
+  on a machine without one, c3code says so and takes the name of an
+  environment variable the server starts with ("key_env"); never plain.
+  The API shows only how a key is kept ("sealed", "env:NAME").
+- c3 tui: Trace export: send them to... (for everything, or this
+  thread's project): Langfuse or LangSmith and a region, a collector, off,
+  as for everything, Send a test trace; what each needs is asked in turn,
+  keys not shown as they're typed ("env:NAME" for an environment
+  variable).
+- Server checks: 12 more. TUI checks: 71 (1 more).
+
+v1.34: export traces to the tools you use, on the desktop (round 3, stage O, feature 22 slice 22a; plan of record step 18a).
+- Traces: send them to... (also Settings > Trace export...): Langfuse
+  (EU, US, Japan, HIPAA, or your own), LangSmith (US, EU, APAC, AWS US,
+  or your own; a project), any OpenTelemetry collector (its address and
+  headers), or off. For everything, or for a project only (the
+  repository, its worktrees included); "As for everything" puts it back.
+- Keys are sealed for your Windows account (as c3code's other secrets
+  are), typed where they aren't shown, and never kept plain.
+- Send a test trace says plainly whether it arrived ("It arrived: ...
+  took the test trace", "refused the keys", "couldn't reach", a 404 at
+  the address...), in the thread and the status bar.
+- How (work/trace_export, portable): the turns recorded since export was
+  turned on are read from the trace files where the last batch ended,
+  batched by destination, encoded as OTLP protobuf (every OTLP/HTTP
+  receiver takes it), and posted in the background; what isn't sent
+  waits on disk, retried with backoff (2 s, doubling, to 5 minutes);
+  refused keys wait for new ones; what a receiver won't take is skipped
+  and said. Langfuse also gets the session and cost it reads.
+- Fixed: a menu opened from the palette closed at once (the Enter that
+  ran it reached the menu). The palette holds up to 256 commands.
+- Unit checks: 1020 (46 more). Desktop suite: 84 tests (t84_trace_export).
+
+v1.33: traces from what c3code knows (round 3, stage O, feature 21; plan of record step 17). Feature 21 is done.
+- Each turn becomes an OpenTelemetry span, `invoke_agent <agent>` (the
+  agent, its provider, the model, input, output and cache-read tokens,
+  cost, how it ended), with an `execute_tool <tool>` child for each tool
+  step (its name, the agent's id for it, its kind, status, how long it
+  took), following the GenAI semantic conventions (gen_ai.*; c3code's own
+  as c3code.*: cost, thread, project).
+- Built by the turn engine (engine/turn, work/trace, portable) from the
+  events it already sees, for Claude, Codex and the ACP agents alike, so
+  the desktop and c3code-server record the same: a line of OTLP/JSON per
+  turn in the data folder's traces/YYYY-MM-DD.jsonl.
+- On unless you turn it off; prompts, replies and tool arguments are left
+  out unless you turn them on (they can hold code and secrets). Desktop:
+  Traces: record each turn / include prompts and outputs / open the
+  folder. c3code-server: GET and POST /api/traces (the owner's; kept in
+  <data>/traces.json). c3 tui: Traces... .
+- Claude's result line now gives its tokens to the engine, and its init
+  line the model.
+- Unit checks: 974 (28 more). Server checks: 6 more. TUI checks: 70
+  (1 more). Desktop suite: 83 tests (t83_traces).
+
+v1.32: local models and the privacy policy on c3code-server and in c3 tui (round 3, stage N, feature 20 slice 20b; plan of record step 16b). Feature 20 is done.
+- c3code-server: GET /api/local (the endpoints, and what each offers,
+  asked as you look); POST /api/local/add and /remove (the owner's; kept
+  in <data>/local_models.json; Ollama and LM Studio on this machine to
+  start with). A thread's model: POST /api/thread/model {"local", "model"}
+  (or "local" and "model" with /api/new); the thread list says which. A
+  thread on one starts as on the desktop (work/local_models): Claude Code
+  through the endpoint's Anthropic-compatible API with its calls home
+  turned off, Codex with a provider of its own, Qwen Code and Goose
+  through their environment. A Claude thread's chosen model now reaches
+  its command line on the server too.
+- The project's .c3code/privacy.json is held where every agent starts on
+  the server (goals', teams' and helpers' threads among them), and said
+  where you pick a model (a cloud one, or an agent that can't run locally,
+  refused, with why); "use" puts a thread on its local model by itself.
+- c3 tui: Local models: use one on this thread... (what each endpoint
+  offers, or the agent's own models); the status bar shows a thread's
+  local model.
+- Server checks: 9 more. TUI checks: 69 (1 more).
+
+v1.31: local and private models on the desktop (round 3, stage N, feature 20 slice 20a; plan of record step 16a).
+- Local models: use one on this thread... lists what each endpoint offers
+  (Ollama on 11434 and LM Studio on 1234 to start with; asked for their
+  models) and puts the thread on endpoint/model; nothing for the agent's
+  own models again. Local models: add an endpoint... (any OpenAI-compatible
+  server, vLLM, llama.cpp, LiteLLM..., its key, and whether it speaks
+  Anthropic's API too), remove one.
+- How each agent is pointed at it (work/local_models, portable): Claude
+  Code through the endpoint's Anthropic-compatible API (ANTHROPIC_BASE_URL,
+  its model, and its other calls home turned off); Codex as a model
+  provider of its own (-c overrides, its key in an environment variable);
+  Qwen Code and Goose through their environment. OpenCode chooses its own
+  providers; Gemini CLI, Cursor, Copilot and Grok can't use one: said so.
+- The privacy policy, .c3code/privacy.json: {"models": "local-only"} keeps
+  the project away from cloud models; "use": "ollama/<model>" puts every
+  thread there on it by itself (helpers too); "allow_hosts" names hosts of
+  yours beyond this machine and the private network. Held where an agent
+  starts (a cloud model, or an endpoint that isn't local, is refused, with
+  what to do); a helper runs on its thread's model; and said where you pick
+  one (the model menu refuses a cloud model in a local-only project).
+  Model routing leaves a thread on a local model alone.
+- Unit checks: 946 (31 more). Desktop: t82_local_models (a stand-in Ollama).
+- Next: 20b (c3code-server and c3 tui).
+
+v1.30: goals on c3code-server and in c3 tui (round 3, stage N, feature 19 slice 19b; plan of record step 15b). Feature 19 is done.
+- c3code-server: POST /api/loops with "kind": "goal" (its "goal", a
+  "name", "done_when", and the caps: max_cost, max_minutes,
+  max_iterations) starts a goal in its own worktree, from the thread's
+  project, a fresh session each turn: the same core as the desktop's
+  (work/goal_core): the journal in every prompt, the definition of done
+  after every turn, a checkpoint per turn, the report. GET /api/loops says
+  where each goal stands (its checks, milestones, checkpoints, spent of its
+  budget); GET /api/loops/report (the Markdown report, in <data>/goals);
+  POST /api/loops/back (to a checkpoint, when it's paused or over: for who
+  can send in its thread). Goals are saved in the index; a running one goes
+  on by itself after a restart (the server's other loops still live while
+  it runs).
+- c3 tui: Work toward a goal... (its objective); the Loops view shows a
+  goal's name, turn, checks, spent and milestones; r opens its report.
+- Server checks: 6 more. TUI checks: 68 (2 more). The stand-in Codex gives
+  a canned reply when asked (FAKE_CODEX_REPLY_FILE).
+
+v1.29: goals on the desktop (round 3, stage N, feature 19 slice 19a; plan of record step 15a).
+- Work toward a goal...: a long-running objective (hours or days), its name,
+  "done when" in your words, a budget, a time and a number of turns. It
+  runs as a loop (a new kind, work/loop_core) in its own worktree, a fresh
+  session each turn.
+- work/goal_core (portable): each turn's PROGRESS and MILESTONE lines go
+  into the goal's journal, which every prompt carries (a fresh session
+  knows where things stand); the project's definition of done
+  (.c3code/done.json) is its check after every turn, and what failed goes
+  into the next prompt; it's done when the agent says GOAL DONE and the
+  checks agree. A checkpoint (a commit on the goal's branch) after each turn
+  that changed something, and going back to one. The milestone report
+  (Markdown: where it stands, the checks, milestones, checkpoints, the
+  journal), rewritten after every turn, in the data folder's goals.
+- A goal that was running goes on by itself after a restart (other loops
+  come back paused, as before). Goal: open its report; Goal: back to a
+  checkpoint... (named so the palette's "go back" doesn't take it for
+  Rewind). A milestone tells the desktop's notifications.
+- Fixed: a loop's thread title was cut to its first letters ("Loop: x").
+- Unit checks: 915 (22 more). Desktop: t80_goal, t81_goal_restart.
+- Next: 19b (goals on c3code-server and in c3 tui).
+
+v1.28: one scheduler, and race steps in agent teams (round 3, stage N, feature 18 slice 18c; plan of record step 14c). Feature 18 is done.
+- work/sched_core (portable): the rules of work that waits for other work,
+  in one place: what may start (all it waits for is done), whether there's
+  room (so many at a time; nothing while held), what a failure stops (what
+  waits for it, and what waits for that), when it's all settled, the plan's
+  check (names, what they wait for, loops), and what a message queued
+  behind a thread does when that turn ends (goes, waits for a better one,
+  or comes back). The agent team's tasks and the task batch's are its
+  nodes (each task struct starts with the scheduler's fields); the
+  desktop's "Send this after another thread's turn" asks it.
+- A race can be a team's step: "agent: claude, codex" in the plan. Each
+  agent tries it in its own worktree; when they're done, a hidden read-only
+  judge compares them (the race's question) and the pick lands on the
+  team's branch; the others' worktrees go. One that finished alone lands
+  without a judge; an unclear judge: the first that finished well. The
+  tasks after it start from the winner's work. The graph shows each
+  attempt, then who won and why. On the desktop and c3code-server (and in
+  c3 tui's team view); the planner may suggest one for a hard task.
+- Unit checks: 893 (38 more). Server checks: 2 more. Desktop: t79_team_race.
+
+v1.27: agent teams on c3code-server and in c3 tui (round 3, stage N, feature 18 slice 18b; plan of record step 14b).
+- c3code-server: an agent team, the owner's, one at a time. POST
+  /api/team/plan (a goal, in a thread's project or a folder: a hidden
+  read-only planner, Claude when it's there, writes the plan; or send your
+  own "plan"), GET /api/team (the plan, or the planner at work; the team:
+  its tasks, each with its thread, the graph, running, held or finished),
+  POST /api/team/start (the plan as it is, or a changed one; how many at a
+  time), /stop, /resume, /finish (merge what landed), /discard. Tasks run
+  in their own worktrees and land on the team's branch, as on the desktop;
+  saved in the index, back held after a restart. The agents a plan can use
+  are the ones this server can run.
+- c3 tui: Agent team: split a goal across agents... (the goal, then the
+  plan; s starts it), the team's view (the graph, live; s stop, r resume,
+  m merge what landed, x clear).
+- Server checks: 7 more. TUI checks: 66 (2 more). The stand-in agents
+  write a file of their own in a worktree when asked (FAKE_WRITE).
+- Next: 18c (the task batch, "after" and races on the team's scheduler).
+
+v1.26: agent teams on the desktop (round 3, stage N, feature 18 slice 18a; plan of record step 14a).
+- Agent team: split a goal across agents... A hidden read-only planner (the
+  thread's agent) splits the goal into tasks, each with an agent (among the
+  ones installed here) and the tasks it waits for. You review the plan in a
+  dialog, change it or write your own (Ctrl+Enter starts it), and choose how
+  many run at a time.
+- Each task runs in its own worktree, as its own thread. When it's done, its
+  work is committed and lands on the team's branch (in the team's own
+  worktree); the tasks after it start from there, with that work in their
+  folder. A task that fails, or whose work conflicts, stops the tasks after
+  it (their branches stay, with their work). At the end the team's branch
+  merges into the project, and the worktrees go.
+- The agent team window: the live graph (each task, its agent, what it
+  waits for, its state), Stop starting new tasks, Resume, Merge what landed.
+  Saved, and back held after a restart (Resume the agent team).
+- work/team_core (portable): the plan (its format, checked for unknown tasks,
+  loops, agents that aren't here), which task starts next, landing, what a
+  failure stops, the graph, saving it. git core: a worktree from a given
+  branch.
+- Unit checks: 855 (35 more). Desktop: t78_agent_team (Claude and Codex).
+- Next: 18b (the server and c3 tui), then 18c (the batch, "after" and races
+  on the one scheduler).
+
+v1.25: handoff notes (round 3, stage M, feature 17; plan of record step 13). Feature 17 is done.
+- One action writes a handoff of a thread for a teammate (or yourself next
+  week): what was done, the decisions, the open questions and the next
+  steps, then links to the thread (and the one it went on from) and its
+  commits (its branch's own, or the ones since it started). A hidden
+  read-only helper writes the four parts; when it leaves one out or doesn't
+  answer, the handoff says so (and lists the commits as what was done).
+- work/handoff_core (portable): the helper's prompt, the commits (git), the
+  handoff itself and its file name; shared by the desktop and the server.
+- Desktop: Write a handoff... (who it's for, or nobody: whoever picks it up).
+  Saved in the data folder's handoffs, on the clipboard, said in the thread
+  with a chip to open it; a thread shared with the team sends it to the team
+  server too. Open the handoffs folder.
+- c3code-server: POST /api/handoff (a thread you may comment on; written in
+  the background, said in the thread; the thread's link is how you reached
+  the server), GET /api/handoffs (the ones you may read: yours, the ones for
+  you, and those of threads shared with you), /api/handoffs/get, /add (a
+  desktop's), /remove (its author or the owner). Kept in <data>/handoffs.
+  core/http: a request's Host header.
+- c3 tui: Write a handoff of this thread..., Handoffs (pick one to read it).
+  The document view (the context, the outline, a handoff) now covers the
+  whole screen: the thread list showed through it before.
+- Unit checks: 820 (19 more). Server checks: 9 more. TUI checks: 64 (2
+  more). Desktop: t77_handoff.
+
+v1.24: team packs on the server and in c3 tui (round 3, stage M, feature 16 slice 16b; plan of record step 12b). Feature 16 is done.
+- c3code-server: team packs are its owner's, in <data>/packs. POST
+  /api/packs/fetch (the clone runs on the request's own thread, not the
+  server's), then what it brings in GET /api/packs ("pending") until POST
+  /api/packs/accept or /reject; POST /api/packs/update (in the background,
+  and once a day), /rules (its rules in a thread's project), /remove. A
+  pack's plugins load from its folder; its MCP servers reach the server's
+  agents with the project's (Claude gets a merged file).
+- work/pack_core: a pack's rules in a project (AGENTS.md, CLAUDE.md
+  importing it) and removing a pack's folder, now shared by the desktop and
+  the server. platform: pl_remove_dir.
+- c3 tui: Add a team pack... (what it brings, then yes or no), Team packs,
+  Update team packs, Use the team's rules in this project, Remove a team
+  pack...
+- Unit checks: 801 (5 more). Server checks: 11 more. TUI checks: 62.
+
+v1.23: team packs on the desktop (round 3, stage M, feature 16 slice 16a; plan of record step 12a).
+- A team pack is a git repository with pack.json (name, version,
+  description) and any of AGENTS.md (the team's rules), recipes.md,
+  plugins/, routing.json and mcp.json.
+- Ctrl+K > Add a team pack...: fetched, then what it brings is shown before
+  you add it. Its recipes become a part of your recipes.md; its plugins
+  load from its folder (they still ask before they first run); its routing
+  fills the agents you hadn't set; its MCP servers join every project's
+  (the project's own win on a name). Use the team's rules in this project
+  puts its AGENTS.md into the project's (between markers; CLAUDE.md imports
+  it). Team packs lists them; Update team packs looks now (and once a day
+  at start-up): a newer version is fetched and applied again, the projects'
+  rules too. Remove a team pack takes its parts out.
+- work/pack_core (portable): pack.json, what a pack brings, versions, a
+  pack's part of a Markdown file, merging MCP servers and routing, fetching
+  and updating with git.
+- New desktop test t76: a pack from a git repository, its rules in a
+  project, a newer version picked up and applied. Unit checks: 796 (22
+  more, a real clone and update among them).
+
+v1.22: a thread shared with the team (round 3, stage M, feature 15 slice 15b; plan of record step 11b). Feature 15 is done.
+- work/mirror_core: what the desktop pulls from a team server (comments,
+  messages to send, stop, an approval's answer, a take-over), the words it
+  writes into its conversation, and a take-over's first prompt.
+- The desktop: Share this thread with the team... (your link to the team
+  server, and how they can join in: watch, comment, approve or control);
+  Stop sharing this thread with the team. It runs on the desktop; every 2
+  seconds the desktop sends its conversation (when it changed), whether
+  it's working and the approval it waits for, then takes in what the team
+  did: their comments go into the conversation, a message from someone with
+  control is sent (or queued), stop stops, an approval's answer answers it,
+  a take-over is said. Shared threads go on being sent after a restart.
+- c3code-server: POST /api/mirror/new, /api/mirror/push, GET
+  /api/mirror/pull (the desktop's own: a teammate can't empty its queue). A
+  desktop's thread shows its conversation, then what the team did since;
+  sending, stopping and answering go to the desktop; what only an agent on
+  the server could do (loops, the spec, commits...) is refused, with why.
+  POST /api/takeover continues it on the server as your thread, from the
+  conversation so far; the desktop is told who and where.
+- c3 tui: Take over this thread here...
+- New desktop test t75: sharing a thread with the team on a real
+  c3code-server, a teammate's comment coming back. Unit checks: 774 (7
+  more). Server checks: 11 more. TUI checks: 60.
+
+v1.21: the team server (round 3, stage M, feature 15 slice 15a; plan of record step 11a).
+- work/share_core: the people a server knows (a name and a token each;
+  the server's own token is its owner's), each thread's sharing (private,
+  or the team can watch, comment, answer approvals, take control) and why
+  a request isn't allowed.
+- c3code-server: --name (the owner's name, as the team sees it). POST
+  /api/people/add (the owner: a teammate's token, shown once),
+  /api/people/remove, GET /api/people, /api/me. Each thread has an owner
+  (whoever started it) and a sharing level (POST /api/share, its owner's):
+  a private thread isn't listed or there for others, and every request on
+  a thread is checked against it; the board, batches, races, plugins,
+  spending and people are the server's owner's. Every entry says who sent,
+  commented or answered; the conversation shows their names. POST
+  /api/comment (a teammate's comment, in the thread), POST
+  /api/comment/send (passed to the agent, with whose it is). The live
+  events go only to the people who may see them. A new plugin can only be
+  trusted by the server's owner.
+- c3 tui: Share this thread..., Comment on this thread..., Pass the last
+  comment to the agent, Add a teammate to this server...; the status bar
+  says whose a thread is and how it's shared.
+- Unit checks: 767 (14 more). Server checks: 15 more. TUI checks: 59.
+
+v1.20: plugins in the engine; stage J done (round 3, stage J, feature 3 slice 3j and TUI slice 1e-iii; plan of record step 10).
+- work/plugins_core: the plugins folder read (a folder each, with a
+  plugin.json), trust (the manifest's SHA-256: a changed plugin asks
+  again), a command's C3_* environment, running it, and where its output
+  goes, in the desktop's words. The desktop's plugins run on it.
+  platform: pl_list_dir, pl_make_dir; pl_run_shell takes an environment.
+- c3code-server: plugins in <data>/plugins. GET /api/plugins (what's
+  loaded, and what isn't and why), POST /api/plugins/reload, POST
+  /api/plugins/run (the first run of a plugin answers 409 with the
+  question; again with "trust": true). The output goes into the thread or
+  to the agent; "composer" output goes into the thread to send yourself.
+  A thread's C3_THREAD_TITLE is its title as shown ("New thread" until
+  it's named).
+- c3 tui: each plugin's command in Ctrl+K, the trust question first;
+  Plugins... and Reload plugins.
+- Features 1 (the TUI) and 3 (one engine) are done: every workflow runs
+  on the shared engine, and c3 tui has them all over c3code-server (the
+  review gate stays the desktop's, for now).
+- Unit checks: 753 (11 more). Server checks: 7 more. TUI checks: 56.
+
+v1.19: the git workflow in the engine (round 3, stage J, feature 3 slice 3i; plan of record step 9).
+- git/git_core: the commit message's first draft, and committing, pushing
+  and a pull request (the GitHub CLI, or GitHub's compare page), with the
+  project's pre-commit check first; the desktop's commits run on it (its
+  commit code is under half the size). platform: pl_run_shell runs a
+  command line in the system's shell (cmd.exe on Windows, /bin/sh
+  elsewhere).
+- c3code-server: GET /api/commit/draft; POST /api/commit with "action"
+  (commit, push or pr; "message" or the draft; "before_commit") runs in the
+  background, and what happened goes into the thread, with the pull
+  request's link. (POST /api/commit without "action" commits as before.)
+- c3 tui: Commit and push..., Commit, push and open a pull request... (the
+  drafted message to change first; nothing to commit: the branch as it is).
+- Server checks: 5 more (with a stand-in GitHub CLI and a local remote).
+  TUI checks: 55.
+
+v1.18: the spec and memory on the server and in c3 tui (round 3, stage J, feature 3 slice 3h; plan of record step 8).
+- work/spec_parse: the spec's prompts (the next item; a spec loop's goal).
+  work/memory_rank: the best matches, and the words the agent is given
+  about an earlier thread. The desktop's spec and memory use them.
+- c3code-server: GET /api/spec (how far, the next item), POST
+  /api/spec/create (from the template, at the repository's top), POST
+  /api/spec/next; a spec loop (POST /api/loops with "spec": true or kind
+  "spec"), done when every item is ticked. POST /api/memory/search lists
+  the project's earlier threads about it in the thread; POST
+  /api/memory/give gives the agent what one found; after a thread's first
+  turn, a related earlier thread is suggested (and in its JSON).
+- c3 tui: Project spec, Work on the next spec item, Work through the spec,
+  Search this project's past threads, Give the agent what the related
+  thread found. The command palette has room for all of them (it had a
+  fixed limit of 24, which hid the plain-words request).
+- Server checks: 11 more. TUI checks: 54. Unit checks: 742.
+
+v1.17: the board and batches on the server and in c3 tui (round 3, stage J, feature 3 slice 3g-2; plan of record step 7b).
+- c3code-server: GET /api/board (the cards by column, one project or all,
+  and the batch); POST /api/backlog, /api/backlog/edit, /api/backlog/remove;
+  POST /api/board/move (a backlog card starts, in its own worktree in git;
+  a thread goes to Review or Done; a refused move says why, as the desktop
+  does); POST /api/batch, /api/batch/stop, /api/batch/resume (N tasks at a
+  time). The backlog, each thread's stage and the batch are saved; a batch
+  comes back held after a restart.
+- work/board_core: the move rules (what a move does, or why not) and the
+  column names, shared by the desktop and the server.
+- c3 tui: the Board view (six columns; 1-6 move a card, Enter opens or
+  starts it, a adds a card, d removes one, b runs a task batch, s and r stop
+  and resume it).
+- New desktop test t74: moving cards on the board. Server checks: 13 more.
+  TUI checks: 52 (4 more). Unit checks: 737.
+
+v1.16: the board's core, portable (round 3, stage J, feature 3 slice 3g-1; plan of record step 7a).
+- work/board_core: the backlog (add, edit, remove, start a card; an
+  imported GitHub or Linear issue isn't added twice), which threads the
+  board shows (newest first; Done ones from the last week, at most 30), and
+  the task batch (which task starts next with N at a time, when it's
+  finished, saving it, coming back held after a restart).
+- The desktop's board, task batches, and the GitHub, Linear and triage
+  imports run on it; the batch's folder is kept in UTF-8 like a thread's.
+- Unit checks: 730 (14 more).
+
+v1.15: races on the server and in c3 tui (round 3, stage J, feature 3 slice 3f-2b-2; plan of record step 6c-2b).
+- c3code-server: POST /api/races races agents on a task from a thread's
+  repository: one worktree thread per agent, named as the desktop names
+  them. GET /api/races lists each attempt's state, files changed, lines
+  added and removed, time and cost. POST /api/races/judge asks a read-only
+  judge (work/race_core's prompt and verdict); its pick goes into each
+  attempt. POST /api/races/pick commits the winner, merges it back and can
+  discard the others' worktrees.
+- c3 tui: the Races view (tick the agents, the task, then each attempt
+  live; j asks a judge, w picks the winner, Enter opens its thread). This
+  finishes 1e-i: loops and races in the TUI.
+- Server checks: 8 more. TUI checks: 48 (3 more).
+- Test machine: Wine 9 aborts at start without /run/user/<uid>; the setup
+  script and the test helpers make it.
+
+v1.14: worktrees, portable (round 3, stage J, feature 3 slice 3f-2b-1; plan of record step 6c-2a).
+- git/git_core: a worktree made (beside the repository, branch c3/<name>,
+  numbered when taken), merged back (in the desktop's words), and removed;
+  the branch, and whether there are uncommitted changes. The desktop's
+  worktrees use them (git/worktrees.c: 216 lines to 169).
+- c3code-server: POST /api/new with a "worktree" name makes the thread in
+  its own worktree (kept in the index); /api/worktree/merge (refused while
+  there are uncommitted changes) and /api/worktree/discard.
+- 716 unit checks; server checks: 4 more.
+
+v1.13: bugs from real use (plan of record step B1).
+- The top bar and the status bar no longer leave old pixels behind when the
+  window is resized (each control's old edges stacked beside it; the status
+  bar's old shortcut text under "Context 3%"). The main window now repaints
+  all of itself on a resize, not just the newly uncovered strip: everything
+  in those bars is aligned to the right, so all of it moves. (Real Windows
+  only; Wine repaints everything, which is why the tests never caught it.)
+- The agent dropdown is wide enough for "OpenCode" and "Qwen Code".
+- Checked and not reproduced on v1.12: Markdown tables shown raw (they render
+  both while streaming and when finished); Codex not found after its new
+  installer (v1.12 looks in the installer's folders).
+- A regression test widens the window step by step (t73).
+- A unit test no longer depends on how a particular version of less draws
+  (some don't move to the top of the screen first).
+
+v1.12: races' core, portable (round 3, stage J, feature 3 slice 3f-2a; plan of record step 6c-1).
+- work/race_core: how much each attempt changed (new files count too), what
+  the judge is asked (word for word), reading its verdict (the first
+  "WINNER: n", even after narration), and the winner's commit message. The
+  desktop's races use it (features/race.c: 353 lines to 333); c3code-server
+  and c3 tui are next (3f-2b).
+- 707 unit checks.
+
+v1.11: loops on the server (round 3, stage J, feature 3 slice 3f-1b; plan of record step 6b).
+- c3code-server runs loops on the same core as the desktop (work/loop_core):
+  custom, Understand -> Plan -> Execute -> Reflect, and QA. POST /api/loops
+  starts one on a thread (its goal, the check, the limits, fresh sessions);
+  GET /api/loops lists them; /api/loops/pause pauses and resumes (approving
+  the plan, for Understand -> Plan -> Execute -> Reflect); /api/loops/stop.
+  Every message as the desktop says it. Ralph and triage loops stay the
+  desktop's for now (their files and ticket sources are its own).
+- c3 tui: Ctrl+K > Loops (every loop: its kind, state, iteration, stage and
+  why; p pauses or resumes, s stops, n starts one) and Start a loop on this
+  thread... (the kind, then the goal, or for QA the test command).
+- git_fingerprint: "did anything change?", in the git core; the desktop's
+  loops and the server's both use it.
+- Two ways output could silently go missing on Linux and macOS, fixed: the
+  terminal's writer dropped the rest of a frame on some write errors (the
+  screen then out of step with every frame after it), and a pseudo-
+  terminal's writer dropped keystrokes on an interrupted write. Both now
+  wait or retry instead.
+- Diagnostics: C3_HTTP_TRACE (each request c3 tui makes, and how long it
+  took) and C3_IO_TRACE (failed writes, and what the terminal was sent).
+- Known, open: one TUI check (rewind) failed intermittently while this was
+  built. Investigated at length (not the server, not the kernel's pseudo-
+  terminals, not the test's terminal emulator); it hasn't recurred in 18
+  runs since. The test now keeps full evidence when any check fails (the
+  raw bytes, where each process is waiting, what was written and received).
+- 701 unit checks; server checks: 4 more; TUI checks: 45.
+
+v1.10: loops' core, portable (round 3, stage J, feature 3 slice 3f-1a; plan of record step 6a).
+- work/loop_core: what each kind of loop sends (custom, Ralph, Understand ->
+  Plan -> Execute -> Reflect, QA, ticket triage: every prompt word for word)
+  and what happens after an iteration (the check, "did anything change?",
+  QA's pre-check and re-runs against flaky tests, the stages and the plan's
+  review, triage's batches, the limits), as a pure function: it decides and
+  says what to show; the front end sends, runs the check, shows. The
+  desktop's loops run on it (work/loops.c: 630 lines to 502); c3code-server
+  is next (3f-1b).
+- tools/cedit.py: the helper the refactors use to remove a function's
+  definition safely (never its prototype).
+- 696 unit checks.
+
+v1.09: undo and redo, everywhere (round 3, stage J, feature 3 slice 3e; plan of record step 5).
+- Mapping 3e showed checkpoints are already one implementation (git/git_core,
+  which the desktop wraps and the server calls); what differed was what's
+  built on them. So: a turn's change summary is portable (git_turn_summary:
+  the tree's checkpoint at the turn's end against its start, new files
+  included), and c3code-server records it as the desktop does ("1 file
+  changed, +1 −0"); POST /api/undo and /api/redo put a turn's files back,
+  and back again, in the desktop's words.
+- tools/setup_test_env.sh: the desktop's test environment from nothing (the
+  cross-compiler, Wine, the tools the tests drive the app with, and Git for
+  Windows inside Wine, with the fix it needs there).
+- c3 tui: Ctrl+K > Undo the last turn... (it asks first, as the desktop
+  does) and Redo the undo.
+- 683 unit checks; server checks: 4 more; TUI checks: 44.
+- Known: one TUI check failed once in nine runs while this was released, and
+  couldn't be reproduced; which one wasn't kept. make tui-test now keeps the
+  whole run in build/tui-test.log, so the next time says which and shows the
+  screen.
+
+v1.08: one turn engine for every agent (round 3, stage J, feature 3 slice 3d-3b; plan of record step 4c-2; slice 3d done).
+- The desktop's Claude runs on engine/turn too. Claude's protocol is thin, so
+  the engine sends (images included) and interrupts; everything else is the
+  desktop's and unchanged (its log of Claude's lines, which the history is
+  replayed from; live streaming; accounting; compactions).
+- With that, slice 3d is done: Claude, Codex and the seven ACP agents run on
+  one turn engine, on the desktop and c3code-server alike, and the desktop's
+  old protocol code is gone (the provider table: 78 lines to 11).
+- A replay test (t48) that failed now and then when the machine was busy now
+  waits for its window instead of a fixed pause.
+- 675 unit checks.
+
+v1.07: each agent's command line, built in one place (round 3, stage J, feature 3 slice 3d-3a; plan of record step 4c-1).
+- engine/agent_cmd builds Claude's command line (its mode, a resume or a
+  fork, the model, the effort, other folders, the project's MCP servers, the
+  sandbox) and Codex's (the project's MCP servers as -c overrides, the
+  sandbox, app-server), from one set of options, for the desktop and
+  c3code-server alike. The server's Claude agents now get the project's MCP
+  servers, and its Codex agents too.
+- A command line that wouldn't fit is refused, with why, not cut short (a
+  cut could drop the MCP servers or the sandbox).
+- 674 unit checks.
+
+v1.06: the ACP agents on the turn engine (round 3, stage J, feature 3 slice 3d-2c; plan of record step 4b-3).
+- Grok, OpenCode, Cursor, Gemini, Qwen Code, Goose and Copilot run on
+  engine/turn on the desktop, as on c3code-server: the engine owns the
+  protocol; the desktop keeps how it all looks (the same code as before), its
+  permission UI, Cursor's questions, and applying your model and mode. Their
+  old protocol code is gone (providers/acp.c: 581 lines to 355).
+- The engine gained what the desktop always did, so c3code-server has it
+  too: an agent's request is always answered (Cursor asking a question on the
+  server no longer waits for ever); a reopened session's history isn't shown
+  twice; a start, a sign-in or a reopen that fails says so and recovers or
+  stops waiting; the agent's own reason a turn ended ("Stopped at the token
+  limit"); images; and the project's MCP servers (.mcp.json) go to the
+  agent's session (the server never sent them).
+- 667 unit checks; server checks: 1 more.
+
+v1.05: Codex on the turn engine (round 3, stage J, feature 3 slice 3d-2b; plan of record step 4b-2).
+- The desktop's Codex runs on engine/turn, as c3code-server does: the engine
+  owns the protocol (opening, resuming or forking the thread, requests and
+  their answers, approvals, interrupting, a turn's end); the desktop keeps
+  how it all looks (the same code as before), its approvals' look, and its
+  follow-ups. Its old protocol code is gone (providers/codex.c: 611 lines to
+  363).
+- The engine gained what the desktop always did, so the server has it too:
+  a resume or a fork that fails starts a new thread and says so; a start or
+  a turn that fails says so and stops waiting; an approval that names only
+  its item is described by that item (so the allow list matches it, and the
+  server's approvals say what they're for); an interrupt that's taken is
+  known (the desktop then ends the turn gently, not the session).
+- Stages O (visibility: traces to LangSmith, Langfuse or any OpenTelemetry
+  tool, or a viewer of c3code's own) and P (plain, precise language, after
+  ASD-STE100) are planned, after stage N: see ROADMAP.md.
+- 652 unit checks.
+
+v1.04: the engine carries what the desktop shows (round 3, stage J, feature 3 slice 3d-2a; plan of record step 4b-1).
+- The parsers (providers/codex_rpc, acp_rpc) and engine/turn carry tool steps
+  with their id, kind, diff or output and progress; the agent's thinking
+  (ACP's, gathered from its pieces); its plan; its mode, its options and its
+  session's catalog of modes and models.
+- c3code-server shows an edit's diff and the agent's plan (a checklist, the
+  step under way marked) in the conversation, so c3 tui and the remote page
+  do too.
+- The stand-in agents send a plan ("show a plan") and an edit with its diff
+  ("edit the file"), for the end-to-end checks.
+- 637 unit checks; server checks: 2 more; TUI checks: 43.
+
+v1.03: one turn engine (round 3, stage J, feature 3 slice 3d-1; plan of record step 4a).
+- engine/turn: the state machine around an agent's session, for Claude,
+  Codex and the ACP agents: the handshake, a message waiting for the session,
+  the agent's lines into events, approvals and their answers (ACP: the
+  agent's own options), stopping, a turn's end, the process dying mid-turn.
+  It writes nothing itself: everything goes through a sink the front end
+  gives it, so it's unit-tested with recorded agent lines.
+- c3code-server runs on it: its own copy of all that is gone (server.c
+  1,033 lines to 881), and every server and TUI check passes unchanged. The
+  desktop's providers move onto it next (3d-2, 3d-3).
+- 630 unit checks; server checks unchanged; TUI checks: 42.
+
+v1.02: requests in plain words (round 3, stage L, feature 14; plan of record step 3 of 16).
+- Ctrl+K understands requests: "switch to codex", "new codex worktree thread
+  for the login bug", "show me what failed", "what changed", "outline",
+  "undo that", "find PORT", "stop"... What it understood comes first, as a
+  preview ("New worktree thread with Codex: the login bug"); Enter does it,
+  and anything that undoes asks first, as it always does. Requests it
+  doesn't recognise are left to the ordinary search: it doesn't guess.
+- Modes by name ("plan mode", "switch to accept edits mode": the current
+  agent's own modes) and commits ("commit as Fix the port": the commit
+  dialog, with your message, for you to check and commit).
+- c3 tui: the same in Ctrl+K, for what it can do exactly: a new thread with a
+  task, what changed, the outline, the context, rewind (it asks), stop, a
+  commit with your message.
+- When the rules don't know a request (three words or more), Ctrl+K offers
+  "Ask a quick model which command you meant": only if you choose it (it
+  takes a moment and a little money, and your words go to the agent's quick
+  model). The model may only pick one of the commands that apply now, by its
+  exact name; anything else is no answer. Its pick opens in the palette, for
+  you to run or not. Nothing is guessed, nothing runs without you.
+- Stage L is done with this release.
+- work/intent (portable, unit-tested): the rules, and reading the model's pick.
+- 609 unit checks; 72 regression tests; TUI checks: 42.
+
+v1.01: the outline of a long thread (round 3, stage L, feature 13; plan of record step 2 of 16).
+- Ctrl+Shift+O, Outline of this thread: every request (its first line), its
+  result as the log recorded it (files changed, the definition of done, an
+  error, marked), and up to two of the agent's own sentences that state a
+  decision ("I'll read PORT from the environment instead of..."), quoted,
+  never summarised. Enter jumps the transcript to that request; Ctrl+C copies
+  the outline as Markdown. It's rebindable ("outline" in keys.json).
+- c3code-server: GET /api/outline; c3 tui: Ctrl+K > Outline of this thread.
+- work/outline (portable, unit-tested), shared by the desktop and the server.
+- 578 unit checks; 70 regression tests; TUI checks: 41.
+
+v1.00: everything that needs you, and quiet hours (round 3, stage L, feature 12; plan of record step 1 of 16).
+- The roadmap has a plan of record now (ROADMAP.md): the order from here, what
+  each step needs, a status table updated with every release, and rules
+  against drift. The order had drifted since v0.91 (stages K and L before
+  stage J was finished) without being written down; next come 13 and 14, then
+  stage J is closed (feature 3's remaining slices, each with the TUI parity it
+  unlocks), then stages M and N.
+- Ctrl+Shift+A, Everything that needs you (it was the approval inbox): one
+  list across every thread and project, most pressing first and the oldest
+  first within each: approvals and questions, then threads that aren't done
+  (their checks fail) or whose CI fails, then ones that stopped with an
+  error, then replies you haven't read. Enter opens a thread; on an approval,
+  A, Y, D and R answer it as before.
+- Phone notifications: quiet hours (22:00-08:00, across midnight too). In
+  them, pushes wait, and one digest comes when they end ("While you were
+  away: 3 finished, 1 failed, 1 needs you"); a thread that needs you still
+  comes through, unless you turn that off.
+- work/focus (portable, unit-tested).
+- 571 unit checks; 69 regression tests.
+
+v0.99: accessibility (round 3, stage L, feature 11).
+- High contrast: c3code follows Windows' high-contrast setting (and changes
+  with it), drawing everything in the system's own colours: the transcript,
+  the sidebar, the window, the buttons (Stop and Deny too), and code without
+  syntax hues. Settings > High contrast: follow Windows, always, or never.
+  Any colour a scheme offers that doesn't reach 4.5:1 against the background
+  (WCAG AA) is replaced by the text colour, so text always stands out.
+- Keyboard focus is always visible: a focused button draws a clear ring.
+- c3 tui: Ctrl+K > Theme cycles dark, light and high contrast (or
+  C3_THEME=contrast): no colours of its own, the terminal's (whatever
+  high-contrast scheme it has), with bold, underline and inverse.
+- c3code has no decorative animation to switch off: its timers move real
+  things (statuses, streaming text).
+- Inside: the colours are a palette (ui/contrast.c) read where they were
+  constants, so they can change while c3code runs; the transcript's styles
+  take theirs from it.
+- 564 unit checks; 68 regression tests.
+
+v0.98: keys on the desktop (round 3, stage L, feature 10).
+- The desktop's shortcuts are named actions now (palette, new_thread, find,
+  history, help, next_waiting, board, terminal, split...), each with its
+  usual key, and %APPDATA%\c3code\keys.json (or ~/.config/c3code/keys.json,
+  c3 tui's place) changes them: the same file and format as c3 tui, where
+  the names mean the same thing ({"palette": "Ctrl+E"}). The old key is free
+  again. And any Ctrl+K command can have a key: "command:<its name>".
+- A binding needs Ctrl, Alt or a function key (a plain key would stop you
+  typing it); a key that's taken, or a name that isn't anything, is refused,
+  with the reason on the status line when c3code starts. F1's list shows
+  the keys as you've bound them. Ctrl+K > Keys... opens keys.json (a
+  template with every action, the first time).
+- Inside: the desktop builds c3 tui's portable keymap (tui/keys, tui/keymap);
+  their modifier and mouse-button names became KM_* and MBT_*, which don't
+  collide with Windows' own MOD_* and MB_*.
+- 559 unit checks; 67 regression tests.
+
+v0.97: first steps and help (round 3, stage L, feature 9).
+- A new thread says where it is and what to do: the project (and its kind:
+  Node.js, Python, Rust, Go... from its marker files), the agents c3code
+  found (or how to get one), and three safe first tasks worded for that kind
+  of project, which only look and change nothing. In Ctrl+K they're
+  "Suggested: ..." commands: pick one and it's in the message box.
+- F1 starts with "Right now you can": every command that applies to the
+  current thread, with what it does and its key, made from the command
+  registry, so it can't fall behind what c3code can do; the key reference
+  follows.
+- c3 tui does the same: an empty thread shows its project, its kind and the
+  three safe first tasks; they're "Suggested: ..." in Ctrl+K. (The server
+  tells it each thread's project kind.)
+- work/onboarding (portable, unit-tested), shared by the desktop, the server
+  and the TUI.
+- 559 unit checks; 66 regression tests; TUI checks: 40.
+
+v0.96: what's in the agent's context (round 3, stage K, feature 8; stage K done).
+- Ctrl+K > What's in the agent's context?: as far as c3code can know, and
+  plainly what it can't: the total in use (as the agent reports it), the
+  instruction files that agent reads (CLAUDE.md, AGENTS.md, GEMINI.md,
+  Copilot's, and your own in your home folder) with their size, the
+  conversation since the last compaction (what was said; what its tools
+  returned, often the bigger part), what c3code added (a rewind's context),
+  the project's MCP servers; the rest is the agent's own system prompt and
+  tools, which c3code can't see. Past 70% full, it suggests compacting.
+- c3code-server: GET /api/context; c3 tui: Ctrl+K > What's in the context?
+- Fixed: a single huge message (a big paste, a long log line: 40,000
+  characters or so in one paragraph) froze the window while the text control
+  laid it out. The transcript now starts a new paragraph every 3,000
+  characters or so (at a space, never inside a character); the log keeps it
+  whole.
+- Fixed: Ctrl+K couldn't find commands with an apostrophe ("whats" didn't
+  find "What's ..."): apostrophes are ignored when searching.
+- work/context_report (portable, unit-tested), shared by the desktop and the
+  server.
+- 550 unit checks; 65 regression tests; server checks: 53; TUI checks: 40.
+
+v0.95: sandboxed runs (round 3, stage K, feature 7).
+- A project's .c3code/sandbox.json says what agents may touch:
+    {"files": "project", "network": false, "strict": true}
+  c3code builds no sandbox of its own: it turns on each agent's own,
+  OS-level one, and says plainly when there's none.
+  - Codex: workspace-write (or full access for "anywhere"), the network as
+    the policy says. Enforced by the OS on Linux and macOS; on Windows,
+    Codex's sandbox blocks the network more weakly, and c3code says so.
+  - Claude Code: its sandbox, with the unsandboxed escape hatch off. It runs
+    on Linux, macOS and WSL2, not native Windows: there, a thread says it
+    isn't sandboxed (run it on c3code-server on Linux to have it).
+  - The other agents: none c3code can turn on, said so.
+- Every session says what protects it. With "strict": true, an agent that
+  can't be sandboxed doesn't start (on Linux, Claude also fails closed if
+  its sandbox is missing). Ctrl+K > Set up a sandbox policy.
+- c3code-server applies it the same way, and reports each thread's level;
+  c3 tui shows it on the status line (sandboxed, partly, not).
+- work/sandbox_policy (portable, unit-tested), shared by the desktop and the
+  server.
+- 540 unit checks; 63 regression tests; server checks: 52; TUI checks: 40.
+
+v0.94: rewind to any message (round 3, stage K, feature 6).
+- Right-click any message > Rewind to before this (or Ctrl+K > Rewind to
+  before the last turn). It asks once, then: the folder's files go back to
+  how they were when that turn started (Redo in the original thread brings
+  them back), a new "Rewound:" thread holds the conversation up to there
+  (the original stays as it was), and your request is back in the message
+  box, ready to change and send. The agent starts a fresh session (no agent
+  can resume part-way through one): your next message carries the
+  conversation so far, compactly, so it works the same for every agent.
+- c3code-server takes a checkpoint when a turn starts; GET /api/thread lists
+  your requests; POST /api/rewind does the rest. In c3 tui, Ctrl+K > Rewind
+  to before... lists your requests, newest first, asks, says "Rewinding...",
+  then opens the new thread with the request in the message box.
+- Palettes in c3 tui say what you're choosing ("Which agent?").
+- Undo is now the question and the restore apart (undo_to asks, undo_restore
+  doesn't), so a rewind asks once, not twice.
+- work/rewind (portable, unit-tested), shared by the desktop and the server.
+- 527 unit checks; 62 regression tests; server checks: 48; TUI checks: 40.
+
+v0.93: explain this change (round 3, stage K, feature 5).
+- Ctrl+K > Explain the last turn's changes: c3code's account of what the
+  turn changed, from what it knows for certain, riskiest first: each file
+  (created, deleted, or lines added and removed), how many times the agent
+  edited it this turn (or that it didn't), the risk rules' reason when one
+  applies (a secret, a deleted test, a migration...), the sentences where
+  the agent talked about that file, and the start of its last message, "in
+  the agent's words". Nothing is generated, so nothing is invented. It
+  appears as an Explanation in the thread, not as the agent talking.
+- Ctrl+K > Ask the agent to walk me through its changes: its own account,
+  hunk by hunk, with what it's unsure of and what to check by hand.
+- c3code-server: GET /api/explain. In c3 tui's review, e shows the
+  explanation where the diff was (e again: the diff).
+- Fixed: git/review_core ran git through the PATH; on Windows Git for Windows
+  often isn't on it. It finds git the way the rest of c3code does.
+- work/explain (portable, unit-tested), shared by the desktop and the server.
+- 515 unit checks; 61 regression tests; server checks: 44; TUI checks: 38.
+
+v0.92: a definition of done (round 3, stage K, feature 4).
+- A repository's .c3code/done.json lists the checks that make a turn done:
+    {"checks": [{"name": "tests", "run": "npm test"},
+                {"name": "types", "run": "npx tsc --noEmit", "timeout": 300}],
+     "fix_rounds": 2}
+  Commit it and the whole team gets it. After a turn that changes files,
+  every check runs: "Done: ✓ tests 4.2s · ✓ types 9.0s", or "Not done yet"
+  with each failing check's output. With fix_rounds, failures go back to the
+  agent on their own (it says which round), at most that many times (five
+  at the most); then a chip offers "Fix the failing checks". Writing to the
+  thread yourself starts the rounds again.
+- Without a done.json, the project's test command works as it always did.
+  A done.json that can't be used is reported, and the test command used.
+- Ctrl+K > Set up a definition of done: a done.json from a template (with
+  your test command), open in the editor.
+- c3code-server runs the same checks after a turn, when the repository's
+  uncommitted state changed since they last ran (a fingerprint: nothing runs
+  again after a turn that only talked), with the same fix rounds; the
+  result is in the conversation, and the thread's done state (met, not met)
+  is in the thread list and the event stream. In c3 tui the sidebar marks a
+  thread that isn't done (✗, a red dot) or is (✓), and so does the status
+  line.
+- work/done_checks (portable, unit-tested), shared by the desktop and the
+  server; pl_now_ms, a monotonic clock in the platform layer.
+- 500 unit checks; 60 regression tests; server checks: 43; TUI checks: 36
+  (the TUI test now shows the screen when a check fails).
+
+v0.91: spending and keymaps in the terminal (round 3, feature 1, milestone 1e).
+- c3code-server records each finished turn (its cost, when) in a per-thread
+  turns file, noticed in one place (its change detector) for every agent;
+  GET /api/spending gives the last 30 days by day, agent and project, read
+  with work/usage_line, the same parser as the desktop's Spending window.
+- In c3 tui, Ctrl+K > Spending: 30 days as bars stacked by agent in each
+  agent's colour, the peak and the dates, each agent's total, and what each
+  project cost; r refreshes, Esc goes back.
+- Keymaps (and feature 10's groundwork): every c3 tui action is rebindable in
+  ~/.config/c3code/keys.json (or C3_KEYS), e.g. {"review": "Ctrl+E"}. A
+  binding that clashes, or isn't a key a terminal can send, is refused with
+  the reason on the status line, and the default stays. The palette and the
+  status bar show the keys as bound; F1 lists them all. tui/keymap is
+  portable and unit-tested.
+- 486 unit checks; server checks: 40; TUI checks: 35.
+
+v0.90: review in the terminal (round 3: feature 1, milestone 1d; feature 3's
+first slice).
+- In c3 tui, Ctrl+R reviews what changed in the thread's folder: the files
+  (with lines added and removed; new files marked), the selected file's
+  diff in colour, r to put a file back as it was committed (it asks first;
+  a new file is deleted), c to commit everything with a message, Esc to go
+  back. It follows the agent's changes while a turn runs.
+- c3code-server: GET /api/changes, GET /api/diff, POST /api/revert and POST
+  /api/commit (refused while the agent is working in that folder).
+- One engine, a slice at a time: review now lives in git/review_core, a
+  portable module the server (and, next, the desktop) share; paths are
+  checked (no absolute paths, "..", options or quotes). The platform layer
+  gained pl_run_len for output with NULs in it (git's -z), so file names with
+  spaces, quotes or accents are safe.
+- 469 unit checks; server checks: 39; TUI checks: 31.
+
+v0.89: c3 tui, the terminal UI (round 3, feature 1, milestone 1c).
+- c3 tui: your threads on c3code-server, full screen, in any terminal. The
+  sidebar shows each thread's state (working, needs you); the conversation
+  is rendered from Markdown and updates live from the server's event
+  stream, including threads other clients start; the composer sends; an
+  approval comes up in front (Yes / Always / No; Esc hides it, Ctrl+Y brings
+  it back); Ctrl+N starts a thread (pick the agent, then the folder);
+  Alt+Up/Down switches thread, Alt+N goes to the next one that needs you;
+  Ctrl+X stops a turn; Ctrl+B hides the threads (a narrow terminal does it
+  for you); Ctrl+K has the rest, including the light theme; Ctrl+C quits,
+  even with a question showing.
+- Inside: the screens depend only on tui/engine.h, a small interface; c3
+  implements it over HTTP and the event stream (client/engine_http.c), the
+  unit tests with a fake, and the in-process engine (feature 3) will too.
+- 442 unit checks; TUI checks: 27 (seven against a real server).
+
+v0.88: the TUI's widgets (round 3, feature 1, milestone 1b).
+- tui/widgets: a list (selection, scrolling, mouse), a text view (styled
+  lines, following new output until you scroll up), a multi-line composer
+  (UTF-8-aware editing, word moves, Ctrl+W, Alt+Enter for a new line,
+  history, paste), the palette (fuzzy, best first), a modal, frames, and a
+  status bar whose key hints give way, least useful first, when space runs
+  out. Colours come from tui/theme (dark and light).
+- tui/md_term: Markdown wrapped for a terminal at any width: headings,
+  emphasis, inline code, links, lists with hanging indents, quotes, tables,
+  rules, and code coloured by c3code's lexer.
+- core/fuzzy: portable fuzzy matching (letters together count most).
+- c3 tui --gallery puts them together; make tui-test drives it in a
+  pseudo-terminal (19 checks).
+- 431 unit checks.
+
+v0.87: live events (round 3, feature 2).
+- c3code-server streams what happens as it happens: GET /api/events
+  (server-sent events) says when a thread starts or stops working, needs
+  you, changes its title, or gets a new entry in its conversation, and what
+  an approval asks. A heartbeat keeps the connection honest; a client that
+  falls behind is told to re-read rather than slowing anything down.
+- c3 send and c3 watch follow the stream instead of polling (and still poll
+  an older server). The remote page updates live from it too, and keeps its
+  timers for the desktop's remote access.
+- core/sse_hub (the subscribers and their queues) is portable and
+  unit-tested; core/http reads event streams.
+- The TUI's foundations (round 3, feature 1, milestone 1a): a terminal layer in
+  the platform code (raw input, size, resizes; termios on Linux and macOS, the
+  console's VT mode on Windows), tui/keys (one decoder for keys, modifiers,
+  mouse and paste on every platform), tui/screen (a grid of cells; only the
+  changes are drawn; wide characters placed exactly, whatever the terminal
+  thinks their width is), tui/app (the event loop) and text/wcwidth.
+  c3 tui --demo shows it working; make tui-test drives it in a
+  pseudo-terminal and reads the screen back through c3code's VT parser.
+- Inside, the layering check is clean again: the subagents feature now hears
+  Claude's stream and sent messages through the event bus; features keep
+  their own settings (SETTINGS_HOOK) and after-turn steps (AFTER_TURN) in
+  their own files, so storage and the session layer name no feature.
+- 391 unit checks; server checks: 34 (three for the events); TUI checks: 10.
+
+v0.86: plugins (stage I, item 18; the roadmap is done).
+- A plugin is a folder in %APPDATA%\c3code\plugins with a plugin.json:
+    {"name": "Lint", "version": "1.0",
+     "commands": [{"title": "Lint and fix", "run": "lint.cmd", "output": "send", "when": "git"}],
+     "menu": [{"menu": "transcript", "title": "Explain this", "run": "python explain.py"}]}
+  Its commands join Ctrl+K; its menu items join a project's menu, the
+  transcript's or the settings ("menu": project, transcript, settings).
+  "output": info (shown in the thread, the default), send (to the agent),
+  composer (into the message box) or notify (the status bar); "when":
+  always, thread or git.
+- A command runs in the plugin's folder, in the background (two minutes at
+  most), with C3_THREAD_FOLDER, C3_THREAD_TITLE, C3_AGENT, C3_PROJECT_FOLDER
+  (a project's menu), C3_MESSAGE (the transcript's menu) and C3_DATA_DIR.
+- A plugin is code you run: the first time, c3code shows what it will run
+  and asks; the answer is kept for that exact plugin.json (its SHA-256), so
+  a plugin that changes asks again. Ctrl+K > Plugins lists what's loaded
+  (and why anything isn't); Reload plugins and Open the plugins folder too.
+- Inside: commands and menu items can be made at run time, with a context
+  (the registries in ui/commands.h and ui/menus.h); work/plugin_manifest
+  checks manifests (portable, unit-tested).
+- 354 unit checks; 59 regression tests.
+
+v0.85: secrets in the Linux / macOS keyring (stage I, item 17).
+- On Linux and macOS, c3code's platform layer keeps secrets in the system
+  keyring: the Secret Service through secret-tool (GNOME Keyring, KWallet),
+  or the macOS Keychain through security. Settings hold only a reference.
+  The secret is handed over through a private temporary file, never a
+  command line; with no keyring, nothing is sealed (never plain text, as
+  before). Windows is unchanged (DPAPI).
+- 344 unit checks (the keyring against a stand-in secret-tool).
+
+v0.84: c3, a terminal client for c3code-server (stage I, item 16).
+- c3 runs your agents on c3code-server from any terminal (Linux, macOS):
+  c3 connect <the link the server prints>, then c3 list, c3 new <folder>
+  [--agent codex] [--mode plan], c3 send <id> <message> (it follows the reply
+  until the turn ends), c3 chat <id> (type, watch, repeat), c3 show, c3 watch,
+  c3 approve <id> yes|always|no, c3 stop. Approvals are asked at the prompt;
+  in a script, send and watch stop with exit code 3 and say what needs
+  approval. The saved link (it holds the token) is private to you; C3_SERVER
+  works instead. Build: make client.
+- c3code-server's "unknown agent" message names all nine agents.
+- Server checks: 31 (seven for c3).
+
+v0.83: updates (stage H, item 12; stage H complete).
+- Settings > Updates: where c3code's releases are, a GitHub repository
+  (owner/repo: its latest release's .exe) or the address of a JSON feed
+  ({"version","url","notes","sha256"}). With no source, c3code never checks.
+- Once a day (and Ctrl+K > Check for updates) it asks; a newer version shows
+  a chip: Update now, What's new, Not now. Update now downloads beside
+  c3code.exe, checks the SHA-256 when the release gives one (GitHub's asset
+  digest, or the feed's), swaps the files and restarts; the new version
+  clears the old file once the old one has closed. If anything fails,
+  c3code is left as it was.
+- work/update_check (feeds, version order) and core/sha256 are portable and
+  unit-tested; the platform layer can download binary files.
+- 338 unit checks; 58 regression tests.
+
+v0.82: spending (stage H, item 15).
+- Ctrl+K > Spending: the last 30 days as a chart, a bar a day stacked by
+  agent in each agent's colour (hover a day for its amounts), each agent's
+  total, and what each project cost. "Export CSV" (or Ctrl+K > Export
+  spending as CSV) writes date, agent, project, cost and tokens.
+- The Usage window and Spending read turns' costs through one parser,
+  work/usage_line (portable, unit-tested).
+- 326 unit checks; 57 regression tests.
+
+v0.81: phone notifications (stage H, item 14).
+- Settings (or Ctrl+K) > Phone notifications: a push to your phone when a
+  thread needs you (an approval or a question), when a turn finishes, and
+  when one fails, each on or off. Through ntfy (a topic address: ntfy.sh or
+  your own server, with the ntfy app) or a Telegram bot (its token is stored
+  sealed for your Windows account; one that isn't sealed is never kept). By
+  default only while c3code isn't the window in front. "Send a test
+  notification" checks the setup.
+- work/push_req builds the requests (portable, unit-tested: no header
+  injection, web addresses only, Telegram's JSON escaped).
+- 320 unit checks; 56 regression tests.
+
+v0.80: share a thread as a web page (stage H, item 13).
+- Ctrl+K > Share this thread as a web page: one self-contained HTML file to
+  send anyone. The conversation with its code coloured (by c3code's lexer),
+  light and dark styles from the reader's system, and no scripts at all:
+  HTML an agent wrote is shown as text, never run, and only http(s), mailto
+  and relative links are kept. The page names the project folder, not its
+  path. It opens in your browser once saved.
+- text/md_html: Markdown to safe HTML (md4c's parser), portable and
+  unit-tested.
+- 309 unit checks; 55 regression tests.
+
+v0.79: visual checks (stage G, item 10; stage G complete).
+- When a thread's preview is running, a turn ends with a screenshot of it
+  (Microsoft Edge, which comes with Windows, or Chrome, run headless), kept
+  in %APPDATA%\c3code\shots and noted in the thread. A chip, "Ask the agent
+  to check the screenshot", sends it to the agent as an image to compare
+  with what it meant to build and fix what's off. Ctrl+K > Take a screenshot
+  of the preview does it any time; Settings > Screenshot the preview after a
+  turn turns the automatic one off. With a preview running, the screenshot
+  takes the turn's chip instead of the next-steps one.
+- Links to pictures (png, jpg...) in a conversation open in your image
+  viewer, not the editor.
+- 54 regression tests.
+
+v0.78: suggested next steps (stage G, item 9).
+- After a turn, a chip says what to do next: "Next: Run the tests (npm test)
+  (+1)". It comes from what c3code already knows, with no model call: failing
+  CI, open review comments, changes no test ran on in that turn, a risky
+  change, a worktree with work to commit, the spec's next item. Click it for
+  the list, then pick one (one click if there's only one). It never replaces
+  another chip, and skips loops and helpers. Settings > Suggest next steps
+  after a turn turns it off.
+- Fixed: c3code's read-only git status checks (next steps, risk flags) could
+  briefly hold git's index lock while CI watching committed a fix, making the
+  commit fail. They now use git's --no-optional-locks.
+- 53 regression tests.
+
+v0.77: a thread as a recipe (stage G, item 8).
+- Ctrl+K > Save this thread as a recipe: its agent, model, read-only mode and
+  worktree, and the messages you sent as numbered steps under {{task}}. It's
+  added to recipes.md, which opens in the editor at the new recipe so you
+  can make the wording general; it's in Ctrl+K as "Recipe: <name>" at once.
+- 52 regression tests.
+
+v0.76: subagents in the sidebar (stage G, item 7).
+- When Claude hands part of a turn to a subagent (its Task tool), the
+  subagent shows as a row under the thread in the sidebar, "Find the auth
+  code . Explore", with its steps counted as they happen, then "done" (or
+  "failed"). Click it to replay just that subagent's own steps. The rows go
+  when the next turn starts.
+- Claude only for now: Codex and the ACP agents don't report subagents in
+  their protocols this way.
+- The replay's steps now know which subagent they ran in (work/turn_steps).
+- 299 unit checks; 51 regression tests.
+
+v0.75: four more agents (stage G, item 6).
+- Gemini CLI, Qwen Code, Goose and GitHub Copilot, through ACP: pick them in
+  the agent menu like the others (approvals, models, modes, loops, races,
+  routing, the server all work the same way). c3code runs  gemini --acp,
+  qwen --acp, goose acp  and  copilot --acp. Gemini CLI used to call its flag
+  --experimental-acp: c3code asks gemini --help once and uses the one it knows.
+- If one isn't installed or signed in, c3code says how to fix it (each
+  agent's install command and sign-in step).
+- c3code-server knows them too (--gemini, --qwen, --goose and --copilot set
+  their paths).
+- Inside: every agent after Codex is an ACP agent, and the agent menu, the
+  install and sign-in hints come from one table each, so the next agent is a
+  row, not edits across the app.
+- 50 regression tests.
+
+v0.74: replay a turn; an installer (stage F item 5, and item 11).
+- Replay a turn (Ctrl+K > Replay the last turn, or right-click a message >
+  Replay this turn): every step the agent took, read, edited, wrote, ran, in
+  order, with edits as diffs and commands with their output. Previous /
+  Next (or the arrow keys), Play steps through it, Open the file opens the
+  step's file in the editor, and Undo this turn puts the files back. The
+  steps come from work/turn_steps (portable, unit-tested), for Claude's,
+  Codex's and the ACP agents' logs alike.
+- An installer, built in: "c3code --install" (or Ctrl+K > Install c3code
+  for this user) puts c3code in %LOCALAPPDATA%\Programs\c3code with no
+  administrator rights, adds it to your PATH so "c3code ." works in new
+  terminals, adds a Start menu shortcut and an entry in Windows' installed
+  apps; Uninstall there (or "c3code --uninstall") takes all of it away again.
+  Your threads and settings are never touched. Add --quiet for no questions.
+- 298 unit checks; 49 regression tests.
+
+v0.73: pull requests and several repositories (stage F, items 3-4).
+- Review pull requests (Ctrl+K, or a project's menu): the open ones with
+  author, branch, draft and review state; a PR's description, its review
+  comments (comments on lines too, with file and line) and its diff. Check
+  one out in a worktree thread, ask an agent to review it (read-only:
+  findings with file and line), or have an agent address its review
+  comments on the PR's branch (each comment a task). Through gh.
+- Threads in several repositories: "Add another repository to this thread"
+  (Ctrl+K, or a project's menu) attaches up to four other folders, saved
+  with the thread and shown in the folder bar ("+1 repo"). Claude gets them
+  as --add-dir; the other agents get the list in the first message. Undo
+  and the review panel still cover the thread's main folder only.
+- Fixed: a thread a feature had named (a race, a pull request) was renamed
+  after its first message.
+- 47 regression tests.
+
+v0.72: a file editor (stage F, items 1-2).
+- Edit files in c3code: click a file link in a conversation (Shift+click, or
+  a setting, opens VS Code or the file's app as before), use "Edit file" in
+  the review panel, or Ctrl+K > Open a file in the editor. Syntax colours
+  from c3code's lexer (kept out of the undo history), Ctrl+S saves with the
+  file's own line endings and BOM, and if an agent changes the file while
+  it's open, it reloads by itself (or asks, if you have unsaved changes).
+- Ask the agent to revise a selection (the editor's button, or Ctrl+Shift+R):
+  the file, the lines and the text go to the thread with your instruction;
+  the file reloads in the editor when the agent changes it.
+- Fixed: keys typed in other c3code windows went to the main window's
+  shortcuts first (Ctrl+Shift+R in the editor toggled reasoning).
+- 45 regression tests.
+
+v0.71: Linear.
+- Connect Linear (Ctrl+K > Connect Linear): your API key is stored sealed
+  for your Windows account, never in plain text.
+- Work on a Linear issue: a thread with the issue's title, description,
+  sub-issues and comments; the issue moves to In Progress, and "Mark ... done"
+  moves it to Done with what the last answer said as a comment.
+- Import Linear issues to the board (yours, or a team's): each one a card in
+  the backlog, skipping issues that already have a thread.
+- Copy between GitHub, the spec and Linear, each thing once and linked both
+  ways: GitHub issues to Linear, a Linear issue to GitHub, the spec's open
+  items to Linear, and a Linear issue's sub-issues into SPEC.md.
+- The platform layer gains an HTTPS client (WinHTTP on Windows); work/linear_api
+  is Linear's GraphQL API, portable and unit-tested.
+- 287 unit checks; 44 regression tests (Linear's against a stand-in server,
+  tests/fake_linear.py).
+
+v0.70: remote and polish (stage E; all 20 planned items done).
+- Remote access shows its link as a QR code to scan with your phone (with
+  Copy link and Turn off). Vendored: Nayuki's QR Code generator (MIT).
+- The remote page alerts you when a thread finishes or needs you: the tab
+  title flashes and the phone vibrates (where supported); the bell button
+  adds a short sound. (Real browser notifications need HTTPS, which the
+  page doesn't have.)
+- The remote page's Actions button: start the next spec item, work through
+  the spec, or run a recipe (it asks for the task) from your phone.
+  (c3code-server answers with an empty list for now.)
+- Automations (Ctrl+K) is a window now: each automation's schedule, folder,
+  agent, next run, last run and what came of it, and a summary of recent
+  runs; Run now (or Enter), Edit automations.md, Refresh. Run history is
+  kept (the last 10 per automation).
+- 273 unit checks; 42 regression tests.
+
+v0.69: context and cost (stage D).
+- Project memory: when you start a thread, c3code looks through the
+  project's earlier threads (archived too) for related work; if one fits, a
+  chip gives the agent what that thread was asked and its last answer (once
+  the first turn ends). Ctrl+K > Search this project's past threads does the
+  same for any question. Off: settings menu > Suggest related earlier
+  threads.
+- A spending limit per thread (Ctrl+K): a warning at 80%; at the limit the
+  turn stops and nothing more is sent until you raise it.
+- MCP servers per project: Ctrl+K > MCP servers for this project creates or
+  opens .mcp.json (the format Claude Code uses). Every agent gets them:
+  Claude with --mcp-config, Codex as config overrides, Grok / OpenCode /
+  Cursor in their session (servers by URL aren't passed yet).
+- 273 unit checks; 40 regression tests.
+
+v0.68: threads on a c3code server (stage C complete).
+- Ctrl+K > Run a new thread on a c3code server: give the link
+  c3code-server printed, a folder on that machine and the agent. The thread
+  runs there; this window sends your messages, shows the server's
+  conversation (every 2 seconds), follows whether it's working, stops it,
+  and answers its approvals (a chip, or Ctrl+K > Allow / Always allow /
+  Deny). The thread and the last server link are saved.
+- The platform layer can connect out (pl_tcp_connect), and core/http has a
+  client (http_request, http_parse_url), unit-tested against a local server.
+- A regression test drives a real c3code-server from the desktop app
+  (37 in all); 265 unit checks.
+
+v0.67: orchestration (stage C, items 11-14).
+- A living spec per project: Ctrl+K > Project spec creates SPEC.md (a goal
+  and a checklist of requirements) and opens it. "Work on the next spec
+  item" sends the agent the first unticked one (implement, test, tick it
+  off); "Work through the spec (loop)" does one per fresh iteration until
+  every item is ticked. The changes overview shows "spec 2/3".
+- A judge for races: "Ask a judge" (Race window, or Ctrl+K) has a read-only
+  reviewer compare every attempt's diff; its pick and reasons go into each
+  racer's thread and the pick is starred. The choice stays yours.
+- Work that waits for other work: Ctrl+K > "Send this after another
+  thread's turn" queues what's in the message box; it goes when that
+  thread's turn ends well (and keeps waiting, saying why, if it fails).
+  Saved with the thread; the sidebar shows "waits for: ...".
+- A preview per thread: set the project's dev command (Ctrl+K; it guesses
+  npm run dev / npm start), then "Start the preview": it runs in the
+  thread's folder with its own port in PORT (3100, 3101...), so racing
+  worktrees don't collide. Open it from the chip, or give the agent the
+  address to check its own work.
+- The palette can now pick a thread for a command (type to filter, Enter);
+  popup menus opened from the palette bring the main window forward first.
+- 259 unit checks; 36 regression tests.
+
+v0.66: CI that fixes itself; risk flags; proof of testing (stage B complete).
+- Watch CI for this branch (Ctrl+K, or after each push with the project
+  menu's "Auto-fix CI after each push"): checks are asked for every minute;
+  a failure goes to the agent with its log (up to 3 times), and when its turn
+  ends c3code commits and pushes the fix (through the review gate, if the
+  project has it). When every check passes: "Merge the pull request".
+- Risk flags in the review panel: likely secrets (keys, tokens, passwords
+  written into the code, .env files), tests deleted, shrinking or skipped,
+  migrations, lockfiles, CI and deploy config, large deletions. Each file
+  shows its flag; the diff starts with why. Committing a likely secret asks
+  first (No by default).
+- Proof of testing: Ctrl+K > Set the test command for this project (it
+  guesses npm test, pytest, cargo test...). It runs after each turn that
+  changes files; passes are noted, failures come in as errors with the
+  output ("Ask the agent to fix this" works on them).
+- Fixed: the per-turn change summary missed a turn that changed lines the
+  agent had already changed (same +/- counts as before); files now carry a
+  fingerprint, and their counts come from the turn's checkpoint.
+- 254 unit checks; 32 regression tests.
+
+v0.65: review comments that last; changes across your projects (stage B, items 6-7).
+- Review comments are kept with the thread (saved in index.json) and have a
+  state: not sent, sent, addressed, resolved. After the agent's turn, a sent
+  comment whose line changed or went is marked addressed (the thread says
+  so). Commented lines are highlighted in the diff (amber; green once
+  addressed), and the list under it shows each one's state. Ctrl+K > Review
+  comments (N unresolved): resolve, reopen, resolve every addressed one,
+  delete the resolved ones. "Send comments" sends only the ones not sent.
+- Changes across your projects (Ctrl+K, or the settings menu): every folder
+  with work not committed yet, with its latest thread, branch, files and
+  lines changed, open review comments and the last CI result; open the
+  thread, review or commit from there. Counted with git in the background.
+- Two more regression tests (29 in all).
+
+v0.64: a real terminal.
+- The terminal (Ctrl+Shift+`) runs the shell in a Windows pseudo-console
+  (ConPTY) and draws it with a terminal emulator (text/vt: cursor movement,
+  erasing, scrolling regions, 16 / 256 / 24-bit colour, the alternate screen,
+  the title), so full-screen programs (vim, htop, less) and interactive
+  shells (wsl, Git Bash) work. Keys go to the program, Esc included;
+  Ctrl+Shift+` takes you back to the conversation. Resizing reflows.
+  "Send output to the agent" sends the screen's text.
+- On by default when Windows has a pseudo-console (Windows 10 1809 or later).
+  If it shows nothing within 4 seconds, the terminal switches to the simple
+  mode by itself. Settings menu > "Terminal: full-screen programs" turns it
+  off.
+- Fixed: typed commands ended in \r\n, so a Linux shell inside the
+  terminal (after running wsl, say) saw "ls\r" and answered "command not
+  found". Commands now end in \n, which cmd.exe accepts too.
+- The platform layer gains pseudo-terminals (ConPTY, looked up at run time;
+  forkpty on POSIX), tested natively with real programs. 235 unit checks;
+  a regression test for the fallback (28 in all).
+
+v0.63: four dialogs leave the core folders (stage A, item 5).
+- The task batch's board and dialog (ui/batch_board.c), the triage results
+  window (ui/triage_results.c), the project settings dialog
+  (ui/project_settings_dialog.c) and the model routing dialog
+  (ui/routing_dialog.c) moved out of work/; what they run stays there.
+- The core no longer calls them: the batch board redraws on EV_CHANGED, and
+  a finished triage loop asks for its results with triage_show(), which the
+  window answers (like commit_ask()).
+- make layers: 72 known uses of the UI by the core layers down to 51.
+- tools/move_funcs.py moves functions, variables and registrations between
+  modules, all or nothing, sharing what the two then need from each other.
+
+v0.62: the core layers depend much less on the UI (stage A, item 5).
+- make layers: from 146 known uses of the UI by the core layers to 72.
+  - The check is more precise: a name the file declares as a variable (many
+    are called "out") no longer counts as using the UI function of that
+    name; a function passed as a value still counts.
+  - Core functions that lived in UI and feature files moved into the core:
+    recording and reading a thread's log (core/thread_log.c), sending a
+    message (send_text, now in core/session.c), and text, file and encoding
+    helpers (core/strings.c, core/storage.c).
+  - The commit dialog moved out of git/commit.c into ui/commit_dialog.c;
+    core git code asks for it with commit_ask(), which the UI answers.
+- New event EV_SENT: the core says a message was sent; the UI keeps the
+  message box's history and drops the welcome text on a thread's first.
+- A regression test for the message box's history (27 in all).
+
+v0.61: shared decisions in reading agents' messages (stage A, item 3).
+- The desktop app now reads the decisions every front end makes the same way
+  through the shared protocol cores: ACP permission requests (what's asked,
+  its options, whether it's an edit or a command), Codex's requests
+  (approvals, with the item they refer to and Codex's reason), and how a
+  Claude turn ended (error, turn limit, success). The app's richer rendering
+  (live drafts, tool output, usage, models, Cursor's extensions) stays in
+  its providers.
+- Fixed, found by comparing the two implementations: on the headless server,
+  Deny could pick an ACP agent's "reject always" option (forbidding the tool
+  for good) when "reject once" was listed second; Deny now always prefers
+  "reject once", as the app did. And a Codex request the server doesn't
+  handle went unanswered, leaving Codex waiting; it now gets an error reply,
+  as in the app.
+- The Claude core treats any "success..." result subtype as a success, and
+  knows a turn-limit stop (offer Continue, not Retry). 209 unit checks.
+
+v0.60: the agent doctor; loops and batches survive a restart.
+- Agent doctor (Ctrl+K > Agent doctor, or the settings menu): for each agent,
+  where c3code finds it and its version, then a real handshake through the
+  shared protocol cores (Codex's app-server initialize; for Grok, OpenCode
+  and Cursor, initialize, sign-in and opening a session, which shows whether
+  you're signed in). Claude Code is only located: checking it needs a paid
+  turn. Also git, gh (and whether it's signed in) and the data folder.
+  Nothing costs tokens. The report is shown and saved as doctor.md.
+- Loops and task batches survive closing c3code: running or paused loops
+  are saved with the settings and come back paused, saying why ("c3code was
+  restarted"); resume one from its chip or the Loops board, or all of them
+  with Ctrl+K > Resume the loops the restart paused. A task batch comes back
+  held (its queued tasks wait; one that was running is marked stopped) until
+  Ctrl+K > Resume the task batch.
+- Fixed: a paused loop was never saved, so even one you paused yourself was
+  lost when c3code closed.
+- The stand-in agents answer --version; the test runner now counts a test
+  script that fails to run as a failure (it used to count as a pass).
+- thread_by_uid moves into core/thread_ops.c (it lived in a feature): the
+  layering baseline goes from 147 to 146.
+- Two more regression tests (26 in all).
+
+v0.59: one implementation of each agent protocol (stage 3).
+- The desktop app's Claude, Codex and ACP providers now build their
+  messages with the shared protocol cores the headless server uses:
+  Claude's user messages (with images), interrupts and /compact; Codex's
+  initialize, turns (images, model, effort, access program, reasoning
+  summaries), interrupts and approval answers; ACP's initialize, sign-in,
+  sessions (new / load / resume), prompts (with images), cancel and
+  permission answers. Request ids stay in step through the app's counter.
+- Fixed in the shared Codex core (it would have affected the server): the
+  Codex app-server's JSON-RPC has no "jsonrpc" field, as the app always
+  sent it; ACP keeps "jsonrpc": "2.0".
+- The protocol cores gain images, Codex turn options and a tracked
+  interrupt (202 checks). The app's richer parsing (live drafts, usage,
+  models, Cursor's extensions) stays in its providers for now.
+
+v0.58: c3code-server runs every agent (stage 2 complete).
+- Grok, OpenCode and Cursor on the headless server, through the Agent Client
+  Protocol: session start, load or resume (whichever the agent offers),
+  Cursor's sign-in, prompts, cancel, and permission requests answered from
+  the page (Allow, Always when the agent offers it, Deny), each mapped to the
+  agent's own option. --grok, --opencode and --cursor set the CLIs.
+- providers/acp_rpc: the ACP conversation as plain events, portable and
+  unit-tested (196 checks). With claude_stream and codex_rpc, every agent's
+  protocol now has a portable core.
+- make server-test: 24 checks, Claude, Codex, Grok and Cursor.
+- Tests no longer paste agent output into the shell or into checks (a reply
+  with backquoted commands ran them): replies are saved to files and read.
+
+v0.57: c3code-server runs Codex too (stage 2, part 1).
+- Codex threads on the headless server: the app-server conversation
+  (handshake, thread start or resume, turns, interrupt), with approvals for
+  commands and file changes answered from the page (allow, always, deny).
+  New Codex threads run "on-request" in a workspace sandbox. --codex PATH
+  sets the CLI.
+- providers/codex_rpc: the Codex conversation as plain events, portable and
+  unit-tested (176 checks), like providers/claude_stream.
+- "+ New" on the page asks which agent (both the server and the app).
+- The stand-in agents share one POSIX shim (tests/fake_posix.h): all three
+  build natively. make server-test: 20 checks.
+
+v0.56: c3code-server, headless (stage 1: Claude Code).
+- c3code without a window, for a Linux box or a server: make server builds
+  build/c3code-server, a native program from the portable parts only
+  (the POSIX platform layer, core/http, the Claude protocol core, the page).
+    c3code-server [--port 8765] [--lan] [--token T] [--data DIR] [--claude PATH]
+  It prints a link with the access token; the page is the same as the
+  desktop app's remote page. Threads live in folders on that machine, keep
+  their Claude session between turns and across restarts (--resume), and
+  are saved in DIR (default ~/.c3code-server). New threads accept file edits
+  (nobody is there to approve them); Ctrl+C or SIGTERM stops the agents.
+- providers/claude_stream: Claude Code's stream-json protocol as plain
+  events, portable and unit-tested (162 checks); the server uses it now, the
+  desktop app will (stage 3). Codex and ACP come in stage 2.
+- The page gains "+ New" (a thread in a folder on the machine running c3code),
+  in the desktop app too.
+- make server-test: 13 native checks (token, new thread, a turn, a restart,
+  resuming the session). The stand-in Claude builds natively too.
+
+v0.55: remote access.
+- Follow and answer your agents from a phone or another computer: c3code
+  serves a small page (settings menu or Ctrl+K > Remote access) with your
+  threads, their conversations, a message box, approval buttons (allow,
+  always, deny) and Stop. Off by default; only this computer can connect
+  unless "Remote access: allow from my network" is on; every request needs
+  the access token in the link (Ctrl+K > "Remote access: new access token"
+  revokes old links). No encryption: across the internet, use a private
+  network such as Tailscale or WireGuard.
+- core/http: HTTP request parsing and responses, portable and unit-tested
+  (152 checks). The platform layer gains TCP sockets, a semaphore, secure
+  random bytes and the network address.
+- A regression test drives the API over a real socket (24 in all); the page
+  was also checked in a phone-sized Chromium.
+
+v0.54: automations, the review gate, a terminal.
+- Scheduled automations (automations.md in the data folder): a prompt or a
+  recipe runs in a project on a schedule (daily 09:00, weekdays 09:00,
+  every 2h, every 30m). If there's nothing worth a look, the agent replies
+  NOTHING_TO_REPORT and the thread archives itself; otherwise it waits in
+  "Needs you". A run missed while c3code was closed happens once at start-up
+  (within 12 hours). Ctrl+K > Automations: run one now, or edit them.
+- The review gate (a project's menu, or Ctrl+K): before each commit, a
+  second agent reviews the diff against AGENTS.md. APPROVE lets it through;
+  CHANGES shows the findings: commit anyway, send them to the agent, or
+  neither. The core offers a hook (g_commit_gate); the gate is a feature.
+- A terminal per thread (Ctrl+Shift+` or Ctrl+K > Terminal): a persistent
+  cmd.exe in the thread's folder (cd and variables persist), with command
+  history, Clear, Restart, and "Send output to the agent" (the selection or
+  the last 80 lines, attached to your next message). Esc goes back to the
+  conversation; the shell keeps running. It uses pipes, not a pseudo-console,
+  so line programs work and full-screen ones (vim, htop) don't.
+- Ctrl+Enter in the commit dialog commits.
+- Fixed: the command palette opened from another c3code window now takes the
+  keyboard.
+- work/automations_core: the schedule logic, portable and unit-tested (139
+  checks). Three more regression tests (23 in all).
+
+v0.53: review, CI, races, project notes, c3code <folder>.
+- Comment on diff lines: in the review panel, double-click a line and write
+  a note; "Send N comments" gives the agent all of them as one round of
+  review, quoting each file and line.
+- CI checks: "Check CI for this branch" (palette, a project's menu) asks gh
+  about the branch's pull request; failing checks get a chip that hands the
+  agent their names and the end of the failed logs.
+- Race agents on a task: the same task to several agents (Claude and Codex
+  by default), each in its own worktree; the Race window compares status,
+  files and lines changed, time and cost; pick the winner to commit and
+  merge it, and discard the rest in one go.
+- Suggested project notes: a quick read-only helper proposes rules for
+  AGENTS.md from the last exchange, as a chip; pick one, edit it, keep it.
+  On demand from the palette, or after real work (a setting, off by default).
+- c3code <folder> (or c3code .) from a terminal: opens that folder's latest
+  thread, or a new one; if c3code is running, it takes the folder.
+- Chips are extensible (offer_set), helper threads report back through a
+  callback, and the notes feature listens for EV_TURN_DONE: features plug in
+  without the core naming them (make layers: 147 known uses, down from 148).
+- Fixed: the one-line input box's button always said "Use model".
+- Five more regression tests (20 in all).
+
+v0.53: review, CI, races, project notes, and opening folders from a terminal.
+- Comments on diff lines: in the review panel, double-click a line and write
+  a note; "Send N comments" gives them to the agent as one round of review
+  (file, line and note each).
+- CI checks: "Check CI for this branch" (Ctrl+K or a project's menu) asks gh
+  about the branch's pull request; failing checks come with a chip that hands
+  the failing logs to the agent.
+- Race agents: one task, several agents (Claude and Codex by default), each
+  in its own worktree. The Race window shows status, files changed, lines,
+  time and cost; Review an entry, or Pick winner (its work is committed and
+  merged; the other worktrees can go).
+- Suggested project notes: a quick read-only helper proposes rules for
+  AGENTS.md from the last exchange; pick one from the chip and edit it before
+  it's kept. Ctrl+K "Suggest project notes from this thread", or the setting
+  "Suggest project notes after real work" (off by default).
+- c3code <folder> (or "c3code ." with c3code on your PATH) opens that
+  folder's latest thread, or a new one; a running c3code takes the folder.
+- Features can add their own chip above the message box (offer_set).
+- Fixed: the one-line input box said "Use model" for every use; it now names
+  what it does.
+- Five more regression tests (20 in all).
+
+v0.52: modularisation, part 14: separate compilation (no change in behaviour).
+- Every module is compiled on its own now (about 90 objects), instead of one
+  translation unit. What modules share is declared in app/c3.h (types,
+  about 390 shared functions, about 150 shared variables); everything else
+  stays static, private to its module. tools/split_units.py did the split.
+- make layers: the core layers (core, providers, git, work) must not use the
+  UI (ui, features); known exceptions are listed in tools/layers_baseline.txt
+  and new ones fail the check.
+- No warnings, even compiling each module with -Wshadow; all 15 regression
+  tests and 125 unit checks pass.
+
+v0.51: modularisation, part 13 (no change in behaviour).
+- The menu registry (ui/menus.h): features add their own items to the
+  settings menu, a project's right-click menu and the transcript's
+  right-click menu (MENU_ITEM(): name, when it shows, enabled, ticked, what to
+  run, with the project or the message under the mouse as context). 16 items
+  moved into their features; the menus look exactly as before.
+
+v0.50: modularisation, part 12 (no change in behaviour).
+- The command registry (ui/commands.h): features register their own palette
+  commands from their own files (CMD(): name, description, shortcut, when to
+  show it, what to run), at start-up. 32 commands moved out of the palette
+  into the 21 features they belong to; the palette just lists what applies.
+  The suggestions in an empty palette are unchanged.
+
+v0.49: modularisation, part 11 (no change in behaviour).
+- A thread's title, folder and worktree root are UTF-8 now, like the rest of
+  the core. Windows APIs get a short-lived wide copy (WT), and wide input is
+  stored with wset / wsetf, cutting only at character boundaries. About 270
+  uses were converted, driven by the compiler's type errors.
+- Caught on the way: wide printf calls aren't type-checked, so about 20 of
+  them (window titles, notifications, tooltips, "open in VS Code" command
+  lines, file links) would have printed garbage; they're wrapped. A leftover
+  truncation that could cut a long, accented folder path mid-character is gone.
+- A regression test for a non-ASCII title in an accented folder (15 in all).
+
+v0.48: modularisation, part 10 (no change in behaviour).
+- The live agent session is t->session (core/session.h): the process, turn
+  and interrupt state, the session id, relaunch flags, held messages, the
+  pending approval or question, and the three protocol states inside it;
+  646 uses renamed. Thread itself is now the thread's data, its view and the
+  app's features.
+
+v0.47: modularisation, part 9 (no change in behaviour).
+- The thread's view (its transcript control, scroll position, span map and
+  live draft) is t->view (ui/thread_view.h), apart from the thread's data;
+  246 uses renamed.
+- Showing threads (tabs, switching) moves from core/thread_ops.c to
+  ui/thread_switch.c; deleting a thread announces it (EV_CLOSING) and the UI
+  lets go of the transcript.
+- The after-turn orchestration moves to core/session.c, and Cursor's question
+  UI to ui/cursor_questions.c: the agent protocol code no longer calls the UI.
+- A regression test for the prompt sharpener (14 in all).
+
+v0.46: modularisation, part 8.
+- The event bus (core/events): providers and the core publish what happened
+  (an event recorded, the reply streaming, a thread changed, an approval, a
+  thread needing you, a turn done) and the Win32 UI listens. The agent
+  protocol modules no longer call the transcript, controls, approval bar or
+  notifications (57 calls became events).
+- emit_c3 / log_c3 now store an event and announce it; drawing it is the
+  transcript's job.
+- Codex follows its own streamed message instead of reading the UI's draft.
+- One visible change: approvals and questions from Grok, OpenCode and Cursor
+  now flash the taskbar button when c3code isn't in front, as Codex's did.
+- make test: 125 checks (the event bus has its own).
+
+v0.45: modularisation, part 7 (no change in behaviour).
+- Each agent protocol keeps its own state: t->cl (Claude), t->cx (Codex) and
+  t->acp (ACP), defined in providers/provider_state.h, instead of loose
+  fields in the shared Thread; 181 uses renamed.
+- Claude's stream-json handling moves out of core/agent_process.c into its
+  own module, providers/claude.c, beside codex.c and acp.c.
+- A reset operation in the provider table: each provider clears its own
+  state when a session starts.
+
+v0.44: modularisation, part 6 (no change in behaviour).
+- The provider table now covers everything the app asks of an agent:
+  sending, interrupting, approval answers, compaction and model changes, as
+  well as the handshake and reading output. The shared code keeps the common
+  bookkeeping; each agent implements only its protocol step.
+- Two more regression tests: interrupting a turn (Claude and Codex) and model
+  routing in a staged loop (13 in all).
+
+v0.43: modularisation, part 5 (no change in behaviour).
+- Every process and background job now runs through the platform layer: the
+  background processes panel, every short command (git included), webhooks,
+  !command, usage, search and @-mention indexing join the agents and the core
+  work. There's no CreateProcess, pipe or job object left outside
+  src/platform/, and no background thread posts window messages.
+- Phase 4 starts: providers/provider_ops.c, a table of what each agent does
+  (its handshake and how it reads output), used instead of testing which
+  agent a thread runs.
+- A regression test for the background processes panel (11 in all).
+
+v0.42: modularisation, part 4 (no change in behaviour).
+- The platform layer now covers long-running processes (pipes, output lines
+  to a callback, killing the whole process tree), background threads, running
+  work on the main thread from any thread, the clipboard and opening URLs.
+- Every agent runs through it, and so does the core's background work (git
+  status, checkpoints and undo, change snapshots, commit / push / PR, loop
+  checks, project hooks), which no longer reports back through window
+  messages.
+- make test: 118 checks, including processes, killing a tree, environment,
+  exit codes and posting from a thread to the main loop.
+- Fixed (POSIX platform): copying a file now keeps its modification time. A
+  checkpoint starts from a copy of git's index, and git decides what changed
+  from the index's timestamps; with a fresh timestamp, an edit made within the
+  same second that kept the file's size could be missed. (On Windows the copy
+  always kept the time, so the app's checkpoints weren't affected.)
+
+v0.41: modularisation, part 3 (no change in behaviour).
+- The platform layer: platform/platform.h, with a Win32 implementation (the
+  app) and a POSIX one (native builds and tests).
+- git/git_core: running git, checkpoints and restores, portable on the
+  platform layer; the app's Undo / Redo and checkpoints now go through it.
+  Its unit tests run against real git on Linux.
+- text/lexer (the syntax lexers, out of highlight.c) and work/insights_calc
+  (the cost and cache arithmetic) are portable modules too.
+- make test: 105 checks, natively, in about a second.
+
+v0.40: modularisation, part 2 (no change in behaviour).
+- Six portable modules, compiled on their own with their own headers and no
+  windows.h: core/textutil, core/placeholders, work/recipe_parse,
+  work/loop_rules, work/triage_parse, work/board_rules. The app calls them for
+  its decisions instead of keeping its own copies of that logic.
+- make test: unit tests for them (74 checks), built and run natively on Linux.
+  make portable-check: fails if a portable module comes to need Windows.
+- Two more regression tests (the allow list, ticket triage): 10 in all.
+
+v0.39: modularisation, part 1 (no change in behaviour).
+- The source is split into modules by area: src/app, core, providers, git,
+  work, features, ui and text (see ARCHITECTURE.md for the map, the target
+  architecture and the next phases). It's still built as one translation
+  unit, so the compiled code is byte-identical to v0.38.
+- tests/regress/: a regression suite that drives the real program under Wine
+  against the stand-in agents and checks what it saved (8 tests, all passing).
+
+v0.38: connections and recipes.
+- GitHub issues on the board: "Import GitHub issues" (needs the GitHub CLI,
+  gh, signed in) adds the repository's open issues to the backlog, skipping
+  ones already there. Starting an issue card links its thread to the issue
+  and asks the agent to put "Fixes #N" in its commit, so GitHub links the work
+  and closes the issue when it's merged. Moving the card to Done offers to
+  close the issue with a comment.
+- Recipes (Ctrl+K > Recipe: ..., or a project's right-click menu > Run a
+  recipe): a whole workflow in one go: agent, model, read-only or not, its own
+  worktree, a loop (custom, Ralph, Understand -> Plan -> Execute -> Reflect,
+  QA) and a check command, with a prompt where {{task}} is what you type
+  (saved-prompt placeholders work too). They live in recipes.md in the data
+  folder (Ctrl+K > Edit recipes); three come to start with: Fix failing tests,
+  Add a feature properly, Quick question.
+- tests/fake_gh.c: a stand-in GitHub CLI for testing the issue flow.
+
+v0.37: better context, better prompts.
+- Project context (a project's right-click menu, or Ctrl+K): one AGENTS.md
+  that Codex, Grok, OpenCode and Cursor read, with CLAUDE.md importing it
+  (@AGENTS.md) so Claude reads the same instructions. A starter template, a
+  line count with guidance (short files are followed more reliably), "Have the
+  agent draft or tighten it", and "Move CLAUDE.md's content into AGENTS.md"
+  when a project kept its instructions where only Claude reads them.
+- Remember this for the project: right-click any message (or a selection) to
+  add a rule to AGENTS.md under "Notes", so you stop repeating corrections.
+- Prompt sharpener (Ctrl+Shift+S): turns the rough request in the message box
+  into a brief (the goal, acceptance criteria, likely files as @mentions, and
+  open questions only if needed). A hidden, read-only helper session on the
+  quick model (Model routing) does it, with any agent; the brief replaces the
+  text for you to review. Ctrl+K > Restore my original prompt brings yours back.
+
+v0.36: model routing and cost insight.
+- Model routing (settings > Model routing, or Ctrl+K): a quick and a deep
+  model per agent, for the work c3code starts itself. Understand, Plan and
+  Reflect (and cross-agent reviews) use the deep model, executing plan steps
+  and triage the quick one; a running Claude session is resumed with the new
+  model between stages. Your own threads keep the model you choose: switching
+  models turn by turn would throw away the prompt cache.
+- Cost and cache (Ctrl+K > Cost and cache for this thread): every turn's
+  input, cached input, cache writes, output and cost (Claude and Codex report
+  the cache; Grok, OpenCode and Cursor report cost only), the share read from
+  the cache, expensive turns flagged, and advice when the cache is being
+  missed or the context is large.
+- Coming back to a big conversation after more than five minutes notes that
+  the prompt cache has probably expired (and suggests compacting first when
+  the context is very large).
+- A daily budget per project (Project settings): a heads-up in the thread and
+  a notification when the project's agents pass it. Nothing is stopped.
+
+v0.35: flow and focus.
+- Approval inbox (Ctrl+Shift+A): every pending approval and question across
+  all threads, with what's asked and where. A allow, Y always, D deny, R allow
+  and remember the command for the project (other threads waiting on the same
+  command in that project are approved too), Enter opens the thread. After
+  each answer it moves on to the next thread's request.
+- Project settings (a project's right-click menu, or Ctrl+K): for new
+  worktrees, files to copy from the main copy (.env ...) and setup commands
+  (npm install ...), run before the agent starts; a message sent meanwhile
+  waits, and if setup fails it comes back to you instead of going to an agent
+  in a broken worktree. After each turn: commands (lint, tests) that stop at
+  the first failure; failures show like a failed command, so "Ask the agent to
+  fix this" works on them (passes are one quiet line). Before each commit: a
+  command that must pass. When a turn ends: a webhook (Slack-style text).
+- While you were away: come back after ten minutes or more and a summary shows
+  what needs you, what went wrong (failed checks, errors) and what finished,
+  with changes and cost. Also in Ctrl+K.
+
+v0.34: the board (Ctrl+Shift+B, or Ctrl+K > Board).
+- All the work by stage, in six columns: Backlog (cards you add with "+ Card",
+  or tickets sent from triage), Queued (task-batch tasks waiting for a slot),
+  Working, Needs you (approvals, questions, paused or stuck loops), Review
+  (idle worktree threads with work to merge, and anything you put there) and
+  Done (the last week's finished threads). Working and Needs you follow the
+  threads live; loops show their kind, iteration and state.
+- Moving a card is the workflow: drag a backlog card to Queued or Working to
+  start it (in its own worktree in a git project); drag a thread to Review or
+  Done to set its stage. Double-click (or Enter) opens a card's thread;
+  right-click for Open, Merge the worktree, Push and open a pull request,
+  Review changes, Move to Review, Mark done, Archive (backlog cards: Start,
+  Edit, Remove).
+- Keyboard: arrows move between cards, Ctrl+Left / Right moves the selected
+  card a column, Esc closes. The wheel scrolls the column under the mouse.
+- A project filter at the top; labels show as a stripe on cards.
+- Ticket triage gains "Add to the board's backlog" for the selected tickets.
+
+v0.33: loops, part 2.
+- Understand -> Plan -> Execute -> Reflect (Ctrl+K, or the loop dialog):
+  Understand writes UNDERSTANDING.md without changing code; Plan writes
+  PLAN.md as a checklist and pauses: "Approve the plan and execute" (a chip,
+  or Resume on the Loops board) after you've read or edited it; Execute does
+  one step per iteration (with the check command, if any); Reflect compares
+  the result with the goal and PLAN.md and either finishes or adds the missing
+  steps and goes back to Execute (up to three times).
+- QA loop: with a test command, it runs the tests first (already green: done),
+  then has the agent fix the cause (not the tests) until they pass; a pass in
+  an iteration that changed nothing is re-run twice, and reported as flaky if
+  it fails again. With acceptance criteria instead, the agent checks each one
+  (a PASS / FAIL table with evidence) and fixes the failures.
+- Ticket triage: paste tickets (one per line, or blocks separated by blank
+  lines or ---), or leave the box empty in a GitHub repository to triage open
+  issues (with the GitHub CLI, gh). Read-only, ten tickets per turn; the
+  results open in a table, most urgent first (type, priority, area, effort,
+  duplicates, next step), with Fix the selected (a task batch, each in its
+  own worktree), Label them on GitHub (asks first) and Copy as Markdown.
+
+v0.32: loops, part 1.
+- The loop engine (Ctrl+K > Start a loop / Loops, or a project's right-click
+  menu): repeats agent turns in one thread until the work is done. Each
+  iteration's prompt says which iteration it is and what the last check did,
+  and asks the agent to end with LOOP_DONE when the whole task is complete.
+  Options: a check command run after every iteration (its result feeds the
+  next iteration, and "done" only counts when it passes), at most N
+  iterations, stop after N iterations in a row with no file changes ("stuck"),
+  a fresh session each iteration, and its own worktree. A failed or
+  interrupted turn pauses the loop; approvals wait for you as usual (the allow
+  list keeps safe commands flowing). Every iteration has a checkpoint, so each
+  can be undone, and iterations that change nothing are noted.
+- The Loops board: each loop's state, iteration, time, check status and why it
+  stopped; New loop, Pause / Resume (resuming past a limit allows a few more),
+  Stop, Open thread (or double-click). You get a notification when a loop
+  finishes or needs you.
+- Ralph loop: the state lives in PROMPT.md and fix_plan.md in the project
+  (created from your goal if they don't exist); every iteration starts a fresh
+  session, re-reads PROMPT.md (so you can steer it by editing the file), does
+  the most important open item in fix_plan.md, tests, updates the plan and
+  commits.
+
+v0.31: ten quick wins.
+- F1 (or Ctrl+/): every keyboard shortcut, grouped.
+- Ctrl+`: back and forth between your last two threads.
+- F11: focus mode, no sidebar or tabs (Ctrl+P / Ctrl+K still work).
+- Tooltips: full titles, agents and folders for tabs and sidebar rows,
+  project paths, the provider / model / mode buttons, and icon buttons.
+- Double-click a tab to rename the thread.
+- Labels (right-click a thread > Label: Urgent, Review, Blocked, Idea,
+  Waiting): a coloured stripe in the sidebar; the label dots in the filter row
+  show one label at a time.
+- Long pastes (over 40 lines or 3000 characters) become a "Pasted text (N
+  lines)" chip that goes with your message, instead of filling the box.
+- Undo send (settings; on by default): for 2.5 seconds after Enter, "Sending...
+  Undo" (or Esc) puts the message back. Switching threads sends it at once.
+- Find (Ctrl+F) highlights every match, the current one selected.
+- Optional sound when a thread finishes or needs you (settings; off).
+
+v0.30:
+- Ctrl+J: go to the next thread that needs you (an approval or question), then
+  finished threads you haven't read. Quick filters at the top of the sidebar
+  (Needs you / Working / Unread, with counts) narrow the list; click again to
+  clear.
+- Keyboard approvals: Alt+A allow, Alt+Y always, Alt+D deny (Cursor
+  questions: Alt+A / Alt+Y pick, Alt+S skips). The keys are shown in the bar.
+- Per-project allow list: "Always allow <command> in this project" in the
+  approval bar saves it (the command's first two words, e.g. "npm test") and
+  approves; later command requests that match are approved automatically for
+  any agent, with a note in the transcript. File edits always ask. Review or
+  remove entries: right-click the project > Allowed commands.
+- Ctrl+Shift+T reopens closed tabs (last first); Ctrl+Shift+N starts a thread
+  like the current one (same folder, agent, model, effort, mode).
+- Ctrl+R searches everything you've sent in every thread (most recent first);
+  pick one to put it in the message box.
+- Bookmarks: right-click a message > Bookmark this (a marker appears above
+  it); Ctrl+B lists the thread's bookmarks to jump to.
+- Saved prompts fill in {{branch}}, {{changes}} (git diff --stat),
+  {{clipboard}}, {{last_error}}, {{folder}} and {{date}} when inserted;
+  unknown {{names}} are left as written.
+- "Ask the agent to fix this": right-click an error, a failed tool result or a
+  failed command; it sends the error (and the command and the end of its
+  output). While a turn runs, it waits in the message box instead.
+- "Resend with": right-click your message to send it again with another model
+  (the agent's own list) for that turn only; the thread then goes back to its
+  usual model.
+
+v0.29:
+- Split view (Ctrl+\, Ctrl+K > Split view / Split view with "..."): two threads
+  side by side, each with a header (agent, title, status); click a pane to make
+  it the active one (the message box, top bar and status line follow it); x on
+  the right pane's header closes the split. "Try with" and "Get a review" open
+  their new thread beside the original.
+- Context management: when a turn ends with the context 80%+ full, a chip
+  offers to deal with it; it's also in Ctrl+K. Codex compacts natively
+  (thread/compact/start). Claude uses /compact when its CLI lists it among its
+  slash commands. Otherwise (Grok, OpenCode, Cursor, or a Claude without it):
+  the agent writes a hand-off summary (goal, decisions, state, files, next
+  steps) and a fresh "(continued)" thread starts from it.
+- Background processes: "&npm run dev" in the message box (or Ctrl+K > Start a
+  background process) runs a long-lived command in the project folder, in a job
+  object (Stop ends its whole process tree). The Background processes panel
+  shows each process (running time or exit code) and its live output, with
+  New, Stop, Restart, Send output to the agent (the last 150 lines go with
+  your next message) and Remove. Processes stop when c3code quits.
+
+v0.28:
+- Isolated worktrees: "New isolated thread (own worktree)" (a project's
+  right-click menu, or Ctrl+K) asks for a short name and runs the thread in
+  its own git worktree, <repo>.worktrees\<name>, on a new branch c3/<name>,
+  so parallel agents can't overwrite each other or your main working copy.
+  The thread is listed under its project with its branch. Right-click it to
+  Merge into <the branch it started from> (asks you to commit first if
+  needed; conflicts are reported), Push and open a pull request, or Discard
+  the worktree (folder and branch deleted, thread archived). After a merge,
+  c3code offers to remove the worktree.
+- Task batches: "Run a batch of tasks" (a project's menu, or Ctrl+K): one task
+  per line, the agent, how many at a time (1-6), and whether each gets its own
+  worktree. A board shows every task (queued, working, needs you, done with its
+  change summary, failed); double-click one to open its thread; "Stop starting
+  new tasks" lets running ones finish. New tasks start as earlier ones finish.
+
+v0.27:
+- Projects in the sidebar (settings > Group threads by project, on by
+  default): Pinned first, then one group per project folder, most recently
+  active first, each showing its git branch, thread count and a dot when a
+  thread is working or waiting; inside, threads that need you or are working
+  come first. Click a project to collapse it (remembered); hover for "+" (a new
+  thread there, with the folder's usual settings); right-click for new threads
+  with any agent, Review changes, Commit..., open in VS Code / terminal /
+  Explorer, archive its completed threads, collapse the other projects.
+  Stashed and Archived stay at the bottom.
+- Cross-agent review: "Get a review" on a turn's change summary (or
+  right-click your message > Get a review of this turn from) opens a review
+  thread with another agent (or a fresh session of the same one), in a
+  read-only mode where it has one (Claude plan, Codex read-only, an ACP agent's
+  plan / ask mode). It gets the original request and the turn's full diff
+  (from its checkpoint to now, new files included). When it's done, "Send
+  feedback to ..." passes the review to the original thread to act on.
+
+v0.26: the git workflow, part 1 (needs Git for Windows).
+- Turn checkpoints and Undo: before each turn in a git project, c3code saves
+  the whole working tree (tracked and untracked, not ignored files) as a
+  checkpoint commit made with a temporary index, kept under refs/c3code/; your
+  index, branch, history and stash are untouched. "Undo" on a turn's change
+  summary (or right-click your message > Undo this turn) puts the files back to
+  how they were before it, removing files created since; it checkpoints first,
+  so every undo has a "Redo".
+- Review panel (click a change summary, the git pill > Review changes, or
+  Ctrl+K > Review changes): every changed file with its status and +/- counts,
+  the diff of the selected one, and Revert file, Stage / Unstage, Revert all
+  (checkpointed first, so it can be redone from the thread) and Refresh.
+- Commit... (review panel, git pill, Ctrl+K): a drafted message (the thread's
+  subject plus the files being committed), "include all changes" unless you
+  staged a selection, then Commit, Commit & push (setting the upstream for a
+  new branch), or Commit, push & PR (GitHub CLI if installed, else GitHub's
+  compare page for the branch). Git's own errors (no identity, hooks, push
+  rejected) are shown in the thread.
+
+v0.25:
+- Global hotkey (settings > Global hotkey; default Ctrl+Alt+Space, or
+  Ctrl+Alt+C, Ctrl+Shift+Space, Alt+Shift+C, Off): brings c3code to the front
+  from anywhere; pressed while it's in front, it hides it again. If another app
+  already owns the combination, c3code says so.
+- Keep running in the tray when closed (settings): closing the window hides it,
+  threads keep working and notifications still arrive. Click the tray icon (or
+  use the hotkey) to open it; right-click for Open / New thread / Quit. Quit is
+  also in the settings menu and the command palette. The icon comes back if
+  Explorer restarts, and removing it on exit can no longer hang the exit.
+- Fonts (settings > Fonts): interface font and code font (only installed ones
+  are listed, plus Other... for any font), and interface text size (Normal /
+  Large / Larger). Applied live to every control and transcript, and saved.
+
+v0.24:
+- Command palette (Ctrl+K): search every action and thread by typing. Actions
+  that apply right now (new thread with any agent, switch agent, model, mode,
+  stop / end session, find, view changes, open in VS Code / terminal /
+  Explorer, export, copy as Markdown, fork, pin, archive, close tab, reasoning,
+  usage, saved prompts, zoom, notifications, data folder) and every thread,
+  most recent first (archived and stashed ones too: opening one restores it).
+  Every word must match, in any order; Up/Down, Enter, Esc.
+- Tabs: drag a tab to reorder (the order is saved); right-click a tab for
+  Close other tabs / Close tabs to the right (threads stay in the sidebar);
+  middle-click still closes a tab.
+- The message box grows with what you type, up to a third of the window. Drag
+  its top edge to set a height you prefer (saved); double-click the edge to go
+  back to growing with the text.
+
+v0.23:
+- @-mention files: type @ and part of a file name in the message box for a
+  list of matching project files (git ls-files, which honours .gitignore, or a
+  folder scan that skips node_modules, .git, build output...). Up/Down, then
+  Enter or Tab inserts the relative path (quoted if it has spaces). The index is
+  built in the background and cached per folder for a minute.
+- Retry / Continue: after a turn ends in an error or an interrupt, a "Retry last
+  message" chip resends it (images included); after an agent stops at its token
+  or step limit, "Continue" asks it to carry on. Sending anything clears it.
+- Try with another agent: right-click one of your messages > Try with > Codex /
+  Grok / OpenCode / Cursor / Claude opens a new thread next to this one, in the
+  same folder, and sends the same message there.
+- Per-turn change summary: after a turn in a git project, a line under it says
+  what the turn changed ("3 files changed, +11 -0  app.js, README.md, ..."),
+  measured from git snapshots taken when the turn began and ended (against the
+  same starting commit). Click it for View changes.
+- Shortcuts: Ctrl+M model menu, Ctrl+Shift+M mode menu, Ctrl+1..8 go to that
+  tab, Ctrl+9 to the last tab.
+
+v0.22: Cursor CLI provider (ACP, `agent acp`).
+- Launch: a `cursor-agent` executable on PATH if there is one; otherwise the
+  newest installed version's bundled Node run directly
+  (%LOCALAPPDATA%\cursor-agent\versions\<version>\node.exe index.js acp),
+  which avoids the PowerShell 5.1 launcher; otherwise Cursor's .cmd shims.
+- Sign-in: c3code sends ACP `authenticate` with `cursor_login` when Cursor
+  offers it (this uses your `agent login`); errors point to `agent login`.
+- Modes agent / plan / ask, streaming, tools, permissions, resume and cancel
+  work as for the other ACP agents.
+- Cursor's blocking extensions are answered in the approval bar, non-modally:
+  cursor/ask_question (one button per option for two-option questions, or
+  "Choose..." for a list, with checkboxes when several can be picked; several
+  questions are asked in turn and answered together) and cursor/create_plan
+  (the plan goes into the transcript; Approve / Reject). Esc answers a pending
+  question or plan "cancelled", as for permissions.
+- Notifications: cursor/update_todos (a checklist at the end of the turn),
+  cursor/task (a "Sub-agent finished" line), cursor/generate_image (an Image
+  line with its path).
+- Install: in PowerShell, irm 'https://cursor.com/install?win32=true' | iex ,
+  then  agent login .
+
+v0.21: grouped model menus for Grok and OpenCode.
+- Models are grouped into submenus by provider, from their provider/model ids
+  (Groq, OpenRouter, Ollama, OpenCode Zen, ...), each with its model count.
+  Big groups split again by vendor (OpenRouter > Anthropic > claude-sonnet-4.5),
+  names drop the parts the submenus already show, and the ticks follow the
+  current model through every level. Short single-provider lists stay flat.
+- "Search models..." (lists over 12 models): type part of a name or id; every
+  word must match, in any order.
+- The catalogue now holds up to 800 models per agent (was 40).
+- Using Ollama, Groq or OpenRouter: add them to OpenCode (/connect for Groq and
+  OpenRouter; an "ollama" provider with baseURL http://localhost:11434/v1 in
+  opencode.json), and they appear in its model menu here.
+
+v0.20:
+- Smooth streaming (all agents): each update now scrolls while drawing is off
+  and repaints once without erasing (it used to flash the background and show
+  the old scroll position for a frame). Finished paragraphs of a streaming
+  reply are drawn once and frozen; only the paragraph being written is redrawn,
+  and half-written table rows and code fences are held back until complete.
+  Chunked drawing lays out exactly like drawing the whole reply, so the final
+  message replaces the draft without moving anything.
+- Top bar: controls are repainted completely when moved or resized. On
+  Windows, buttons first drawn at a small size during startup kept a stale
+  image of that at their left edge (slivers, extra chevrons, cut-off labels).
+- Status line: the context meter no longer overlaps the shortcut hint.
+
+v0.19: Grok Build and OpenCode providers, through ACP (the Agent Client
+Protocol, JSON-RPC 2.0 over stdio, protocol version 1).
+- Grok runs `grok --no-auto-update agent stdio`; OpenCode runs `opencode acp`.
+  Both are found on PATH (npm .cmd shims included) or in their installers' bin
+  folders (~/.grok/bin, ~/.opencode/bin). Sign in once in a terminal first
+  (`grok`, or `opencode auth login`).
+- Replies and reasoning stream live; tool calls show with their commands and
+  diffs; plans show as a checklist at the end of the turn; usage_update feeds
+  the context meter and cost.
+- Permission requests use the approval bar (Allow / Always allow / Deny map to
+  the agent's allow_once / allow_always / reject options).
+- Models, reasoning levels and modes come from the agent's own configOptions
+  and session modes, and can be changed at any time (session/set_config_option,
+  session/set_mode). The catalogue is saved, so the menus work before a session
+  starts.
+- Sessions reopen after a restart with session/load (the agent's history replay
+  is hidden, since the transcript already shows it) or session/resume; agents
+  that support neither continue in a new session.
+- Esc sends session/cancel; pending permission requests are answered
+  "cancelled" as the spec requires.
+- Images are sent when the agent says it accepts them. Fork is unavailable for
+  these agents (ACP v1 has no fork).
+
+v0.18:
+- Timestamps: every saved event records its time; message headers show it
+  ("You  14:32", "Mon 14:32", "12 Oct 14:32"). Exports include full dates.
+- Usage overview (settings menu > Usage, or click the usage figures in the
+  status line): cost and tokens for today, the last 7 days and all time per
+  provider, a 14-day chart, and the top threads. Codex turns now record how many
+  tokens they used. Turns from before timestamps only count in "All time".
+- Bulk tidy-up: Ctrl+click / Shift+click threads in the sidebar to select them,
+  then right-click to archive, stash, pin/unpin or delete them together.
+  Right-click the Completed header to archive all completed threads, or those
+  untouched for 7 or 30 days (pinned threads are kept).
+
+v0.17:
+- Recent folders: "Browse..." lists your last 10 project folders. Each folder
+  remembers the provider, model, effort, mode and Daybreak setting you last sent
+  a message with, and new threads in that folder start with them.
+- !command: type "!npm test" to run a command in the project folder (cmd.exe,
+  in the background, 5 minute limit). The command and output appear in the
+  transcript, and the output is attached to your next message as a chip
+  ("Output of npm test", x to drop it) so the agent sees it. "!!" sends a
+  literal "!".
+- Search inside conversations: with 3+ characters, the sidebar filter also
+  searches every thread's messages in the background; matches show a snippet
+  and hit count, and clicking one opens it with the find bar on the hit.
+- Code blocks are solid panels: blank lines and padding no longer show as gaps.
+
+v0.16:
+- Drafts survive restarts and crashes (saved 2 s after you stop typing), and
+  each thread reopens scrolled to the message you were reading.
+- "New output" button: when output arrives while you're scrolled up, your
+  reading position stays put and a button appears to jump to the latest.
+  Alt+Up / Alt+Down jump between your messages.
+- Open project in VS Code, a terminal (Windows Terminal, else PowerShell) or
+  Explorer, or copy its path: the button at the right of the folder box, or the
+  thread's right-click menu.
+- Taskbar: a moving progress bar while any thread is working, a full yellow bar
+  when one needs approval, and a badge with the number of unread finished
+  threads.
+
+v0.15: live streaming. Replies appear as they're written, with Markdown
+rendered as they go (an unfinished code block already shows as a code block).
+Claude Code is launched with --include-partial-messages; Codex streams
+item/agentMessage/delta. The draft is redrawn ~20 times a second at the end of
+the transcript and replaced by the complete message when it arrives, so the
+saved log is unchanged. If a turn is interrupted mid-sentence, the text written
+so far is kept as the reply. Events that arrive mid-stream (tool calls,
+reasoning) are drawn in place and the draft continues below them.
+
+v0.14:
+- Context meter: "Context 42%" with a bar in the status line (amber from 75%,
+  red from 90%). Claude: the latest message's usage against modelUsage
+  contextWindow; Codex: last request tokens against modelContextWindow.
+- Saved prompts: type / in the message box for a filtered list (Up/Down, Enter
+  or Tab to insert, Esc to dismiss). They live in %APPDATA%\c3code\prompts.md as
+  "## name" sections; "Edit saved prompts" opens the file. Starts with /review,
+  /tests, /explain, /commit and /plan.
+- Git status: the folder box shows the branch and number of changed files,
+  refreshed in the background (on switching threads, after each turn, and when
+  you come back to the window). Click it for View changes (status + a
+  highlighted diff per file), Copy branch name, Refresh.
+- Pinned threads: right-click, Pin to top. Pinned threads are listed first.
+
+v0.13:
+- Paste images: Ctrl+V with an image on the clipboard attaches it (saved as PNG
+  in %APPDATA%\c3code\attachments, long side capped at 2000 px). Dropping image
+  files, or pasting files copied in Explorer, attaches images too. Attachments
+  show as chips above the composer (click to open, x to remove), up to 6 per
+  message; Claude gets them as base64 image blocks, Codex as localImage paths.
+  Queued messages keep their images.
+- Clickable file paths: inline code naming an existing file in the project
+  (`src/app.js`, `src/app.js:42`) and file paths on tool lines are links; click
+  to open in VS Code at that line if installed, otherwise the default program.
+- Fork a thread (right-click): a copy with the full history that continues as
+  a separate conversation (Claude: --resume --fork-session; Codex: thread/fork).
+- Right-click the transcript: Copy, Copy code (on a code block), Copy message,
+  Copy reply, Copy turn as Markdown, Copy thread as Markdown, Select all.
+- The window reopens where you left it (size, position, maximized), and the
+  sidebar can be resized by dragging its edge (double-click the edge to reset).
+
+v0.12.1: zoom no longer snaps back after you stop scrolling (the re-flow after a
+zoom replaced the transcript's text, which resets a RichEdit's zoom on Windows;
+the zoom is now re-applied before re-rendering).
+
+v0.12: ten quality-of-life features.
+- Queue: Enter while a turn is running queues the message; queued messages send
+  in order when the turn ends. Interrupting pauses the queue: Enter in an empty
+  composer sends it, Esc discards it, a new message joins the end and resumes it.
+- Prompt history: Up / Down in an empty composer recall this thread's messages.
+- Find in transcript: Ctrl+F (Enter / F3 next, Shift+Enter previous, Esc closes).
+- Desktop notifications when a thread finishes or needs approval while c3code
+  isn't the active window; click to open the thread.
+- Usage: running cost (Claude, summed per-turn estimates) and tokens per thread,
+  in the status line and sidebar.
+- Drag and drop files or folders onto the window: paths go into the composer
+  (relative to the project folder where possible, quoted if they have spaces).
+- Export a thread as Markdown (right-click a thread).
+- Sidebar filter (Ctrl+P): filter threads by title or folder; Enter opens the
+  first match, Esc clears.
+- Zoom: Ctrl + mouse wheel, Ctrl+= / Ctrl+-, Ctrl+0; remembered.
+- Reasoning: Codex reasoning summaries and Claude thinking, shown dim under the
+  reply; Ctrl+Shift+R toggles them (they are always saved, only display changes).
+Settings (reasoning, notifications, zoom, data folder) open from the "c3code"
+title at the top of the sidebar.
+
+v0.11: Daybreak. For Codex accounts with Daybreak, the model menu gets a
+Security section with a Daybreak Blue toggle (and Daybreak Red, if your account
+offers it). It matches Codex's own toggle: the choice is saved on the thread
+(`daybreakEnabled`) and sent with every turn (`cyberAccessProgram`); OpenAI
+still decides on each turn whether your account and the model qualify. Hidden
+models, such as the dedicated Daybreak models, are listed under More models, and
+models that support Daybreak are labelled. c3code now opts into Codex's
+experimental API, which these fields need.
+
+v0.10: model and effort per thread. The model button in the top bar (next to
+the provider) picks the model and how hard it thinks.
+- Claude: Default / Opus / Opus 1M / Sonnet / Sonnet 1M / Haiku or any custom
+  model id, and effort Default / Low / Medium / High / Extra high / Max, plus
+  Ultra Code (xhigh with orchestrated workflows). These are Claude Code launch
+  flags (`--model`, `--effort`), so a change mid-thread relaunches the process
+  between turns and resumes the same session.
+- Codex: the model list comes from Codex itself (`model/list`, cached in
+  index.json), with each model's own supported effort levels. Changes apply on
+  the next turn (`turn/start` model/effort overrides), with no restart.
+New threads inherit the current thread's model and effort.
+
+v0.9: finding agents. Before starting an agent, c3code re-reads PATH from the
+registry, so an agent installed while c3code is open is found without a restart.
+It also checks the official installers' folders directly:
+`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` (or `CODEX_INSTALL_DIR`) for Codex and
+`%USERPROFILE%\.local\bin` for Claude Code.
+
+v0.8: Codex startup fixes. c3code now finds Codex's native `codex.exe` inside an
+npm install and runs it directly instead of going through the Node.js wrapper
+(faster start, cleaner stop). When an agent fails to start, the transcript shows
+the actual error line instead of the end of a stack trace, plus a fix for known
+causes (missing npm platform package, not logged in) and the path to the full
+output.
+
+v0.7: interrupting a turn. While a thread is working, the Send button becomes
+Stop, Esc in the composer does the same, and the thread's right-click menu has
+"Interrupt turn" next to "End session". Interrupting stops the current turn but
+keeps the session and process alive, so your next message continues
+immediately. Claude threads use Claude Code's stream-json interrupt control
+request; Codex threads use `turn/interrupt` (this also cancels a pending
+approval). If the agent doesn't acknowledge the interrupt within 8 seconds,
+c3code falls back to ending the session, and your next message resumes it. The
+top-bar button is now "End session" and always means the heavier option.
+
+v0.6:
+- Background threads no longer pop over the one you're in. (Root cause: sending
+  `WM_SETREDRAW(TRUE)` to a hidden window makes it visible; it's now only sent to
+  the visible transcript.) Clicking the tab you're already on no longer resets
+  your draft, background output never moves focus, and the sidebar keeps a
+  stable order (newest first) instead of reshuffling as threads update. When a
+  background thread finishes or needs approval, the status line shows a short
+  notice you can click to jump there.
+- Codex support via `codex app-server` (JSON-RPC over stdio). Pick Claude or
+  Codex per thread with the provider button before the first message. Codex
+  modes: ask (approve each command/edit), auto (sandboxed to the folder),
+  read-only, full-access. Approval requests appear in a bar above the composer
+  with Allow / Always allow / Deny; a background thread waiting for approval
+  shows a yellow dot and "approve" in the sidebar instead of switching to it.
+  Codex threads resume with `thread/resume` after restarting the app, and Stop
+  on a busy Codex thread interrupts the turn (`turn/interrupt`) but keeps the
+  session. Codex's stderr goes to `<thread>.jsonl.stderr` and its tail is shown
+  if it exits with an error (e.g. not logged in).
+- Code blocks are sized by measuring how RichEdit actually lays out the code
+  font, so they fill the transcript width exactly.
+- Set `C3CODE_MONO_FONT` to use a different code font.
+
+v0.4: multiple threads running at once. Each thread has its own `claude`
+process, transcript, draft, folder and permission mode. A sidebar groups
+threads as Active (working), Idle (session open, or not started yet),
+Completed (session ended; send a message to resume it with `--resume`),
+Stashed and Archived. Open threads also appear as tabs. Right-click a thread
+or tab for rename, stash, archive, stop, open folder and delete; double-click
+to rename. Shortcuts: Ctrl+N new thread, Ctrl+W close tab, Ctrl+Tab /
+Ctrl+Shift+Tab (or Ctrl+PgUp/PgDn) to switch. Closing a tab doesn't stop its
+thread. When a thread finishes in the background it's marked unread, and the
+taskbar button flashes if the window isn't focused.
+
+Threads persist in `%APPDATA%\c3code`: `index.json` plus one `.jsonl` event
+log per thread. Transcripts are rebuilt from the log when shown and when the
+window width changes, so code blocks and tables always fit the window.
+
+Dark theme throughout (title bar, owner-drawn buttons, dark scrollbars and
+menus on Windows 10 1903+) and a RichEdit transcript.
+
+v0.3: Markdown is parsed with md4c (CommonMark + GitHub tables, task lists,
+strikethrough, autolinks). Tables are laid out with measured tab stops and fall
+back to "Header: value" cards when too wide. Code blocks are syntax highlighted
+by `src/highlight.c`, a small table-driven lexer covering C/C++, C#, Java/Kotlin,
+JS/TS, Python, Rust, Go, JSON, shell, PowerShell, batch, SQL, CSS, YAML/TOML,
+Lua, Ruby, PHP, Swift, Makefile/Dockerfile, HTML/XML and diffs. Edit/Write tool
+calls show a diff preview, and tool results are summarised (Read shows a line
+count instead of the first numbered line).
+
+Source layout: `src/main.c` (window, threads, sidebar, tabs, processes, protocol), `src/markdown.c`,
+`src/highlight.c`, shared declarations in `src/ui.h`.
+
+## Requirements
+
+Claude Code must be installed and signed in (`claude auth login`), and
+`claude` must be on your PATH. Both the native installer (`claude.exe`) and the
+npm install (`claude.cmd`, launched through `cmd.exe`) are supported. Claude
+Code on Windows also needs Git for Windows installed.
+
+## Using it
+
+1. Run `c3code.exe`.
+2. Set the project folder (defaults to the directory you launched it from).
+3. Pick a permission mode, then type a message and press Enter, which starts
+   Claude automatically.
+
+Enter sends, Shift+Enter adds a newline. Stop ends the session; the next
+message resumes it.
+
+### Permission modes
+
+Headless mode has no way to answer approval prompts yet, so any tool call that
+needs approval is denied in `default` mode. `acceptEdits` lets Claude edit
+files, `plan` is read-only planning, and `bypassPermissions` allows everything,
+including arbitrary shell commands, so only use it in a folder you trust.
+
+## Testing without real agents
+
+`tests/fake_codex.c`, `tests/fake_claude.c`, `tests/fake_acp.c` and `tests/fake_git.c` are scripted stand-ins: build them
+as `codex.exe` / `claude.exe` and put them next to `c3code.exe` (it searches its own
+folder first). The fake Codex walks through a command approval, a file-change
+approval and a Markdown reply, and logs everything it receives to
+`fake_codex_log.txt`; the fake Claude streams slowly, for testing background
+threads and interrupts (`FAKE_STEPS=30` makes turns longer,
+`FAKE_IGNORE_INTERRUPT=1` tests the end-session fallback).
+
+    x86_64-w64-mingw32-gcc -O2 -o build/codex.exe tests/fake_codex.c
+    x86_64-w64-mingw32-gcc -O2 -o build/claude.exe tests/fake_claude.c
+
+## Building
+
+Cross-compiling from Linux (Debian/Ubuntu):
+
+    sudo apt install gcc-mingw-w64-x86-64
+    make
+
+On Windows with MSYS2 (UCRT64 shell): `pacman -S mingw-w64-ucrt-x86_64-gcc make`,
+then `make CROSS=`.
+
+Output is `build/c3code.exe`, statically linked, importing only system DLLs.
+
+## How it works
+
+`src/main.c` spawns:
+
+    claude -p --input-format stream-json --output-format stream-json --verbose --permission-mode <mode>
+
+with stdin/stdout on anonymous pipes (stderr is merged into stdout). The
+process stays alive across turns. Each prompt is written as one JSON line:
+
+    {"type":"user","message":{"role":"user","content":"..."},"parent_tool_use_id":null,"session_id":"..."}
+
+A reader thread splits stdout into lines and posts each to the UI thread with
+`PostMessage(WM_APP_LINE)`. The UI thread parses it with cJSON and renders
+`system/init` (model and session in the status bar), `assistant` (text and
+tool calls), `user` (tool results, one line each), and `result` (time and cost,
+end of turn). Lines that aren't JSON are shown raw, which surfaces errors.
+
+The child runs in a Job object with KILL_ON_JOB_CLOSE, so closing the window
+also kills `cmd.exe`, `claude`, and anything Claude launched.
+
+## Next steps
+
+- Interactive tool approvals (`--permission-prompt-tool` via an MCP server, or
+  the Agent SDK control protocol) to replace the permission-mode dropdown.
+- Live token streaming with `--include-partial-messages`.
+- Multiple threads with a git worktree per thread.
+
+The icon is generated by `art/make_icon.py` (Pillow), which writes `src/app.ico`
+(16-256 px, with simplified artwork at 16-24 px) and preview PNGs.
+
+Vendored: cJSON (MIT, Dave Gamble and contributors) and md4c (MIT, Martin Mitáš).

@@ -1,0 +1,313 @@
+/* c3code providers: the Codex app-server conversation (see codex_rpc.h). */
+#include "providers/codex_rpc.h"
+#include "cJSON.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static char *dupstr(const char *s) { size_t n = strlen(s) + 1; char *r = malloc(n); memcpy(r, s, n); return r; }
+
+static char *request(CxConn *c, const char *method, cJSON *params, int *slot)
+{
+    cJSON *o = cJSON_CreateObject();
+    int id = ++c->next;
+    if (slot) *slot = id;
+    cJSON_AddNumberToObject(o, "id", id);
+    cJSON_AddStringToObject(o, "method", method);
+    cJSON_AddItemToObject(o, "params", params ? params : cJSON_CreateObject());
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+char *cx_initialize(CxConn *c)
+{
+    cJSON *p = cJSON_CreateObject(), *ci = cJSON_AddObjectToObject(p, "clientInfo");
+    cJSON_AddStringToObject(ci, "name", "c3code");
+    cJSON_AddStringToObject(ci, "title", "c3code");
+    cJSON_AddStringToObject(ci, "version", "0.6.0");
+    cJSON_AddBoolToObject(cJSON_AddObjectToObject(p, "capabilities"), "experimentalApi", 1);
+    return request(c, "initialize", p, &c->rpc_init);
+}
+
+char *cx_initialized(void) { return dupstr("{\"method\":\"initialized\"}"); }   /* the app-server omits "jsonrpc" */
+
+char *cx_thread_start(CxConn *c, const char *cwd, const char *approval, const char *sandbox, const char *model)
+{
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "cwd", cwd ? cwd : ".");
+    cJSON_AddStringToObject(p, "approvalPolicy", approval ? approval : "on-request");
+    cJSON_AddStringToObject(p, "sandbox", sandbox ? sandbox : "workspace-write");
+    if (model && *model) cJSON_AddStringToObject(p, "model", model);
+    return request(c, "thread/start", p, &c->rpc_thread);
+}
+
+char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval, const char *sandbox, const char *model, int daybreak)
+{
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "cwd", cwd ? cwd : ".");
+    cJSON_AddStringToObject(p, "approvalPolicy", approval ? approval : "on-request");
+    cJSON_AddStringToObject(p, "sandbox", sandbox ? sandbox : "workspace-write");
+    if (model && *model) cJSON_AddStringToObject(p, "model", model);
+    if (daybreak) cJSON_AddBoolToObject(p, "daybreakEnabled", 1);
+    return request(c, "thread/start", p, &c->rpc_thread);
+}
+
+char *cx_thread_fork(CxConn *c, const char *from_thread, const char *model)
+{
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", from_thread);
+    if (model && *model) cJSON_AddStringToObject(p, "model", model);
+    return request(c, "thread/fork", p, &c->rpc_thread);
+}
+
+char *cx_thread_resume(CxConn *c, const char *thread_id)
+{
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", thread_id);
+    return request(c, "thread/resume", p, &c->rpc_thread);
+}
+
+char *cx_turn_start(CxConn *c, const char *thread_id, const char *text) { return cx_turn_start_opts(c, thread_id, text ? text : "", NULL); }
+
+char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, const CxTurnOpts *o)
+{
+    cJSON *p = cJSON_CreateObject(), *in = cJSON_CreateArray();
+    cJSON_AddStringToObject(p, "threadId", thread_id);
+    for (int i = 0; o && i < o->nimages; i++) {   /* images by path: codex reads them */
+        cJSON *im = cJSON_CreateObject();
+        cJSON_AddStringToObject(im, "type", "localImage");
+        cJSON_AddStringToObject(im, "path", o->image_paths[i]);
+        cJSON_AddItemToArray(in, im);
+    }
+    if (!o || (text && *text)) {
+        cJSON *it = cJSON_CreateObject();
+        cJSON_AddStringToObject(it, "type", "text");
+        cJSON_AddStringToObject(it, "text", text ? text : "");
+        cJSON_AddItemToArray(in, it);
+    }
+    cJSON_AddItemToObject(p, "input", in);
+    if (o && o->model && *o->model) cJSON_AddStringToObject(p, "model", o->model);   /* per turn; it becomes the thread's default */
+    if (o && o->effort && *o->effort) cJSON_AddStringToObject(p, "effort", o->effort);
+    if (o && o->cyber && *o->cyber) cJSON_AddStringToObject(p, "cyberAccessProgram", o->cyber);
+    if (o && o->summary && *o->summary) cJSON_AddStringToObject(p, "summary", o->summary);
+    return request(c, "turn/start", p, &c->rpc_turn);
+}
+
+char *cx_turn_interrupt(CxConn *c, const char *thread_id, const char *turn_id)
+{
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", thread_id);
+    cJSON_AddStringToObject(p, "turnId", turn_id ? turn_id : "");
+    return request(c, "turn/interrupt", p, &c->rpc_interrupt);
+}
+
+char *cx_approval_answer(const char *request_id_json, int choice)
+{
+    static const char *d[] = { "accept", "acceptForSession", "decline" };
+    cJSON *o = cJSON_CreateObject(), *id = cJSON_Parse(request_id_json ? request_id_json : "null");
+    cJSON_AddItemToObject(o, "id", id ? id : cJSON_CreateNull());
+    cJSON_AddStringToObject(cJSON_AddObjectToObject(o, "result"), "decision", d[choice >= 0 && choice <= 2 ? choice : 2]);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+static const char *str(const cJSON *o, const char *k) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k); return cJSON_IsString(v) ? v->valuestring : NULL; }
+static const cJSON *obj(const cJSON *o, const char *k) { return cJSON_GetObjectItemCaseSensitive(o, k); }
+
+static char *command_text(const cJSON *cmd)   /* a string, or an argv array joined with spaces */
+{
+    if (cJSON_IsString(cmd)) return dupstr(cmd->valuestring);
+    size_t cap = 256, len = 0;
+    char *b = malloc(cap);
+    b[0] = 0;
+    const cJSON *a;
+    cJSON_ArrayForEach(a, cmd) if (cJSON_IsString(a)) {
+        size_t n = strlen(a->valuestring);
+        if (len + n + 2 > cap) { cap = (len + n + 2) * 2; b = realloc(b, cap); }
+        len += (size_t)snprintf(b + len, cap - len, "%s%s", len ? " " : "", a->valuestring);
+    }
+    return b;
+}
+
+static char *changes_text(const cJSON *changes)   /* "update app.js, add test.js" */
+{
+    size_t cap = 256, len = 0;
+    char *b = malloc(cap);
+    b[0] = 0;
+    const cJSON *ch;
+    cJSON_ArrayForEach(ch, changes) {
+        const char *p = str(ch, "path"), *k = str(ch, "kind");
+        if (!p) continue;
+        size_t n = strlen(p) + (k ? strlen(k) : 0) + 4;
+        if (len + n > cap) { cap = (len + n) * 2; b = realloc(b, cap); }
+        len += (size_t)snprintf(b + len, cap - len, "%s%s%s%s", len ? ", " : "", k ? k : "", k ? " " : "", p);
+    }
+    if (!len) { free(b); return dupstr("file changes"); }
+    return b;
+}
+
+static CxEvent *new_ev(CxEvent *e, CxKind k) { memset(e, 0, sizeof *e); e->kind = k; return e; }
+#define NEW(k) new_ev(&ev[n], (k))
+
+void cx_request_from(const char *method, const cJSON *id, const cJSON *params, const char *item_id, const char *item_text, CxEvent *e)
+{
+    int cmd = method && !strcmp(method, "item/commandExecution/requestApproval"), file = method && !strcmp(method, "item/fileChange/requestApproval");
+    new_ev(e, cmd || file ? CX_APPROVAL : CX_UNSUPPORTED);
+    e->request_id = cJSON_PrintUnformatted(id);
+    if (!cmd && !file) { e->text = dupstr(method ? method : "?"); return; }
+    e->file = file;
+    const cJSON *command = obj(params, "command");
+    const char *item = str(params, "itemId"), *reason = str(params, "reason");
+    if (cmd && command) e->text = command_text(command);
+    else if (item && item_id && item_text && !strcmp(item, item_id)) e->text = dupstr(item_text);   /* the item it refers to */
+    else e->text = dupstr(cmd ? "a command" : "file changes");
+    if (reason && *reason) e->reason = dupstr(reason);
+}
+
+char *cx_error_answer(const char *request_id_json, const char *message)
+{
+    cJSON *o = cJSON_CreateObject(), *id = cJSON_Parse(request_id_json ? request_id_json : "null"), *err = cJSON_CreateObject();
+    cJSON_AddItemToObject(o, "id", id ? id : cJSON_CreateNull());
+    cJSON_AddNumberToObject(err, "code", -32601);
+    cJSON_AddStringToObject(err, "message", message ? message : "not supported");
+    cJSON_AddItemToObject(o, "error", err);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
+{
+    cJSON *j = cJSON_Parse(line);
+    if (!j) return 0;
+    int n = 0;
+    const cJSON *id = obj(j, "id"), *res = obj(j, "result"), *err = obj(j, "error"), *params = obj(j, "params");
+    const char *method = str(j, "method");
+    if (id && !method && max > 0) {   /* a response to one of our requests */
+        int rid = cJSON_IsNumber(id) ? id->valueint : -1;
+        if (err) { CxEvent *e = NEW(CX_ERROR); e->text = dupstr(str(err, "message") ? str(err, "message") : "error"); e->rid = rid; e->body = dupstr(line); n++; }   /* which request failed */
+        else if (rid == c->rpc_init) { NEW(CX_READY); n++; }
+        else if (rid == c->rpc_thread) {
+            const char *tid = str(obj(res, "thread"), "id");
+            if (!tid) tid = str(res, "threadId");
+            CxEvent *e = NEW(CX_THREAD);
+            snprintf(e->id, sizeof e->id, "%s", tid ? tid : "");
+            const char *mdl = str(res, "model") ? str(res, "model") : str(obj(res, "thread"), "model");
+            if (mdl) snprintf(e->model, sizeof e->model, "%s", mdl);
+            n++;
+        } else if (rid == c->rpc_turn) {
+            const char *tid = str(obj(res, "turn"), "id");
+            CxEvent *e = NEW(CX_TURN_STARTED);
+            snprintf(e->id, sizeof e->id, "%s", tid ? tid : "");
+            n++;
+        } else if (rid > 0 && rid == c->rpc_interrupt) {   /* the interrupt was taken: the turn's end follows */
+            NEW(CX_INTERRUPT_ACK);
+            n++;
+        } else if (rid > 0) {   /* an answer to a request the front end made: back to it, whole */
+            CxEvent *e = NEW(CX_RESPONSE);
+            e->rid = rid;
+            e->body = dupstr(line);
+            n++;
+        }
+    } else if (method && id && max > 0) {   /* a request from codex: an approval, or something we answer with an error */
+        cx_request_from(method, id, params, c->item_id, c->item_text, &ev[n]);   /* the item it refers to, if it's the latest */
+        n++;
+    } else if (method && !strcmp(method, "item/started") && max > 0) {
+        const cJSON *item = obj(params, "item");
+        const char *type = str(item, "type");
+        if (type && !strcmp(type, "commandExecution")) {
+            CxEvent *e = NEW(CX_TOOL);
+            snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");
+            char *cmd = command_text(obj(item, "command"));
+            size_t L = strlen(cmd) + 8;
+            e->text = malloc(L);
+            snprintf(e->text, L, "Shell %s", cmd);
+            e->raw = cmd;   /* the command itself (an approval of it reads this, as the allow list does) */
+            n++;
+        } else if (type && !strcmp(type, "fileChange")) {
+            CxEvent *e = NEW(CX_TOOL);
+            e->file = 1;
+            snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");
+            char *ch = changes_text(obj(item, "changes"));
+            size_t L = strlen(ch) + 8;
+            e->text = malloc(L);
+            snprintf(e->text, L, "Edit %s", ch);
+            free(ch);
+            size_t dl = 0, dc = 0;   /* the diffs, file by file */
+            const cJSON *ch1;
+            cJSON_ArrayForEach(ch1, obj(item, "changes")) {
+                const char *d = str(ch1, "diff");
+                if (!d || !*d) continue;
+                size_t L2 = strlen(d);
+                if (dl + L2 + 2 > dc) { dc = (dl + L2 + 2) * 2; e->body = realloc(e->body, dc); }
+                if (dl) e->body[dl++] = '\n';
+                memcpy(e->body + dl, d, L2 + 1);
+                dl += L2;
+            }
+            n++;
+        } else if (type && !strcmp(type, "mcpToolCall")) {
+            CxEvent *e = NEW(CX_TOOL);
+            e->mcp = 1;
+            snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");
+            const char *srv = str(item, "server"), *tool = str(item, "tool");
+            size_t L = (srv ? strlen(srv) : 0) + (tool ? strlen(tool) : 0) + 16;
+            e->text = malloc(L);
+            snprintf(e->text, L, "MCP %s%s%s", srv ? srv : "", srv ? "." : "", tool ? tool : "tool");
+            n++;
+        }
+    } else if (method && !strcmp(method, "item/completed") && max > 0) {
+        const cJSON *item = obj(params, "item");
+        const char *type = str(item, "type"), *text = str(item, "text");
+        if (type && !strcmp(type, "agentMessage") && text && *text) { CxEvent *e = NEW(CX_TEXT); e->text = dupstr(text); n++; }
+        else if (type && !strcmp(type, "commandExecution")) {   /* its output, and whether it failed */
+            CxEvent *e = NEW(CX_TOOL_DONE);
+            snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");
+            const cJSON *ec = obj(item, "exitCode");
+            const char *st = str(item, "status");
+            e->failed = (cJSON_IsNumber(ec) && ec->valueint != 0) || (st && (!strcmp(st, "failed") || !strcmp(st, "declined")));
+            if (str(item, "aggregatedOutput") && *str(item, "aggregatedOutput")) e->body = dupstr(str(item, "aggregatedOutput"));
+            n++;
+        } else if (type && !strcmp(type, "reasoning")) {   /* its thinking: the summary, or the text */
+            const cJSON *sm = obj(item, "summary"), *x;
+            size_t L = 0, cap = 0;
+            char *b = NULL;
+            cJSON_ArrayForEach(x, sm) {
+                const char *s2 = cJSON_IsString(x) ? x->valuestring : str(x, "text");
+                if (!s2 || !*s2) continue;
+                size_t k = strlen(s2);
+                if (L + k + 2 > cap) { cap = (L + k + 2) * 2; b = realloc(b, cap); }
+                if (L) b[L++] = '\n';
+                memcpy(b + L, s2, k + 1);
+                L += k;
+            }
+            if (!b && text && *text) b = dupstr(text);
+            if (b) { CxEvent *e = NEW(CX_THOUGHT); e->text = b; n++; }
+        }
+    } else if (method && !strcmp(method, "turn/completed") && max > 0) {
+        const char *st = str(obj(params, "turn"), "status");
+        CxEvent *e = NEW(CX_TURN_DONE);
+        e->failed = st && strcmp(st, "completed");
+        if (e->failed) e->text = dupstr(st);
+        const cJSON *tok = obj(obj(params, "usage"), "totalTokens");   /* what it used: wherever Codex puts it */
+        if (!tok) tok = obj(obj(obj(params, "turn"), "usage"), "totalTokens");
+        if (!tok) tok = obj(obj(params, "usage"), "total_tokens");
+        if (cJSON_IsNumber(tok)) e->tokens = tok->valuedouble;
+        const cJSON *er = obj(obj(params, "turn"), "error");   /* why it failed, in Codex's words */
+        const char *em = str(er, "message");
+        if (!em && cJSON_IsString(er)) em = er->valuestring;
+        if (em) e->body = dupstr(em);
+        n++;
+    }
+    cJSON_Delete(j);
+    return n;
+}
+
+void cx_free(CxEvent *ev, int n) { for (int i = 0; i < n; i++) { free(ev[i].text); free(ev[i].request_id); free(ev[i].reason); free(ev[i].body); free(ev[i].raw); ev[i].text = ev[i].request_id = ev[i].reason = ev[i].body = ev[i].raw = NULL; } }
+
+char *cx_call(CxConn *c, const char *method, const char *params_json, int *id)
+{
+    cJSON *p = params_json ? cJSON_Parse(params_json) : NULL;
+    return request(c, method, p, id);
+}

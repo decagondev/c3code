@@ -1,0 +1,174 @@
+/* Scripted stand-in for `claude -p --input-format stream-json ...`.
+ * Streams one message per second for 6 s per turn. Honours stream-json interrupts
+ * ({"type":"control_request","request":{"subtype":"interrupt"}}) unless
+ * FAKE_IGNORE_INTERRUPT=1, which tests c3code's fallback. */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include "fake_posix.h"
+#endif
+#ifdef _WIN32   /* agent teams (FAKE_WRITE): in a worktree, not the planner in the project */
+static int in_worktree(void) { char d[1024]; DWORD n = GetCurrentDirectoryA(sizeof d, d); return n && n < sizeof d && strstr(d, ".worktrees"); }
+static unsigned long my_pid(void) { return (unsigned long)GetCurrentProcessId(); }
+#else
+#include <unistd.h>
+static int in_worktree(void) { char d[1024]; return getcwd(d, sizeof d) && strstr(d, ".worktrees"); }
+static unsigned long my_pid(void) { return (unsigned long)getpid(); }
+#endif
+static CRITICAL_SECTION out_lock;
+static HANDLE have_msg;
+static volatile LONG interrupted, pending_msgs;
+static void wr(const char *s) { EnterCriticalSection(&out_lock); fputs(s, stdout); fputc('\n', stdout); fflush(stdout); LeaveCriticalSection(&out_lock); }
+static DWORD WINAPI reader(LPVOID p) {
+    (void)p;
+    char line[1 << 16];
+    int ignore = getenv("FAKE_IGNORE_INTERRUPT") != NULL;
+    while (fgets(line, sizeof line, stdin)) {
+        if (getenv("FAKE_INPUT_LOG")) { FILE *il = fopen(getenv("FAKE_INPUT_LOG"), "ab"); if (il) { fputs(line, il); fclose(il); } }   /* what it was sent, as it came */
+        if (strstr(line, "\"control_request\"") && strstr(line, "\"interrupt\"")) {
+            if (ignore) continue;
+            char id[64] = "?", *q = strstr(line, "\"request_id\":\"");
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 63) id[k++] = *q++; id[k] = 0; }
+            char buf[200];
+            snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
+            wr(buf);
+            InterlockedExchange(&interrupted, 1);
+        } else if (strstr(line, "\"type\":\"user\"")) {
+            if (strstr(line, "touch a file")) { FILE *tf = fopen("touched.txt", "w"); if (tf) { fputs("touched\n", tf); fclose(tf); } }   /* a real change in the turn (undo, the change summary) */
+            { FILE *lf = fopen("fake_claude_msgs.txt", "a");
+              if (lf) { int imgs = 0; const char *q = line; while ((q = strstr(q, "\"type\":\"image\""))) { imgs++; q++; }
+                        const char *d = strstr(line, "\"data\":\""); size_t dl = 0; if (d) { d += 8; while (d[dl] && d[dl] != '"') dl++; }
+                        const char *mt = strstr(line, "\"media_type\":\"");
+                        fprintf(lf, "user message: %d image block(s), first base64 %zu chars, media %.12s, has text %d\n", imgs, dl, mt ? mt + 14 : "-", strstr(line, "\"type\":\"text\"") != NULL || !imgs);
+                        { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); if (tx) fprintf(lf, "  text: %.300s\n", tx); }
+                        fclose(lf); } }
+            InterlockedIncrement(&pending_msgs);
+            SetEvent(have_msg);
+        }
+    }
+    ExitProcess(0);
+    return 0;
+}
+int main(void) {
+#ifndef _WIN32
+    {   /* what it was started with: /proc/self/cmdline, NULs between the arguments */
+        FILE *c = fopen("/proc/self/cmdline", "rb"), *a = fopen("fake_claude_args.txt", "a");
+        if (c && a) { int ch; while ((ch = fgetc(c)) != EOF) fputc(ch ? ch : ' ', a); fputc('\n', a); }
+        if (c) fclose(c);
+        if (a) fclose(a);
+    }
+#endif
+    if (strstr(GetCommandLineA(), " --version")) { printf("fake-claude 1.0.0\n"); return 0; }
+    InitializeCriticalSection(&out_lock);
+    { FILE *a = fopen("fake_claude_args.txt", "a"); if (a) { fprintf(a, "%s\n", GetCommandLineA()); fclose(a); } }
+    {   /* a local model's environment, as it was started with it (work/local_models) */
+        static const char *const ev[] = { "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "C3_LOCAL_API_KEY", "OPENAI_BASE_URL", NULL };
+        FILE *ef = NULL;
+        for (int k = 0; ev[k]; k++) if (getenv(ev[k])) { if (!ef) ef = fopen("fake_env.txt", "a"); if (ef) fprintf(ef, "%s=%s\n", ev[k], getenv(ev[k])); }
+        if (ef) fclose(ef);
+    }
+    have_msg = CreateEventW(NULL, FALSE, FALSE, NULL);
+    wr("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-fake\",\"model\":\"claude-opus-5-5\"}");
+    CreateThread(NULL, 0, reader, NULL, 0, NULL);
+    int n = 0;
+    for (;;) {
+        WaitForSingleObject(have_msg, INFINITE);
+        while (InterlockedCompareExchange(&pending_msgs, 0, 0) > 0) {
+            InterlockedDecrement(&pending_msgs);
+            n++;
+            InterlockedExchange(&interrupted, 0);
+            int i, stopped = 0, steps = getenv("FAKE_STEPS") ? atoi(getenv("FAKE_STEPS")) : 6;
+            for (i = 1; i <= steps && !stopped; i++) {
+                for (int k = 0; k < 10; k++) { Sleep(100); if (interrupted) { stopped = 1; break; } }
+                if (stopped) break;
+                char buf[512];
+                if (i == 1)
+                    snprintf(buf, sizeof buf, "{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":1200,\"cache_read_input_tokens\":80000,\"cache_creation_input_tokens\":2400,\"output_tokens\":300},\"content\":[{\"type\":\"thinking\",\"thinking\":\"The user wants turn %d. I should check the project layout first, then answer briefly.\"},{\"type\":\"text\",\"text\":\"Background step %d of %d (turn %d).\"}]}}", n, i, steps, n);
+                else
+                    snprintf(buf, sizeof buf, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Background step %d of %d (turn %d).\"}]}}", i, steps, n);
+                wr(buf);
+            }
+            if (!stopped) {   /* a tool call on a real file, then a reply with paths and a code block */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"Read\",\"input\":{\"file_path\":\"C:\\\\proj\\\\src\\\\app.js\"}}]}}");
+                wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu1\",\"content\":\"     1\\u2192const express = require('express');\\n     2\\u2192const port = 3000;\"}]}}");
+                if (strstr(GetCommandLineA(), "--include-partial-messages")) {   /* stream the reply in pieces */
+                    static const char *long_pieces[] = { "Here is what ", "I found ", "in the project.\\n\\n", "The server ", "reads its port ", "from `src/app.js`, ", "and the default ", "is hard-coded ", "to 3000.\\n\\n",
+                        "Changes:\\n\\n", "- read `PORT` ", "from the environment\\n", "- fall back ", "to 3000\\n", "- log the port ", "on startup\\n\\n",
+                        "| File | Change |\\n", "|---|---|\\n", "| `src/app.js` | ", "read PORT |\\n", "| `README.md` | ", "document it |\\n\\n",
+                        "```js\\n", "const port = ", "process.env.PORT ", "|| 3000;\\n", "\\n", "app.listen(port, () => ", "console.log(port));\\n", "```\\n\\n",
+                        "That's all. ", "Run `npm start` ", "to try it.", NULL };
+                    static const char *pieces_short[] = { "The port ", "is set ", "in `src/app.js:2` ", "(see also ", "`README.md`, ",
+                        "and `missing.txt` ", "which does not exist).", "\\n\\n| File | Line |\\n|---|---|\\n", "| `src/app.js` | 2 |\\n",
+                        "\\n```js\\nconst port = ", "process.env.PORT ", "|| 3000;\\n", "app.listen(port);\\n```", NULL };
+                    const char **pieces = getenv("FAKE_LONG") ? long_pieces : pieces_short;
+                    wr("{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}}");
+                    for (int pc = 0; pieces[pc] && !interrupted; pc++) {
+                        char b2[512];
+                        snprintf(b2, sizeof b2, "{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"%s\"}}}", pieces[pc]);
+                        wr(b2);
+                        Sleep(getenv("FAKE_STREAM_MS") ? atoi(getenv("FAKE_STREAM_MS")) : 70);
+                    }
+                    if (interrupted) { stopped = 1; goto done_turn; }
+                }
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"The port is set in `src/app.js:2` (see also `README.md`, and `missing.txt` which does not exist).\\n\\n```js\\nconst port = process.env.PORT || 3000;\\napp.listen(port);\\n```\"}]}}");
+            }
+            if (!stopped && getenv("FAKE_WRITE") && in_worktree()) {   /* agent teams: a file of its own in its folder */
+                char fn[64];
+                snprintf(fn, sizeof fn, "work_claude_%lu.txt", my_pid());
+                FILE *wf = fopen(fn, "wb");
+                if (wf) { fputs("claude was here\n", wf); fclose(wf); }
+            }
+            if (!stopped && getenv("FAKE_DONE_AFTER")) {   /* loops: a turn counter that survives fresh sessions */
+                int turns = 0;
+                FILE *cf = fopen("fake_turns.txt", "r");
+                if (cf) { if (fscanf(cf, "%d", &turns) != 1) turns = 0; fclose(cf); }
+                turns++;
+                cf = fopen("fake_turns.txt", "w");
+                if (cf) { fprintf(cf, "%d", turns); fclose(cf); }
+                if (turns >= atoi(getenv("FAKE_DONE_AFTER"))) {
+                    const char *mk = getenv("FAKE_MARKER") ? getenv("FAKE_MARKER") : "LOOP_DONE";   /* e.g. "STAGE_DONE" */
+                    char mb[600];
+                    snprintf(mb, sizeof mb, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done with this part.\\n%s\"}]}}", mk);
+                    wr(mb);
+                }
+            }
+            if (!stopped && getenv("FAKE_STREAM_FILE")) {   /* raw stream-json lines, as if Claude sent them (subagents...) */
+                FILE *sf = fopen(getenv("FAKE_STREAM_FILE"), "rb");
+                int pause = getenv("FAKE_STREAM_PAUSE") ? atoi(getenv("FAKE_STREAM_PAUSE")) : 0;
+                if (sf) {
+                    static char sl[16384];
+                    while (fgets(sl, sizeof sl, sf)) {
+                        size_t L = strlen(sl);
+                        while (L && (sl[L - 1] == '\n' || sl[L - 1] == '\r')) sl[--L] = 0;
+                        if (L) { wr(sl); if (pause) Sleep(pause); }
+                    }
+                    fclose(sf);
+                }
+            }
+            if (!stopped && getenv("FAKE_REPLY_FILE")) {   /* a canned reply (triage results...) */
+                FILE *rf = fopen(getenv("FAKE_REPLY_FILE"), "rb");
+                if (rf) {
+                    static char body[16384], esc[32768], line[34000];
+                    size_t n = fread(body, 1, sizeof body - 1, rf);
+                    body[n] = 0;
+                    fclose(rf);
+                    size_t k = 0;
+                    for (size_t i = 0; i < n && k < sizeof esc - 4; i++) {
+                        if (body[i] == '"' || body[i] == '\\') { esc[k++] = '\\'; esc[k++] = body[i]; }
+                        else if (body[i] == '\n') { esc[k++] = '\\'; esc[k++] = 'n'; }
+                        else if (body[i] != '\r') esc[k++] = body[i];
+                    }
+                    esc[k] = 0;
+                    snprintf(line, sizeof line, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"%s\"}]}}", esc);
+                    wr(line);
+                }
+            }
+            done_turn:
+            if (stopped) wr("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"duration_ms\":1500}");
+            else wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":6100,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":0},\"modelUsage\":{\"claude-opus-5-5\":{\"costUSD\":0.0123,\"contextWindow\":200000}}}");
+        }
+    }
+}

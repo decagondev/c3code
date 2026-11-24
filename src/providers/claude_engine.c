@@ -1,0 +1,67 @@
+/* c3code: providers/claude_engine.c. Claude on the turn engine (engine/turn, roadmap 3d-3b). Claude's protocol is thin;
+ * the engine sends (with images), interrupts and knows when a turn is under way. Everything else is the desktop's and
+ * unchanged: each line goes, as before, to on_live_line (providers/claude.c): its log, which the history is replayed
+ * from, live streaming, accounting, compactions, and the interrupt's bookkeeping. */
+#include "app/c3.h"
+
+static void cle_write(void *c, const char *line) { agent_write_line(c, line); }
+static void cle_raw(void *c, const char *line) { on_live_line(c, line); }   /* the same code as before, every line */
+
+static void cle_begin(Thread *t)
+{
+    turn_free(&t->tn);
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw };
+    char *folder = xstrdup(t->folder);
+    turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
+    free(folder);
+    TurnOpts o = { .name = "Claude" };
+    turn_set_options(&t->tn, &o);
+    thread_trace_on(t);
+    turn_opened(&t->tn);
+}
+
+static void cle_on_line(Thread *t, const char *line) { turn_line(&t->tn, line); }
+
+static BOOL cle_send(Thread *t, const char *text, const char *images)   /* images as data, with the API's size limit, as before */
+{
+    CsImage im[16];
+    char *b64s[16], *media_list[16];
+    int n = 0;
+    if (images) {
+        char *list = xstrdup(images);
+        for (char *p = strtok(list, "\n"); p && n < 16; p = strtok(NULL, "\n")) {
+            size_t raw = 0;
+            const char *media;
+            char *b64 = base64_file(p, &raw, &media);
+            if (!b64) { log_c3(t, "info", "Couldn't read an attached image; sending without it."); continue; }
+            if (raw > 3750000) {   /* the API rejects images over 5 MB once base64-encoded */
+                log_c3(t, "info", "An attached image is larger than 3.75 MB, so it was left out.");
+                free(b64);
+                continue;
+            }
+            b64s[n] = b64; media_list[n] = xstrdup(media);
+            im[n].media = media_list[n]; im[n].data = b64;
+            n++;
+        }
+        free(list);
+    }
+    snprintf(t->tn.session, sizeof t->tn.session, "%s", t->session.id);   /* (the desktop learns it from the init line) */
+    TurnSendOpts o = { .claude_images = n ? im : NULL, .nclaude_images = n };
+    BOOL ok = turn_send_with(&t->tn, text, &o);
+    for (int i = 0; i < n; i++) { free(b64s[i]); free(media_list[i]); }
+    return ok;
+}
+
+static void cle_interrupt(Thread *t)
+{
+    t->tn.busy = 1;   /* (the desktop decides when to interrupt; the engine only writes it) */
+    turn_stop(&t->tn);
+    snprintf(t->session.cl.interrupt_req, sizeof t->session.cl.interrupt_req, "%s", t->tn.interrupt_id);   /* on_live_line matches its answer */
+}
+
+static BOOL cle_can_compact(const Thread *t) { return t->session.cl.can_compact; }   /* the CLI listed /compact */
+static void cle_compact(Thread *t) { snprintf(t->tn.session, sizeof t->tn.session, "%s", t->session.id); turn_send(&t->tn, "/compact"); }
+static int cle_apply_model(Thread *t) { return t->session.agent.running ? MODEL_RESTART : MODEL_NEXT_MESSAGE; }   /* launch flags: a relaunch */
+static void cle_reset(Thread *t) { turn_free(&t->tn); memset(&t->tn, 0, sizeof t->tn); }
+
+const ProviderOps k_claude_engine_ops = { "Claude", cle_begin, cle_on_line, cle_send, cle_interrupt, NULL, NULL, cle_can_compact, cle_compact, cle_apply_model, cle_reset };

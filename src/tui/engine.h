@@ -1,0 +1,181 @@
+/* c3code tui: what the TUI's screens need from an engine, and nothing more. The screens depend on this interface only:
+ * today it's c3code-server over HTTP and its event stream (client/engine_http.c); later an in-process engine (round 3,
+ * feature 3); in the tests, a fake. Portable C.
+ *
+ * Threads: calls are made from the UI thread. Live changes arrive on the engine's own thread and are queued; the UI
+ * drains them with poll() on its tick, so screens never see two threads. */
+#ifndef C3_TUI_ENGINE_H
+#define C3_TUI_ENGINE_H
+
+typedef struct {
+    int id;
+    char title[200], agent[32], model[80], folder[512];
+    int busy, waiting;          /* working; needs you (an approval or a question) */
+    int done;                   /* the definition of done: 0 none, 1 met, 2 not met */
+    int sandbox;                /* -1 no policy; 0 not sandboxed, 1 partly, 2 enforced (work/sandbox_policy) */
+    char kind[24];              /* the project's kind ("Node.js", ...; "" if not known), for the welcome */
+    char owner[40], share[12];  /* whose it is, how it's shared (work/share_core, on a team server) */
+    int mine;
+    char local[40];             /* on a local model (work/local_models): its endpoint ("" not); model: the one it uses there */
+} EngThread;
+
+typedef struct { char where[300], status[900]; int own, sent, pending, keys_refused; } EngTraceExport;
+typedef struct { char trace_id[33], day[11], line[400]; int failed; } EngTvTurn;
+typedef struct { char id[16], name[40], base[100]; int keys; char guide[2400]; } EngTool;   /* a tracing tool to run locally (work/trace_local) */   /* a recorded turn, as a line (work/trace_view) */
+typedef struct { EngTvTurn *t; int n; char totals[400]; char agents[32][32], projects[32][400], days[30][11]; int nagents, nprojects, ndays; } EngTvList;
+typedef struct { const char *kind, *region, *url, *public_key, *project, *headers, *key, *key_env; int inherit; } EngTxSet;   /* NULL: not given */
+typedef struct { char name[40], kind[24], url[300]; int running, local, nmodels; char models[16][96]; } EngLocal;   /* a local model endpoint, and what it offers */
+
+typedef struct {
+    char text[2000];
+    int file;                   /* about a file (Always means "this file, from now on") */
+} EngApproval;
+
+typedef struct {
+    char path[512], status[3];
+    int add, del, untracked, binary;
+} EngChange;
+
+typedef struct {   /* the last 30 days: day[0] is the oldest */
+    int nagents, nproj;
+    char agent[12][24], proj[16][64], first[16], last[16];
+    double day[30][12], agent_total[12], proj_cost[16], total;
+} EngSpending;
+
+typedef struct { int entry; char text[400]; } EngRequest;   /* one of your requests in a thread */
+typedef struct { int id, thread, iteration; char kind[12], state[12], stage[16], why[200];
+                 int is_goal, passed, total, milestones, checkpoints; double spent, budget; char name[96], progress[300]; } EngLoop;   /* a loop (work/loop_core); a goal's (work/goal_core): where it stands */
+typedef struct { char kind[10], text[240], agent[24], branch[96]; int col, index, id; } EngCard;
+typedef struct { char plugin[80], title[120], sub[200]; int index; } EngPlugCmd;   /* a plugin's command (work/plugins_core, on the server) */   /* a card: backlog / queued (index), thread (id) */
+typedef struct { char state[10]; int queued, running, done, failed, parallel; } EngBatch;       /* the task batch: none / running / held */
+typedef struct { int thread, files, added, removed, stats, seconds; double cost; char agent[24], state[12]; } EngRacer;   /* one attempt */
+typedef struct { int id, n, winner, picked, judging; char task[300], why[600]; EngRacer a[9]; } EngRace;   /* a race (work/race_core); winner, picked: from 0, -1 none */
+typedef struct { int id, thread; char title[200], author[40], recipient[40]; long long made; } EngHandoff;
+/* an agent team (work/team_core): a plan waiting (or being written), and the team (running, held, finished) */
+typedef struct { int has_plan, planning, has_team, active, held; char goal[400], err[300], note[600], branch[96]; char *plan, *graph; } EngTeam;   /* a handoff (work/handoff_core); thread 0: none here */
+
+enum { ENG_CHANGED_LIST = 1, ENG_CHANGED_THREAD = 2, ENG_LOST = 4 };   /* what poll() says changed */
+
+typedef struct Engine Engine;
+struct Engine {
+    void *self;
+    /* the threads, newest first; *n how many (the array is the engine's, valid until the next call) */
+    const EngThread *(*threads)(Engine *e, int *n);
+    /* a thread's conversation as Markdown (a new string), and its approval if it's waiting (0 if not) */
+    char *(*markdown)(Engine *e, int id);
+    int (*approval)(Engine *e, int id, EngApproval *out);
+    /* doing things: 1 on success; *err says why not */
+    int (*send)(Engine *e, int id, const char *text, char *err, unsigned errcap);
+    int (*answer)(Engine *e, int id, int choice, char *err, unsigned errcap);   /* 0 yes, 1 always, 2 no */
+    int (*stop)(Engine *e, int id, char *err, unsigned errcap);
+    int (*create)(Engine *e, const char *folder, const char *agent, int *id, char *err, unsigned errcap);
+    /* review: the thread's folder's changes (a new array; -1 if it isn't a git repository), a file's diff (a new string),
+     * putting a file back as committed, committing everything */
+    int (*changes)(Engine *e, int id, EngChange **out);
+    char *(*diff)(Engine *e, int id, const char *path);
+    int (*revert)(Engine *e, int id, const char *path, char *err, unsigned errcap);
+    int (*commit)(Engine *e, int id, const char *message, char *err, unsigned errcap);
+    int (*spending)(Engine *e, EngSpending *out);   /* 1 if it could say */
+    char *(*explain)(Engine *e, int id);             /* the last turn's changes, explained (Markdown; a new string) */
+    /* rewind: your requests in a thread (a new array, oldest first), and going back to before one: the files then, a new
+     * thread from there (*new_id), and what you asked (request) to change and send again */
+    int (*requests)(Engine *e, int id, EngRequest **out);
+    char *(*context)(Engine *e, int id);             /* what's in the agent's context, as far as c3code knows (Markdown) */
+    char *(*outline)(Engine *e, int id);             /* the thread's outline: requests, results, decisions (Markdown) */
+    int (*undo)(Engine *e, int id, int redo, char *err, unsigned errcap);   /* the last turn's files back (or, redo: the undo undone); 1 if done */
+    int (*loops)(Engine *e, EngLoop **out);          /* every loop (a new array); how many */
+    int (*loop_start)(Engine *e, int id, const char *kind, const char *goal, const char *check, char *err, unsigned errcap);   /* its id, or 0 */
+    char *(*loop_report)(Engine *e, int loop);       /* a goal's report (Markdown, a new string; NULL none) */
+    int (*loop_act)(Engine *e, int loop, int stop, char *err, unsigned errcap);   /* pause or resume (stop: 0), or stop; 1 if done */
+    int (*board)(Engine *e, EngCard **out, EngBatch *batch);   /* every card, by column (a new array); how many */
+    int (*backlog_add)(Engine *e, int id, const char *text, char *err, unsigned errcap);   /* in thread id's project */
+    int (*backlog_remove)(Engine *e, int index, char *err, unsigned errcap);
+    int (*board_move)(Engine *e, const EngCard *c, int col, const char *agent, char *msg, unsigned msgcap);   /* 0 refused (msg why); a started thread's id, or 1 */
+    int (*batch_start)(Engine *e, int id, const char *tasks, int parallel, char *err, unsigned errcap);   /* tasks: one per line, in thread id's project */
+    int (*batch_act)(Engine *e, const char *act, char *err, unsigned errcap);   /* "stop" / "resume" */
+    /* the project's spec (SPEC.md): -1 couldn't ask, 0 none, 1 there (total, done; next: the next item, "" when all done) */
+    int (*spec)(Engine *e, int id, int *total, int *done, char *next, unsigned nextcap);
+    int (*spec_act)(Engine *e, int id, const char *act, char *err, unsigned errcap);   /* "create" / "next"; 1 if done */
+    int (*mem_search)(Engine *e, int id, const char *query, char *err, unsigned errcap);   /* the matches go in the thread; how many (-1 error) */
+    int (*mem_give)(Engine *e, int id, char *err, unsigned errcap);   /* the related (or best found) thread's notes to the agent */
+    char *(*commit_draft)(Engine *e, int id);   /* the message's first draft (a new string), NULL if it couldn't */
+    int (*commit_flow)(Engine *e, int id, const char *action, const char *message, char *err, unsigned errcap);   /* "commit" / "push" / "pr": started (the result goes into the thread) */
+    int (*plugins)(Engine *e, EngPlugCmd **out, char *summary, unsigned cap);   /* the commands (a new array), what's loaded and not; how many */
+    int (*plugins_reload)(Engine *e, char *err, unsigned errcap);
+    /* run one: 1 started (msg), 2 it needs your trust first (msg: the question; again with trust 1), 0 refused (msg why) */
+    int (*plugin_run)(Engine *e, int id, const char *plugin, int index, int trust, char *msg, unsigned msgcap);
+    /* the team server (work/share_core): share the thread ("private", "watch", "comment", "approve", "control"); a comment;
+     * pass the last comment to the agent; add a teammate (the server's owner; token: theirs, shown once) */
+    int (*share)(Engine *e, int id, const char *level, char *err, unsigned errcap);
+    int (*comment)(Engine *e, int id, const char *text, char *err, unsigned errcap);
+    int (*comment_send)(Engine *e, int id, char *err, unsigned errcap);
+    int (*person_add)(Engine *e, const char *name, char *token, unsigned tokcap, char *err, unsigned errcap);
+    int (*takeover)(Engine *e, int id, const char *folder, char *err, unsigned errcap);   /* a desktop's thread, continued here: the new thread's id, 0 refused */
+    /* team packs (work/pack_core, on the server: its owner's). act: "list" (msg: each, a line), "fetch" (arg: where; msg:
+     * what it brings), "accept", "reject", "update", "rules" (id: the thread's project), "remove" (arg: its name).
+     * 1 done (msg: what was said), 0 refused (msg: why) */
+    int (*packs)(Engine *e, const char *act, const char *arg, int id, char *msg, unsigned msgcap);
+    /* handoffs (work/handoff_core): one written of a thread, for someone ("" whoever picks it up), in the background (1
+     * started, 0 refused: err); the ones you may read, newest first (a new array; how many); one's Markdown (a new string) */
+    int (*handoff)(Engine *e, int id, const char *recipient, char *err, unsigned errcap);
+    int (*handoffs)(Engine *e, EngHandoff **out);
+    char *(*handoff_get)(Engine *e, int h);
+    /* agent teams: the one there is (plan and graph: new strings, the caller frees them); a plan for a goal (the planner,
+     * in the background; in the thread's project); an action: "start", "stop", "resume", "finish", "discard" */
+    int (*team)(Engine *e, EngTeam *out);
+    int (*team_plan)(Engine *e, int id, const char *goal, char *err, unsigned errcap);
+    int (*team_act)(Engine *e, const char *action, char *err, unsigned errcap);
+    /* local models: the endpoints and what each offers (a new array; how many); a thread's model: one of an endpoint's
+     * (local), or the agent's own (local NULL); 0: err (the project's privacy policy, say) */
+    int (*local_list)(Engine *e, EngLocal **out);
+    int (*thread_model)(Engine *e, int id, const char *local, const char *model, char *err, unsigned errcap);
+    /* traces (roadmap 21, the server owner's): whether turns are recorded, and with content; record, content -1: as they are.
+     * Out: what they are now, how many days are kept. 1 if it worked */
+    int (*traces)(Engine *e, int record, int content, int *rec, int *con, int *days, char *err, unsigned errcap);
+    /* trace export (roadmap 22, the server owner's): where a project's traces go (folder NULL: everything's), set it, a
+     * test trace (msg: whether it arrived, in words; 1 if it did) */
+    int (*trace_export_get)(Engine *e, const char *folder, EngTraceExport *out);
+    int (*trace_export_set)(Engine *e, const char *folder, const EngTxSet *set, char *err, unsigned errcap);
+    int (*trace_export_test)(Engine *e, const char *folder, char *msg, unsigned cap);
+    /* the trace viewer (roadmap 23b, the server owner's): the recorded turns that match (NULL or "": any), newest first; a
+     * turn as a timeline, markdown (a new string) */
+    int (*trace_view)(Engine *e, const char *agent, const char *project, const char *day, int failed, EngTvList *out);
+    char *(*trace_turn)(Engine *e, const char *trace_id, const char *day);
+    /* a tracing tool on the server's machine (roadmap 24): the ones c3code knows; check one ("check"), or send traces to
+     * it ("use"; url NULL: its default; Langfuse's keys) (msg: what happened, in words) */
+    int (*trace_local)(Engine *e, EngTool *out, int max);
+    /* the plain-language mode (roadmap 25b): where it stands for a thread (its own, "project", and its project's), set a
+     * thread's own ("project": back to its project's) or the project's (project 1); tighten what you typed (a helper's
+     * turn: then ask how it's going: 1 working, 2 done (text, a new string), 3 it couldn't, 0 nothing asked) */
+    int (*plain_get)(Engine *e, int id, char *thread, char *project, char *level, unsigned cap);
+    int (*plain_set)(Engine *e, int id, const char *level, int project, char *msg, unsigned cap);
+    int (*plain_tighten)(Engine *e, int id, const char *text, char *err, unsigned cap);
+    int (*plain_tightened)(Engine *e, int id, char **text);
+    /* the checker (roadmap 26b): the last reply's marks, markdown (a new string); hand the worst sentences back or not (the
+     * owner's; handback -1: as it is; out: what it is now) */
+    char *(*plain_check)(Engine *e, int id);
+    int (*plain_settings)(Engine *e, int handback, int *now, char *err, unsigned cap);
+    /* does plain language help? (roadmap 27b): a trial of a task, from a thread (its number, 0: err); the latest trial (or
+     * trial n): 1 running, 2 done (report, markdown, a new string), 0 none */
+    int (*plain_trial_start)(Engine *e, int id, const char *text, const char *level, char *err, unsigned cap);
+    int (*plain_trial_get)(Engine *e, int trial, int *number, char **report);
+    /* the review gate (roadmap 28b): its switch for the thread's project (on: 1, 0, or -1 just to ask; switching is the
+     * owner's) and where it stands (state: "none", "reviewing" or "waiting"; findings, when it waits: a new string, or
+     * NULL); 1 on, 0 off, -1 couldn't (err). Answering: "commit", "send" or "neither" */
+    int (*review_gate)(Engine *e, int id, int on, char *state, unsigned statecap, char **findings, char *err, unsigned cap);
+    int (*review_gate_answer)(Engine *e, int id, const char *choice, char *err, unsigned cap);
+    int (*trace_local_act)(Engine *e, const char *action, const char *tool, const char *url, const char *public_key, const char *key, const char *key_env, char *msg, unsigned cap);
+    int (*races)(Engine *e, EngRace **out);          /* every race, newest first (a new array); how many */
+    int (*race_start)(Engine *e, int id, const char *task, const char *const *agents, int n, char *err, unsigned errcap);   /* its id, or 0 */
+    int (*race_judge)(Engine *e, int race, char *err, unsigned errcap);   /* a judge compares the attempts; 1 if it started */
+    int (*race_resume)(Engine *e, int race, char *err, unsigned errcap);  /* after a restart: the interrupted attempts go on; 1 if any did */
+    /* after a restart, a held trial: how "go_on" (both sides carry on) or "report" (as things stand); 1 if done */
+    int (*plain_trial_resume)(Engine *e, int trial, const char *how, char *err, unsigned errcap);
+    int (*race_pick)(Engine *e, int race, int attempt, int discard_others, char *msg, unsigned msgcap);   /* 1 if merged; msg says what happened */
+    int (*rewind)(Engine *e, int id, int entry, int *new_id, char *request, unsigned reqcap, char *err, unsigned errcap);
+    /* what changed since the last poll (ENG_* bits); *thread: which thread, when it's one */
+    int (*poll)(Engine *e, int *thread);
+    void (*close)(Engine *e);
+};
+
+#endif

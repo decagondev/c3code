@@ -1,0 +1,19 @@
+/* c3code work: rewinding a thread to before a message: which turn it's in, that turn's checkpoint (the files then) and
+ * request, and the conversation before it as compact context for a fresh session (no agent can resume part-way through
+ * one). Portable C (work/turn_steps' turns, cJSON). */
+#ifndef C3_REWIND_H
+#define C3_REWIND_H
+#include <stddef.h>
+
+typedef struct { int from;            /* the turn's first log line (its request): the new thread keeps lines before it */
+                 char commit[48];     /* the checkpoint at its start (empty if none was taken) */
+                 char *request; } RewindPoint;   /* what you asked then (a new string), to ask again or change */
+
+/* The turn containing log line at; 0 if there's no turn there. */
+int rewind_point(char **lines, int n, int at, RewindPoint *out);
+/* The conversation before line upto: your messages and the agent's replies (no tool chatter), the latest kept when it's
+ * longer than cap bytes. A new string, or NULL if there was nothing before. */
+char *rewind_context(char **lines, int upto, size_t cap);
+void rewind_free(RewindPoint *p);
+
+#endif

@@ -1,0 +1,532 @@
+/* c3code engine: one turn engine for every front end (see turn.h). */
+#include "engine/turn.h"
+#include "providers/claude_stream.h"
+#include "work/trace.h"
+#include "platform/platform.h"
+#include "cJSON.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void put(Turn *t, char *line) { if (line) { t->sink.write(t->sink.ctx, line); free(line); } }   /* the engine's lines are its own: freed here */
+static void clear_appr(Turn *t) { free(t->appr.id); free(t->appr.text); memset(&t->appr, 0, sizeof t->appr); }
+static char *dup(const char *s) { if (!s) return NULL; size_t L = strlen(s); char *r = malloc(L + 1); memcpy(r, s, L + 1); return r; }
+
+/* ---- traces ---- */
+
+void turn_trace_on(Turn *t, int on, int capture, const char *agent, const char *thread, const char *project, const char *version, const char *host)
+{
+    if (!on) { if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } return; }
+    if (!t->trace) t->trace = calloc(1, sizeof *t->trace);
+    t->tr_capture = capture;
+    snprintf(t->tr_agent, sizeof t->tr_agent, "%s", agent ? agent : "");
+    snprintf(t->tr_thread, sizeof t->tr_thread, "%s", thread ? thread : "");
+    snprintf(t->tr_project, sizeof t->tr_project, "%s", project ? project : "");
+    snprintf(t->tr_version, sizeof t->tr_version, "%s", version ? version : "");
+    snprintf(t->tr_host, sizeof t->tr_host, "%s", host ? host : "");
+}
+
+static void tr_begin(Turn *t, const char *prompt)   /* a message: its turn starts (one already under way goes on) */
+{
+    if (!t->trace || !t->sink.trace) return;
+    if (t->trace->active) { if (t->trace->capture && prompt) { char *in = t->trace->input; size_t a = in ? strlen(in) : 0, b = strlen(prompt);
+                                char *n = realloc(in, a + b + 2); if (n) { if (a) n[a++] = '\n'; memcpy(n + a, prompt, b + 1); t->trace->input = n; } } return; }
+    unsigned char rnd[24];
+    pl_random(rnd, sizeof rnd);
+    trace_begin(t->trace, t->tr_capture, t->tr_agent[0] ? t->tr_agent : t->kind == TK_CODEX ? "codex" : t->kind == TK_CLAUDE ? "claude" : "agent",
+                NULL, t->tr_model[0] ? t->tr_model : t->o_model, t->session, t->tr_thread, t->tr_project, prompt, pl_wall_ms(), rnd);
+}
+
+static void tr_tool(Turn *t, const char *id, const char *name, const char *kind, const char *args)
+{
+    if (!t->trace || !t->trace->active) return;
+    unsigned char rnd[8];
+    pl_random(rnd, sizeof rnd);
+    trace_tool_start(t->trace, id, name, kind, args, pl_wall_ms(), rnd);
+}
+static void tr_tool_end(Turn *t, const char *id, int failed, const char *result) { if (t->trace) trace_tool_end(t->trace, id, failed, result, pl_wall_ms()); }
+static void tr_text(Turn *t, const char *text) { if (t->trace) trace_text(t->trace, text); }
+
+static void tr_emit(Turn *t, int failed, const char *why, double cost)   /* the turn ended: its span, to the front end */
+{
+    if (!t->trace || !t->trace->active) return;
+    if (t->session[0]) snprintf(t->trace->conversation, sizeof t->trace->conversation, "%s", t->session);   /* (learnt during the turn) */
+    trace_end(t->trace, failed, why ? why : failed ? "error" : "", cost, pl_wall_ms());
+    char *j = trace_otlp(t->trace, t->tr_version, t->tr_host);
+    if (j && t->sink.trace) t->sink.trace(t->sink.ctx, j);
+    free(j);
+    trace_free(t->trace);
+}
+
+static const char *claude_tool_kind(const char *name)   /* Claude's tools, as c3code's kinds */
+{
+    if (!name) return "other";
+    if (!strcmp(name, "Bash") || !strcmp(name, "BashOutput") || !strcmp(name, "KillShell")) return "command";
+    if (!strcmp(name, "Edit") || !strcmp(name, "Write") || !strcmp(name, "MultiEdit") || !strcmp(name, "NotebookEdit")) return "edit";
+    if (!strcmp(name, "Read") || !strcmp(name, "Glob") || !strcmp(name, "Grep") || !strcmp(name, "LS")) return "read";
+    if (!strncmp(name, "mcp__", 5)) return "mcp";
+    if (!strcmp(name, "WebFetch") || !strcmp(name, "WebSearch")) return "web";
+    if (!strcmp(name, "Task") || !strcmp(name, "Agent")) return "agent";
+    return "other";
+}
+
+void turn_init(Turn *t, TurnKind kind, const char *folder, const char *mode, const char *session, const char *acp_auth, TurnSink sink)
+{
+    memset(t, 0, sizeof *t);
+    t->kind = kind;
+    t->sink = sink;
+    snprintf(t->folder, sizeof t->folder, "%s", folder ? folder : ".");
+    snprintf(t->mode, sizeof t->mode, "%s", mode ? mode : "");
+    snprintf(t->session, sizeof t->session, "%s", session ? session : "");
+    snprintf(t->acp_auth, sizeof t->acp_auth, "%s", acp_auth ? acp_auth : "");
+}
+
+void turn_set_options(Turn *t, const TurnOpts *o)
+{
+    snprintf(t->o_model, sizeof t->o_model, "%s", o && o->model ? o->model : "");
+    snprintf(t->o_approval, sizeof t->o_approval, "%s", o && o->approval ? o->approval : "");
+    snprintf(t->o_sandbox, sizeof t->o_sandbox, "%s", o && o->sandbox ? o->sandbox : "");
+    snprintf(t->o_fork, sizeof t->o_fork, "%s", o && o->fork_from ? o->fork_from : "");
+    t->o_daybreak = o ? o->daybreak : 0;
+    snprintf(t->name, sizeof t->name, "%s", o && o->name ? o->name : "");
+    free(t->mcp_json);
+    t->mcp_json = o && o->mcp_json ? dup(o->mcp_json) : NULL;
+}
+
+static const char *agent_name_of(const Turn *t) { return t->name[0] ? t->name : t->kind == TK_CODEX ? "Codex" : t->kind == TK_CLAUDE ? "Claude" : "The agent"; }
+
+void turn_opened(Turn *t)   /* a new process: the handshake (Claude has none: its session is in its command line) */
+{
+    t->ready = t->kind == TK_CLAUDE;
+    if (t->kind == TK_CODEX) { memset(&t->cx, 0, sizeof t->cx); put(t, cx_initialize(&t->cx)); }
+    if (t->kind == TK_ACP) { memset(&t->ac, 0, sizeof t->ac); put(t, ac_initialize(&t->ac)); }
+}
+
+static void set_session(Turn *t, const char *id)
+{
+    if (!id || !id[0] || !strcmp(id, t->session)) return;
+    snprintf(t->session, sizeof t->session, "%s", id);
+    if (t->sink.session) t->sink.session(t->sink.ctx, t->session);
+}
+
+static void send_pending(Turn *t)   /* the session is ready: the message that waited for it */
+{
+    t->ready = 1;
+    if (!t->pending) return;
+    put(t, t->kind == TK_CODEX ? cx_turn_start(&t->cx, t->session, t->pending) : ac_prompt(&t->ac, t->session, t->pending));
+    free(t->pending);
+    t->pending = NULL;
+}
+
+static void end_turn(Turn *t, int failed, const char *why, double cost, double secs)
+{
+    clear_appr(t);
+    t->busy = 0;
+    t->turn_id[0] = 0;
+    tr_emit(t, failed, why, cost);
+    if (t->sink.turn_done) t->sink.turn_done(t->sink.ctx, failed, why, cost, secs);
+}
+
+/* ---- ACP ---- */
+
+static void step(Turn *t, const char *id, const char *kind, const char *title, const char *body, const char *lang, int status)
+{
+    if (status == TS_START) {
+        char *a = NULL;
+        if (t->tr_capture && (title || body)) { size_t n = (title ? strlen(title) : 0) + (body ? strlen(body) : 0) + 2; a = malloc(n);
+                                                snprintf(a, n, "%s%s%s", title ? title : "", title && body ? "\n" : "", body ? body : ""); }
+        tr_tool(t, id, kind && *kind ? kind : "tool", kind, a);
+        free(a);
+    } else if (status == TS_DONE || status == TS_FAILED) tr_tool_end(t, id, status == TS_FAILED, body);
+    if (!t->sink.step) return;
+    TurnToolStep s = { id, kind, title, body, lang, status };
+    t->sink.step(t->sink.ctx, &s);
+}
+
+static void thought_flush(Turn *t)   /* ACP: the thought so far, as one */
+{
+    if (t->thinking && t->thinking_len && t->sink.thought) t->sink.thought(t->sink.ctx, t->thinking);
+    free(t->thinking);
+    t->thinking = NULL;
+    t->thinking_len = 0;
+}
+
+static void acp_flush(Turn *t)   /* the message written so far, as one */
+{
+    thought_flush(t);
+    if (t->chunk && t->chunk_len) tr_text(t, t->chunk);
+    if (t->chunk && t->chunk_len && t->sink.text) t->sink.text(t->sink.ctx, t->chunk);
+    free(t->chunk);
+    t->chunk = NULL;
+    t->chunk_len = 0;
+}
+
+static void acp_open(Turn *t)   /* an earlier session if the agent can, else a new one; with the project's MCP servers */
+{
+    cJSON *mcp = ac_mcp_from_json(t->mcp_json);
+    if (t->session[0] && (t->can_load || t->can_resume)) {
+        t->loading = t->can_load;   /* a load replays the history first */
+        put(t, ac_session_open_mcp(&t->ac, t->session, t->folder, t->can_load, mcp));
+    } else {
+        if (t->session[0]) {   /* it can't reopen one: say so */
+            if (t->sink.notice) t->sink.notice(t->sink.ctx, "This agent can't reopen earlier sessions, so this continues in a new one.");
+            t->session[0] = 0;
+            if (t->sink.session) t->sink.session(t->sink.ctx, "");
+        }
+        t->loading = 0;
+        put(t, ac_session_new_mcp(&t->ac, t->folder, mcp));
+    }
+    cJSON_Delete(mcp);
+}
+
+static void acp_failed(Turn *t, const AcEvent *e)   /* an error answer: recover where the desktop always has */
+{
+    char m[600];
+    const char *nm = agent_name_of(t);
+    if (e->rid && e->rid == t->ac.rpc_prompt) {   /* the turn ended in an error */
+        acp_flush(t);
+        snprintf(t->last_error, sizeof t->last_error, "%s", e->text);
+        end_turn(t, 1, "error", 0, 0);
+        return;
+    }
+    if (e->rid && e->rid == t->ac.rpc_session && t->session[0]) {   /* couldn't reopen it: a new one */
+        t->loading = 0;
+        snprintf(m, sizeof m, "Couldn't reopen the previous session (%.400s). Starting a new one.", e->text);
+        if (t->sink.notice) t->sink.notice(t->sink.ctx, m);
+        t->session[0] = 0;
+        if (t->sink.session) t->sink.session(t->sink.ctx, "");
+        cJSON *mcp = ac_mcp_from_json(t->mcp_json);
+        put(t, ac_session_new_mcp(&t->ac, t->folder, mcp));
+        cJSON_Delete(mcp);
+        return;
+    }
+    if (e->rid && (e->rid == t->ac.rpc_init || e->rid == t->ac.rpc_auth || e->rid == t->ac.rpc_session)) {   /* no session: say so, stop waiting */
+        snprintf(m, sizeof m, e->rid == t->ac.rpc_init ? "%s couldn't start: %.400s" : e->rid == t->ac.rpc_auth ? "%s couldn't sign in: %.400s" : "%s couldn't start a session: %.400s", nm, e->text);
+        t->loading = 0;
+        if (t->sink.error) t->sink.error(t->sink.ctx, m);
+        free(t->pending);
+        t->pending = NULL;
+        t->busy = 0;
+        t->ready = 0;
+        return;
+    }
+    if (e->rid && t->sink.response) { t->sink.response(t->sink.ctx, e->rid, e->body); return; }   /* the front end's own request: its error */
+    if (t->sink.error) t->sink.error(t->sink.ctx, e->text);
+}
+
+static void acp_line(Turn *t, const char *line)
+{
+    AcEvent ev[8];
+    int n = ac_parse(&t->ac, line, t->acp_auth[0] ? t->acp_auth : NULL, ev, 8);
+    for (int i = 0; i < n; i++) {
+        AcEvent *e = &ev[i];
+        switch (e->kind) {
+        case AC_READY:
+            t->can_load = e->can_load;
+            t->can_resume = e->can_resume;
+            t->can_images = e->images;
+            if (e->auth && t->acp_auth[0]) put(t, ac_authenticate(&t->ac, t->acp_auth)); else acp_open(t);
+            break;
+        case AC_AUTHED: acp_open(t); break;
+        case AC_SESSION: {
+            int resumed = t->session[0] && !strcmp(t->session, e->id);
+            t->loading = 0;
+            if (e->body && t->sink.catalog) t->sink.catalog(t->sink.ctx, e->body);
+            set_session(t, e->id);
+            if (t->sink.opened) t->sink.opened(t->sink.ctx, resumed, 0);
+            send_pending(t);
+            break;
+        }
+        case AC_TEXT: {
+            if (t->loading) break;
+            size_t k = strlen(e->text);
+            t->chunk = realloc(t->chunk, t->chunk_len + k + 1);
+            memcpy(t->chunk + t->chunk_len, e->text, k + 1);
+            t->chunk_len += k;
+            break;
+        }
+        case AC_THOUGHT: {
+            if (t->loading) break;   /* the history, replayed: not again */
+            size_t k = strlen(e->text);
+            t->thinking = realloc(t->thinking, t->thinking_len + k + 1);
+            memcpy(t->thinking + t->thinking_len, e->text, k + 1);
+            t->thinking_len += k;
+            break;
+        }
+        case AC_TOOL:
+            if (t->loading) break;
+            acp_flush(t);
+            if (t->sink.tool) t->sink.tool(t->sink.ctx, e->text);
+            step(t, e->item_id, e->tool_kind[0] ? e->tool_kind : "other", e->text, e->body, e->body ? "text" : NULL, TS_START);
+            break;
+        case AC_TOOL_UPDATE:
+            if (t->loading) break;
+            step(t, e->item_id, "", e->text, e->body, e->body ? "text" : NULL, e->status == 1 ? TS_DONE : e->status == 2 ? TS_FAILED : TS_UPDATE);
+            break;
+        case AC_PLAN: if (t->loading) break; acp_flush(t); if (t->sink.plan && e->body) t->sink.plan(t->sink.ctx, e->body); break;
+        case AC_MODE: if (t->sink.mode) t->sink.mode(t->sink.ctx, e->text); break;
+        case AC_OPTIONS: if (t->sink.options && e->body) t->sink.options(t->sink.ctx, e->body); break;
+        case AC_REQUEST:
+            acp_flush(t);
+            if (!(t->sink.request && t->sink.request(t->sink.ctx, e->request_id, e->text, e->body)))
+                put(t, ac_error_answer(e->request_id, -32601, "Method not supported by c3code"));   /* an answer, always: never left waiting */
+            break;
+        case AC_RESPONSE: if (t->sink.response) t->sink.response(t->sink.ctx, e->rid, e->body); break;
+        case AC_PERMISSION:
+            acp_flush(t);
+            clear_appr(t);
+            t->appr.id = e->request_id; e->request_id = NULL;
+            t->appr.text = dup(e->text);
+            t->appr.file = e->file;
+            t->appr.command = e->command;
+            memcpy(t->appr.opt_allow, e->opt_allow, sizeof t->appr.opt_allow);
+            memcpy(t->appr.opt_always, e->opt_always, sizeof t->appr.opt_always);
+            memcpy(t->appr.opt_deny, e->opt_deny, sizeof t->appr.opt_deny);
+            if (t->sink.approval) t->sink.approval(t->sink.ctx, &t->appr);
+            break;
+        case AC_TURN_DONE:   /* the agent's own stop reason ("end_turn", "cancelled", "max_tokens", "refusal"...) */
+            acp_flush(t);
+            end_turn(t, e->failed, e->text, 0, 0);
+            break;
+        case AC_ERROR: acp_failed(t, e); break;
+        }
+    }
+    ac_free(ev, n);
+}
+
+/* ---- Codex ---- */
+
+static void codex_new_thread(Turn *t)   /* a fresh thread, the way the options say */
+{
+    int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only");
+    put(t, cx_thread_start_ex(&t->cx, t->folder, t->o_approval[0] ? t->o_approval : never ? "never" : "on-request",
+                              t->o_sandbox[0] ? t->o_sandbox : never ? "danger-full-access" : ro ? "read-only" : "workspace-write",
+                              t->o_model[0] ? t->o_model : NULL, t->o_daybreak));
+}
+
+static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recover where the desktop always has */
+{
+    char m[600];
+    if (e->rid && e->rid == t->cx.rpc_thread && t->o_fork[0] && !t->session[0]) {   /* couldn't fork: start fresh, not stuck */
+        snprintf(m, sizeof m, "Couldn't fork the Codex thread (%.400s). Starting a new one instead.", e->text);
+        if (t->sink.notice) t->sink.notice(t->sink.ctx, m);
+        t->o_fork[0] = 0;
+        codex_new_thread(t);
+    } else if (e->rid && e->rid == t->cx.rpc_thread && t->session[0]) {   /* couldn't resume: a new thread */
+        snprintf(m, sizeof m, "Couldn't resume the previous Codex thread (%.400s). Starting a new one.", e->text);
+        if (t->sink.notice) t->sink.notice(t->sink.ctx, m);
+        t->session[0] = 0;
+        if (t->sink.session) t->sink.session(t->sink.ctx, "");
+        codex_new_thread(t);
+    } else if (e->rid && (e->rid == t->cx.rpc_thread || e->rid == t->cx.rpc_init)) {   /* no thread: say so, and stop waiting */
+        snprintf(m, sizeof m, e->rid == t->cx.rpc_init ? "Codex initialize failed: %.400s" : "Codex couldn't start a thread: %.400s", e->text);
+        if (t->sink.error) t->sink.error(t->sink.ctx, m);
+        free(t->pending);
+        t->pending = NULL;
+        t->busy = 0;
+        t->ready = 0;
+    } else if (e->rid && e->rid == t->cx.rpc_turn) {   /* the turn didn't start: say so, and stop being busy */
+        snprintf(m, sizeof m, "Codex couldn't start the turn: %.400s", e->text);
+        if (t->sink.error) t->sink.error(t->sink.ctx, m);
+        t->busy = 0;
+        t->turn_id[0] = 0;
+    } else if (e->rid && e->rid != t->cx.rpc_interrupt && t->sink.response) {
+        t->sink.response(t->sink.ctx, e->rid, e->body);   /* the front end's own request: its answer, error and all */
+    } else {
+        if (t->sink.error) t->sink.error(t->sink.ctx, e->text);
+        if (!t->ready) t->busy = 0;
+    }
+}
+
+static void codex_line(Turn *t, const char *line)
+{
+    CxEvent ev[8];
+    int n = cx_parse(&t->cx, line, ev, 8);
+    for (int i = 0; i < n; i++) {
+        CxEvent *e = &ev[i];
+        switch (e->kind) {
+        case CX_READY: {
+            int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only");
+            (void)never; (void)ro;
+            put(t, cx_initialized());
+            if (t->session[0]) put(t, cx_thread_resume(&t->cx, t->session));
+            else if (t->o_fork[0]) put(t, cx_thread_fork(&t->cx, t->o_fork, t->o_model[0] ? t->o_model : NULL));
+            else codex_new_thread(t);
+            break;
+        }
+        case CX_THREAD: {
+            int resumed = t->session[0] && !strcmp(t->session, e->id), forked = t->o_fork[0] != 0;
+            if (e->model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", e->model); if (t->trace) trace_model(t->trace, e->model); }
+            if (e->model[0] && t->sink.model) t->sink.model(t->sink.ctx, e->model);
+            set_session(t, e->id);
+            t->o_fork[0] = 0;   /* (a fork is done once) */
+            if (t->sink.opened) t->sink.opened(t->sink.ctx, resumed, forked);
+            send_pending(t);
+            break;
+        }
+        case CX_TURN_STARTED: snprintf(t->turn_id, sizeof t->turn_id, "%s", e->id); break;
+        case CX_TEXT: tr_text(t, e->text); if (t->sink.text) t->sink.text(t->sink.ctx, e->text); break;
+        case CX_TOOL:
+            snprintf(t->item_id, sizeof t->item_id, "%s", e->item_id);   /* an approval may name only this */
+            snprintf(t->item_text, sizeof t->item_text, "%s", e->raw ? e->raw : e->text ? e->text : "");   /* a command as it is */
+            t->cx.item_id = t->item_id;
+            t->cx.item_text = t->item_text;
+            if (t->sink.tool) t->sink.tool(t->sink.ctx, e->text);
+            step(t, e->item_id, e->file ? "edit" : e->mcp ? "mcp" : "command", e->text, e->body, e->body ? "diff" : NULL, TS_START);
+            break;
+        case CX_TOOL_DONE: step(t, e->item_id, "command", NULL, e->body, e->body ? "text" : NULL, e->failed ? TS_FAILED : TS_DONE); break;
+        case CX_THOUGHT: if (t->sink.thought) t->sink.thought(t->sink.ctx, e->text); break;
+        case CX_UNSUPPORTED: put(t, cx_error_answer(e->request_id, "not supported here")); break;
+        case CX_APPROVAL: {
+            clear_appr(t);
+            t->appr.id = e->request_id; e->request_id = NULL;
+            if (e->reason) {   /* "rm -rf build  ·  cleans the output" */
+                size_t L = strlen(e->text) + strlen(e->reason) + 8;
+                t->appr.text = malloc(L);
+                snprintf(t->appr.text, L, "%s  \xC2\xB7  %s", e->text, e->reason);
+            } else t->appr.text = dup(e->text);
+            t->appr.file = e->file;
+            if (t->sink.approval) t->sink.approval(t->sink.ctx, &t->appr);
+            break;
+        }
+        case CX_TURN_DONE:
+            if (e->body && t->sink.error) { char m[600]; snprintf(m, sizeof m, "Turn failed: %.560s", e->body); t->sink.error(t->sink.ctx, m); }   /* why, first */
+            if (e->tokens > 0 && t->trace) trace_usage(t->trace, -1, -1, -1, (long long)e->tokens);
+            if (e->tokens > 0 && t->sink.usage) t->sink.usage(t->sink.ctx, e->tokens);
+            end_turn(t, e->failed, e->failed ? (e->text && !strcmp(e->text, "interrupted") ? "interrupted" : "failed") : NULL, 0, 0);
+            break;
+        case CX_RESPONSE: if (t->sink.response) t->sink.response(t->sink.ctx, e->rid, e->body); break;
+        case CX_INTERRUPT_ACK: if (t->sink.interrupt_ack) t->sink.interrupt_ack(t->sink.ctx); break;
+        case CX_ERROR: codex_failed(t, e); break;
+        }
+    }
+    cx_free(ev, n);
+}
+
+/* ---- Claude ---- */
+
+static void claude_line(Turn *t, const char *line)
+{
+    CsEvent ev[16];
+    int n = cs_parse(line, ev, 16);
+    for (int i = 0; i < n; i++) {
+        switch (ev[i].kind) {
+        case CS_INIT: set_session(t, ev[i].session); if (ev[i].model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", ev[i].model); if (t->trace) trace_model(t->trace, ev[i].model); } break;
+        case CS_TEXT: tr_text(t, ev[i].text); if (t->sink.text) t->sink.text(t->sink.ctx, ev[i].text); break;
+        case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); break;
+        case CS_TOOL_RESULT: tr_tool_end(t, ev[i].id, ev[i].is_error, ev[i].text); if (ev[i].is_error && t->sink.tool_error) t->sink.tool_error(t->sink.ctx, ev[i].text); break;
+        case CS_RESULT:
+            if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
+            end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0); break;
+        default: break;
+        }
+    }
+    cs_free(ev, n);
+}
+
+void turn_line(Turn *t, const char *line)
+{
+    if (!line) return;
+    if (t->sink.raw) t->sink.raw(t->sink.ctx, line);
+    if (t->kind == TK_CODEX) codex_line(t, line);
+    else if (t->kind == TK_ACP) acp_line(t, line);
+    else claude_line(t, line);
+}
+
+int turn_send(Turn *t, const char *text)
+{
+    t->last_error[0] = 0;
+    if (!text) return 0;
+    tr_begin(t, text);
+    if (t->kind != TK_CLAUDE && !t->ready) { free(t->pending); t->pending = dup(text); t->busy = 1; return 1; }   /* waits for the session */
+    if (t->kind == TK_CODEX) put(t, cx_turn_start(&t->cx, t->session, text));
+    else if (t->kind == TK_ACP) put(t, ac_prompt(&t->ac, t->session, text));
+    else { char *m = cs_user_message(text, t->session[0] ? t->session : NULL); if (!m) return 0; put(t, m); }
+    t->busy = 1;
+    return 1;
+}
+
+int turn_send_with(Turn *t, const char *text, const TurnSendOpts *o)
+{
+    if (t->kind == TK_ACP && o && o->nacp_images && t->ready) {   /* images, as data */
+        t->last_error[0] = 0;
+        tr_begin(t, text);
+        put(t, ac_prompt_images(&t->ac, t->session, text, o->acp_images, o->nacp_images));
+        t->busy = 1;
+        return 1;
+    }
+    if (t->kind == TK_CLAUDE && o && o->nclaude_images) {   /* images, in Claude's format */
+        t->last_error[0] = 0;
+        tr_begin(t, text);
+        char *m = cs_user_message_images(text, t->session[0] ? t->session : NULL, o->claude_images, o->nclaude_images);
+        if (!m) return 0;
+        put(t, m);
+        t->busy = 1;
+        return 1;
+    }
+    if (t->kind != TK_CODEX || !o || !t->ready) return turn_send(t, text);   /* (extras need the session) */
+    tr_begin(t, text);
+    if (o->model && *o->model && t->trace) trace_model(t->trace, o->model);
+    CxTurnOpts co = { o->model, o->effort, o->cyber, o->summary, o->image_paths, o->nimages };
+    put(t, cx_turn_start_opts(&t->cx, t->session, text, &co));
+    t->busy = 1;
+    return 1;
+}
+
+int turn_request(Turn *t, const char *method, const char *params_json)
+{
+    if (!method || t->kind == TK_CLAUDE) return 0;
+    int id = 0;
+    put(t, t->kind == TK_CODEX ? cx_call(&t->cx, method, params_json, &id) : ac_call(&t->ac, method, params_json, &id));
+    return id;
+}
+
+int turn_respond(Turn *t, const char *id_json, const char *result_json)
+{
+    if (t->kind != TK_ACP || !id_json) return 0;
+    put(t, ac_answer(id_json, result_json));
+    return 1;
+}
+
+int turn_respond_error(Turn *t, const char *id_json, int code, const char *message)
+{
+    if (t->kind != TK_ACP || !id_json) return 0;
+    put(t, ac_error_answer(id_json, code, message));
+    return 1;
+}
+
+void turn_stop(Turn *t)
+{
+    if (!t->busy) return;
+    if (t->kind == TK_CODEX) { put(t, cx_turn_interrupt(&t->cx, t->session, t->turn_id)); return; }
+    if (t->kind == TK_ACP) { put(t, ac_cancel(t->session)); return; }
+    snprintf(t->interrupt_id, sizeof t->interrupt_id, "c3s-int-%d", ++t->interrupt_seq);   /* kept: its answer names it */
+    put(t, cs_interrupt(t->interrupt_id));
+}
+
+int turn_answer(Turn *t, int choice)
+{
+    if (!t->appr.id || choice < 0 || choice > 2) return 0;
+    if (t->kind == TK_ACP) {   /* the agent's own option for the choice ("always": only if it offered one) */
+        const char *opt = choice == 2 ? t->appr.opt_deny : choice == 1 && t->appr.opt_always[0] ? t->appr.opt_always
+                        : t->appr.opt_allow[0] ? t->appr.opt_allow : t->appr.opt_always;   /* no "allow once": "always" is an allow */
+        put(t, ac_permission_answer(t->appr.id, opt[0] ? opt : NULL));
+    } else put(t, cx_approval_answer(t->appr.id, choice));
+    clear_appr(t);
+    return 1;
+}
+
+void turn_closed(Turn *t)   /* the process ended */
+{
+    acp_flush(t);
+    int was = t->busy;
+    t->busy = 0;
+    t->ready = 0;
+    clear_appr(t);
+    free(t->pending);
+    t->pending = NULL;
+    if (t->trace && t->trace->active) tr_emit(t, 1, "the agent stopped", 0);
+    if (was && t->sink.turn_done) t->sink.turn_done(t->sink.ctx, 1, "the agent stopped", 0, 0);
+}
+
+void turn_free(Turn *t) { if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); t->pending = t->chunk = t->thinking = t->mcp_json = NULL; }

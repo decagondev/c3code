@@ -1,0 +1,4717 @@
+/* c3code-server: c3code without a window. Threads in folders, driven through the remote page or its API, on any POSIX
+ * system. Built from the portable parts only: platform/posix, core/http, providers/claude_stream, the page.
+ *   c3code-server [--port 8765] [--lan] [--token T] [--data DIR] [--claude PATH]
+ * Agents: Claude Code (stream-json), Codex (app-server JSON-RPC) and Grok, OpenCode, Cursor (ACP); approvals are
+ * answered from the page. */
+#define _XOPEN_SOURCE 700
+#include <stdio.h>
+#include <unistd.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <signal.h>
+#include <time.h>
+#include <sys/stat.h>
+#include "cJSON.h"
+#include "platform/platform.h"
+#include "core/sse_hub.h"
+#include "git/review_core.h"
+#include "work/usage_line.h"
+#include "core/sha256.h"
+#include "work/done_checks.h"
+#include "work/explain.h"
+#include "work/rewind.h"
+#include "work/sandbox_policy.h"
+#include "work/context_report.h"
+#include "work/onboarding.h"
+#include "work/outline.h"
+#include "engine/turn.h"
+#include "engine/agent_cmd.h"
+#include "work/loop_core.h"
+#include "work/race_core.h"
+#include "work/board_core.h"
+#include "work/board_rules.h"
+#include "work/spec_parse.h"
+#include "work/memory_rank.h"
+#include "work/plugins_core.h"
+#include "work/share_core.h"
+#include "work/mirror_core.h"
+#include "work/handoff_core.h"
+#include "work/team_core.h"
+#include "work/goal_core.h"
+#include "work/local_models.h"
+#include "work/trace.h"
+#include "work/trace_export.h"
+#include "work/trace_view.h"
+#include "work/trace_local.h"
+#include "work/plain_lang.h"
+#include "work/ste_check.h"
+#include "work/plain_trial.h"
+#include "work/review_gate.h"
+#include "git/risk_rules.h"
+#include "core/version.h"
+#include "work/pack_core.h"
+#include "git/git_core.h"
+#include "core/http.h"
+#include "providers/claude_stream.h"
+#include "providers/codex_rpc.h"
+#include "providers/acp_rpc.h"
+#include "features/remote_page.h"
+
+int pl_run_posted(void);   /* platform/posix: run what was posted to the main loop */
+
+typedef struct { char role[12]; char *text; char who[40]; } Entry;   /* who: the person who sent it, commented, answered ("" the agent, c3code) */
+typedef struct {
+    int id, gen;
+    char uid[24], title[200], folder[1024], session[128], mode[24], agent[16];   /* session: saved, to resume */
+    Turn tn;                     /* the agent's session (engine/turn): busy, the approval waiting, the protocol state */
+    PlProc *proc;
+    Entry *e; int ne, ce;
+    double cost; long long updated;
+    int ev_known, ev_busy, ev_wait, ev_ne; char ev_title[200];   /* what the event stream last said about it */
+    double ev_cost;              /* the cost when its last turn ended: the next turn's is the difference */
+    int done_state, done_rounds, done_running, done_sending;   /* the definition of done: 0 none, 1 met, 2 not; fix rounds */
+    char done_print[65];         /* the repository's state when the checks last ran (they run again when it changes) */
+    char *carry;                 /* context for the next message to the agent (a rewound thread's earlier conversation) */
+    char turn_ckpt[48], redo[48];
+    char wt_main[1024], wt_branch[96], wt_base[96];   /* a worktree thread: the main working copy, its branch, where it started */   /* the files as the last turn started (its change summary, undo); after an undo, as they were before it */
+    int sandbox;                 /* -1 no policy; else SBX_NONE / SBX_PARTIAL / SBX_ENFORCED for its session */
+    int race_id, judge_of;       /* a race's attempt (its race); a race's judge (its race): a helper, not listed or saved; -1 also another helper (a handoff's writer) */
+    int handoff_of;              /* a handoff's writer (work/handoff_core): the thread it writes about */
+    int plain_own, plain_sent;   /* the plain-language mode (work/plain_lang): its own level + 1 (0: as its project); the level + 1 its agent has had the rules at */
+    int tighten_of;              /* a helper tightening a thread's request to the plain-language rules: that thread */
+    int tighten_state; char *tightened;   /* (that thread) 0 none, 1 working, 2 done (tightened), 3 it couldn't */
+    int ste_handbacks, ste_handback_sent, ste_score, ste_total, ste_marked;
+    int plain_trial;             /* a side of a plain-language trial (roadmap 27b): its number */   /* the checker (work/ste_check): handed back for this request; its last reply's score */
+    char handoff_for[40], handoff_by[40];
+    int team_planner;            /* an agent team's planner (work/team_core): a helper */
+    int team_judge;              /* an agent team's race step's judge: the task (+1) it judges; a helper */
+    int board_stage;             /* the stage you set by moving its card (work/board_rules' BOARD_STAGE_*) */
+    int related;                 /* an earlier thread in its project about the same thing (work/memory_rank), 0 none */
+    int committing;              /* a commit / push / pull request is under way (git/git_core's flow), or waits for the review gate */
+    int gate_of;                 /* the review gate's reviewer (work/review_gate): the thread whose commit it reviews; a helper */
+    int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
+    char model[96];              /* the model you chose ("" the agent's default) */
+    char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
+    char owner[40];              /* whose it is (work/share_core); the server's owner for older threads */
+    int share;                   /* SH_*: what the team may do with it */
+    /* a desktop's thread, mirrored here (work/mirror_core, roadmap 15b): no agent of its own; its conversation as the
+     * desktop last pushed it, whether it's working, the approval it waits for, and what the team did, for it to pull */
+    int mirror, mirror_busy, mirror_seen;   /* seen: the entries the desktop has pulled (they're in its conversation now) */
+    char *mirror_md, *mirror_appr;
+    MirrorPull *mq;
+} HThread;
+
+static HThread *g_t[512];
+static int g_nt, g_next_id = 1, g_port = 8765, g_lan;
+static char g_data[1024], g_token[80], g_claude[1024] = "claude", g_codex[1024] = "codex", g_grok[1024] = "grok",
+            g_opencode[1024] = "opencode", g_cursor[1024] = "cursor-agent",
+            g_gemini[1024] = "gemini", g_qwen[1024] = "qwen", g_goose[1024] = "goose", g_copilot[1024] = "copilot";
+static int is_acp(const void *t);
+static const char *agent_name(const void *t);
+static int is_codex(const void *t);
+static volatile sig_atomic_t g_run = 1;
+static PlSock *g_listener;
+static SseHub *g_hub;   /* /api/events: the live stream (core/sse_hub) */
+static void stream_events(PlSock *c, const char *who, int admin);
+
+static HThread *by_id(int id) { for (int i = 0; i < g_nt; i++) if (g_t[i]->id == id) return g_t[i]; return NULL; }
+static void path_of(char *out, size_t cap, const HThread *t, const char *ext) { snprintf(out, cap, "%s/threads/%s%s", g_data, t->uid, ext); }
+
+/* the people (work/share_core, roadmap 15a): <data>/people.json, a name and a token each; the server's own token is its
+ * owner's (the admin). g_actor, g_admin: who's asking, while a request is answered (api_main) */
+static Person g_people[PEOPLE_MAX];
+static int g_npeople;
+static char g_owner_name[40] = "owner", g_actor[40];
+static int g_admin;
+
+static void people_save(void)
+{
+    char p[1100], tmp[1110], *s = people_json(g_people, g_npeople);
+    snprintf(p, sizeof p, "%s/people.json", g_data);
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    if (s && pl_write_file(tmp, s, strlen(s))) { rename(tmp, p); chmod(p, 0600); }   /* tokens: yours to read */
+    free(s);
+}
+
+static void people_load(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/people.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    g_npeople = s ? people_parse(s, g_people, PEOPLE_MAX) : 0;
+    free(s);
+}
+
+static int is_owner(const HThread *t) { return g_actor[0] && !strcmp(t->owner, g_actor); }
+
+static cJSON *g_backlog;   /* the board's backlog (work/board_core) */
+static char *g_plugin_trust;   /* the trusted plugin manifests' hashes, a line each (work/plugins_core) */
+/* team packs (work/pack_core, roadmap 16b): the server's owner's, in <data>/packs/<name>: their plugins and MCP servers in
+ * use here, their rules in a project when asked; a fetched one waits (pending) until it's accepted or not */
+static cJSON *g_spacks;
+static char g_pack_pending[1100], g_pack_pending_src[600], g_packs_msg[600];
+static int g_packs_checking;
+static long long g_packs_checked;
+
+static char *smcp(const char *folder, char *path, size_t cap)   /* the project's MCP servers and the packs' (the project's win); path: a file of them, or "" */
+{
+    char top[1024], mp[1200];
+    if (!git_toplevel(folder, top, sizeof top)) snprintf(top, sizeof top, "%s", folder);
+    snprintf(mp, sizeof mp, "%s/.mcp.json", top);
+    char *proj = pl_read_file(mp, NULL), *packs[8];
+    int n = 0;
+    const cJSON *p;
+    cJSON_ArrayForEach(p, g_spacks) if (n < 8) { const char *d = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "dir")); if (d && (packs[n] = pack_file(d, "mcp.json"))) n++; }
+    if (path) snprintf(path, cap, "%s", proj ? mp : "");
+    if (!n) return proj;
+    char *m = pack_mcp_merge(proj, (const char *const *)packs, n);
+    for (int i = 0; i < n; i++) free(packs[i]);
+    free(proj);
+    if (path && m) {   /* Claude reads a file: the merged copy */
+        unsigned h = 2166136261u;
+        for (const char *c = top; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+        snprintf(path, cap, "%s/mcp-%08x.json", g_data, h);
+        pl_write_file(path, m, strlen(m));
+    }
+    return m;
+}
+static BatchCore g_sbatch;  /* the task batch (work/board_core): one at a time, as the desktop's */
+static Team g_steam;        /* the agent team (work/team_core): one at a time, as the desktop's */
+/* handoffs (work/handoff_core, roadmap 17): written here (a helper reads the thread) or sent by a desktop; each a Markdown
+ * file in <data>/handoffs, listed in the index. thread: the server thread it's about (0 none, or a desktop's) */
+#define MAX_HANDOFFS 400
+typedef struct { int id, thread; char thread_uid[24], title[200], author[40], recipient[40], file[200]; long long made; } SHandoff;
+static SHandoff g_ho[MAX_HANDOFFS];
+static int g_nho, g_next_ho = 1;
+static cJSON *shandoffs_json(int for_people);   /* (below) */
+static void shandoff_done(HThread *sc);
+static void stighten_done(HThread *sc);
+static void sgate_done(HThread *sc);
+static int sexe_found(const char *cmd);
+static void ste_after_turn(HThread *t, int failed);
+static cJSON *sgoals_save(void);   /* (below) */
+static void sgoals_load(const cJSON *a);
+static cJSON *sloops_save(void);   /* the other loops, races, trials, the gate's question: what a restart keeps (roadmap 29) */
+static void sloops_load(const cJSON *a);
+static cJSON *sraces_save(void);
+static void sraces_load(const cJSON *a);
+static cJSON *strials_save(void);
+static void strials_load(const cJSON *a);
+static cJSON *sgate_save_thread(const HThread *t);
+static void sgate_load_thread(HThread *t, const cJSON *g);
+static char *last_reply(const HThread *t);
+static HThread *by_uid(const char *uid);
+
+static void save_index(void)
+{
+    cJSON *root = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(root, "threads");
+    for (int i = 0; i < g_nt; i++) {
+        HThread *t = g_t[i];
+        if (t->judge_of) continue;   /* a race's judge: a helper, gone with the server */
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "uid", t->uid);
+        cJSON_AddStringToObject(o, "title", t->title);
+        cJSON_AddStringToObject(o, "folder", t->folder);
+        cJSON_AddStringToObject(o, "session", t->session);
+        cJSON_AddStringToObject(o, "mode", t->mode);
+        if (t->model[0]) cJSON_AddStringToObject(o, "model", t->model);
+        if (t->local_ep[0]) cJSON_AddStringToObject(o, "local_ep", t->local_ep);
+        if (t->plain_own) cJSON_AddStringToObject(o, "plain", plain_level_name(t->plain_own - 1));
+        cJSON_AddStringToObject(o, "agent", t->agent);
+        if (t->wt_branch[0]) { cJSON_AddStringToObject(o, "wt_main", t->wt_main); cJSON_AddStringToObject(o, "wt_branch", t->wt_branch); cJSON_AddStringToObject(o, "wt_base", t->wt_base); }
+        cJSON_AddNumberToObject(o, "cost", t->cost);
+        cJSON_AddNumberToObject(o, "updated", (double)t->updated);
+        if (t->board_stage) cJSON_AddNumberToObject(o, "board_stage", t->board_stage);
+        cJSON_AddStringToObject(o, "owner", t->owner);
+        if (t->share) cJSON_AddNumberToObject(o, "share", t->share);
+        if (t->race_id) cJSON_AddNumberToObject(o, "race", t->race_id);   /* an attempt in a race */
+        if (t->plain_trial) cJSON_AddNumberToObject(o, "trial", t->plain_trial);   /* a side of a plain trial */
+        if (t->gate_state) cJSON_AddItemToObject(o, "gate", sgate_save_thread(t));   /* the review gate's question (or a review that was under way) */
+        if (t->mirror) {   /* its conversation as last pushed, beside it */
+            cJSON_AddBoolToObject(o, "mirror", 1);
+            char mp[1200];
+            snprintf(mp, sizeof mp, "%s/%s.mirror.md", g_data, t->uid);
+            if (t->mirror_md) pl_write_file(mp, t->mirror_md, strlen(t->mirror_md));
+        }
+        cJSON_AddItemToArray(a, o);
+    }
+    if (g_backlog) cJSON_AddItemToObject(root, "backlog", cJSON_Duplicate(g_backlog, 1));
+    if (g_plugin_trust) cJSON_AddStringToObject(root, "plugin_trust", g_plugin_trust);
+    if (g_spacks) cJSON_AddItemToObject(root, "packs", cJSON_Duplicate(g_spacks, 1));
+    if (g_nho) cJSON_AddItemToObject(root, "handoffs", shandoffs_json(0));
+    { cJSON *bt = batch_core_to_json(&g_sbatch); if (bt) cJSON_AddItemToObject(root, "batch", bt); }
+    { cJSON *tm = team_to_json(&g_steam); if (tm) cJSON_AddItemToObject(root, "team", tm); }
+    { cJSON *gl = sgoals_save(); if (cJSON_GetArraySize(gl)) cJSON_AddItemToObject(root, "goals", gl); else cJSON_Delete(gl); }
+    { cJSON *x = sloops_save(); if (cJSON_GetArraySize(x)) cJSON_AddItemToObject(root, "loops", x); else cJSON_Delete(x); }
+    { cJSON *x = sraces_save(); if (cJSON_GetArraySize(x)) cJSON_AddItemToObject(root, "races", x); else cJSON_Delete(x); }
+    { cJSON *x = strials_save(); if (cJSON_GetArraySize(x)) cJSON_AddItemToObject(root, "trials", x); else cJSON_Delete(x); }
+    char *s = cJSON_Print(root), p[1100], tmp[1110];
+    snprintf(p, sizeof p, "%s/index.json", g_data);
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    if (s && pl_write_file(tmp, s, strlen(s))) rename(tmp, p);   /* never a half-written index */
+    free(s);
+    cJSON_Delete(root);
+}
+
+static void add_entry(HThread *t, const char *role, const char *text, int persist)
+{
+    if (t->ne == t->ce) { t->ce = t->ce ? t->ce * 2 : 32; t->e = realloc(t->e, (size_t)t->ce * sizeof *t->e); }
+    snprintf(t->e[t->ne].role, sizeof t->e[t->ne].role, "%s", role);
+    snprintf(t->e[t->ne].who, sizeof t->e[t->ne].who, "%s", g_actor);   /* who's asking (a request), or "" (the agent, c3code) */
+    t->e[t->ne].text = strdup(text ? text : "");
+    t->ne++;
+    t->updated = (long long)time(NULL);
+    if (!persist) return;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "role", role);
+    cJSON_AddStringToObject(o, "text", text ? text : "");
+    if (g_actor[0]) cJSON_AddStringToObject(o, "who", g_actor);
+    char *s = cJSON_PrintUnformatted(o), p[1100];
+    cJSON_Delete(o);
+    path_of(p, sizeof p, t, ".jsonl");
+    FILE *f = fopen(p, "ab");
+    if (f && s) { fputs(s, f); fputc('\n', f); }
+    if (f) fclose(f);
+    free(s);
+}
+
+static void load_all(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/index.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    cJSON *root = s ? cJSON_Parse(s) : NULL, *o;
+    free(s);
+    cJSON_ArrayForEach(o, cJSON_GetObjectItemCaseSensitive(root, "threads")) {
+        if (g_nt == 512) break;
+        HThread *t = calloc(1, sizeof *t);
+    t->sandbox = -1;
+        t->sandbox = -1;   /* not known until its session starts */
+        t->id = g_next_id++;
+        const cJSON *v;
+        #define GS(k, dst) if ((v = cJSON_GetObjectItemCaseSensitive(o, k)) && cJSON_IsString(v)) snprintf(dst, sizeof dst, "%s", v->valuestring)
+        GS("uid", t->uid); GS("title", t->title); GS("folder", t->folder); GS("session", t->session); GS("mode", t->mode); GS("agent", t->agent); GS("wt_main", t->wt_main); GS("wt_branch", t->wt_branch); GS("wt_base", t->wt_base); GS("owner", t->owner); GS("model", t->model); GS("local_ep", t->local_ep);
+        { const char *pv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "plain")); if (plain_level_parse(pv) >= 0) t->plain_own = plain_level_parse(pv) + 1; }
+        if (!t->agent[0]) strcpy(t->agent, "claude");
+        #undef GS
+        t->cost = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "cost"));
+        if (t->cost != t->cost) t->cost = 0;
+        t->updated = (long long)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "updated"));
+        const cJSON *bs = cJSON_GetObjectItemCaseSensitive(o, "board_stage");
+        if (cJSON_IsNumber(bs)) t->board_stage = bs->valueint;
+        if (!t->owner[0]) snprintf(t->owner, sizeof t->owner, "%s", g_owner_name);   /* older threads: the server's owner's */
+        const cJSON *shv = cJSON_GetObjectItemCaseSensitive(o, "share");
+        if (cJSON_IsNumber(shv) && shv->valueint > 0 && shv->valueint < SH_COUNT) t->share = shv->valueint;
+        { int ri = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "race")), ti = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "trial")); t->race_id = ri > 0 ? ri : 0; t->plain_trial = ti > 0 ? ti : 0; }
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "mirror"))) {
+            char mp[1200];
+            snprintf(mp, sizeof mp, "%s/%s.mirror.md", g_data, t->uid);
+            t->mirror = 1;
+            t->mirror_md = pl_read_file(mp, NULL);
+        }
+        g_t[g_nt++] = t;
+        path_of(p, sizeof p, t, ".jsonl");
+        char *log = pl_read_file(p, NULL);
+        for (char *q = log ? strtok(log, "\n") : NULL; q; q = strtok(NULL, "\n")) {
+            cJSON *e = cJSON_Parse(q);
+            const cJSON *r = cJSON_GetObjectItemCaseSensitive(e, "role"), *x = cJSON_GetObjectItemCaseSensitive(e, "text");
+            const char *wh = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "who"));
+            snprintf(g_actor, sizeof g_actor, "%s", wh ? wh : "");   /* who it was */
+            if (cJSON_IsString(r) && cJSON_IsString(x)) { long long u = t->updated; add_entry(t, r->valuestring, x->valuestring, 0); t->updated = u; }
+            g_actor[0] = 0;
+            cJSON_Delete(e);
+        }
+        free(log);
+        if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(o, "gate"))) sgate_load_thread(t, cJSON_GetObjectItemCaseSensitive(o, "gate"));   /* (after its conversation: what it says goes last) */
+    }
+    const char *ptr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "plugin_trust"));
+    if (ptr) g_plugin_trust = strdup(ptr);
+    const cJSON *pks = cJSON_GetObjectItemCaseSensitive(root, "packs");
+    if (cJSON_IsArray(pks)) g_spacks = cJSON_Duplicate(pks, 1);
+    const cJSON *hos = cJSON_GetObjectItemCaseSensitive(root, "handoffs"), *ho;
+    cJSON_ArrayForEach(ho, hos) {
+        if (g_nho >= MAX_HANDOFFS) break;
+        SHandoff *h = &g_ho[g_nho++];
+        memset(h, 0, sizeof *h);
+        h->id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(ho, "id"));
+        h->thread = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(ho, "thread"));
+        h->made = (long long)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(ho, "made"));
+        #define HS(k, dst) { const char *v_ = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ho, k)); snprintf(dst, sizeof dst, "%s", v_ ? v_ : ""); }
+        HS("title", h->title); HS("author", h->author); HS("for", h->recipient); HS("file", h->file); HS("thread_uid", h->thread_uid);
+        #undef HS
+        if (h->id >= g_next_ho) g_next_ho = h->id + 1;
+    }
+    const cJSON *bl = cJSON_GetObjectItemCaseSensitive(root, "backlog");
+    if (cJSON_IsArray(bl)) g_backlog = cJSON_Duplicate(bl, 1);
+    sgoals_load(cJSON_GetObjectItemCaseSensitive(root, "goals"));
+    sloops_load(cJSON_GetObjectItemCaseSensitive(root, "loops"));
+    sraces_load(cJSON_GetObjectItemCaseSensitive(root, "races"));
+    strials_load(cJSON_GetObjectItemCaseSensitive(root, "trials"));
+    if (team_from_json(&g_steam, cJSON_GetObjectItemCaseSensitive(root, "team")) && g_steam.active)
+        fprintf(stderr, "c3code-server: an agent team was interrupted: it's held (POST /api/team/resume)\n");
+    int queued = batch_core_from_json(&g_sbatch, cJSON_GetObjectItemCaseSensitive(root, "batch"));   /* back, held */
+    if (queued >= 0) fprintf(stderr, "c3code-server: a task batch was interrupted: %d task%s still queued (POST /api/batch/resume)\n", queued, queued == 1 ? "" : "s");
+    cJSON_Delete(root);
+}
+
+/* ---------- the agent ---------- */
+
+typedef struct { int id, gen; char line[]; } LinePost;
+static int is_codex(const void *t) { return !strcmp(((const HThread *)t)->agent, "codex"); }
+static int is_acp(const void *t)
+{
+    const char *a = ((const HThread *)t)->agent;
+    return !strcmp(a, "grok") || !strcmp(a, "opencode") || !strcmp(a, "cursor") || !strcmp(a, "gemini") || !strcmp(a, "qwen") || !strcmp(a, "goose") || !strcmp(a, "copilot");
+}
+static const char *agent_name(const void *t)
+{
+    const char *a = ((const HThread *)t)->agent;
+    return !strcmp(a, "codex") ? "Codex" : !strcmp(a, "grok") ? "Grok" : !strcmp(a, "opencode") ? "OpenCode" : !strcmp(a, "cursor") ? "Cursor" : !strcmp(a, "gemini") ? "Gemini" : !strcmp(a, "qwen") ? "Qwen Code" : !strcmp(a, "goose") ? "Goose" : !strcmp(a, "copilot") ? "Copilot" : "Claude";
+}
+
+
+/* ---- the server's side of the turn engine (engine/turn): each event, as the conversation's entries ---- */
+
+static void sk_write(void *c, const char *line) { HThread *t = c; if (t->proc) { pl_proc_write(t->proc, line, strlen(line)); pl_proc_write(t->proc, "\n", 1); } }
+static void sk_session(void *c, const char *id) { HThread *t = c; snprintf(t->session, sizeof t->session, "%s", id); save_index(); }
+static void sk_text(void *c, const char *x) { add_entry(c, "assistant", x, 1); }
+static void sk_tool(void *c, const char *x) { add_entry(c, "tool", x, 1); }
+static void sk_tool_error(void *c, const char *x) { add_entry(c, "error", x, 1); }
+static void sk_approval(void *c, const TurnApproval *a)
+{
+    char m[700];
+    snprintf(m, sizeof m, "Waiting for approval to %s: %.600s", a->file ? "edit" : "run", a->text);
+    add_entry(c, "info", m, 1);
+}
+/* ---- the spec and memory (work/spec_parse, work/memory_rank, roadmap 3h): SPEC.md at the repository's top (or the folder,
+ * outside git); earlier threads in the same project about the same thing. As the desktop says them. ---- */
+
+static void sspec_path(const HThread *t, char *out, size_t cap)
+{
+    char top[1024];
+    if (!git_toplevel(t->folder, top, sizeof top)) snprintf(top, sizeof top, "%s", t->folder);
+    snprintf(out, cap, "%s/SPEC.md", top);
+}
+
+static int sspec_read(const HThread *t, SpecInfo *si, char *path, size_t cap)   /* 0: there's no spec */
+{
+    char p[1100];
+    sspec_path(t, p, sizeof p);
+    if (path) snprintf(path, cap, "%s", p);
+    memset(si, 0, sizeof *si);
+    char *md = pl_read_file(p, NULL);
+    if (!md) return 0;
+    spec_parse(md, si);
+    free(md);
+    return 1;
+}
+
+static int same_project(const HThread *a, const HThread *b)
+{
+    return !strcmp(a->wt_main[0] ? a->wt_main : a->folder, b->wt_main[0] ? b->wt_main : b->folder);
+}
+
+static char *smem_text(const HThread *t, char **asks, char **last)   /* its conversation: your messages and the answers */
+{
+    size_t cap = 1, acap = 1;
+    for (int i = 0; i < t->ne; i++) if (!strcmp(t->e[i].role, "user") || !strcmp(t->e[i].role, "assistant")) cap += strlen(t->e[i].text) + 1;
+    char *b = malloc(cap), *ab = NULL;
+    size_t L = 0, AL = 0;
+    b[0] = 0;
+    const char *lastr = NULL;
+    int nasks = 0;
+    if (asks) { acap = 5 * 160 + 1; ab = malloc(acap); ab[0] = 0; }
+    for (int i = 0; i < t->ne; i++) {
+        int user = !strcmp(t->e[i].role, "user");
+        if (!user && strcmp(t->e[i].role, "assistant")) continue;
+        L += (size_t)snprintf(b + L, cap - L, "%s\n", t->e[i].text);
+        if (!user) lastr = t->e[i].text;
+        else if (ab && nasks++ < 5) {
+            char one[160];
+            snprintf(one, sizeof one, "- %.140s", t->e[i].text);
+            for (char *c = one; *c; c++) if (*c == '\n') *c = ' ';
+            AL += (size_t)snprintf(ab + AL, acap - AL, "%s\n", one);
+        }
+    }
+    if (asks) *asks = ab;
+    if (last) *last = strdup(lastr ? lastr : "");
+    return b;
+}
+
+static int smem_rank(const HThread *t, const char *query, int *top, int max)   /* the project's earlier threads about it, best first */
+{
+    double *sc = calloc((size_t)(g_nt ? g_nt : 1), sizeof *sc);
+    for (int i = 0; i < g_nt; i++) {
+        const HThread *o = g_t[i];
+        if (o == t || o->judge_of || !o->ne || !same_project(o, t)) continue;
+        char *conv = smem_text(o, NULL, NULL);
+        sc[i] = mem_score(query, conv);
+        free(conv);
+    }
+    int n = mem_top(sc, g_nt, top, max);
+    if (n && sc[top[0]] < 0) n = 0;
+    free(sc);
+    return n;
+}
+
+static double smem_best_score(const HThread *t, const char *query, int *best)   /* the best one's score (0: none) */
+{
+    int top[1];
+    if (!smem_rank(t, query, top, 1)) return 0;
+    char *conv = smem_text(g_t[top[0]], NULL, NULL);
+    double sc = mem_score(query, conv);
+    free(conv);
+    *best = g_t[top[0]]->id;
+    return sc;
+}
+
+static char *smem_digest(const HThread *o)   /* what the agent is given (work/memory_rank's words) */
+{
+    char *asks, *last, *conv = smem_text(o, &asks, &last);
+    char *d = mem_digest(o->title, asks, last);
+    free(conv);
+    free(asks);
+    free(last);
+    return d;
+}
+
+/* ---- loops (work/loop_core, roadmap 3f-1b): the core decides; this sends, runs the check, shows. Custom, Understand -> Plan
+ * -> Execute -> Reflect, and QA; Ralph and triage are the desktop's for now. Every message as the desktop says it. ---- */
+
+static int thread_send(HThread *t, const char *shown);   /* (below) */
+typedef struct {
+    int used, id, tid, awaiting, spec; LoopCore core; char *goal; long long started; double cost_at_start; char why[200];
+    GoalCore *gc;               /* a goal's (LCK_GOAL, work/goal_core): its journal, milestones, checkpoints; owned */
+    char name[96];              /* a goal's name */
+    int want_start;             /* a goal back after a restart: the main loop starts its next turn */
+} SLoop;
+static SLoop g_loops[16];
+static int g_loop_seq;
+static const char *k_lk_names[] = { "custom", "ralph", "uper", "qa", "triage", "goal" };
+static const char *k_ls_names[] = { "starting", "working", "checking", "paused", "done", "stuck", "limit", "stopped", "failed" };
+typedef struct { int loop_id; char folder[1024], check[512], hash[64]; int code; char *out; int goal, passed, total; char summary[300]; } SLoopCheck;   /* goal: the definition of done is the check */
+static void sloop_start_iter(SLoop *L);
+
+static SLoop *sloop_by_id(int id) { for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].id == id) return &g_loops[i]; return NULL; }
+static int sloop_active(const SLoop *L) { return L->core.state == LCS_STARTING || L->core.state == LCS_RUNNING || L->core.state == LCS_CHECKING; }
+
+static void sloop_finish(SLoop *L, int state, const char *why)
+{
+    L->core.state = state;
+    snprintf(L->why, sizeof L->why, "%s", why ? why : "");
+    HThread *t = by_id(L->tid);
+    if (t) {
+        char line[300];
+        snprintf(line, sizeof line, "Loop %s after %d iteration%s: %s", state == LCS_DONE ? "finished" : state == LCS_PAUSED ? "paused" : "stopped",
+                 L->core.iter, L->core.iter == 1 ? "" : "s", why ? why : "");
+        add_entry(t, state == LCS_DONE ? "info" : "error", line, 1);
+        t->ev_known = 0;
+    }
+    save_index();   /* (what a restart keeps) */
+}
+
+static void sloop_check_deliver(void *arg);
+static void sloop_check_worker(void *arg)   /* a background thread: the check, and the fingerprint */
+{
+    SLoopCheck *c = arg;
+    c->code = -1;
+    if (c->goal) {   /* a goal's: the project's definition of done (work/done_checks), every check */
+        DoneDef *dd = calloc(1, sizeof *dd);
+        if (done_load(c->folder, dd) == 1 && dd->n) {
+            DoneResult *r = calloc((size_t)dd->n, sizeof *r);
+            int failed = done_run(c->folder, dd, "%s", r);
+            char *sum = done_summary(dd, r);
+            c->out = failed ? done_report(dd, r) : NULL;
+            snprintf(c->summary, sizeof c->summary, "%s", sum ? sum : "");
+            free(sum);
+            c->code = failed;
+            c->total = dd->n;
+            c->passed = dd->n - failed;
+            done_results_free(r, dd->n);
+            free(r);
+        }
+        free(dd);
+    } else if (c->check[0]) c->out = pl_run(c->check, c->folder, NULL, 1u << 20, 600000, &c->code);
+    git_fingerprint(c->folder, c->hash, sizeof c->hash);
+    if (!pl_post_main(sloop_check_deliver, c)) { free(c->out); free(c); }
+}
+
+static void sloop_run_check(SLoop *L)
+{
+    HThread *t = by_id(L->tid);
+    if (!t) { sloop_finish(L, LCS_FAILED, "its thread is gone"); return; }
+    L->core.state = LCS_CHECKING;
+    SLoopCheck *c = calloc(1, sizeof *c);
+    c->loop_id = L->id;
+    snprintf(c->folder, sizeof c->folder, "%s", t->folder);
+    snprintf(c->check, sizeof c->check, "%s", L->core.check);
+    c->goal = L->gc != NULL;
+    pl_thread_start(sloop_check_worker, c);
+}
+
+static void sgoal_report_path(const SLoop *L, char *out, size_t cap) { snprintf(out, cap, "%s/goals/goal-%d.md", g_data, L->id); }
+
+static void sgoal_write_report(SLoop *L)   /* the milestone report, after every turn (work/goal_core) */
+{
+    HThread *t = by_id(L->tid);
+    static const char *words[] = { "working", "working", "working", "paused", "done", "stuck", "stopped at a cap", "stopped", "failed" };
+    char *md = goal_report(L->gc, L->name, words[L->core.state], L->core.iter, (int)((pl_now_ms() / 1000 - L->started) / 60), L->core.max_minutes,
+                           t ? t->cost - L->cost_at_start : 0, L->core.max_cost);
+    char dir[1100], p[1200];
+    snprintf(dir, sizeof dir, "%s/goals", g_data);
+    pl_make_dir(dir);
+    sgoal_report_path(L, p, sizeof p);
+    if (md) pl_write_file(p, md, strlen(md));
+    free(md);
+}
+
+static int reply_has(const HThread *t, const char *marker)   /* the last turn's reply says it */
+{
+    int from = 0;
+    for (int i = t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "user")) { from = i; break; }
+    for (int i = from; i < t->ne; i++) if (!strcmp(t->e[i].role, "assistant") && t->e[i].text && strstr(t->e[i].text, marker)) return 1;
+    return 0;
+}
+
+static void sloop_check_deliver(void *arg)   /* main thread: the core decides; this shows and does */
+{
+    SLoopCheck *c = arg;
+    SLoop *L = sloop_by_id(c->loop_id);
+    HThread *t = L ? by_id(L->tid) : NULL;
+    if (!L || !t || L->core.state != LCS_CHECKING) { free(c->out); free(c); return; }
+    if (L->gc) {   /* a goal: the checks' result, a checkpoint, the report; then the loop's core decides (done: it said so and the checks agree) */
+        GoalCore *g = L->gc;
+        goal_checks(g, c->total > 0 ? c->passed : 0, c->total, c->summary);
+        char m[600];
+        if (c->total > 0) { snprintf(m, sizeof m, "Definition of done: %d of %d pass (%s)", c->passed, c->total, c->summary); add_entry(t, c->passed == c->total ? "info" : "error", m, 1); }
+        int made = goal_checkpoint(g, t->folder, L->core.iter);
+        if (made == 1) { snprintf(m, sizeof m, "Checkpoint %d: %s (turn %d)", g->ncp, g->cp[g->ncp - 1].sha, L->core.iter); add_entry(t, "info", m, 1); }
+        else if (made < 0) add_entry(t, "error", "The checkpoint couldn't be committed (git): the goal goes on without it.", 1);
+        LoopStep st;
+        loop_core_after_check(&L->core, c->total > 0 ? c->code : 0, NULL, c->hash, g->claimed, 0, t->cost - L->cost_at_start, (int)((pl_now_ms() / 1000 - L->started) / 60), &st);
+        free(L->core.last_check);
+        L->core.last_check = c->out;   /* what failed: for the next prompt */
+        free(c);
+        for (int i = 0; i < st.nsay; i++) add_entry(t, st.say_error[i] ? "error" : "info", st.say[i], 1);
+        if (st.action == LA_FINISH) sloop_finish(L, st.state, st.why);
+        sgoal_write_report(L);
+        save_index();
+        if (st.action == LA_FINISH) return;
+        if (t->proc) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); t->session[0] = 0; }   /* a fresh session each turn */
+        sloop_start_iter(L);
+        return;
+    }
+    SpecInfo si;
+    if (L->spec && sspec_read(t, &si, NULL, 0) && spec_complete(&si)) { free(c->out); free(c); sloop_finish(L, LCS_DONE, "every spec item is done"); return; }   /* a spec loop is done when the spec is */
+    LoopStep st;
+    loop_core_after_check(&L->core, c->code, c->check[0] ? (c->out ? c->out : "") : NULL, c->hash,
+                          reply_has(t, L->core.marker), L->core.kind == LCK_UPER && reply_has(t, "STAGE_DONE"),
+                          t->cost - L->cost_at_start, (int)((pl_now_ms() / 1000 - L->started) / 60), &st);
+    free(c->out);
+    free(c);
+    for (int i = 0; i < st.nsay; i++) add_entry(t, st.say_error[i] ? "error" : "info", st.say[i], 1);
+    if (st.action == LA_RECHECK) { sloop_run_check(L); return; }
+    if (st.action == LA_FINISH) { sloop_finish(L, st.state, st.why); return; }
+    if (st.stop_session && t->proc) {   /* fresh context: a new session for the next one */
+        pl_proc_kill(t->proc);
+        pl_proc_finish(t->proc, 2000);
+        t->proc = NULL;
+        turn_closed(&t->tn);
+        t->session[0] = 0;
+    }
+    sloop_start_iter(L);
+}
+
+static void sloop_start_iter(SLoop *L)
+{
+    HThread *t = by_id(L->tid);
+    if (!t) { sloop_finish(L, LCS_FAILED, "its thread is gone"); return; }
+    L->core.iter++;
+    L->core.state = LCS_RUNNING;
+    char div[120];
+    snprintf(div, sizeof div, "\xE2\x80\x94 Loop iteration %d%s \xE2\x80\x94", L->core.iter, L->core.fresh && L->core.iter > 1 ? " (fresh session)" : "");
+    add_entry(t, "info", div, 1);
+    char *pr;
+    if (L->gc) {   /* a goal's prompt (work/goal_core): its journal, its checks, what failed */
+        static DoneDef dd;
+        const char *names[DONE_MAX];
+        int nn = 0;
+        if (done_load(t->folder, &dd) == 1) for (int k = 0; k < dd.n; k++) names[nn++] = dd.c[k].name;
+        pr = goal_prompt(L->gc, L->core.iter, names, nn, L->core.last_check, 1);
+    } else pr = loop_core_prompt(&L->core, L->goal ? L->goal : "", NULL);
+    L->awaiting = 1;
+    if (!thread_send(t, pr)) { L->awaiting = 0; sloop_finish(L, LCS_FAILED, "couldn't reach the agent"); }
+    free(pr);
+}
+
+static void sloop_turn_done(HThread *t, int failed)   /* from the turn's end (sk_done) */
+{
+    for (int i = 0; i < 16; i++) {
+        SLoop *L = &g_loops[i];
+        if (!L->used || L->tid != t->id || !L->awaiting || L->core.state != LCS_RUNNING) continue;
+        L->awaiting = 0;
+        if (failed) { sloop_finish(L, LCS_PAUSED, "the turn failed or was interrupted; resume when ready"); if (L->gc) { sgoal_write_report(L); save_index(); } return; }
+        if (L->gc) {   /* the reply's PROGRESS and MILESTONE lines, into the goal's journal */
+            char *rep = last_reply(t);
+            int before = L->gc->nm;
+            goal_reply(L->gc, L->core.iter, rep, t->cost - L->cost_at_start, (long long)time(NULL));
+            free(rep);
+            for (int k = before; k < L->gc->nm; k++) { char m[400]; snprintf(m, sizeof m, "Milestone: %s", L->gc->m[k].text); add_entry(t, "info", m, 1); }
+        }
+        sloop_run_check(L);
+        return;
+    }
+}
+
+static void sloop_pause_resume(SLoop *L)
+{
+    HThread *t = by_id(L->tid);
+    if (sloop_active(L)) { L->core.state = LCS_PAUSED; snprintf(L->why, sizeof L->why, "paused by you"); L->awaiting = 0; save_index(); return; }
+    if (L->core.state != LCS_PAUSED && L->core.state != LCS_STUCK && L->core.state != LCS_LIMIT) return;
+    if (L->core.kind == LCK_UPER && L->core.stage == 2) { L->core.stage = 3; if (t) add_entry(t, "info", "Plan approved. Stage: Execute", 1); }   /* the plan, approved */
+    if (L->core.state == LCS_LIMIT && L->core.max_iter && L->core.iter >= L->core.max_iter) L->core.max_iter += 5;   /* past a limit: a few more */
+    L->core.stall = 0;
+    L->why[0] = 0;
+    if (t && t->tn.busy) { L->core.state = LCS_RUNNING; L->awaiting = 1; save_index(); return; }   /* (it carries on when this turn ends) */
+    sloop_start_iter(L);
+    save_index();
+}
+
+static cJSON *sloop_json(const SLoop *L)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddNumberToObject(o, "id", L->id);
+    cJSON_AddNumberToObject(o, "thread", L->tid);
+    cJSON_AddStringToObject(o, "kind", k_lk_names[L->core.kind]);
+    cJSON_AddStringToObject(o, "state", k_ls_names[L->core.state]);
+    cJSON_AddNumberToObject(o, "iteration", L->core.iter);
+    if (L->core.kind == LCK_UPER) cJSON_AddStringToObject(o, "stage", k_loop_core_stage[L->core.stage]);
+    cJSON_AddStringToObject(o, "why", L->why);
+    if (L->gc) {   /* a goal: where it stands */
+        const HThread *t = by_id(L->tid);
+        cJSON *g = cJSON_AddObjectToObject(o, "goal");
+        cJSON_AddStringToObject(g, "name", L->name);
+        cJSON_AddStringToObject(g, "objective", L->gc->objective);
+        cJSON_AddStringToObject(g, "progress", L->gc->progress);
+        cJSON_AddNumberToObject(g, "milestones", L->gc->nm);
+        cJSON_AddNumberToObject(g, "checkpoints", L->gc->ncp);
+        cJSON_AddNumberToObject(g, "passed", L->gc->last_passed);
+        cJSON_AddNumberToObject(g, "total", L->gc->last_total);
+        cJSON_AddNumberToObject(g, "spent", t ? t->cost - L->cost_at_start : 0);
+        cJSON_AddNumberToObject(g, "budget", L->core.max_cost);
+        cJSON_AddNumberToObject(g, "minutes", (double)((pl_now_ms() / 1000 - L->started) / 60));
+        cJSON_AddNumberToObject(g, "max_minutes", L->core.max_minutes);
+    }
+    return o;
+}
+
+static cJSON *sgoals_save(void)   /* goals survive a restart, and go on by themselves (the other loops come back held: sloops_save) */
+{
+    cJSON *a = cJSON_CreateArray();
+    for (int i = 0; i < 16; i++) {
+        const SLoop *L = &g_loops[i];
+        const HThread *t = L->used && L->gc ? by_id(L->tid) : NULL;
+        if (!t || !(sloop_active(L) || L->core.state == LCS_PAUSED)) continue;
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "thread", t->uid);
+        cJSON_AddStringToObject(o, "name", L->name);
+        cJSON_AddNumberToObject(o, "iter", L->core.iter);
+        cJSON_AddNumberToObject(o, "max_iter", L->core.max_iter);
+        cJSON_AddNumberToObject(o, "stall", L->core.stall);
+        cJSON_AddNumberToObject(o, "stall_limit", L->core.stall_limit);
+        cJSON_AddNumberToObject(o, "max_minutes", L->core.max_minutes);
+        cJSON_AddNumberToObject(o, "max_cost", L->core.max_cost);
+        cJSON_AddNumberToObject(o, "spent", t->cost - L->cost_at_start);
+        cJSON_AddNumberToObject(o, "elapsed_s", (double)(pl_now_ms() / 1000 - L->started));
+        cJSON_AddStringToObject(o, "state_hash", L->core.state_hash);
+        cJSON_AddStringToObject(o, "why", L->why);
+        cJSON_AddBoolToObject(o, "was_running", sloop_active(L));
+        cJSON_AddItemToObject(o, "goal", goal_to_json(L->gc));
+        cJSON_AddItemToArray(a, o);
+    }
+    return a;
+}
+
+static void sgoals_load(const cJSON *a)   /* back: a running one goes on by itself (the main loop starts its next turn) */
+{
+    const cJSON *o;
+    cJSON_ArrayForEach(o, a) {
+        HThread *t = by_uid(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "thread")));
+        SLoop *L = NULL;
+        for (int i = 0; i < 16 && !L; i++) if (!g_loops[i].used) L = &g_loops[i];
+        GoalCore *g = calloc(1, sizeof *g);
+        if (!t || !L || !goal_from_json(g, cJSON_GetObjectItemCaseSensitive(o, "goal"))) { free(g); continue; }
+        memset(L, 0, sizeof *L);
+        L->used = 1; L->id = ++g_loop_seq; L->tid = t->id; L->gc = g;
+        #define GN(k) cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, k))
+        L->core.kind = LCK_GOAL; L->core.fresh = 1; L->core.last_check_code = -1;
+        L->core.iter = (int)GN("iter"); L->core.max_iter = (int)GN("max_iter"); L->core.stall = (int)GN("stall"); L->core.stall_limit = (int)GN("stall_limit");
+        L->core.max_minutes = (int)GN("max_minutes"); L->core.max_cost = GN("max_cost");
+        L->cost_at_start = t->cost - GN("spent");
+        L->started = (long long)(pl_now_ms() / 1000) - (long long)GN("elapsed_s");
+        #undef GN
+        snprintf(L->core.marker, sizeof L->core.marker, "%s", k_goal_marker);
+        snprintf(L->core.check, sizeof L->core.check, "the definition of done");
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "name"));
+        snprintf(L->name, sizeof L->name, "%s", v ? v : "Goal");
+        v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "state_hash"));
+        snprintf(L->core.state_hash, sizeof L->core.state_hash, "%s", v ? v : "");
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "was_running"))) {
+            L->core.state = LCS_RUNNING;
+            L->want_start = 1;
+            char m[300];
+            snprintf(m, sizeof m, "Goal \"%s\" goes on after the restart, in a fresh session: its journal says where it stands.", L->name);
+            add_entry(t, "info", m, 1);
+        } else { L->core.state = LCS_PAUSED; v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "why")); snprintf(L->why, sizeof L->why, "%s", v ? v : "paused"); }
+    }
+}
+
+static void sgoals_tick(void)   /* the main loop: goals back after a restart start their next turn */
+{
+    for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].want_start) { g_loops[i].want_start = 0; sloop_start_iter(&g_loops[i]); }
+}
+
+static cJSON *sloops_save(void)   /* the other loops (custom, UPER, QA, a spec's): what a restart keeps (roadmap 29) */
+{
+    cJSON *a = cJSON_CreateArray();
+    for (int i = 0; i < 16; i++) {
+        const SLoop *L = &g_loops[i];
+        const HThread *t = L->used && !L->gc ? by_id(L->tid) : NULL;
+        if (!t || !(sloop_active(L) || L->core.state == LCS_PAUSED || L->core.state == LCS_STUCK || L->core.state == LCS_LIMIT)) continue;   /* (what you could go on with) */
+        cJSON *o = cJSON_CreateObject();
+        const LoopCore *c = &L->core;
+        cJSON_AddStringToObject(o, "thread", t->uid);
+        cJSON_AddNumberToObject(o, "id", L->id);
+        cJSON_AddStringToObject(o, "kind", k_lk_names[c->kind]);
+        cJSON_AddStringToObject(o, "state", k_ls_names[c->state]);
+        if (L->goal) cJSON_AddStringToObject(o, "goal", L->goal);
+        if (L->spec) cJSON_AddBoolToObject(o, "spec", 1);
+        cJSON_AddStringToObject(o, "why", L->why);
+        #define LN(k, v) cJSON_AddNumberToObject(o, k, v)
+        LN("iter", c->iter); LN("max_iter", c->max_iter); LN("stall", c->stall); LN("stall_limit", c->stall_limit); LN("max_minutes", c->max_minutes);
+        LN("stage", c->stage); LN("reflect_rounds", c->reflect_rounds); LN("precheck", c->precheck); LN("reverify", c->reverify); LN("fresh", c->fresh);
+        LN("max_cost", c->max_cost); LN("last_check_code", c->last_check_code);
+        LN("spent", t->cost - L->cost_at_start); LN("elapsed_s", (double)(pl_now_ms() / 1000 - L->started));
+        #undef LN
+        cJSON_AddStringToObject(o, "marker", c->marker);
+        cJSON_AddStringToObject(o, "check", c->check);
+        cJSON_AddStringToObject(o, "state_hash", c->state_hash);
+        if (c->last_check) cJSON_AddStringToObject(o, "last_check", c->last_check);
+        cJSON_AddItemToArray(a, o);
+    }
+    return a;
+}
+
+static void sloops_load(const cJSON *a)   /* back, held: one that was running is paused where it was, for you to resume */
+{
+    const cJSON *o;
+    cJSON_ArrayForEach(o, a) {
+        HThread *t = by_uid(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "thread")));
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "kind")), *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "state"));
+        int k = -1, state = -1;
+        for (int i = 0; kind && i < 6; i++) if (!strcmp(kind, k_lk_names[i])) k = i;
+        for (int i = 0; st && i < 9; i++) if (!strcmp(st, k_ls_names[i])) state = i;
+        SLoop *L = NULL;
+        for (int i = 0; i < 16 && !L; i++) if (!g_loops[i].used) L = &g_loops[i];
+        if (!t || !L || k < 0 || k == LCK_GOAL || state < 0) continue;
+        memset(L, 0, sizeof *L);
+        LoopCore *c = &L->core;
+        #define GN(x) cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, x))
+        #define GS(x, dst) { const char *v_ = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, x)); snprintf(dst, sizeof dst, "%s", v_ ? v_ : ""); }
+        int want = (int)GN("id");
+        L->used = 1; L->tid = t->id;
+        L->id = want > 0 && !sloop_by_id(want) ? want : g_loop_seq + 1;
+        if (L->id > g_loop_seq) g_loop_seq = L->id;
+        c->kind = k;
+        c->iter = (int)GN("iter"); c->max_iter = (int)GN("max_iter"); c->stall = (int)GN("stall"); c->stall_limit = (int)GN("stall_limit"); c->max_minutes = (int)GN("max_minutes");
+        c->stage = (int)GN("stage"); c->reflect_rounds = (int)GN("reflect_rounds"); c->precheck = (int)GN("precheck"); c->reverify = (int)GN("reverify"); c->fresh = (int)GN("fresh");
+        c->max_cost = GN("max_cost");
+        c->last_check_code = cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(o, "last_check_code")) ? (int)GN("last_check_code") : -1;
+        L->cost_at_start = t->cost - GN("spent");
+        L->started = (long long)(pl_now_ms() / 1000) - (long long)GN("elapsed_s");
+        GS("marker", c->marker); GS("check", c->check); GS("state_hash", c->state_hash); GS("why", L->why);
+        #undef GN
+        #undef GS
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "goal"));
+        L->goal = v ? strdup(v) : NULL;
+        v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "last_check"));
+        c->last_check = v ? strdup(v) : NULL;
+        L->spec = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "spec"));
+        c->state = state;
+        if (state == LCS_STARTING || state == LCS_RUNNING || state == LCS_CHECKING) {   /* it was running: held, not restarted */
+            c->state = LCS_PAUSED;
+            snprintf(L->why, sizeof L->why, "the server restarted; resume it to go on");
+            char m[300];
+            snprintf(m, sizeof m, "The %s loop was running when the server stopped: it's paused at iteration %d. Resume it to go on.", L->spec ? "spec" : kind, c->iter);
+            add_entry(t, "info", m, 1);
+        }
+    }
+}
+
+/* ---- races (work/race_core, roadmap 3f-2b-2): one task, several agents, each in its own worktree (git/git_core); a judge
+ * compares them and recommends one; the pick is yours: the winner is committed and merged, the others can go. Every
+ * message as the desktop says it. Races are kept across a restart (sraces_save): what was cut off is "interrupted". ---- */
+
+static HThread *thread_new(const char *folder, const char *mode, const char *agent);   /* (below) */
+#define MAX_SRACES 8
+#define MAX_RACERS 9
+typedef struct { int tid; char agent[16], name[24]; long long start_ms, end_ms; int gone, interrupted; } SRacer;   /* interrupted: by a restart, mid-turn */
+typedef struct { int used, id; char *task, main[1024]; SRacer e[MAX_RACERS]; int n, judge_tid, winner, picked; char why[2100]; } SRace;
+static SRace g_races[MAX_SRACES];
+static int g_race_seq;
+
+static SRace *srace_by_id(int id) { for (int i = 0; i < MAX_SRACES; i++) if (g_races[i].used && g_races[i].id == id) return &g_races[i]; return NULL; }
+
+/* a thread in a new worktree of the repository at folder (its main working copy): as /api/new's "worktree" makes it */
+static HThread *worktree_thread_new(const char *folder, const char *name, const char *agent, const char *mode, char *err, size_t cap)
+{
+    char wpath[1100] = "", wbr[96] = "", wbase[96] = "", wmain[1024] = "";
+    err[0] = 0;
+    if (!git_toplevel(folder, wmain, sizeof wmain) || !git_worktree_add(folder, name, '/', (unsigned long)(pl_now_ms() % 100000), wpath, sizeof wpath, wbr, sizeof wbr, wbase, sizeof wbase, err, cap)) {
+        if (!err[0]) snprintf(err, cap, "this folder isn't in a git repository");
+        return NULL;
+    }
+    HThread *n = thread_new(wpath, mode, agent);
+    if (!n) { git_worktree_remove(wmain, wpath, wbr, 1); snprintf(err, cap, "unknown agent: claude, codex, grok, opencode, cursor, gemini, qwen, goose or copilot"); return NULL; }
+    snprintf(n->wt_main, sizeof n->wt_main, "%s", wmain);
+    snprintf(n->wt_branch, sizeof n->wt_branch, "%s", wbr);
+    snprintf(n->wt_base, sizeof n->wt_base, "%s", wbase);
+    save_index();
+    return n;
+}
+
+static void srace_stats(const HThread *t, int *files, int *add, int *del)   /* against the branch it started from (work/race_core) */
+{
+    int code;
+    char *o = git_run(t->folder, NULL, &code, "diff --shortstat %s", t->wt_base[0] ? t->wt_base : "HEAD");
+    char *u = git_run(t->folder, NULL, &code, "ls-files --others --exclude-standard");
+    race_stats_parse(o, u, files, add, del);
+    free(o);
+    free(u);
+}
+
+static int srace_failed(const HThread *t)   /* its last turn ended badly */
+{
+    for (int i = t->ne - 1; i >= 0; i--) {
+        if (!strcmp(t->e[i].role, "user")) return 0;
+        if (!strcmp(t->e[i].role, "result")) return strncmp(t->e[i].text, "Done", 4) != 0;
+    }
+    return 0;
+}
+
+static cJSON *srace_json(SRace *R)
+{
+    cJSON *o = cJSON_CreateObject(), *a;
+    cJSON_AddNumberToObject(o, "id", R->id);
+    cJSON_AddStringToObject(o, "task", R->task ? R->task : "");
+    cJSON_AddNumberToObject(o, "winner", R->winner);   /* the judge's pick, from 0 (-1: none yet) */
+    cJSON_AddBoolToObject(o, "judging", R->judge_tid != 0);
+    cJSON_AddNumberToObject(o, "picked", R->picked);   /* the one you kept, from 0 (-1: not yet) */
+    cJSON_AddStringToObject(o, "why", R->why);
+    a = cJSON_AddArrayToObject(o, "attempts");
+    long long now = pl_now_ms();
+    for (int i = 0; i < R->n; i++) {
+        SRacer *e = &R->e[i];
+        HThread *t = e->gone ? NULL : by_id(e->tid);
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddNumberToObject(x, "thread", e->tid);
+        cJSON_AddStringToObject(x, "agent", e->name);
+        const char *st = !t ? (R->picked == i ? "merged" : "discarded") : t->tn.appr.id ? "needs you" : t->tn.busy ? "working" : e->interrupted ? "interrupted" : srace_failed(t) ? "failed" : "done";
+        cJSON_AddStringToObject(x, "state", st);
+        if (t && !t->tn.busy) {
+            int f, ad, de;
+            srace_stats(t, &f, &ad, &de);
+            cJSON_AddNumberToObject(x, "files", f);
+            cJSON_AddNumberToObject(x, "added", ad);
+            cJSON_AddNumberToObject(x, "removed", de);
+        }
+        cJSON_AddNumberToObject(x, "seconds", (double)(((e->end_ms ? e->end_ms : now) - e->start_ms) / 1000));
+        const HThread *ct = by_id(e->tid);   /* its cost stays when its worktree's gone */
+        cJSON_AddNumberToObject(x, "cost", ct ? ct->cost : 0);
+        cJSON_AddItemToArray(a, x);
+    }
+    return o;
+}
+
+static int srace_start(HThread *base, const char *task, const cJSON *agents, char *err, size_t cap)   /* the race's id, or 0 */
+{
+    int n = 0;
+    const cJSON *a;
+    cJSON_ArrayForEach(a, agents) if (cJSON_IsString(a)) n++;
+    if (n < 2) { snprintf(err, cap, "a race needs two agents or more"); return 0; }
+    if (n > MAX_RACERS) { snprintf(err, cap, "at most %d agents in a race", MAX_RACERS); return 0; }
+    char top[1024];
+    if (!git_toplevel(base->wt_main[0] ? base->wt_main : base->folder, top, sizeof top)) { snprintf(err, cap, "this folder isn't in a git repository"); return 0; }
+    SRace *R = NULL;
+    for (int i = 0; i < MAX_SRACES && !R; i++) if (!g_races[i].used) R = &g_races[i];
+    if (!R) {   /* the oldest goes (as the desktop's) */
+        int old = 0;
+        for (int i = 1; i < MAX_SRACES; i++) if (g_races[i].id < g_races[old].id) old = i;
+        R = &g_races[old];
+        free(R->task);
+    }
+    memset(R, 0, sizeof *R);
+    R->used = 1; R->id = ++g_race_seq; R->winner = -1; R->picked = -1;
+    R->task = strdup(task);
+    snprintf(R->main, sizeof R->main, "%s", top);
+    cJSON_ArrayForEach(a, agents) {
+        if (!cJSON_IsString(a)) continue;
+        char name[80], e2[320];
+        HThread probe = { 0 };
+        snprintf(probe.agent, sizeof probe.agent, "%s", a->valuestring);
+        snprintf(name, sizeof name, "race %d %s", R->id, agent_name(&probe));
+        HThread *t = worktree_thread_new(top, name, a->valuestring, NULL, e2, sizeof e2);
+        if (!t) { snprintf(err, cap, "%s", e2); continue; }
+        t->race_id = R->id;
+        SRacer *e = &R->e[R->n++];
+        e->tid = t->id;
+        snprintf(e->agent, sizeof e->agent, "%s", t->agent);
+        snprintf(e->name, sizeof e->name, "%s", agent_name(t));
+        e->start_ms = pl_now_ms();
+        thread_send(t, task);
+        snprintf(t->title, sizeof t->title, "Race %d (%s): %.120s", R->id, e->name, task);   /* after: sending names the thread */
+        save_index();
+    }
+    if (!R->n) { free(R->task); R->used = 0; return 0; }
+    return R->id;
+}
+
+static void srace_turn_done(HThread *t)   /* an attempt's turn ended: its time stops */
+{
+    SRace *R = t->race_id ? srace_by_id(t->race_id) : NULL;
+    for (int i = 0; R && i < R->n; i++) if (R->e[i].tid == t->id) R->e[i].end_ms = pl_now_ms();
+}
+
+static const char k_go_on[] = "The server restarted while you were working, and your last turn was cut off. Go on with the task where you left off; if it's done, say so.";
+
+static int srace_resume(SRace *R, char *err, size_t cap)   /* after a restart: the interrupted attempts, told to go on */
+{
+    int n = 0;
+    for (int i = 0; i < R->n; i++) {
+        SRacer *e = &R->e[i];
+        HThread *t = e->gone || !e->interrupted ? NULL : by_id(e->tid);
+        if (!t || t->tn.busy) continue;
+        long long ran = e->end_ms - e->start_ms;
+        e->interrupted = 0;
+        e->start_ms = pl_now_ms() - ran;   /* (its time goes on from where it stopped) */
+        e->end_ms = 0;
+        if (thread_send(t, k_go_on)) n++;
+    }
+    if (!n) { snprintf(err, cap, "Nothing in this race was interrupted."); return 0; }
+    save_index();
+    return n;
+}
+
+static cJSON *sraces_save(void)
+{
+    cJSON *a = cJSON_CreateArray();
+    long long now = pl_now_ms();
+    for (int k = 0; k < MAX_SRACES; k++) {
+        const SRace *R = &g_races[k];
+        if (!R->used) continue;
+        cJSON *o = cJSON_CreateObject(), *at;
+        cJSON_AddNumberToObject(o, "id", R->id);
+        cJSON_AddStringToObject(o, "task", R->task ? R->task : "");
+        cJSON_AddStringToObject(o, "main", R->main);
+        cJSON_AddNumberToObject(o, "winner", R->winner);
+        cJSON_AddNumberToObject(o, "picked", R->picked);
+        cJSON_AddStringToObject(o, "why", R->why);
+        if (R->judge_tid) cJSON_AddBoolToObject(o, "judging", 1);
+        at = cJSON_AddArrayToObject(o, "attempts");
+        for (int i = 0; i < R->n; i++) {
+            const SRacer *e = &R->e[i];
+            const HThread *t = by_id(e->tid);
+            cJSON *x = cJSON_CreateObject();
+            cJSON_AddStringToObject(x, "thread", t ? t->uid : "");
+            cJSON_AddStringToObject(x, "agent", e->agent);
+            cJSON_AddStringToObject(x, "name", e->name);
+            cJSON_AddNumberToObject(x, "ran_ms", (double)((e->end_ms ? e->end_ms : now) - e->start_ms));
+            if (!e->gone && (!e->end_ms || e->interrupted || (t && t->tn.busy))) cJSON_AddBoolToObject(x, "unfinished", 1);   /* mid-turn (or cut off before) */
+            if (e->gone) cJSON_AddBoolToObject(x, "gone", 1);
+            cJSON_AddItemToArray(at, x);
+        }
+        cJSON_AddItemToArray(a, o);
+    }
+    return a;
+}
+
+static void sraces_load(const cJSON *a)   /* back: the attempts' threads and worktrees as they are; what was cut off, said */
+{
+    const cJSON *o;
+    long long now = pl_now_ms();
+    cJSON_ArrayForEach(o, a) {
+        SRace *R = NULL;
+        for (int i = 0; i < MAX_SRACES && !R; i++) if (!g_races[i].used) R = &g_races[i];
+        int id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "id"));
+        if (!R || id <= 0 || srace_by_id(id)) continue;
+        memset(R, 0, sizeof *R);
+        R->used = 1; R->id = id;
+        if (id > g_race_seq) g_race_seq = id;
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "task"));
+        R->task = strdup(v ? v : "");
+        v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "main"));
+        snprintf(R->main, sizeof R->main, "%s", v ? v : "");
+        R->winner = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "winner"));
+        R->picked = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "picked"));
+        v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "why"));
+        snprintf(R->why, sizeof R->why, "%s", v ? v : "");
+        int cut = 0, judging = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "judging"));
+        HThread *first = NULL;
+        const cJSON *x;
+        cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(o, "attempts")) {
+            if (R->n == MAX_RACERS) break;
+            SRacer *e = &R->e[R->n++];
+            HThread *t = by_uid(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "thread")));
+            e->tid = t ? t->id : 0;
+            e->gone = !t || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "gone"));
+            #define XS(k, dst) { const char *v_ = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, k)); snprintf(dst, sizeof dst, "%s", v_ ? v_ : ""); }
+            XS("agent", e->agent); XS("name", e->name);
+            #undef XS
+            e->end_ms = now;
+            e->start_ms = now - (long long)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "ran_ms"));
+            if (!e->gone && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "unfinished"))) { e->interrupted = 1; cut++; }
+            if (t && !e->gone) { t->race_id = id; if (!first) first = t; }
+        }
+        if (judging) { R->winner = -1; snprintf(R->why, sizeof R->why, "The judge was reading the attempts when the server stopped: ask it again."); }
+        if (first && (cut || judging)) {
+            char m[400];
+            if (cut) snprintf(m, sizeof m, "Race %d was under way when the server stopped: %d attempt%s cut off%s. Go on (the Races view's g), or judge them as they stand.",
+                              id, cut, cut == 1 ? " was" : "s were", judging ? ", and the judge's reading with them" : "");
+            else snprintf(m, sizeof m, "Race %d: the judge was reading the attempts when the server stopped. Ask it again.", id);
+            add_entry(first, "info", m, 1);
+        }
+    }
+}
+
+
+static void srace_judge_done(HThread *sc)   /* the judge answered: the first "WINNER: n" line (work/race_core) */
+{
+    SRace *R = srace_by_id(sc->judge_of);
+    sc->judge_of = -1;   /* done: it stays hidden, and isn't asked again */
+    if (!R || R->judge_tid != sc->id) return;
+    R->judge_tid = 0;
+    size_t cap = 1, len = 0;
+    int from = 0;
+    for (int i = sc->ne - 1; i >= 0; i--) if (!strcmp(sc->e[i].role, "user")) { from = i; break; }
+    for (int i = from; i < sc->ne; i++) if (!strcmp(sc->e[i].role, "assistant")) cap += strlen(sc->e[i].text) + 1;
+    char *reply = malloc(cap);
+    reply[0] = 0;
+    for (int i = from; i < sc->ne; i++) if (!strcmp(sc->e[i].role, "assistant")) len += (size_t)snprintf(reply + len, cap - len, "%s\n", sc->e[i].text);
+    const char *why = "";
+    int pick = race_parse_winner(reply, R->n, &why);
+    HThread *first = NULL;
+    for (int i = 0; i < R->n && !first; i++) if (!R->e[i].gone) first = by_id(R->e[i].tid);
+    if (pick < 0) {
+        snprintf(R->why, sizeof R->why, "no clear pick");
+        if (first) add_entry(first, "info", "Race judge: no clear pick (its reply didn't name a winner). Compare them yourself in the Races view.", 1);
+    } else {
+        R->winner = pick;
+        snprintf(R->why, sizeof R->why, "%.2000s", why);
+        char m[2400];
+        snprintf(m, sizeof m, "Race judge picks #%d (%s). %.2000s\nThe pick is yours: Races view > Pick winner.", pick + 1, R->e[pick].name, why);
+        for (int i = 0; i < R->n; i++) { HThread *t = R->e[i].gone ? NULL : by_id(R->e[i].tid); if (t) { add_entry(t, "info", m, 1); t->ev_known = 0; } }
+    }
+    free(reply);
+}
+
+static int srace_judge(SRace *R, char *err, size_t cap)
+{
+    if (R->judge_tid) { snprintf(err, cap, "The judge is still reading the attempts"); return 0; }
+    RaceAttempt at[MAX_RACERS] = { { 0 } };   /* each attempt's diff and new files (work/race_core's prompt) */
+    char *keep[2 * MAX_RACERS] = { 0 };
+    HThread *base = NULL;
+    int code, live = 0;
+    const char *agent = NULL;
+    for (int i = 0; i < R->n; i++) {
+        HThread *t = R->e[i].gone ? NULL : by_id(R->e[i].tid);
+        at[i] = (RaceAttempt){ R->e[i].name, NULL, NULL, !t };
+        if (!t) continue;
+        if (t->tn.busy) { snprintf(err, cap, "%s is still working. Ask the judge when they're all done.", R->e[i].name); for (int k = 0; k < 2 * MAX_RACERS; k++) free(keep[k]); return 0; }
+        live++;
+        if (!base) base = t;
+        if (!agent || !strcmp(t->agent, "claude")) agent = t->agent;   /* Claude reads it, if it raced */
+        const char *b = t->wt_base[0] ? t->wt_base : "HEAD";
+        at[i].diff = keep[2 * i] = git_run(t->folder, NULL, &code, "diff %s --no-color", b);
+        at[i].untracked = keep[2 * i + 1] = git_run(t->folder, NULL, &code, "ls-files --others --exclude-standard");
+    }
+    if (live < 2) { for (int k = 0; k < 2 * MAX_RACERS; k++) free(keep[k]); snprintf(err, cap, "Nothing to compare: fewer than two attempts are left"); return 0; }
+    char *pr = race_judge_prompt(R->task, at, R->n);
+    for (int k = 0; k < 2 * MAX_RACERS; k++) free(keep[k]);
+    HThread *sc = thread_new(base->folder, !strcmp(agent, "claude") ? "plan" : NULL, agent);   /* read-only, where the agent has it */
+    if (!sc) { free(pr); snprintf(err, cap, "couldn't start the judge"); return 0; }
+    sc->judge_of = R->id;
+    snprintf(sc->title, sizeof sc->title, "Race %d judge", R->id);
+    save_index();   /* (it isn't saved: the index drops it again) */
+    R->judge_tid = sc->id;
+    R->winner = -1;
+    R->why[0] = 0;
+    int ok = thread_send(sc, pr);
+    free(pr);
+    if (!ok) { R->judge_tid = 0; sc->judge_of = -1; snprintf(err, cap, "couldn't reach the judge's agent"); return 0; }
+    return 1;
+}
+
+static int srace_pick(SRace *R, int i, int discard_others, char *msg, size_t cap)   /* the winner: commit, merge; the others can go */
+{
+    HThread *w = i >= 0 && i < R->n && !R->e[i].gone ? by_id(R->e[i].tid) : NULL;
+    if (!w) { snprintf(msg, cap, "no such attempt"); return 0; }
+    if (w->tn.busy) { snprintf(msg, cap, "That agent is still working. Pick when it's done."); return 0; }
+    int code, conflict = 0;
+    if (git_is_dirty(w->folder)) {
+        char m8[300];
+        race_commit_message(R->e[i].name, R->task, m8, sizeof m8);   /* work/race_core */
+        free(git_run(w->folder, NULL, &code, "add -A"));
+        free(git_run(w->folder, NULL, &code, "-c user.name=c3code -c user.email=c3code@localhost commit -q -m \"%s\"", m8));
+    }
+    if (!git_worktree_merge(w->wt_main, w->wt_branch, msg, cap, &conflict)) {   /* the git core's, its words */
+        add_entry(w, "error", msg, 1);
+        if (conflict) add_entry(w, "info", "Resolve the conflicts in your main working copy, commit, then remove this worktree.", 1);
+        return 0;
+    }
+    add_entry(w, "info", msg, 1);
+    if (w->proc) { pl_proc_kill(w->proc); pl_proc_finish(w->proc, 2000); w->proc = NULL; turn_closed(&w->tn); }
+    git_worktree_remove(w->wt_main, w->folder, w->wt_branch, 1);
+    add_entry(w, "info", "The worktree and its branch are removed; this thread's history stays.", 1);
+    w->wt_branch[0] = 0;
+    R->e[i].gone = 1;
+    R->picked = i;
+    int dropped = 0;
+    for (int k = 0; discard_others && k < R->n; k++) {
+        HThread *o = k != i && !R->e[k].gone ? by_id(R->e[k].tid) : NULL;
+        if (!o || o->tn.busy || !o->wt_branch[0]) continue;
+        if (o->proc) { pl_proc_kill(o->proc); pl_proc_finish(o->proc, 2000); o->proc = NULL; turn_closed(&o->tn); }
+        git_worktree_remove(o->wt_main, o->folder, o->wt_branch, 1);
+        add_entry(o, "info", "Discarded: the worktree and its branch are deleted.", 1);
+        o->wt_branch[0] = 0;
+        R->e[k].gone = 1;
+        dropped++;
+    }
+    save_index();
+    size_t L = strlen(msg);
+    if (dropped) snprintf(msg + L, cap - L, " Discarded the other %d worktree%s.", dropped, dropped == 1 ? "" : "s");
+    return 1;
+}
+
+static void smem_first_turn(HThread *t)   /* its first turn ended: anything related from before? (as the desktop offers it) */
+{
+    int users = 0, first = -1;
+    for (int i = 0; i < t->ne; i++) if (!strcmp(t->e[i].role, "user")) { if (first < 0) first = i; users++; }
+    if (users != 1 || t->related || t->race_id || t->judge_of || t->plain_trial) return;
+    for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].tid == t->id) return;   /* a loop's: not a question */
+    int best = 0;
+    if (smem_best_score(t, t->e[first].text, &best) < MEM_SUGGEST_MIN) return;
+    HThread *o = by_id(best);
+    t->related = best;
+    char m[400];
+    snprintf(m, sizeof m, "Related earlier thread: \u201C%.120s\u201D. To give the agent what it found: Ctrl+K > Give the agent what the related thread found.", o ? o->title : "");
+    add_entry(t, "info", m, 1);
+}
+
+/* ---- committing, pushing, a pull request (git/git_core's flow, roadmap 3i): in the background; what happened goes into
+ * the thread, as the desktop says it ---- */
+
+typedef struct { int tid; char folder[1024]; char *msg, *before; GitFlowReq rq; GitFlowRes res; char gh[1024]; } SFlow;
+
+static void sflow_deliver(void *arg)
+{
+    SFlow *f = arg;
+    HThread *t = by_id(f->tid);
+    if (t) {
+        t->committing = 0;
+        add_entry(t, f->res.ok ? "info" : "error", f->res.out, 1);
+        if (f->res.pr_url[0]) {
+            char m[400];
+            snprintf(m, sizeof m, "%s: %s", strstr(f->res.pr_url, "/compare/") ? "Create the pull request on GitHub" : "The pull request", f->res.pr_url);
+            add_entry(t, "info", m, 1);
+        }
+        t->ev_known = 0;
+    }
+    free(f->msg);
+    free(f->before);
+    free(f);
+}
+
+static void sflow_worker(void *arg)
+{
+    SFlow *f = arg;
+    git_flow_run(f->folder, &f->rq, &f->res);
+    if (!pl_post_main(sflow_deliver, f)) { free(f->msg); free(f->before); free(f); }
+}
+
+static void sflow_go(HThread *t, SFlow *f)   /* the flow starts, in the background */
+{
+    t->committing = 1;
+    pl_thread_start(sflow_worker, f);
+    add_entry(t, "info", f->rq.action == GF_COMMIT ? "Committing…" : f->rq.action == GF_PUSH ? "Committing and pushing…" : "Committing, pushing and opening a pull request…", 1);
+}
+static void sflow_free(SFlow *f) { if (f) { free(f->msg); free(f->before); free(f); } }
+
+/* ---- the review gate (work/review_gate, roadmap 28b): a project's switch, the owner's (<data>/review_gate.json: the
+ * projects, by their main working copy). With it on, a commit waits while another agent reviews the diff, read-only;
+ * approved, it goes on; changes asked for, or no verdict, it waits for you (listed as needing you): commit anyway, send
+ * the findings to the agent, or neither (POST /api/review_gate/answer) ---- */
+static cJSON *g_gate_projects;
+
+static void sgate_root(const HThread *t, char *out, size_t cap)
+{
+    if (t->wt_main[0]) snprintf(out, cap, "%s", t->wt_main);
+    else if (!git_toplevel(t->folder, out, cap)) snprintf(out, cap, "%s", t->folder);
+}
+
+static int sgate_on(const HThread *t)
+{
+    char r[1024];
+    sgate_root(t, r, sizeof r);
+    const cJSON *p;
+    cJSON_ArrayForEach(p, g_gate_projects) if (cJSON_IsString(p) && !strcmp(p->valuestring, r)) return 1;
+    return 0;
+}
+
+static void sgate_save(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/review_gate.json", g_data);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddItemToObject(o, "projects", cJSON_Duplicate(g_gate_projects ? g_gate_projects : cJSON_CreateArray(), 1));
+    char *s = cJSON_Print(o);
+    if (s) pl_write_file(p, s, strlen(s));
+    free(s);
+    cJSON_Delete(o);
+}
+
+static void sgate_load(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/review_gate.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    cJSON *o = s ? cJSON_Parse(s) : NULL;
+    free(s);
+    cJSON_Delete(g_gate_projects);
+    g_gate_projects = cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(o, "projects")) ? cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(o, "projects"), 1) : cJSON_CreateArray();
+    cJSON_Delete(o);
+}
+
+static void sgate_set(const HThread *t, int on)
+{
+    char r[1024];
+    sgate_root(t, r, sizeof r);
+    if (!g_gate_projects) g_gate_projects = cJSON_CreateArray();
+    for (int i = cJSON_GetArraySize(g_gate_projects) - 1; i >= 0; i--) { const cJSON *p = cJSON_GetArrayItem(g_gate_projects, i); if (cJSON_IsString(p) && !strcmp(p->valuestring, r)) cJSON_DeleteItemFromArray(g_gate_projects, i); }
+    if (on) cJSON_AddItemToArray(g_gate_projects, cJSON_CreateString(r));
+    sgate_save();
+}
+
+static int sgate_start(HThread *t, SFlow *f)   /* 1: the commit waits for the review; 0: nothing to review, or no reviewer (it goes on) */
+{
+    int code;
+    char *diff = git_run(t->folder, NULL, &code, "diff HEAD --no-color");
+    char *untracked = git_run(t->folder, NULL, &code, "ls-files --others --exclude-standard");
+    if (!review_gate_needed(diff, untracked)) { free(diff); free(untracked); return 0; }   /* a ready branch: nothing new to review */
+    char root[1024], ap[1100];
+    sgate_root(t, root, sizeof root);
+    snprintf(ap, sizeof ap, "%s/AGENTS.md", root);
+    char *agents = pl_read_file(ap, NULL);
+    PrivacyPolicy pp;
+    int local_only = privacy_load(t->folder, &pp) == 1 && pp.local_only;
+    const char *ag = sexe_found(g_claude) && !t->local_ep[0] && !local_only ? "claude" : t->agent;   /* Claude reviews, read-only, when it's here; else the thread's agent, on its model */
+    HThread *sc = thread_new(t->folder, !strcmp(ag, "claude") ? "plan" : NULL, ag);
+    char *pr = sc ? review_gate_prompt(agents, untracked, diff) : NULL;
+    free(diff); free(untracked); free(agents);
+    if (sc) {
+        sc->judge_of = -1;   /* a helper: not listed, not saved */
+        sc->gate_of = t->id;
+        if (!strcmp(ag, t->agent)) { snprintf(sc->model, sizeof sc->model, "%s", t->model); snprintf(sc->local_ep, sizeof sc->local_ep, "%s", t->local_ep); }
+        snprintf(sc->title, sizeof sc->title, "Reviewing thread %d's commit", t->id);
+    }
+    if (!sc || !pr || !thread_send(sc, pr)) {
+        free(pr);
+        if (sc) sc->gate_of = 0;
+        add_entry(t, "error", "Review gate: the reviewer couldn't start, so the commit goes on without a review.", 1);
+        return 0;
+    }
+    free(pr);
+    t->gate_flow = f;
+    t->gate_state = 1;
+    t->committing = 1;
+    free(t->gate_findings);
+    t->gate_findings = NULL;
+    add_entry(t, "info", "Review gate: another agent is reviewing the changes before they're committed…", 1);
+    t->ev_known = 0;
+    save_index();
+    return 1;
+}
+
+static void sgate_done(HThread *sc)   /* the reviewer answered */
+{
+    HThread *t = by_id(sc->gate_of);
+    sc->gate_of = -1;
+    if (!t || t->gate_state != 1 || !t->gate_flow) return;
+    char *rep = last_reply(sc);
+    RgVerdict v;
+    review_gate_parse(rep, &v);
+    free(rep);
+    char *said = review_gate_summary(&v);
+    add_entry(t, "info", said, 1);
+    free(said);
+    if (v.verdict == RG_APPROVE) {
+        SFlow *f = t->gate_flow;
+        t->gate_flow = NULL;
+        t->gate_state = 0;
+        sflow_go(t, f);
+    } else {
+        t->gate_state = 2;
+        t->gate_verdict = v.verdict;
+        t->gate_findings = v.findings;
+        v.findings = NULL;
+        add_entry(t, "info", review_gate_choice_said(RG_ASK), 1);
+    }
+    review_gate_free(&v);
+    t->ev_known = 0;
+    save_index();
+}
+
+static int sgate_answer(HThread *t, int choice, char *err, size_t cap)
+{
+    if (t->gate_state != 2 || !t->gate_flow) { snprintf(err, cap, "Nothing here waits for the review gate."); return 0; }
+    if (choice == RG_ASK) { snprintf(err, cap, "choice: commit, send or neither"); return 0; }
+    if (choice == RG_SEND && t->tn.busy) { snprintf(err, cap, "The agent is working: answer when it's done."); return 0; }
+    SFlow *f = t->gate_flow;
+    RgVerdict v = { t->gate_verdict, t->gate_findings, 0 };
+    t->gate_flow = NULL;
+    t->gate_state = 0;
+    add_entry(t, "info", review_gate_choice_said(choice), 1);
+    if (choice == RG_COMMIT) sflow_go(t, f);
+    else {
+        sflow_free(f);
+        t->committing = 0;
+        if (choice == RG_SEND) { char *fix = review_gate_fix_message(&v); thread_send(t, fix); free(fix); }
+    }
+    free(t->gate_findings);
+    t->gate_findings = NULL;
+    t->ev_known = 0;
+    save_index();
+    return 1;
+}
+
+static cJSON *sgate_save_thread(const HThread *t)   /* the question that waits for you, and the commit it holds (roadmap 29) */
+{
+    cJSON *o = cJSON_CreateObject();
+    const SFlow *f = t->gate_flow;
+    cJSON_AddStringToObject(o, "state", t->gate_state == 2 ? "waiting" : "reviewing");
+    if (t->gate_state == 2 && f) {
+        cJSON_AddStringToObject(o, "verdict", t->gate_verdict == RG_CHANGES ? "changes" : "none");
+        cJSON_AddStringToObject(o, "findings", t->gate_findings ? t->gate_findings : "");
+        cJSON_AddNumberToObject(o, "action", f->rq.action);
+        cJSON_AddStringToObject(o, "message", f->msg ? f->msg : "");
+        if (f->before) cJSON_AddStringToObject(o, "before_commit", f->before);
+        cJSON_AddBoolToObject(o, "stage_all", f->rq.stage_all);
+        cJSON_AddBoolToObject(o, "skip_commit", f->rq.skip_commit);
+    }
+    return o;
+}
+
+static void sgate_load_thread(HThread *t, const cJSON *g)
+{
+    const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(g, "state"));
+    int a = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(g, "action"));
+    if (st && !strcmp(st, "waiting") && a >= GF_COMMIT && a <= GF_PR) {   /* still waiting for you */
+        SFlow *f = calloc(1, sizeof *f);
+        const char *msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(g, "message")), *before = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(g, "before_commit"));
+        f->tid = t->id;
+        snprintf(f->folder, sizeof f->folder, "%s", t->folder);
+        f->msg = strdup(msg ? msg : "");
+        f->before = before ? strdup(before) : NULL;
+        int have_gh = a == GF_PR && pl_find_program("gh", f->gh, sizeof f->gh);
+        f->rq = (GitFlowReq){ f->msg, f->before, have_gh ? f->gh : NULL, a, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(g, "stage_all")), cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(g, "skip_commit")) };
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(g, "verdict")), *fi = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(g, "findings"));
+        t->gate_flow = f;
+        t->gate_state = 2;
+        t->gate_verdict = v && !strcmp(v, "changes") ? RG_CHANGES : RG_NONE;
+        t->gate_findings = strdup(fi ? fi : "");
+        t->committing = 1;
+        add_entry(t, "info", "Review gate: still waiting for you after the restart: commit anyway, send the findings to the agent, or neither.", 1);
+    } else add_entry(t, "info", "Review gate: the review was under way when the server stopped, so the commit didn't happen. Commit again to have it reviewed.", 1);
+}
+
+static cJSON *sgate_json(const HThread *t)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "on", sgate_on(t));
+    cJSON_AddStringToObject(o, "state", t->gate_state == 1 ? "reviewing" : t->gate_state == 2 ? "waiting" : "none");
+    if (t->gate_state == 2) {
+        cJSON_AddStringToObject(o, "verdict", t->gate_verdict == RG_CHANGES ? "changes" : "none");
+        cJSON_AddStringToObject(o, "findings", t->gate_findings ? t->gate_findings : "");
+        cJSON *c = cJSON_AddArrayToObject(o, "choices");
+        cJSON_AddItemToArray(c, cJSON_CreateString("commit"));
+        cJSON_AddItemToArray(c, cJSON_CreateString("send"));
+        cJSON_AddItemToArray(c, cJSON_CreateString("neither"));
+    }
+    return o;
+}
+
+/* ---- plugins (work/plugins_core, roadmap 3j): <data>/plugins, a folder each with a plugin.json; a command runs in the
+ * background, in its folder, with the thread's details; trust is asked once per manifest; the output goes into the
+ * thread (or to the agent), as the desktop says it ---- */
+
+static PluginInfo *g_plugins;
+static int g_nplugins;
+
+static void splugins_load(void)
+{
+    char dir[1100];
+    snprintf(dir, sizeof dir, "%s/plugins", g_data);
+    free(g_plugins);
+    g_nplugins = plugins_scan(dir, &g_plugins);
+    const cJSON *p;
+    cJSON_ArrayForEach(p, g_spacks) {   /* the team packs' plugins, from their own folders */
+        char pd[1200];
+        snprintf(pd, sizeof pd, "%s/plugins", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "dir")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "dir")) : "");
+        if (!pl_exists(pd)) continue;
+        PluginInfo *more;
+        int m = plugins_scan(pd, &more);
+        if (m > 0) { g_plugins = realloc(g_plugins, (size_t)(g_nplugins + m) * sizeof *g_plugins); memcpy(g_plugins + g_nplugins, more, (size_t)m * sizeof *more); g_nplugins += m; }
+        free(more);
+    }
+}
+
+typedef struct { int tid, output; char title[120], *out; int code, ran, k; PluginInfo info; PluginCtx c; char *ctxs[5]; } SPlug;
+
+static void splug_deliver(void *arg)
+{
+    SPlug *j = arg;
+    HThread *t = j->tid ? by_id(j->tid) : NULL;
+    char *m, line[420];
+    int where = plugin_result(j->title, j->output, j->ran, j->code, j->out, t != NULL, &m);
+    if (!t) fprintf(stderr, "c3code-server: plugin: %s\n", m);
+    else if (where == PR_ERROR) add_entry(t, "error", m, 1);
+    else if (where == PR_SEND && !t->tn.busy) thread_send(t, m);
+    else if (where == PR_SEND || where == PR_COMPOSER) {   /* no message box here: what it wrote, to send yourself */
+        size_t n = strlen(m) + 200;
+        char *x = malloc(n);
+        snprintf(x, n, "The plugin command \"%s\" wrote this for your message:\n%s", j->title, m);
+        add_entry(t, "info", x, 1);
+        free(x);
+    } else if (where == PR_NOTIFY) { snprintf(line, sizeof line, "%.120s: %.250s", j->title, m); add_entry(t, "info", line, 1); }
+    else add_entry(t, "info", m, 1);
+    if (t) t->ev_known = 0;
+    free(m);
+    free(j->out);
+    for (int i = 0; i < 5; i++) free(j->ctxs[i]);
+    free(j);
+}
+
+static void splug_worker(void *arg)
+{
+    SPlug *j = arg;
+    j->out = plugin_run(&j->info, j->k, &j->c, &j->code, &j->ran);
+    if (!pl_post_main(splug_deliver, j)) { free(j->out); for (int i = 0; i < 5; i++) free(j->ctxs[i]); free(j); }
+}
+
+static cJSON *splugins_json(void)
+{
+    cJSON *o = cJSON_CreateObject(), *a;
+    char dir[1100];
+    snprintf(dir, sizeof dir, "%s/plugins", g_data);
+    cJSON_AddStringToObject(o, "folder", dir);
+    a = cJSON_AddArrayToObject(o, "plugins");
+    for (int i = 0; i < g_nplugins; i++) {
+        const PluginInfo *p = &g_plugins[i];
+        cJSON *x = cJSON_CreateObject(), *cs;
+        cJSON_AddStringToObject(x, "name", p->def.name);
+        cJSON_AddStringToObject(x, "version", p->def.version);
+        cJSON_AddBoolToObject(x, "ok", p->ok);
+        if (!p->ok) cJSON_AddStringToObject(x, "error", p->def.error);
+        cJSON_AddBoolToObject(x, "trusted", plugin_trusted(g_plugin_trust, p->hash));
+        cs = cJSON_AddArrayToObject(x, "commands");
+        for (int k = 0; p->ok && k < p->def.n; k++) {
+            cJSON *c = cJSON_CreateObject();
+            cJSON_AddNumberToObject(c, "index", k);
+            cJSON_AddStringToObject(c, "title", p->def.e[k].title);
+            cJSON_AddStringToObject(c, "subtitle", p->def.e[k].sub[0] ? p->def.e[k].sub : p->def.name);
+            cJSON_AddStringToObject(c, "when", p->def.e[k].when == PW_GIT ? "git" : p->def.e[k].when == PW_THREAD ? "thread" : "always");
+            cJSON_AddItemToArray(cs, c);
+        }
+        cJSON_AddItemToArray(a, x);
+    }
+    return o;
+}
+
+/* run a plugin's command: 1 started; 0 refused (msg why); 2 it needs your trust first (msg: the question) */
+static int splug_run(HThread *t, const char *name, int k, int trust, char *msg, size_t cap)
+{
+    const PluginInfo *p = NULL;
+    for (int i = 0; i < g_nplugins && !p; i++) if (name && !strcmp(g_plugins[i].def.name, name)) p = &g_plugins[i];
+    if (!p || !p->ok || k < 0 || k >= p->def.n) { snprintf(msg, cap, "no such plugin command"); return 0; }
+    const PluginEntry *e = &p->def.e[k];
+    char top[1024];
+    if (e->when != PW_ALWAYS && !t) { snprintf(msg, cap, "This command needs a thread (id)."); return 0; }
+    if (e->when == PW_GIT && !git_toplevel(t->folder, top, sizeof top)) { snprintf(msg, cap, "This command is for threads in a git repository."); return 0; }
+    if (!plugin_trusted(g_plugin_trust, p->hash)) {   /* a plugin is code: ask, once per version of its manifest */
+        if (!g_admin) { snprintf(msg, cap, "Only the server's owner can trust a new plugin (it runs code on this computer)."); return 0; }
+        if (!trust) { plugin_question(p, k, "the computer running c3code-server", msg, cap); return 2; }
+        char *tr = plugin_trust_add(g_plugin_trust, p->hash);
+        free(g_plugin_trust);
+        g_plugin_trust = tr;
+        save_index();
+    }
+    SPlug *j = calloc(1, sizeof *j);
+    j->tid = t ? t->id : 0;
+    j->output = e->output;
+    snprintf(j->title, sizeof j->title, "%s", e->title);
+    j->info = *p;
+    j->k = k;
+    j->c.data_dir = j->ctxs[0] = strdup(g_data);
+    if (t) {
+        j->c.folder = j->ctxs[1] = strdup(t->folder);
+        j->c.title = j->ctxs[2] = strdup(t->title[0] ? t->title : "New thread");   /* as it's shown */
+        j->c.agent = j->ctxs[3] = strdup(agent_name(t));
+        j->c.project = j->ctxs[4] = strdup(t->wt_main[0] ? t->wt_main : t->folder);
+    }
+    pl_thread_start(splug_worker, j);
+    snprintf(msg, cap, "Running \"%s\"\xE2\x80\xA6", e->title);
+    return 1;
+}
+
+/* ---- a desktop's thread mirrored here (work/mirror_core, roadmap 15b) ---- */
+
+static char *thread_markdown(const HThread *t);   /* (below) */
+static char *smirror_markdown(HThread *t)   /* what the desktop pushed, then what the team did since it last pulled */
+{
+    char *tail = NULL;
+    if (t->mirror_seen < t->ne) {   /* the newer entries only: the desktop has the older ones in its own conversation */
+        int ne = t->ne;
+        Entry *e = t->e;
+        t->ne = ne - t->mirror_seen;
+        t->e = e + t->mirror_seen;
+        tail = thread_markdown(t);
+        t->ne = ne;
+        t->e = e;
+    }
+    const char *md = t->mirror_md ? t->mirror_md : "*Waiting for the desktop to send the conversation\xE2\x80\xA6*";
+    size_t n = strlen(md) + (tail ? strlen(tail) : 0) + 80;
+    char *b = malloc(n);
+    snprintf(b, n, "%s%s%s", md, tail && *tail ? "\n\n---\n\n" : "", tail ? tail : "");
+    free(tail);
+    return b;
+}
+
+static MirrorPull *smq(HThread *t)
+{
+    if (!t->mq) { t->mq = malloc(sizeof *t->mq); mirror_pull_clear(t->mq); }
+    return t->mq;
+}
+
+/* ---- team packs (work/pack_core, roadmap 16b) ---- */
+
+static const char *spk(const cJSON *p, const char *k) { const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, k)); return v ? v : ""; }
+
+static void spack_apply(cJSON *p)   /* its rules in the projects that took them, from this version; its plugins */
+{
+    char *rules = pack_file(spk(p, "dir"), "AGENTS.md");
+    const cJSON *x;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(p, "rules")) if (cJSON_IsString(x)) pack_rules_apply(x->valuestring, spk(p, "name"), spk(p, "version"), rules && *rules ? rules : NULL);
+    free(rules);
+    splugins_load();
+    save_index();
+}
+
+static cJSON *spacks_json(void)
+{
+    cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "packs");
+    const cJSON *p;
+    cJSON_ArrayForEach(p, g_spacks) {
+        PackManifest m = { 0 };
+        PackContents c;
+        char sum[600];
+        snprintf(m.name, sizeof m.name, "%s", spk(p, "name"));
+        snprintf(m.version, sizeof m.version, "%s", spk(p, "version"));
+        pack_contents(spk(p, "dir"), &c);
+        pack_summary(&m, &c, sum, sizeof sum);
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddStringToObject(x, "name", m.name);
+        cJSON_AddStringToObject(x, "version", m.version);
+        cJSON_AddStringToObject(x, "source", spk(p, "source"));
+        cJSON_AddStringToObject(x, "summary", sum);
+        cJSON_AddNumberToObject(x, "projects", cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(p, "rules")));
+        cJSON_AddItemToArray(a, x);
+    }
+    if (g_pack_pending[0]) {   /* fetched: what it brings, until it's accepted or not */
+        char *pj = pack_file(g_pack_pending, "pack.json"), sum[600];
+        PackManifest m;
+        PackContents c;
+        pack_manifest_parse(pj, &m);
+        free(pj);
+        pack_contents(g_pack_pending, &c);
+        pack_summary(&m, &c, sum, sizeof sum);
+        cJSON *x = cJSON_AddObjectToObject(o, "pending");
+        cJSON_AddStringToObject(x, "name", m.name);
+        cJSON_AddStringToObject(x, "version", m.version);
+        cJSON_AddStringToObject(x, "description", m.desc);
+        cJSON_AddStringToObject(x, "summary", sum);
+        cJSON_AddStringToObject(x, "source", g_pack_pending_src);
+    }
+    cJSON_AddBoolToObject(o, "checking", g_packs_checking);
+    if (g_packs_msg[0]) cJSON_AddStringToObject(o, "message", g_packs_msg);
+    return o;
+}
+
+typedef struct { int n; char dir[8][1100], have[8][32], newv[8][32]; int st[8]; } SPkCheck;
+
+static void spacks_check_deliver(void *arg)
+{
+    SPkCheck *c = arg;
+    size_t L = 0;
+    int upd = 0, bad = 0;
+    g_packs_msg[0] = 0;
+    for (int i = 0; i < c->n; i++) {
+        cJSON *p = NULL, *x;
+        cJSON_ArrayForEach(x, g_spacks) if (!strcmp(spk(x, "dir"), c->dir[i])) p = x;
+        if (!p) continue;
+        if (c->st[i] < 0) { bad++; continue; }
+        if (c->st[i] == 1) {
+            cJSON_ReplaceItemInObjectCaseSensitive(p, "version", cJSON_CreateString(c->newv[i]));
+            spack_apply(p);
+            L += (size_t)snprintf(g_packs_msg + L, sizeof g_packs_msg - L, "%s%s %s \xE2\x86\x92 %s", upd ? ", " : "Team packs updated: ", spk(p, "name"), c->have[i], c->newv[i]);
+            upd++;
+        }
+    }
+    if (!upd) snprintf(g_packs_msg, sizeof g_packs_msg, bad ? "Team packs: %d couldn't be reached; the rest are up to date." : "Team packs: all up to date.", bad);
+    else if (L < sizeof g_packs_msg) snprintf(g_packs_msg + L, sizeof g_packs_msg - L, ".");
+    fprintf(stderr, "c3code-server: %s\n", g_packs_msg);
+    g_packs_checking = 0;
+    free(c);
+}
+
+static void spacks_check_worker(void *arg)
+{
+    SPkCheck *c = arg;
+    char err[300];
+    for (int i = 0; i < c->n; i++) {
+        c->st[i] = pack_update_check(c->dir[i], c->have[i], c->newv[i], sizeof c->newv[i], err, sizeof err);
+        if (c->st[i] == 1 && !pack_update(c->dir[i])) c->st[i] = -1;
+    }
+    if (!pl_post_main(spacks_check_deliver, c)) free(c);
+}
+
+static void spacks_check(void)   /* in the background: a newer version of each, applied */
+{
+    if (g_packs_checking || !cJSON_GetArraySize(g_spacks)) return;
+    SPkCheck *c = calloc(1, sizeof *c);
+    const cJSON *p;
+    cJSON_ArrayForEach(p, g_spacks) if (c->n < 8) {
+        snprintf(c->dir[c->n], sizeof c->dir[0], "%s", spk(p, "dir"));
+        snprintf(c->have[c->n], sizeof c->have[0], "%s", spk(p, "version")[0] ? spk(p, "version") : "0");
+        c->n++;
+    }
+    g_packs_checking = 1;
+    g_packs_checked = (long long)time(NULL);
+    pl_thread_start(spacks_check_worker, c);
+}
+
+static int spack_top(const HThread *t, char *top, size_t cap)
+{
+    const char *base = t->wt_main[0] ? t->wt_main : t->folder;
+    if (!git_toplevel(base, top, cap)) snprintf(top, cap, "%s", base);
+    return top[0] != 0;
+}
+
+/* ---- the board (work/board_core, work/board_rules, roadmap 3g-2): the cards by column, the backlog, moving a card, the task
+ * batch. Each move and refusal as the desktop says it. ---- */
+
+static HThread *by_uid(const char *uid) { for (int i = 0; i < g_nt; i++) if (!strcmp(g_t[i]->uid, uid)) return g_t[i]; return NULL; }
+
+static int board_col_of(const HThread *t)   /* work/board_rules decides; this gathers the facts */
+{
+    const SLoop *L = NULL;
+    for (int i = 0; i < 16 && !L; i++) if (g_loops[i].used && g_loops[i].tid == t->id) L = &g_loops[i];
+    int ls = L ? L->core.state : -1;
+    BoardFacts f = { t->tn.appr.id != 0, ls == LCS_PAUSED || ls == LCS_STUCK, t->tn.busy, ls == LCS_STARTING || ls == LCS_RUNNING || ls == LCS_CHECKING, t->board_stage,
+                     t->wt_branch[0] && t->ne > 0 };
+    return board_column(&f);
+}
+
+static int board_in_project(const char *folder, const char *project)   /* "" or NULL: every project */
+{
+    if (!project || !*project) return 1;
+    size_t n = strlen(project);
+    while (n > 1 && project[n - 1] == '/') n--;
+    return !strncmp(folder, project, n) && (folder[n] == 0 || folder[n] == '/');
+}
+
+static int sbatch_status(void *ctx, const char *uid)   /* for work/board_core: is the task's turn over? */
+{
+    (void)ctx;
+    HThread *t = by_uid(uid);
+    if (!t) return 3;
+    if (t->tn.busy || t->tn.appr.id || !t->ne) return 0;
+    return srace_failed(t) ? 2 : 1;
+}
+
+static void sbatch_pump(void)   /* start queued tasks while there's room; mark finished ones (work/board_core decides) */
+{
+    if (!g_sbatch.active || g_sbatch.held) return;
+    batch_core_reap(&g_sbatch, sbatch_status, NULL);
+    char top[1024];
+    int git = git_toplevel(g_sbatch.folder, top, sizeof top);
+    for (int i; (i = batch_core_next(&g_sbatch)) >= 0; ) {
+        BatchTask *bt = &g_sbatch.tasks[i];
+        char name[64], err[320];
+        snprintf(name, sizeof name, "%.60s", bt->text);
+        HThread *t = g_sbatch.worktrees && git ? worktree_thread_new(top, name, g_sbatch.agent, NULL, err, sizeof err) : NULL;
+        if (!t) t = thread_new(g_sbatch.folder, NULL, g_sbatch.agent);   /* no worktree (or not asked for): a normal thread in the folder */
+        if (!t) { batch_core_start_failed(&g_sbatch, i); continue; }
+        batch_core_started(&g_sbatch, i, t->uid);
+        thread_send(t, bt->text);
+    }
+    int done = 0, failed = 0;
+    if (batch_core_finish(&g_sbatch, &done, &failed)) fprintf(stderr, "c3code-server: batch finished: %d done%s\n", done, failed ? ", some failed" : "");
+    save_index();
+}
+
+/* ---- agent teams (work/team_core, roadmap 18b): the owner's, one at a time, as the desktop's. A hidden planner writes
+ * the plan; you see it (GET /api/team), change it or not, and start it; tasks run in their own worktrees, land on the
+ * team's branch, and the team's branch merges into the project at the end ---- */
+static char *g_steam_plan;          /* the planner's plan, waiting to be started (NULL none) */
+static char g_steam_goal[2000], g_steam_folder[1024], g_steam_err[300];
+static int g_steam_planning;        /* the planner's thread, while it works */
+static char *last_reply(const HThread *t);   /* (below) */
+
+static int sexe_found(const char *cmd)   /* an agent's program: a path that's there, or a name on PATH */
+{
+    if (!cmd || !*cmd) return 0;
+    if (strchr(cmd, '/')) return access(cmd, X_OK) == 0;
+    const char *path = getenv("PATH");
+    char dir[1024], full[2100];
+    for (const char *p = path ? path : ""; *p;) {
+        const char *e = strchr(p, ':');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        snprintf(dir, sizeof dir, "%.*s", (int)(n < sizeof dir ? n : sizeof dir - 1), p);
+        snprintf(full, sizeof full, "%s/%s", dir[0] ? dir : ".", cmd);
+        if (access(full, X_OK) == 0) return 1;
+        p += n + (e ? 1 : 0);
+    }
+    return 0;
+}
+
+static int steam_agents(const char **out, const char *first)   /* the agents this server can run (first: the planner's) */
+{
+    static const char *names[] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot" };
+    const char *cmds[] = { g_claude, g_codex, g_grok, g_opencode, g_cursor, g_gemini, g_qwen, g_goose, g_copilot };
+    int n = 0;
+    for (int i = 0; i < 9; i++) if (first && !strcmp(names[i], first)) out[n++] = names[i];
+    for (int i = 0; i < 9; i++) if (!(first && !strcmp(names[i], first)) && sexe_found(cmds[i])) out[n++] = names[i];
+    return n;
+}
+
+static void steam_plan_done(HThread *sc)   /* the planner answered: its plan, to see and start */
+{
+    sc->team_planner = 0;
+    g_steam_planning = 0;
+    char *rep = last_reply(sc);
+    static Team probe;
+    memset(&probe, 0, sizeof probe);
+    const char *ag[9];
+    int na = steam_agents(ag, sc->agent);
+    free(g_steam_plan);
+    g_steam_err[0] = 0;
+    if (team_plan_parse(&probe, rep, ag, na, g_steam_err, sizeof g_steam_err)) { g_steam_plan = team_plan_text(&probe); free(rep); }
+    else g_steam_plan = rep;   /* as it said it: for you to fix */
+    fprintf(stderr, "c3code-server: the agent team's plan is ready%s%s\n", g_steam_err[0] ? ": " : "", g_steam_err);
+}
+
+static int steam_status(void *ctx, const char *uid) { return sbatch_status(ctx, uid); }   /* the same question as a batch's */
+static void steam_pump(void);
+
+static void steam_judge_done(HThread *sc)   /* a race step's judge answered: its pick lands */
+{
+    int i = sc->team_judge - 1;
+    sc->team_judge = 0;
+    if (!g_steam.active || i < 0 || i >= g_steam.n || g_steam.t[i].state != TK_JUDGING) return;
+    char *rep = last_reply(sc);
+    team_judged(&g_steam, i, rep);
+    free(rep);
+    fprintf(stderr, "c3code-server: the agent team's race step \"%s\": %s\n", g_steam.t[i].key, g_steam.t[i].note);
+    steam_pump();
+}
+
+static void steam_pump(void)
+{
+    if (!g_steam.active) return;
+    int changed = team_reap(&g_steam, steam_status, NULL);
+    for (int i; (i = team_next(&g_steam)) >= 0; ) {
+        TeamTask *k = &g_steam.t[i];
+        char err[400];
+        char *pr = team_task_begin(&g_steam, i, '/', (unsigned long)(pl_now_ms() % 100000) + (unsigned long)i, err, sizeof err);
+        changed++;
+        if (!pr) continue;
+        int na = team_attempts(&g_steam, i), started = 0;
+        for (int a = 0; a < na; a++) {   /* one thread, or a race step's one per agent */
+            const char *ag = team_attempt_agent(&g_steam, i, a);
+            HThread *t = thread_new(team_attempt_path(&g_steam, i, a), NULL, ag);
+            if (!t) continue;
+            snprintf(t->wt_main, sizeof t->wt_main, "%s", g_steam.folder);
+            snprintf(t->wt_branch, sizeof t->wt_branch, "%s", na > 1 ? k->a[a].branch : k->branch);
+            snprintf(t->wt_base, sizeof t->wt_base, "%s", g_steam.branch);   /* its changes: against the team's branch */
+            if (na > 1) snprintf(t->title, sizeof t->title, "Team \xC2\xB7 %s (%s): %.150s", k->key, ag, k->title);
+            else snprintf(t->title, sizeof t->title, "Team \xC2\xB7 %s: %.150s", k->key, k->title);
+            char info[400];
+            if (na > 1) snprintf(info, sizeof info, "An agent team's race step (\"%s\"): %d agents try it, each in its own worktree; a judge picks one, and its work lands on the team's %s.", k->key, na, g_steam.branch);
+            else snprintf(info, sizeof info, "An agent team's task (\"%s\"), on branch %s from the team's %s: c3code commits it and merges it there when it's done.", k->key, k->branch, g_steam.branch);
+            add_entry(t, "info", info, 1);
+            team_attempt_started(&g_steam, i, a, t->uid);
+            thread_send(t, pr);
+            started++;
+        }
+        if (!started) team_task_failed(&g_steam, i, "couldn't start its thread");
+        free(pr);
+    }
+    int jt = team_judging(&g_steam);
+    int judge_busy = 0;
+    for (int q = 0; q < g_nt; q++) judge_busy |= g_t[q]->team_judge != 0;
+    if (jt >= 0 && !judge_busy) {   /* a race step's attempts are in: a hidden read-only judge compares them (work/race_core) */
+        char *pr = team_judge_prompt(&g_steam, jt);
+        const char *jag = sexe_found(g_claude) ? "claude" : g_steam.t[jt].agent;
+        HThread *sc = pr ? thread_new(g_steam.folder, !strcmp(jag, "claude") ? "plan" : NULL, jag) : NULL;
+        if (sc) {
+            sc->judge_of = -1;   /* a helper: not listed, not saved */
+            sc->team_judge = jt + 1;
+            snprintf(sc->title, sizeof sc->title, "Agent team judge");
+            g_steam.t[jt].judge_asked = 1;
+            if (!thread_send(sc, pr)) { sc->team_judge = 0; g_steam.t[jt].judge_asked = 0; }
+            changed++;
+        }
+        free(pr);
+    }
+    if (team_settled(&g_steam) && !g_steam.held) {   /* all of it done (or stopped by failures): the merge */
+        for (int i = 0; i < g_steam.n; i++)   /* their threads: a record now, not worktrees */
+            for (int a = 0; a < team_attempts(&g_steam, i); a++) {
+                HThread *t = by_uid(team_attempts(&g_steam, i) > 1 ? g_steam.t[i].a[a].uid : g_steam.t[i].uid);
+                if (t) t->wt_branch[0] = t->wt_main[0] = t->wt_base[0] = 0;
+            }
+        team_finish(&g_steam);
+        fprintf(stderr, "c3code-server: the agent team finished: %s\n", g_steam.note);
+        changed++;
+    }
+    if (changed) save_index();
+}
+
+static cJSON *steam_json(void)
+{
+    cJSON *o = cJSON_CreateObject();
+    if (g_steam_plan || g_steam_planning) {
+        cJSON *p = cJSON_AddObjectToObject(o, "plan");
+        cJSON_AddStringToObject(p, "goal", g_steam_goal);
+        cJSON_AddBoolToObject(p, "planning", g_steam_planning != 0);
+        cJSON_AddStringToObject(p, "text", g_steam_plan ? g_steam_plan : "");
+        if (g_steam_err[0]) cJSON_AddStringToObject(p, "error", g_steam_err);
+    }
+    cJSON *t = team_to_json(&g_steam);
+    if (t) {
+        char *g = team_graph(&g_steam, 1);
+        cJSON_AddStringToObject(t, "graph", g);
+        free(g);
+        cJSON_AddStringToObject(t, "status", g_steam.active ? (g_steam.held ? "held" : "running") : "finished");
+        cJSON *ids = cJSON_GetObjectItemCaseSensitive(t, "tasks"), *x;
+        cJSON_ArrayForEach(x, ids) {   /* each task's thread here (by its id) */
+            const HThread *h = by_uid(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "uid")));
+            if (h) cJSON_AddNumberToObject(x, "thread", h->id);
+        }
+        cJSON_AddItemToObject(o, "team", t);
+    }
+    return o;
+}
+
+static const char *sbatch_state(void) { return !g_sbatch.active ? "none" : g_sbatch.held ? "held" : "running"; }
+
+static cJSON *board_json(const char *project)
+{
+    cJSON *o = cJSON_CreateObject(), *cols = cJSON_AddArrayToObject(o, "columns"), *cards = cJSON_AddArrayToObject(o, "cards"), *c;
+    for (int k = 0; k < BC_COUNT; k++) cJSON_AddItemToArray(cols, cJSON_CreateString(board_col_name(k)));
+    int i = 0;
+    const cJSON *b;
+    cJSON_ArrayForEach(b, g_backlog) {   /* the backlog, as you added it */
+        const char *f = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(b, "folder"));
+        if (board_in_project(f ? f : "", project)) {
+            c = cJSON_Duplicate(b, 1);
+            cJSON_AddStringToObject(c, "kind", "backlog");
+            cJSON_AddNumberToObject(c, "col", BC_BACKLOG);
+            cJSON_AddNumberToObject(c, "index", i);
+            cJSON_AddItemToArray(cards, c);
+        }
+        i++;
+    }
+    for (i = 0; g_sbatch.active && i < g_sbatch.n; i++)   /* the batch's tasks not started yet */
+        if (g_sbatch.tasks[i].state == BT_QUEUED && board_in_project(g_sbatch.folder, project)) {
+            c = cJSON_CreateObject();
+            cJSON_AddStringToObject(c, "kind", "queued");
+            cJSON_AddNumberToObject(c, "col", BC_QUEUED);
+            cJSON_AddNumberToObject(c, "index", i);
+            cJSON_AddStringToObject(c, "text", g_sbatch.tasks[i].text);
+            cJSON_AddStringToObject(c, "folder", g_sbatch.folder);
+            cJSON_AddItemToArray(cards, c);
+        }
+    BoardThread *bt = calloc((size_t)(g_nt ? g_nt : 1), sizeof *bt);   /* the threads: newest first, the recent Done ones */
+    int n = 0;
+    for (i = 0; i < g_nt; i++) {
+        HThread *t = g_t[i];
+        if (t->judge_of || !t->ne || !board_in_project(t->wt_main[0] ? t->wt_main : t->folder, project)) continue;
+        bt[n++] = (BoardThread){ t->id, board_col_of(t), t->updated / 1000 };
+    }
+    n = board_pick_threads(bt, n, pl_now_ms() / 1000);
+    for (i = 0; i < n; i++) {
+        HThread *t = by_id(bt[i].id);
+        c = cJSON_CreateObject();
+        cJSON_AddStringToObject(c, "kind", "thread");
+        cJSON_AddNumberToObject(c, "col", bt[i].col);
+        cJSON_AddNumberToObject(c, "id", t->id);
+        cJSON_AddStringToObject(c, "text", t->title);
+        cJSON_AddStringToObject(c, "agent", agent_name(t));
+        cJSON_AddStringToObject(c, "folder", t->folder);
+        if (t->wt_branch[0]) cJSON_AddStringToObject(c, "branch", t->wt_branch);
+        cJSON_AddItemToArray(cards, c);
+    }
+    free(bt);
+    int q, r, d, f;
+    batch_core_counts(&g_sbatch, &q, &r, &d, &f);
+    c = cJSON_AddObjectToObject(o, "batch");
+    cJSON_AddStringToObject(c, "state", sbatch_state());
+    cJSON_AddNumberToObject(c, "queued", q);
+    cJSON_AddNumberToObject(c, "running", r);
+    cJSON_AddNumberToObject(c, "done", d);
+    cJSON_AddNumberToObject(c, "failed", f);
+    cJSON_AddNumberToObject(c, "parallel", g_sbatch.parallel);
+    cJSON_AddStringToObject(c, "folder", g_sbatch.folder);
+    cJSON_AddStringToObject(c, "agent", g_sbatch.agent);
+    return o;
+}
+
+static int board_col_parse(const cJSON *v)   /* a column: its number or its name ("needs you", "review") */
+{
+    if (cJSON_IsNumber(v)) return v->valueint;
+    for (int k = 0; cJSON_IsString(v) && k < BC_COUNT; k++) if (!strcasecmp(v->valuestring, board_col_name(k))) return k;
+    return -1;
+}
+
+/* move a card: start a backlog card (in its own worktree, in git), set a thread's stage; 1 if done, msg either way */
+static int board_move(const cJSON *in, char *msg, size_t cap)
+{
+    const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "kind")), *why;
+    int to = board_col_parse(cJSON_GetObjectItemCaseSensitive(in, "col"));
+    int idx = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "index")), id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "id"));
+    msg[0] = 0;
+    if (!kind) { snprintf(msg, cap, "which card? (kind: backlog, queued or thread)"); return 0; }
+    HThread *t = !strcmp(kind, "thread") ? by_id(id) : NULL;
+    int k = !strcmp(kind, "backlog") ? BK_BACKLOG : !strcmp(kind, "thread") ? BK_THREAD : BK_QUEUED;
+    if (k == BK_BACKLOG && !cJSON_GetArrayItem(g_backlog, idx)) { snprintf(msg, cap, "no such backlog card"); return 0; }
+    if (k == BK_THREAD && !t) { snprintf(msg, cap, "no such thread"); return 0; }
+    int act = board_move_rule(k, k == BK_THREAD ? board_col_of(t) : k == BK_BACKLOG ? BC_BACKLOG : BC_QUEUED, to, &why);
+    if (act == BM_REFUSE) { snprintf(msg, cap, "%s", why); return 0; }
+    if (act == BM_NOTHING) { snprintf(msg, cap, "It's there already."); return 1; }
+    if (act == BM_START) {
+        const char *agent = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));
+        const cJSON *it = cJSON_GetArrayItem(g_backlog, idx);
+        const char *folder = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "folder")), *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "text"));
+        char name[64], err[320], top[1024];
+        snprintf(name, sizeof name, "%.60s", text ? text : "task");
+        char *nl = strchr(name, '\n');
+        if (nl) *nl = 0;
+        HThread *n = folder && git_toplevel(folder, top, sizeof top) ? worktree_thread_new(top, name, agent ? agent : "claude", NULL, err, sizeof err) : NULL;   /* git: its own worktree */
+        if (!n) n = thread_new(folder ? folder : "", NULL, agent ? agent : "claude");
+        if (!n) { snprintf(msg, cap, "couldn't start it: that folder doesn't exist on this computer, or the agent is unknown"); return 0; }
+        BacklogCard card;
+        backlog_take(g_backlog, idx, &card);   /* off the backlog, started */
+        thread_send(n, card.text);
+        free(card.text);
+        save_index();
+        snprintf(msg, cap, "Started%s: thread %d.", n->wt_branch[0] ? " in its own worktree" : "", n->id);
+        return n->id;
+    }
+    t->board_stage = act == BM_REVIEW ? BOARD_STAGE_REVIEW : BOARD_STAGE_DONE;
+    save_index();
+    snprintf(msg, cap, "Moved to %s.", board_col_name(to));
+    return 1;
+}
+
+static void turn_changes(HThread *t)   /* what the turn changed, as the desktop says it (git/git_core) */
+{
+    char after[48], line[120];
+    if (t->turn_ckpt[0] && git_turn_summary(t->folder, t->turn_ckpt, after, line, sizeof line) > 0) add_entry(t, "changes", line, 1);
+}
+
+static void sk_done(void *c, int failed, const char *why, double cost, double secs)
+{
+    HThread *t = c;
+    turn_changes(t);
+    sloop_turn_done(t, failed);   /* a loop's iteration ended: its check, then the core decides */
+    if (t->race_id) srace_turn_done(t);   /* a race's attempt ended: its time stops */
+    char m[200];
+    if (why && !strcmp(why, "the agent stopped")) add_entry(t, "error", "The agent stopped before finishing the turn (see the thread's .stderr file).", 1);
+    else if (t->tn.kind == TK_CLAUDE) {
+        t->cost += cost;
+        snprintf(m, sizeof m, "%s in %.1fs \xC2\xB7 $%.4f", failed ? "Stopped" : "Done", secs, cost);
+        add_entry(t, "result", m, 1);
+    } else if (t->tn.kind == TK_CODEX) add_entry(t, "result", !failed ? "Done" : why && !strcmp(why, "interrupted") ? "Interrupted" : "The turn failed", 1);
+    else {
+        if (failed && t->tn.last_error[0]) { char em[500]; snprintf(em, sizeof em, "%s error: %.400s", agent_name(t), t->tn.last_error); add_entry(t, "error", em, 1); }
+        add_entry(t, "result", !failed ? "Done" : why && !strcmp(why, "cancelled") ? "Interrupted" : "The turn ended early", 1);
+    }
+    if (t->judge_of > 0) srace_judge_done(t);   /* a race's judge answered */
+    if (t->handoff_of > 0) shandoff_done(t);   /* a handoff's writer answered */
+    if (t->gate_of > 0) sgate_done(t);   /* the review gate's reviewer answered */
+    if (t->tighten_of > 0) stighten_done(t);   /* a request, tightened to the plain-language rules */
+    else if (!t->judge_of && !t->team_planner && !t->team_judge) ste_after_turn(t, failed);   /* the checker, on its reply */
+    if (t->team_planner) steam_plan_done(t);   /* an agent team's planner answered */
+    if (t->team_judge) steam_judge_done(t);   /* a race step's judge answered */
+    if (!failed) smem_first_turn(t);   /* its first turn: a related earlier thread? */
+    if (g_sbatch.active) sbatch_pump();   /* a batch task may have finished (its result's in): the next one starts */
+    if (g_steam.active) steam_pump();   /* an agent team's task may have finished: it lands, the next ones start */
+    save_index();
+}
+static void sk_step(void *c, const TurnToolStep *st)   /* an edit's diff, under its step (the TUI and the page render it) */
+{
+    if (st->status != TS_START || !st->body || !st->lang || strcmp(st->lang, "diff")) return;
+    add_entry(c, "diff", st->body, 1);
+}
+static void sk_plan(void *c, const char *lines) { add_entry(c, "plan", lines, 1); }   /* the agent's checklist */
+static void sk_notice(void *c, const char *x) { add_entry(c, "info", x, 1); }   /* "Couldn't resume...: a new thread" (the engine recovered) */
+
+static void sk_error(void *c, const char *x)
+{
+    HThread *t = c;
+    char m[400];
+    const char *nm = t->tn.kind == TK_CODEX ? "Codex" : agent_name(t);
+    if (!strncmp(x, nm, strlen(nm))) snprintf(m, sizeof m, "%.390s", x);   /* it names the agent already */
+    else snprintf(m, sizeof m, "%s: %.300s", nm, x);
+    add_entry(t, "error", m, 1);
+}
+
+static void on_agent_line_main(void *arg)
+{
+    LinePost *lp = arg;
+    HThread *t = by_id(lp->id);
+    if (t && t->gen == lp->gen) turn_line(&t->tn, lp->line);
+    free(lp);
+}
+
+static void on_agent_line(void *ctx, const char *line)   /* the reader thread: partial-message deltas stay here */
+{
+    if (strstr(line, "\"type\":\"stream_event\"")) return;
+    size_t n = strlen(line);
+    LinePost *lp = malloc(sizeof *lp + n + 1);
+    lp->id = (int)((long)ctx >> 16); lp->gen = (int)((long)ctx & 0xFFFF);
+    memcpy(lp->line, line, n + 1);
+    if (!pl_post_main(on_agent_line_main, lp)) free(lp);
+}
+
+typedef struct { int id, gen; } DonePost;
+static void on_agent_done_main(void *arg)
+{
+    DonePost *d = arg;
+    HThread *t = by_id(d->id);
+    if (t && t->gen == d->gen && t->proc) {
+        pl_proc_finish(t->proc, 2000);
+        t->proc = NULL;
+        turn_closed(&t->tn);   /* a turn in progress ends as an error (sk_done) */
+    }
+    free(d);
+}
+static void on_agent_done(void *ctx) { DonePost *d = malloc(sizeof *d); d->id = (int)((long)ctx >> 16); d->gen = (int)((long)ctx & 0xFFFF); if (!pl_post_main(on_agent_done_main, d)) free(d); }
+
+/* ---- traces (roadmap 21): each turn as an OpenTelemetry span (work/trace, built by the engine), a line of OTLP/JSON in
+ * <data>/traces/YYYY-MM-DD.jsonl. <data>/traces.json: whether ("record", on unless turned off) and whether with the
+ * prompts, outputs and tool arguments ("content", off unless turned on: they can hold code and secrets) ---- */
+static int g_trace_on = 1, g_trace_content = 0;
+static char g_hostname[64];
+
+static void strace_load(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/traces.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    cJSON *o = s ? cJSON_Parse(s) : NULL;
+    if (o) {
+        const cJSON *r = cJSON_GetObjectItemCaseSensitive(o, "record"), *c = cJSON_GetObjectItemCaseSensitive(o, "content");
+        if (cJSON_IsBool(r)) g_trace_on = cJSON_IsTrue(r);
+        if (cJSON_IsBool(c)) g_trace_content = cJSON_IsTrue(c);
+    }
+    cJSON_Delete(o);
+    free(s);
+    if (gethostname(g_hostname, sizeof g_hostname - 1)) snprintf(g_hostname, sizeof g_hostname, "%s", "localhost");
+}
+
+static void strace_save(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/traces.json", g_data);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "record", g_trace_on);
+    cJSON_AddBoolToObject(o, "content", g_trace_content);
+    char *s = cJSON_Print(o);
+    pl_write_file(p, s, strlen(s));
+    free(s);
+    cJSON_Delete(o);
+}
+
+/* ---- trace export (roadmap 22b): where the traces go (work/trace_export), the owner's; <data>/trace_export.json. Keys
+ * sealed in the system's keyring (pl_protect), or named as an environment variable ("env:NAME", set where the server
+ * starts: for a machine without a keyring); never kept plain. Sent in the background from the trace files ---- */
+static TraceExportCfg g_stx;
+static TraceExportState g_stxs;
+static volatile int g_stx_busy;
+
+static void stx_path(char *out, size_t cap) { snprintf(out, cap, "%s/trace_export.json", g_data); }
+static void stx_load(void)
+{
+    char p[1100], err[300];
+    stx_path(p, sizeof p);
+    char *s = pl_read_file(p, NULL);
+    if (s && !trace_export_parse(&g_stx, s, err, sizeof err)) fprintf(stderr, "c3code-server: trace_export.json: %s\n", err);
+    free(s);
+}
+static void stx_save(void)
+{
+    char p[1100];
+    stx_path(p, sizeof p);
+    cJSON *o = trace_export_to_json(&g_stx);
+    char *s = cJSON_Print(o);
+    pl_write_file(p, s, strlen(s));
+    free(s);
+    cJSON_Delete(o);
+}
+static char *stx_unseal(void *ctx, const char *sealed)
+{
+    (void)ctx;
+    if (!strncmp(sealed, "env:", 4)) { const char *v = getenv(sealed + 4); return v && *v ? strdup(v) : NULL; }
+    return pl_unprotect(sealed);
+}
+
+typedef struct { TraceExportCfg cfg; TraceExportState st; } StxJob;
+static void stx_done(void *arg) { StxJob *j = arg; g_stxs = j->st; free(j); g_stx_busy = 0; }
+static void stx_worker(void *arg)
+{
+    StxJob *j = arg;
+    char dir[1100];
+    snprintf(dir, sizeof dir, "%s/traces", g_data);
+    for (int i = 0; i < 20 && trace_export_step(dir, &j->cfg, stx_unseal, NULL, &j->st, pl_now_ms(), 2u << 20); i++) {}
+    if (!pl_post_main(stx_done, j)) stx_done(j);
+}
+static void stx_tick(void)   /* (the main loop) every few seconds, unless a batch is on its way */
+{
+    static unsigned long long last;
+    unsigned long long now = pl_now_ms(), every = getenv("C3CODE_TRACE_EXPORT_MS") ? (unsigned long long)atoi(getenv("C3CODE_TRACE_EXPORT_MS")) : 3000;
+    if (g_stx_busy || now - last < every || now < g_stxs.next_ms || !trace_export_any(&g_stx)) return;
+    last = now;
+    g_stx_busy = 1;
+    StxJob *j = malloc(sizeof *j);
+    j->cfg = g_stx;
+    j->st = g_stxs;
+    pl_thread_start(stx_worker, j);
+}
+
+static cJSON *stx_dest_json(const TraceDest *d)   /* what's set, the key only as how it's kept */
+{
+    cJSON *o = cJSON_CreateObject();
+    char where[600];
+    static const char *const kinds[] = { "off", "langfuse", "langsmith", "collector" };
+    trace_dest_describe(d, where, sizeof where);
+    cJSON_AddStringToObject(o, "kind", kinds[d->kind >= 0 && d->kind <= 3 ? d->kind : 0]);
+    cJSON_AddStringToObject(o, "where", where);
+    if (d->region[0]) cJSON_AddStringToObject(o, "region", d->region);
+    if (d->url[0]) cJSON_AddStringToObject(o, "url", d->url);
+    if (d->public_key[0]) cJSON_AddStringToObject(o, "public_key", d->public_key);
+    if (d->project[0]) cJSON_AddStringToObject(o, "project", d->project);
+    if (d->headers[0]) cJSON_AddStringToObject(o, "headers", d->headers);
+    cJSON_AddStringToObject(o, "key", !d->sealed[0] ? "none" : !strncmp(d->sealed, "env:", 4) ? d->sealed : "sealed");
+    return o;
+}
+
+/* a destination from a request: {"kind", "region", "url", "public_key", "project", "headers", "key" (sealed here) or
+ * "key_env"}; a key not given: the one it had, if it's the same kind. 0: err */
+static int stx_from_request(const cJSON *in, const TraceDest *was, TraceDest *d, char *err, size_t cap)
+{
+    memset(d, 0, sizeof *d);
+    const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "kind"));
+    d->kind = !k || !strcmp(k, "off") ? TX_OFF : !strcmp(k, "langfuse") ? TX_LANGFUSE : !strcmp(k, "langsmith") ? TX_LANGSMITH : !strcmp(k, "collector") ? TX_COLLECTOR : -1;
+    if (d->kind < 0) { snprintf(err, cap, "kind: off, langfuse, langsmith or collector"); return 0; }
+    if (d->kind == TX_OFF) return 1;
+    const char *f[] = { "region", "url", "public_key", "project", "headers" };
+    char *dst[] = { d->region, d->url, d->public_key, d->project, d->headers };
+    size_t cp[] = { sizeof d->region, sizeof d->url, sizeof d->public_key, sizeof d->project, sizeof d->headers };
+    for (int i = 0; i < 5; i++) { const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, f[i])); snprintf(dst[i], cp[i], "%s", v ? v : ""); }
+    if (d->kind == TX_COLLECTOR) d->region[0] = 0;
+    else if (!d->region[0]) snprintf(d->region, sizeof d->region, "%s", d->kind == TX_LANGFUSE ? "eu" : "us");
+    size_t n = strlen(d->url);
+    while (n && d->url[n - 1] == '/') d->url[--n] = 0;
+    const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "key")), *env = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "key_env"));
+    if (env && *env) {
+        for (const char *c = env; *c; c++) if (!((*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_')) { snprintf(err, cap, "key_env: an environment variable's name (A-Z, 0-9, _)"); return 0; }
+        if (!getenv(env)) { snprintf(err, cap, "%s isn't set where c3code-server runs: set it, and start the server again", env); return 0; }
+        snprintf(d->sealed, sizeof d->sealed, "env:%s", env);
+    } else if (key && *key) {
+        char *sealed = pl_protect(key);
+        if (!sealed) { snprintf(err, cap, "There's no keyring on this machine (secret-tool and the Secret Service, or the macOS Keychain), so the key can't be kept sealed here; "
+                                          "c3code doesn't keep keys plain. Put it in an environment variable where the server starts, and give its name: \"key_env\""); return 0; }
+        snprintf(d->sealed, sizeof d->sealed, "%s", sealed);
+        free(sealed);
+    } else if (was && was->kind == d->kind) snprintf(d->sealed, sizeof d->sealed, "%s", was->sealed);   /* (the key it had) */
+    return trace_dest_valid(d, err, cap);
+}
+
+static void sk_trace(void *c, const char *json)   /* a turn's span, to the day's file */
+{
+    (void)c;
+    char rel[64], p[1200], dir[1100];
+    trace_day_file(pl_wall_ms(), rel, sizeof rel);
+    snprintf(dir, sizeof dir, "%s/traces", g_data);
+    pl_make_dir(dir);
+    snprintf(p, sizeof p, "%s/%s", g_data, rel);
+    FILE *f = fopen(p, "a");
+    if (!f) return;
+    fprintf(f, "%s\n", json);
+    fclose(f);
+}
+
+/* ---- local models and the privacy policy (work/local_models, roadmap 20b): the endpoints (the owner's, in
+ * <data>/local_models.json), a thread on one, the project's .c3code/privacy.json held where an agent starts ---- */
+static LocalEndpoints g_local;
+
+static void slocal_load(void)
+{
+    char p[1100], err[300];
+    snprintf(p, sizeof p, "%s/local_models.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    if (!local_parse(&g_local, s, err, sizeof err)) { local_defaults(&g_local); fprintf(stderr, "c3code-server: local_models.json: %s\n", err); }
+    free(s);
+}
+
+static void slocal_save(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/local_models.json", g_data);
+    cJSON *a = local_to_json(&g_local);
+    char *s = cJSON_Print(a);
+    pl_write_file(p, s, strlen(s));
+    free(s);
+    cJSON_Delete(a);
+}
+
+/* may it start, and how: 0 it may not (said in the thread) */
+static int slocal_plan(HThread *t, const LocalEndpoint **ep, LocalLaunch *ll)
+{
+    *ep = NULL;
+    memset(ll, 0, sizeof *ll);
+    PrivacyPolicy pp;
+    int pg = privacy_load(t->folder, &pp);
+    char why[600];
+    if (pg < 0) { snprintf(why, sizeof why, "This project's privacy policy can't be read, so nothing was started: %s", pp.error); add_entry(t, "error", why, 1); return 0; }
+    if (!t->local_ep[0] && pg == 1 && pp.local_only && pp.use_ep[0] && local_find(&g_local, pp.use_ep)) {   /* the policy names the local model to use */
+        snprintf(t->local_ep, sizeof t->local_ep, "%s", pp.use_ep);
+        if (pp.use_model[0]) snprintf(t->model, sizeof t->model, "%s", pp.use_model);
+        snprintf(why, sizeof why, "This project's privacy policy keeps it on local models: %s on %s.", t->model[0] ? t->model : "the default model", t->local_ep);
+        add_entry(t, "info", why, 1);
+    }
+    if (t->local_ep[0] && !(*ep = local_find(&g_local, t->local_ep))) {
+        snprintf(why, sizeof why, "The local model endpoint \"%s\" isn't set up on this server (POST /api/local/add), so nothing was started.", t->local_ep);
+        add_entry(t, "error", why, 1);
+        return 0;
+    }
+    if (!privacy_allows(&pp, t->agent, *ep, why, sizeof why)) { add_entry(t, "error", why, 1); return 0; }
+    if (*ep && !local_launch(t->agent, *ep, t->model, ll, why, sizeof why)) { add_entry(t, "error", why, 1); return 0; }
+    return 1;
+}
+
+static int agent_start(HThread *t)
+{
+    char args[3000], cmd[6000], errp[1100], err[120];   /* room for the MCP servers, the sandbox, a local model too */
+    const LocalEndpoint *lep;
+    LocalLaunch ll;
+    if (!slocal_plan(t, &lep, &ll)) return 0;
+    t->plain_sent = 0;   /* a new agent hasn't had the plain-language rules */
+    SandboxPolicy sbp;   /* the project's sandbox policy (work/sandbox_policy): the agent's own sandbox, or none, said plainly */
+    SandboxPlan sb = { 0 };
+    int sbgot = sandbox_load(t->folder, &sbp);
+    t->sandbox = -1;
+    if (sbgot < 0) { char m[260]; snprintf(m, sizeof m, ".c3code/sandbox.json can't be used: %s", sbp.error); add_entry(t, "error", m, 1); }
+    if (sbgot == 1) {
+        sandbox_plan(&sbp, is_codex(t) ? SBA_CODEX : !strcmp(t->agent, "claude") || !t->agent[0] ? SBA_CLAUDE : SBA_OTHER, 0, &sb);
+        if (sb.refuse) { add_entry(t, "error", sb.describe, 1); return 0; }   /* strict: not unprotected */
+        t->sandbox = sb.level;
+    }
+    if (is_codex(t)) {   /* engine/agent_cmd: the project's MCP servers as -c overrides, the sandbox, app-server */
+        char *mj = smcp(t->folder, NULL, 0);   /* the project's MCP servers, the team packs' too */
+        AgentCmd ac = { .mcp_json = mj, .sandbox_args = sb.args[0] ? sb.args : NULL };
+        int ok = agent_cmd_codex(&ac, args, sizeof args);
+        free(mj);
+        if (!ok) { add_entry(t, "error", "Codex's command line would be too long (its MCP servers?), so it wasn't started.", 1); return 0; }
+        snprintf(cmd, sizeof cmd, "\"%s\" %s%s", g_codex, ll.args, args);   /* a local model: its provider's -c overrides first */
+    }
+    else if (!strcmp(t->agent, "grok")) snprintf(cmd, sizeof cmd, "\"%s\" --no-auto-update agent stdio", g_grok);
+    else if (!strcmp(t->agent, "opencode")) snprintf(cmd, sizeof cmd, "\"%s\" acp", g_opencode);
+    else if (!strcmp(t->agent, "cursor")) snprintf(cmd, sizeof cmd, "\"%s\" acp", g_cursor);
+    else if (!strcmp(t->agent, "gemini")) snprintf(cmd, sizeof cmd, "\"%s\" --acp", g_gemini);
+    else if (!strcmp(t->agent, "qwen")) snprintf(cmd, sizeof cmd, "\"%s\" --acp", g_qwen);
+    else if (!strcmp(t->agent, "goose")) snprintf(cmd, sizeof cmd, "\"%s\" acp", g_goose);
+    else if (!strcmp(t->agent, "copilot")) snprintf(cmd, sizeof cmd, "\"%s\" --acp", g_copilot);
+    else {   /* engine/agent_cmd: as the desktop builds it (the project's MCP servers included) */
+        char mcpp[1200];
+        char *probe = smcp(t->folder, mcpp, sizeof mcpp);   /* the project's MCP servers, the team packs' too */
+        AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL,
+                        .model = t->model[0] ? t->model : NULL };
+        free(probe);
+        if (!agent_cmd_claude(&ac, args, sizeof args)) { add_entry(t, "error", "Claude's command line would be too long, so it wasn't started.", 1); return 0; }
+        snprintf(cmd, sizeof cmd, "\"%s\" %s", g_claude, args);
+    }
+    path_of(errp, sizeof errp, t, ".stderr");
+    t->gen = (t->gen + 1) & 0xFFFF;
+    TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
+                      .approval = sk_approval, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
+    turn_free(&t->tn);
+    turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
+    char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
+    TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp };
+    turn_set_options(&t->tn, &topts);
+    free(mcp);
+    turn_trace_on(&t->tn, g_trace_on, g_trace_content, t->agent, t->uid, t->folder, C3_VERSION, g_hostname);
+    char *saved[8] = { 0 };   /* a local model's environment: set for the agent as it starts, then as it was */
+    for (int i = 0; i < ll.nenv; i++) { const char *o = getenv(ll.name[i]); saved[i] = o ? strdup(o) : NULL; setenv(ll.name[i], ll.value[i], 1); }
+    t->proc = pl_proc_start(cmd, t->folder, errp, on_agent_line, on_agent_done, (void *)(((long)t->id << 16) | t->gen), err, sizeof err);
+    for (int i = 0; i < ll.nenv; i++) { if (saved[i]) setenv(ll.name[i], saved[i], 1); else unsetenv(ll.name[i]); free(saved[i]); }
+    if (lep && t->proc) {
+        char m[600];
+        snprintf(m, sizeof m, "On a local model: %s on %s (%s)%s.", t->model[0] ? t->model : "its default model", lep->name, lep->url,
+                 local_host_private(lep->url, NULL) ? ": the conversation stays on your network" : "");
+        add_entry(t, "info", m, 1);
+    }
+    if (!t->proc) { char m[1400]; snprintf(m, sizeof m, "Couldn't start %s (%s): is it installed? (%.900s)", agent_name(t), err, cmd); add_entry(t, "error", m, 1); return 0; }
+    turn_opened(&t->tn);
+    if (sbgot == 1) add_entry(t, "info", sb.describe, 1);   /* what protects this session */
+    return 1;
+}
+
+static const char *splain_folder(const HThread *t) { return t->wt_main[0] ? t->wt_main : t->folder; }
+static int splain_project(const HThread *t) { int l = PL_OFF; char err[200]; plain_project_load(splain_folder(t), &l, err, sizeof err); return l; }
+static int splain_level(const HThread *t)   /* the level it's at: its own, else its project's; c3code's helpers none */
+{
+    if (t->judge_of || t->team_planner || t->team_judge || t->tighten_of) return PL_OFF;
+    return plain_level_for(t->plain_own ? t->plain_own - 1 : PL_INHERIT, splain_project(t));
+}
+
+static int thread_send(HThread *t, const char *shown)
+{
+    add_entry(t, "user", shown, 1);
+    char top[1024], commit[48];   /* the files as they were when this turn started: what a rewind goes back to */
+    if (git_toplevel(t->folder, top, sizeof top) && git_checkpoint(t->folder, commit)) { add_entry(t, "checkpoint", commit, 1); snprintf(t->turn_ckpt, sizeof t->turn_ckpt, "%s", commit); }
+    else t->turn_ckpt[0] = 0;
+    char *with_carry = NULL;   /* a rewound thread: the earlier conversation goes with this message (the transcript shows yours) */
+    if (t->carry) {
+        size_t L = strlen(t->carry) + strlen(shown) + 4;
+        with_carry = malloc(L);
+        snprintf(with_carry, L, "%s\n\n%s", t->carry, shown);
+        free(t->carry);
+        t->carry = NULL;
+    }
+    const char *text = with_carry ? with_carry : shown;
+    if (!t->title[0]) { snprintf(t->title, sizeof t->title, "%.80s", shown); for (char *c = t->title; *c; c++) if (*c == '\n') *c = ' '; }
+    if (!t->proc && !agent_start(t)) { free(with_carry); return 0; }
+    char *with_plain = NULL;   /* the plain-language mode: its rules (or a reminder) before it; not for c3code's helpers, whose answers it reads */
+    int plain = splain_level(t);
+    if (plain > PL_OFF) { with_plain = plain_wrap(plain, t->plain_sent != plain + 1, text); text = with_plain; }
+    int ok = turn_send(&t->tn, text);   /* now, or when the session is ready (engine/turn) */
+    if (ok && plain > PL_OFF) t->plain_sent = plain + 1;
+    save_index();
+    free(with_carry);
+    free(with_plain);
+    return ok;
+}
+
+static void thread_stop(HThread *t) { if (t->proc) turn_stop(&t->tn); }
+
+static HThread *thread_new(const char *folder, const char *mode, const char *agent)
+{
+    static const char *known[] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot", NULL };
+    int ok = !agent || !*agent;
+    for (int k = 0; known[k] && !ok; k++) ok = !strcmp(agent, known[k]);
+    if (!ok) return NULL;
+    struct stat st;
+    if (g_nt == 512 || !folder || stat(folder, &st) || !S_ISDIR(st.st_mode)) return NULL;
+    HThread *t = calloc(1, sizeof *t);
+    t->id = g_next_id++;
+    unsigned char r[6];
+    pl_random(r, sizeof r);
+    snprintf(t->uid, sizeof t->uid, "s%lld%02x%02x%02x", (long long)time(NULL), r[0], r[1], r[2]);
+    snprintf(t->folder, sizeof t->folder, "%s", folder);
+    snprintf(t->agent, sizeof t->agent, "%s", agent && *agent ? agent : "claude");
+    snprintf(t->mode, sizeof t->mode, "%s", mode && *mode ? mode : is_codex(t) ? "on-request" : "acceptEdits");
+    snprintf(t->owner, sizeof t->owner, "%s", g_actor[0] ? g_actor : g_owner_name);   /* whoever started it */
+    t->updated = (long long)time(NULL);
+    g_t[g_nt++] = t;
+    save_index();
+    return t;
+}
+
+/* ---- handoffs (work/handoff_core, roadmap 17): a helper reads the thread and writes the four parts; c3code adds the
+ * links (the thread, on this server, and its commits) and keeps it ---- */
+
+static int shandoff_visible(const SHandoff *h)   /* the admin; its author; who it's for; who can see its thread */
+{
+    if (g_admin || !strcasecmp(h->author, g_actor) || (h->recipient[0] && !strcasecmp(h->recipient, g_actor))) return 1;
+    const HThread *t = by_uid(h->thread_uid);
+    return t && share_visible(t->share, is_owner(t), g_admin);
+}
+
+static cJSON *shandoffs_json(int for_people)   /* for_people: the ones the asker may see, newest first; else all, to save */
+{
+    cJSON *a = cJSON_CreateArray();
+    for (int i = for_people ? g_nho - 1 : 0; for_people ? i >= 0 : i < g_nho; i += for_people ? -1 : 1) {
+        const SHandoff *h = &g_ho[i];
+        if (for_people && !shandoff_visible(h)) continue;
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "id", h->id);
+        cJSON_AddStringToObject(o, "title", h->title);
+        cJSON_AddStringToObject(o, "author", h->author);
+        cJSON_AddStringToObject(o, "for", h->recipient);
+        cJSON_AddNumberToObject(o, "made", (double)h->made);
+        if (for_people) { const HThread *t = by_uid(h->thread_uid); if (t) cJSON_AddNumberToObject(o, "thread", t->id); }
+        else { cJSON_AddStringToObject(o, "file", h->file); if (h->thread_uid[0]) cJSON_AddStringToObject(o, "thread_uid", h->thread_uid); }
+        cJSON_AddItemToArray(a, o);
+    }
+    return a;
+}
+
+static SHandoff *shandoff_keep(const Handoff *hd, const char *md, const HThread *t)   /* into <data>/handoffs, and the index */
+{
+    if (g_nho >= MAX_HANDOFFS) memmove(g_ho, g_ho + 1, sizeof g_ho[0] * --g_nho);   /* the oldest makes room (its file stays) */
+    SHandoff *h = &g_ho[g_nho];
+    memset(h, 0, sizeof *h);
+    h->id = g_next_ho++;
+    snprintf(h->title, sizeof h->title, "%s", hd->title);
+    snprintf(h->author, sizeof h->author, "%s", hd->author);
+    snprintf(h->recipient, sizeof h->recipient, "%s", hd->recipient);
+    if (t) snprintf(h->thread_uid, sizeof h->thread_uid, "%s", t->uid);
+    h->made = (long long)time(NULL);
+    char name[160], dir[1100], p[1400];
+    handoff_file_name(hd, name, sizeof name);
+    snprintf(h->file, sizeof h->file, "%d-%s", h->id, name);
+    snprintf(dir, sizeof dir, "%s/handoffs", g_data);
+    pl_make_dir(dir);
+    snprintf(p, sizeof p, "%s/%s", dir, h->file);
+    if (!pl_write_file(p, md, strlen(md))) return NULL;
+    g_nho++;
+    save_index();
+    return h;
+}
+
+static char *last_reply(const HThread *t)   /* what the agent said in the last turn (a new string) */
+{
+    size_t cap = 1, len = 0;
+    int from = 0;
+    for (int i = t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "user")) { from = i; break; }
+    for (int i = from; i < t->ne; i++) if (!strcmp(t->e[i].role, "assistant")) cap += strlen(t->e[i].text) + 1;
+    char *r = malloc(cap);
+    r[0] = 0;
+    for (int i = from; i < t->ne; i++) if (!strcmp(t->e[i].role, "assistant")) len += (size_t)snprintf(r + len, cap - len, "%s\n", t->e[i].text);
+    return r;
+}
+
+static void shandoff_fill(Handoff *h, const HThread *t, const char *author, const char *recipient, const char *host)
+{
+    char date[16];
+    time_t now = time(NULL);
+    strftime(date, sizeof date, "%Y-%m-%d", localtime(&now));
+    handoff_init(h, t->title, author, recipient, date, t->wt_main[0] ? t->wt_main : t->folder);
+    char link[300] = "";
+    if (host && *host) snprintf(link, sizeof link, "http://%.200s/?t=%d", host, t->id);   /* on this server (your token goes after it) */
+    handoff_add_thread(h, t->id, t->title, t->wt_branch, link);
+    const HThread *rel = t->related ? by_id(t->related) : NULL;   /* the earlier thread it went on from */
+    if (rel) { if (host && *host) snprintf(link, sizeof link, "http://%.200s/?t=%d", host, rel->id); handoff_add_thread(h, rel->id, rel->title, rel->wt_branch, link); }
+    long long made = 0;
+    if (sscanf(t->uid, "s%10lld", &made) != 1) made = 0;   /* its uid starts with when it was made (then 6 hex digits) */
+    handoff_commits(h, t->folder, t->wt_base, made);
+}
+
+static char g_ho_host[128];   /* how the last asker reached the server: the handoff's links */
+
+static void shandoff_done(HThread *sc)   /* the writer answered: the handoff, kept, and said in the thread */
+{
+    HThread *t = by_id(sc->handoff_of);
+    sc->handoff_of = 0;
+    if (!t) return;
+    char *rep = last_reply(sc);
+    Handoff h;
+    shandoff_fill(&h, t, sc->handoff_by, sc->handoff_for, g_ho_host);
+    char *md = handoff_compose(&h, rep);
+    SHandoff *k = shandoff_keep(&h, md, t);
+    char m[400];
+    if (!k) snprintf(m, sizeof m, "The handoff couldn't be saved (in %.300s/handoffs).", g_data);
+    else if (h.recipient[0]) snprintf(m, sizeof m, "\xF0\x9F\x93\x9D %s wrote a handoff for %s: \"%s\" (handoff %d, in Handoffs).", h.author, h.recipient, h.title, k->id);
+    else snprintf(m, sizeof m, "\xF0\x9F\x93\x9D %s wrote a handoff: \"%s\" (handoff %d, in Handoffs).", h.author, h.title, k->id);
+    add_entry(t, "info", m, 1);
+    t->ev_known = 0;
+    free(md);
+    free(rep);
+}
+
+static void stighten_done(HThread *sc)   /* its answer: the request tightened, for the thread's composer (GET /api/plain/tighten) */
+{
+    HThread *t = by_id(sc->tighten_of);
+    sc->tighten_of = -1;   /* (a helper still, until it goes) */
+    if (!t) return;
+    char *rep = last_reply(sc);
+    free(t->tightened);
+    t->tightened = NULL;
+    if (rep && *rep) {
+        size_t L = strlen(rep);
+        while (L && (rep[L - 1] == '\n' || rep[L - 1] == ' ')) rep[--L] = 0;
+        t->tightened = rep;
+        t->tighten_state = 2;
+    } else { free(rep); t->tighten_state = 3; }
+    t->ev_known = 0;
+}
+
+static int stighten_start(HThread *t, const char *text, char *err, size_t cap)
+{
+    if (t->tighten_state == 1) { snprintf(err, cap, "It's tightening a request already"); return 0; }
+    if (!text || strlen(text) < 8) { snprintf(err, cap, "Type a request first (text)"); return 0; }
+    PrivacyPolicy pp;
+    int local_only = privacy_load(t->folder, &pp) == 1 && pp.local_only;
+    const char *ag = sexe_found(g_claude) && !t->local_ep[0] && !local_only ? "claude" : t->agent;   /* Claude rewrites, read-only, when it's here (as it plans); a thread on a local model, on it */
+    HThread *sc = thread_new(t->folder, !strcmp(ag, "claude") ? "plan" : NULL, ag);
+    if (!sc) { snprintf(err, cap, "couldn't start the helper"); return 0; }
+    sc->judge_of = -1;   /* a helper: not listed, not saved */
+    sc->tighten_of = t->id;
+    if (!strcmp(ag, t->agent)) { snprintf(sc->model, sizeof sc->model, "%s", t->model); snprintf(sc->local_ep, sizeof sc->local_ep, "%s", t->local_ep); }   /* (on its thread's model) */
+    snprintf(sc->title, sizeof sc->title, "Tightening for thread %d", t->id);
+    int l = splain_level(t);
+    char *pr = plain_tighten_prompt(l > PL_OFF ? l : PL_STANDARD, text);
+    int ok = thread_send(sc, pr);
+    free(pr);
+    if (!ok) { sc->tighten_of = 0; snprintf(err, cap, "couldn't reach the agent"); return 0; }
+    free(t->tightened);
+    t->tightened = NULL;
+    t->tighten_state = 1;
+    return 1;
+}
+
+/* ---- the plain-language checker (roadmap 26b): after each turn in the mode, its reply's score; the worst sentences
+ * back to the agent (the owner's setting, <data>/plain.json: off unless turned on; standard or strict; at most twice a
+ * request); a dictionary the owner provides ---- */
+static int g_ste_handback;
+static char g_ste_dict_path[1024];
+static SteDict g_ste_dict;
+#define STE_HANDBACKS 2
+
+static void ste_settings_load(void)
+{
+    char p[1100], err[300];
+    snprintf(p, sizeof p, "%s/plain.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    cJSON *o = s ? cJSON_Parse(s) : NULL;
+    free(s);
+    g_ste_handback = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "handback"));
+    const char *d = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "dictionary"));
+    ste_dict_free(&g_ste_dict);
+    g_ste_dict_path[0] = 0;
+    if (d && *d) { if (ste_dict_load(&g_ste_dict, d, err, sizeof err)) snprintf(g_ste_dict_path, sizeof g_ste_dict_path, "%s", d); else fprintf(stderr, "c3code-server: plain.json: %s\n", err); }
+    cJSON_Delete(o);
+}
+static void ste_settings_save(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/plain.json", g_data);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "handback", g_ste_handback);
+    if (g_ste_dict_path[0]) cJSON_AddStringToObject(o, "dictionary", g_ste_dict_path);
+    char *s = cJSON_Print(o);
+    pl_write_file(p, s, strlen(s));
+    free(s);
+    cJSON_Delete(o);
+}
+
+static int sloop_running_on(const HThread *t)
+{
+    for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].tid == t->id && g_loops[i].core.state == LCS_RUNNING) return 1;
+    return 0;
+}
+
+typedef struct { int id; char *msg; } SteBack;
+static void ste_send_back(void *arg)   /* (after the turn's end has run its course) */
+{
+    SteBack *b = arg;
+    HThread *t = by_id(b->id);
+    if (t && !t->tn.busy) {
+        add_entry(t, "info", "The checker handed the worst sentences back to the agent to rewrite.", 1);
+        thread_send(t, b->msg);
+    }
+    free(b->msg);
+    free(b);
+}
+
+static void ste_after_turn(HThread *t, int failed)   /* (sk_done) */
+{
+    if (!t->ste_handback_sent) t->ste_handbacks = 0;   /* this turn answered a request of yours */
+    t->ste_handback_sent = 0;
+    int l = splain_level(t);
+    if (failed || l <= PL_OFF || t->race_id || sloop_running_on(t)) return;
+    char *text = last_reply(t);
+    if (!text) return;
+    SteReport r;
+    ste_check(text, l, g_ste_dict.n ? &g_ste_dict : NULL, &r);
+    int marked = 0;
+    for (int i = 0; i < r.ns; i++) marked += r.s[i].nmarks > 0;
+    t->ste_score = r.score;
+    t->ste_total = r.ns;
+    t->ste_marked = marked;
+    char *back = g_ste_handback && l >= PL_STANDARD && t->ste_handbacks < STE_HANDBACKS ? ste_handback(text, &r, 3) : NULL;
+    if (back) {
+        t->ste_handbacks++;
+        t->ste_handback_sent = 1;
+        SteBack *b = malloc(sizeof *b);
+        b->id = t->id;
+        b->msg = back;
+        if (!pl_post_main(ste_send_back, b)) ste_send_back(b);
+    }
+    ste_report_free(&r);
+    free(text);
+}
+
+/* ---- does plain language help? (roadmap 27b): one task twice on the thread's agent, in two worktrees, the mode off and
+ * on; when both have settled, work/plain_trial's report (GET /api/plain/trial) ---- */
+#define STRIALS 8
+typedef struct { int used, id, base_tid, tid[2], level, quiet, reported, held; char *task, *report; } STrial;   /* held: interrupted by a restart, for you to go on with */
+static STrial g_strials[STRIALS];
+static int g_strial_seq;
+
+static void strial_side(HThread *t, int level, PtSide *s)   /* what c3code measures of one side */
+{
+    memset(s, 0, sizeof *s);
+    s->level = level;
+    for (int i = 0; i < t->ne; i++) if (!strcmp(t->e[i].role, "user")) s->turns++;
+    s->cost = t->cost;
+    s->has_cost = t->cost > 0;
+    s->done = t->done_state == 1 ? 1 : t->done_state == 2 ? 0 : -1;
+    s->done_rounds = t->done_rounds;
+    int code;
+    const char *base = t->wt_base[0] ? t->wt_base : "HEAD";
+    char *o = git_run(t->folder, NULL, &code, "diff --shortstat %s", base), *u = git_run(t->folder, NULL, &code, "ls-files --others --exclude-standard");
+    race_stats_parse(o, u, &s->files, &s->add, &s->del);
+    free(o);
+    char *ns = git_run(t->folder, NULL, &code, "diff --name-status %s", base);
+    for (char *line = ns; line && *line; ) {   /* the risk rules, a file at a time */
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        char *tab = strchr(line, '\t');
+        if (tab && !strchr(tab + 1, '"')) {
+            char *d = line[0] == 'D' ? NULL : git_run(t->folder, NULL, &code, "diff %s -- \"%s\"", base, tab + 1);
+            for (int f = risk_flags(tab + 1, d, line[0] == 'D', NULL, 0); f; f &= f - 1) s->risks++;
+            free(d);
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+    free(ns);
+    for (char *line = u; line && *line; ) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        if (*line) for (int f = risk_flags(line, NULL, 0, NULL, 0); f; f &= f - 1) s->risks++;
+        line = nl ? nl + 1 : NULL;
+    }
+    free(u);
+    char *text = last_reply(t);
+    if (text) {
+        SteReport r;
+        ste_check(text, level > PL_OFF ? level : PL_STANDARD, g_ste_dict.n ? &g_ste_dict : NULL, &r);
+        s->score = r.score;
+        s->sentences = r.ns;
+        for (int i = 0; i < r.ns; i++) { s->marked += r.s[i].nmarks > 0; s->words += r.s[i].words; }
+        ste_report_free(&r);
+        free(text);
+    }
+}
+
+static void strial_report(STrial *T)
+{
+    HThread *a = by_id(T->tid[0]), *b = by_id(T->tid[1]), *base = by_id(T->base_tid);
+    if (!a || !b) { T->reported = 1; free(T->report); T->report = strdup("A side of the trial is gone: there's nothing to compare."); return; }
+    PtSide off, on;
+    strial_side(a, T->level, &off);
+    strial_side(b, T->level, &on);
+    off.level = PL_OFF;
+    on.level = T->level;
+    free(T->report);
+    T->report = plain_trial_report(T->task, &off, &on);
+    T->reported = 1;
+    if (base) { char m[200]; snprintf(m, sizeof m, "Plain trial %d: the report is ready (GET /api/plain/trial, or Plain language: the trial's report).", T->id); add_entry(base, "info", m, 1); base->ev_known = 0; }
+    T->held = 0;
+    save_index();
+}
+
+static cJSON *strials_save(void)
+{
+    cJSON *a = cJSON_CreateArray();
+    for (int i = 0; i < STRIALS; i++) {
+        const STrial *T = &g_strials[i];
+        if (!T->used) continue;
+        const HThread *b = by_id(T->base_tid), *x = by_id(T->tid[0]), *y = by_id(T->tid[1]);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "id", T->id);
+        cJSON_AddStringToObject(o, "base", b ? b->uid : "");
+        cJSON_AddStringToObject(o, "off", x ? x->uid : "");
+        cJSON_AddStringToObject(o, "on", y ? y->uid : "");
+        cJSON_AddStringToObject(o, "level", plain_level_name(T->level));
+        cJSON_AddStringToObject(o, "task", T->task ? T->task : "");
+        if (T->reported) cJSON_AddBoolToObject(o, "reported", 1);
+        if (T->report) cJSON_AddStringToObject(o, "report", T->report);
+        cJSON_AddItemToArray(a, o);
+    }
+    return a;
+}
+
+static void strials_load(const cJSON *a)   /* back: a report kept; one not yet made is held (its sides were cut off) */
+{
+    const cJSON *o;
+    cJSON_ArrayForEach(o, a) {
+        STrial *T = NULL;
+        for (int i = 0; i < STRIALS && !T; i++) if (!g_strials[i].used) T = &g_strials[i];
+        int id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "id"));
+        if (!T || id <= 0) continue;
+        memset(T, 0, sizeof *T);
+        HThread *b = by_uid(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "base"))), *x = by_uid(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "off"))),
+                *y = by_uid(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "on")));
+        T->used = 1; T->id = id;
+        if (id > g_strial_seq) g_strial_seq = id;
+        T->base_tid = b ? b->id : 0; T->tid[0] = x ? x->id : 0; T->tid[1] = y ? y->id : 0;
+        int l = plain_level_parse(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "level")));
+        T->level = l > PL_OFF ? l : PL_STANDARD;
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "task"));
+        T->task = strdup(v ? v : "");
+        v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "report"));
+        T->report = v ? strdup(v) : NULL;
+        T->reported = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "reported"));
+        if (x) x->plain_trial = id;
+        if (y) y->plain_trial = id;
+        if (!T->reported) {
+            T->held = 1;
+            if (b) {
+                char m[400];
+                snprintf(m, sizeof m, "Plain trial %d was under way when the server stopped: it's held. Go on (both sides are told to carry on, and the report comes when they've settled), "
+                                      "or have the report as things stand (Plain language: the trial's report).", id);
+                add_entry(b, "info", m, 1);
+            }
+        }
+    }
+}
+
+
+static int strial_settled(const HThread *t) { return t && !t->tn.busy && t->ne && !t->done_running && !t->done_sending && !t->ste_handback_sent; }
+static void strial_tick(void)   /* (the main loop) both sides quiet for a few seconds: the report */
+{
+    static unsigned long long last;
+    unsigned long long now = pl_now_ms();
+    if (now - last < 1000) return;
+    last = now;
+    for (int i = 0; i < STRIALS; i++) {
+        STrial *T = &g_strials[i];
+        if (!T->used || T->reported || T->held) continue;
+        T->quiet = strial_settled(by_id(T->tid[0])) && strial_settled(by_id(T->tid[1])) ? T->quiet + 1 : 0;
+        if (T->quiet >= 4) strial_report(T);
+    }
+}
+
+static int strial_start(HThread *base, const char *task, int level, char *err, size_t cap)   /* the trial's number, or 0 */
+{
+    char top[1024];
+    if (!task || !*task) { snprintf(err, cap, "the task (text)"); return 0; }
+    if (!git_toplevel(base->wt_main[0] ? base->wt_main : base->folder, top, sizeof top)) { snprintf(err, cap, "this folder isn't in a git repository"); return 0; }
+    STrial *T = NULL;
+    for (int i = 0; i < STRIALS && !T; i++) if (!g_strials[i].used) T = &g_strials[i];
+    if (!T) { int old = 0; for (int i = 1; i < STRIALS; i++) if (g_strials[i].id < g_strials[old].id) old = i; T = &g_strials[old]; free(T->task); free(T->report); }
+    memset(T, 0, sizeof *T);
+    T->used = 1; T->id = ++g_strial_seq; T->base_tid = base->id; T->level = level;
+    T->task = strdup(task);
+    for (int k = 0; k < 2; k++) {
+        char name[80], e2[320];
+        snprintf(name, sizeof name, "plain trial %d %s", T->id, k ? "on" : "off");
+        HThread *t = worktree_thread_new(top, name, base->agent, NULL, e2, sizeof e2);
+        if (!t) { snprintf(err, cap, "%s", e2); T->used = 0; free(T->task); return 0; }
+        t->plain_own = k ? level + 1 : PL_OFF + 1;   /* its own level, over the project's */
+        t->plain_trial = T->id;
+        snprintf(t->model, sizeof t->model, "%s", base->model);
+        snprintf(t->local_ep, sizeof t->local_ep, "%s", base->local_ep);
+        T->tid[k] = t->id;
+        thread_send(t, task);
+        snprintf(t->title, sizeof t->title, "Plain trial %d (%s): %.120s", T->id, k ? plain_level_name(level) : "off", task);
+        save_index();
+    }
+    char m[300];
+    snprintf(m, sizeof m, "Plain trial %d: the task twice on %s, the mode off and %s. The report comes when both have settled.", T->id, agent_name(base), plain_level_name(level));
+    add_entry(base, "info", m, 1);
+    return T->id;
+}
+
+static int shandoff_start(HThread *t, const char *recipient, const char *host, char *err, size_t cap)
+{
+    for (int i = 0; i < g_nt; i++) if (g_t[i]->handoff_of == t->id) { snprintf(err, cap, "A handoff for this thread is being written already"); return 0; }
+    if (!t->ne) { snprintf(err, cap, "Nothing to hand off yet: the thread is empty"); return 0; }
+    const char *nwhy = NULL;
+    if (recipient && *recipient && !person_name_ok(recipient, &nwhy)) { snprintf(err, cap, "%s", nwhy ? nwhy : "That isn't a name"); return 0; }
+    HThread *sc = thread_new(t->folder, !strcmp(t->agent, "claude") ? "plan" : NULL, t->agent);   /* read-only, where the agent has it */
+    if (!sc) { snprintf(err, cap, "couldn't start the handoff's writer"); return 0; }
+    sc->judge_of = -1;   /* a helper: not listed, not saved */
+    sc->handoff_of = t->id;
+    snprintf(sc->handoff_for, sizeof sc->handoff_for, "%s", recipient ? recipient : "");
+    snprintf(sc->handoff_by, sizeof sc->handoff_by, "%s", g_actor[0] ? g_actor : g_owner_name);
+    snprintf(sc->title, sizeof sc->title, "Handoff of thread %d", t->id);
+    snprintf(g_ho_host, sizeof g_ho_host, "%s", host ? host : "");
+    save_index();
+    Handoff h;
+    shandoff_fill(&h, t, sc->handoff_by, sc->handoff_for, host);
+    char *md = thread_markdown(t), *pr = handoff_prompt(&h, md);
+    int ok = thread_send(sc, pr);
+    free(pr);
+    free(md);
+    if (!ok) { sc->handoff_of = 0; snprintf(err, cap, "couldn't reach the agent to write it"); return 0; }
+    return 1;
+}
+
+static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the shape the page renders */
+{
+    size_t cap = 4096, len = 0;
+    char *b = malloc(cap);
+    b[0] = 0;
+    for (int i = t->ne > 40 ? t->ne - 40 : 0; i < t->ne; i++) {
+        const Entry *e = &t->e[i];
+        if (!strcmp(e->role, "checkpoint")) continue;   /* bookkeeping (a turn's starting point), not conversation */
+        char by[64] = "";
+        int other = e->who[0] && strcmp(e->who, g_actor);   /* someone else did it */
+        if (!strcmp(e->role, "comment")) {   /* a teammate's comment */
+            size_t need = len + strlen(e->text) + 96;
+            if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+            len += (size_t)snprintf(b + len, cap - len, "**\xF0\x9F\x92\xAC %s** (comment): %s\n\n", other ? e->who : "You", e->text);
+            continue;
+        }
+        if (!strcmp(e->role, "user") && other) { snprintf(by, sizeof by, "**%.40s**\n\n", e->who); }
+        if (!strcmp(e->role, "info") && other) {   /* "Approved" ... by whom */
+            size_t need = len + strlen(e->text) + 96;
+            if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+            len += (size_t)snprintf(b + len, cap - len, "*%s (%s)*\n\n", e->text, e->who);
+            continue;
+        }
+        const char *pre = by[0] ? by : !strcmp(e->role, "user") ? "**You**\n\n" : !strcmp(e->role, "tool") ? "- **" : !strcmp(e->role, "result") || !strcmp(e->role, "info") ? "*" : !strcmp(e->role, "error") ? "**Error:** " : "";
+        const char *post = !strcmp(e->role, "tool") ? "**" : !strcmp(e->role, "result") || !strcmp(e->role, "info") ? "*" : "";
+        size_t need = len + strlen(e->text) + 64;
+        if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+        if (!strcmp(e->role, "diff")) {   /* an edit's diff, fenced, to render as one */
+            need = len + strlen(e->text) + 32;
+            if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+            len += (size_t)snprintf(b + len, cap - len, "```diff\n%s\n```\n\n", e->text);
+        } else if (!strcmp(e->role, "plan")) {   /* the agent's checklist: "x " done, "> " now, "  " to do */
+            need = len + strlen(e->text) * 2 + 64;
+            if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+            len += (size_t)snprintf(b + len, cap - len, "**Plan**\n\n");
+            for (const char *l = e->text; *l; ) {
+                const char *nl = strchr(l, '\n');
+                int L = nl ? (int)(nl - l) : (int)strlen(l);
+                if (L >= 2) len += (size_t)snprintf(b + len, cap - len, "- [%c] %.*s%s\n", l[0] == 'x' ? 'x' : ' ', L - 2, l + 2, l[0] == '>' ? " *(now)*" : "");
+                l = nl ? nl + 1 : l + L;
+            }
+            len += (size_t)snprintf(b + len, cap - len, "\n");
+        } else if (!strcmp(e->role, "changes")) {   /* what the turn changed */
+            need = len + strlen(e->text) + 16;
+            if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+            len += (size_t)snprintf(b + len, cap - len, "*%s*\n\n", e->text);
+        } else if (!strcmp(e->role, "tool")) {   /* "- **Read** `src/app.js`" */
+            const char *sp = strchr(e->text, ' ');
+            len += (size_t)snprintf(b + len, cap - len, "- **%.*s** `%s`\n\n", sp ? (int)(sp - e->text) : (int)strlen(e->text), e->text, sp ? sp + 1 : "");
+        } else len += (size_t)snprintf(b + len, cap - len, "%s%s%s\n\n", pre, e->text, post);
+    }
+    return b;
+}
+
+/* ---------- the API (same as the Windows app's remote page, plus nothing it lacks) ---------- */
+
+typedef struct { HttpReq r; char *body, *resp; size_t resp_len; PlSem *done; char who[40]; int admin; char pack_tmp[1100], pack_err[300]; } Job;   /* pack_*: a team pack fetched on the connection's thread (git takes seconds) */   /* who: who asked (admin: the server's owner) */
+static char *reply(int status, cJSON *o, size_t *n) { char *s = cJSON_PrintUnformatted(o); char *r = http_response(status, "application/json; charset=utf-8", s, strlen(s), n); free(s); cJSON_Delete(o); return r; }
+static char *err_reply(int status, const char *m, size_t *n) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "error", m); return reply(status, o, n); }
+static char *ok_reply(size_t *n) { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "ok", 1); return reply(200, o, n); }
+
+static void api_main(void *arg)
+{
+    Job *j = arg;
+    const HttpReq *r = &j->r;
+    cJSON *in = j->body ? cJSON_Parse(j->body) : NULL;
+    char q[24];
+    int id = http_query_get(r->query, "id", q, sizeof q) ? atoi(q) : in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "id")) : 0;
+    HThread *t = id ? by_id(id) : NULL;
+    snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
+    g_admin = j->admin;
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", NULL };
+    int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
+    for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
+    const char *why = NULL;
+    int refused = 0;
+    if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
+    else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
+        int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") ? SA_MANAGE : SA_SEND) : SA_READ;
+        static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
+        int fits = !t->mirror;
+        for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
+        if (!fits && share_visible(t->share, is_owner(t), g_admin)) { j->resp = err_reply(400, "That's a desktop's thread: do that on the desktop, or take it over here.", &j->resp_len); refused = 1; }
+        else if (!share_allows(t->share, is_owner(t), g_admin, act, &why)) {
+            j->resp = share_visible(t->share, is_owner(t), g_admin) ? err_reply(403, why, &j->resp_len) : err_reply(404, "no such thread", &j->resp_len);   /* not theirs to see: not there */
+            refused = 1;
+        }
+    }
+    if (refused) ;
+    else if (!strcmp(r->path, "/api/me")) {   /* who you are here */
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", g_actor);
+        cJSON_AddBoolToObject(o, "admin", g_admin);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strncmp(r->path, "/api/people", 11)) {   /* the server's owner: the team (work/share_core) */
+        const char *nm = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name")) : NULL;
+        const char *pwhy = NULL;
+        if (!strcmp(r->path, "/api/people") && strcmp(r->method, "POST")) {
+            cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "people");
+            cJSON_AddStringToObject(o, "owner", g_owner_name);
+            for (int k = 0; k < g_npeople; k++) cJSON_AddItemToArray(a, cJSON_CreateString(g_people[k].name));
+            j->resp = reply(200, o, &j->resp_len);
+        } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/people/add")) {
+            unsigned char rnd[16];
+            pl_random(rnd, sizeof rnd);
+            int k = nm && !strcasecmp(nm, g_owner_name) ? (pwhy = "That's the server's owner's name.", -1) : people_add(g_people, &g_npeople, PEOPLE_MAX, nm, rnd, &pwhy);
+            if (k < 0) j->resp = err_reply(400, pwhy, &j->resp_len);
+            else {
+                people_save();
+                cJSON *o = cJSON_CreateObject();
+                char link[200];
+                snprintf(link, sizeof link, "http://<this server>:%d/?t=%s", g_port, g_people[k].token);
+                cJSON_AddStringToObject(o, "name", g_people[k].name);
+                cJSON_AddStringToObject(o, "token", g_people[k].token);   /* shown once: theirs to keep */
+                cJSON_AddStringToObject(o, "link", link);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/people/remove")) {
+            if (!people_remove(g_people, &g_npeople, nm)) j->resp = err_reply(404, "no one by that name", &j->resp_len);
+            else { people_save(); j->resp = ok_reply(&j->resp_len); }   /* their token stops working */
+        } else j->resp = err_reply(404, "no such endpoint", &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/mirror/new")) {   /* a desktop publishes a thread: its mirror here */
+        const char *title = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "title")) : NULL, *agent = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent")) : NULL;
+        const char *folder = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")) : NULL;
+        HThread *n = thread_new("/", NULL, "claude");   /* no agent runs here: the desktop's does */
+        if (!n) j->resp = err_reply(500, "couldn't make it", &j->resp_len);
+        else {
+            n->mirror = 1;
+            snprintf(n->title, sizeof n->title, "%.180s", title && *title ? title : "A desktop thread");
+            snprintf(n->folder, sizeof n->folder, "%s", folder ? folder : "");   /* on the desktop's computer */
+            if (agent) snprintf(n->agent, sizeof n->agent, "%.15s", agent);
+            n->updated = (long long)time(NULL);
+            save_index();
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "id", n->id);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strncmp(r->path, "/api/packs", 10)) {   /* team packs: the server's owner's (work/pack_core) */
+        const char *nm = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name")) : NULL;
+        char m[700] = "";
+        int code = 200;
+        if (!strcmp(r->path, "/api/packs") && strcmp(r->method, "POST")) ;
+        else if (strcmp(r->method, "POST")) { code = 405; snprintf(m, sizeof m, "POST, please"); }
+        else if (!strcmp(r->path, "/api/packs/fetch")) {   /* fetched (on the connection's thread): what it brings, to accept or not */
+            char *pj = j->pack_err[0] ? NULL : pack_file(j->pack_tmp, "pack.json");
+            PackManifest pm;
+            const cJSON *p;
+            int dup = 0;
+            if (j->pack_err[0]) { code = 400; snprintf(m, sizeof m, "%s", j->pack_err); }
+            else if (!pack_manifest_parse(pj, &pm)) { code = 400; snprintf(m, sizeof m, "It isn't a team pack: %s.", pj ? pm.error : "there's no pack.json at its top"); pack_remove_dir(j->pack_tmp); }
+            else {
+                cJSON_ArrayForEach(p, g_spacks) dup |= !strcasecmp(spk(p, "name"), pm.name);
+                if (dup) { code = 409; snprintf(m, sizeof m, "%s is added already: update it instead.", pm.name); pack_remove_dir(j->pack_tmp); }
+                else {
+                    if (g_pack_pending[0]) pack_remove_dir(g_pack_pending);   /* one waits at a time */
+                    snprintf(g_pack_pending, sizeof g_pack_pending, "%s", j->pack_tmp);
+                    cJSON *pb = cJSON_Parse(j->body ? j->body : "");
+                    snprintf(g_pack_pending_src, sizeof g_pack_pending_src, "%s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pb, "source")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pb, "source")) : "");
+                    cJSON_Delete(pb);
+                }
+            }
+            free(pj);
+        } else if (!strcmp(r->path, "/api/packs/accept") || !strcmp(r->path, "/api/packs/reject")) {
+            if (!g_pack_pending[0]) { code = 409; snprintf(m, sizeof m, "No team pack is waiting: fetch one first."); }
+            else if (!strcmp(r->path, "/api/packs/reject")) { pack_remove_dir(g_pack_pending); g_pack_pending[0] = 0; snprintf(m, sizeof m, "Not added."); }
+            else {
+                char *pj = pack_file(g_pack_pending, "pack.json"), slug[80], fin[1200];
+                PackManifest pm;
+                pack_manifest_parse(pj, &pm);
+                free(pj);
+                pack_slug(pm.name, slug, sizeof slug);
+                snprintf(fin, sizeof fin, "%s/packs/%s", g_data, slug);
+                if (rename(g_pack_pending, fin)) { code = 409; snprintf(m, sizeof m, "Couldn't keep it (a folder named %s is in the packs folder already?).", slug); }
+                else {
+                    if (!g_spacks) g_spacks = cJSON_CreateArray();
+                    cJSON *e = cJSON_CreateObject();
+                    cJSON_AddStringToObject(e, "name", pm.name);
+                    cJSON_AddStringToObject(e, "version", pm.version);
+                    cJSON_AddStringToObject(e, "source", g_pack_pending_src);
+                    cJSON_AddStringToObject(e, "dir", fin);
+                    cJSON_AddArrayToObject(e, "rules");
+                    cJSON_AddItemToArray(g_spacks, e);
+                    g_pack_pending[0] = 0;
+                    spack_apply(e);
+                    snprintf(m, sizeof m, "Team pack added: %s %s.", pm.name, pm.version);
+                }
+            }
+        } else if (!strcmp(r->path, "/api/packs/update")) {
+            if (!cJSON_GetArraySize(g_spacks)) { code = 409; snprintf(m, sizeof m, "No team packs yet."); }
+            else { spacks_check(); snprintf(m, sizeof m, "Looking for newer team packs\xE2\x80\xA6"); }
+        } else if (!strcmp(r->path, "/api/packs/rules")) {   /* a pack's rules in this thread's project */
+            HThread *rt = in ? by_id((int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "id"))) : NULL;
+            char top[1024];
+            cJSON *p, *pick = NULL;
+            if (!rt || !spack_top(rt, top, sizeof top)) { code = 400; snprintf(m, sizeof m, "Which thread's project? (id)"); }
+            else {
+                cJSON_ArrayForEach(p, g_spacks) {
+                    if (pick || (nm && strcasecmp(spk(p, "name"), nm))) continue;
+                    char *ru = pack_file(spk(p, "dir"), "AGENTS.md");
+                    int in_it = 0;
+                    const cJSON *x;
+                    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(p, "rules")) in_it |= cJSON_IsString(x) && !strcmp(x->valuestring, top);
+                    if (ru && *ru && !in_it) pick = p;
+                    free(ru);
+                }
+                if (!pick) { code = 409; snprintf(m, sizeof m, "No team pack has rules this project hasn't taken yet."); }
+                else {
+                    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(pick, "rules"), cJSON_CreateString(top));
+                    spack_apply(pick);
+                    snprintf(m, sizeof m, "The %s team pack's rules are in this project's AGENTS.md now (CLAUDE.md imports it), and they follow the pack's updates.", spk(pick, "name"));
+                    add_entry(rt, "info", m, 1);
+                }
+            }
+        } else if (!strcmp(r->path, "/api/packs/remove")) {
+            int idx = -1, i = 0;
+            cJSON *p, *found = NULL;
+            cJSON_ArrayForEach(p, g_spacks) { if (idx < 0 && nm && !strcasecmp(spk(p, "name"), nm)) { idx = i; found = p; } i++; }
+            if (!found) { code = 404; snprintf(m, sizeof m, "No team pack by that name."); }
+            else {
+                const cJSON *x;
+                cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(found, "rules")) if (cJSON_IsString(x)) pack_rules_apply(x->valuestring, spk(found, "name"), NULL, NULL);
+                pack_remove_dir(spk(found, "dir"));
+                snprintf(m, sizeof m, "Team pack removed: %s.", spk(found, "name"));
+                cJSON_DeleteItemFromArray(g_spacks, idx);
+                splugins_load();
+                save_index();
+            }
+        } else { code = 404; snprintf(m, sizeof m, "no such endpoint"); }
+        if (code != 200) j->resp = err_reply(code, m, &j->resp_len);
+        else { cJSON *o = spacks_json(); if (m[0]) cJSON_AddStringToObject(o, "said", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/threads")) {
+        cJSON *a = cJSON_CreateArray();
+        for (int i = g_nt - 1; i >= 0; i--) {
+            HThread *x = g_t[i];
+            if (x->judge_of) continue;   /* a race's judge: a helper, not a thread of yours */
+            if (!share_visible(x->share, is_owner(x), g_admin)) continue;   /* not shared with them */
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "id", x->id);
+            cJSON_AddStringToObject(o, "owner", x->owner);
+            cJSON_AddStringToObject(o, "share", share_level_name(x->share));
+            cJSON_AddBoolToObject(o, "mine", is_owner(x));
+            cJSON_AddStringToObject(o, "title", x->title[0] ? x->title : "New thread");
+            cJSON_AddStringToObject(o, "agent", agent_name(x));
+            if (x->local_ep[0]) cJSON_AddStringToObject(o, "local", x->local_ep);   /* on a local model (work/local_models) */
+            if (x->model[0]) cJSON_AddStringToObject(o, "model", x->model);
+            cJSON_AddStringToObject(o, "folder", x->folder);
+            cJSON_AddBoolToObject(o, "busy", x->tn.busy);
+            cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->gate_state == 2);   /* an approval, or the review gate */
+            cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
+            cJSON_AddNumberToObject(o, "sandbox", x->sandbox);   /* -1 no policy; 0 none, 1 partial, 2 enforced */
+            cJSON_AddStringToObject(o, "kind", project_kind(x->folder));   /* Node.js, Python... (work/onboarding): for the welcome */
+            cJSON_AddNumberToObject(o, "updated", (double)x->updated);
+            cJSON_AddItemToArray(a, o);
+        }
+        j->resp = reply(200, a, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/traces")) {   /* the owner's: whether turns are traced, with content or not; the days kept */
+        if (!strcmp(r->method, "POST")) {
+            const cJSON *rec = cJSON_GetObjectItemCaseSensitive(in, "record"), *con = cJSON_GetObjectItemCaseSensitive(in, "content");
+            if (cJSON_IsBool(rec)) g_trace_on = cJSON_IsTrue(rec);
+            if (cJSON_IsBool(con)) g_trace_content = cJSON_IsTrue(con);
+            strace_save();
+            for (int i = 0; i < g_nt; i++) if (g_t[i]->tn.trace || g_trace_on)   /* agents running now: from their next turn */
+                turn_trace_on(&g_t[i]->tn, g_trace_on, g_trace_content, g_t[i]->agent, g_t[i]->uid, g_t[i]->folder, C3_VERSION, g_hostname);
+        }
+        cJSON *o = cJSON_CreateObject(), *days = cJSON_AddArrayToObject(o, "days");
+        cJSON_AddBoolToObject(o, "record", g_trace_on);
+        cJSON_AddBoolToObject(o, "content", g_trace_content);
+        char dir[1100], **names = NULL;
+        snprintf(dir, sizeof dir, "%s/traces", g_data);
+        int nn = pl_list_dir(dir, 0, &names);
+        for (int k = 0; k < nn; k++) {
+            size_t L = strlen(names[k]);
+            if (L > 6 && !strcmp(names[k] + L - 6, ".jsonl")) cJSON_AddItemToArray(days, cJSON_CreateString(names[k]));
+            free(names[k]);
+        }
+        free(names);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strncmp(r->path, "/api/trace_local", 16)) {   /* the owner's: a tracing tool on the server's machine (work/trace_local): what it takes, is it running, traces to it */
+        const char *tool = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "tool")) : NULL, *given = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "url")) : NULL;
+        const TraceLocalTool *tl = trace_local_find(tool);
+        if (!strcmp(r->path, "/api/trace_local") && strcmp(r->method, "POST")) {
+            cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "tools");
+            for (int k = 0; k < trace_local_count(); k++) {
+                const TraceLocalTool *x = trace_local_at(k);
+                cJSON *e = cJSON_CreateObject();
+                char *g = trace_local_guide(x);
+                cJSON_AddStringToObject(e, "id", x->id);
+                cJSON_AddStringToObject(e, "name", x->name);
+                cJSON_AddStringToObject(e, "base", x->base);
+                cJSON_AddBoolToObject(e, "keys", x->kind == TX_LANGFUSE);
+                cJSON_AddStringToObject(e, "guide", g);
+                free(g);
+                cJSON_AddItemToArray(a, e);
+            }
+            j->resp = reply(200, o, &j->resp_len);
+        } else if (!tl) j->resp = err_reply(400, "tool: langfuse, jaeger or phoenix", &j->resp_len);
+        else if (!strcmp(r->path, "/api/trace_local/check")) {
+            char msg[900];
+            int ok = trace_local_check(tl, given, msg, sizeof msg);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "ok", ok);
+            cJSON_AddStringToObject(o, "message", msg);
+            j->resp = reply(200, o, &j->resp_len);
+        } else if (!strcmp(r->path, "/api/trace_local/use")) {   /* the preset (its keys: Langfuse's), for everything or a project; then is it running */
+            TraceDest pre, d;
+            char err[600] = "";
+            if (!trace_local_preset(tl, given, &pre)) j->resp = err_reply(400, "url: an address (http://localhost:...)", &j->resp_len);
+            else {
+                cJSON *req = cJSON_CreateObject();
+                cJSON_AddStringToObject(req, "kind", pre.kind == TX_LANGFUSE ? "langfuse" : "collector");
+                if (pre.region[0]) cJSON_AddStringToObject(req, "region", pre.region);
+                cJSON_AddStringToObject(req, "url", pre.url);
+                const char *keys[] = { "public_key", "key", "key_env" };
+                for (int k = 0; k < 3; k++) { const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, keys[k])); if (v) cJSON_AddStringToObject(req, keys[k], v); }
+                const char *folder = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder"));
+                if (folder && !*folder) folder = NULL;
+                int was_any = trace_export_any(&g_stx);
+                int ok = stx_from_request(req, folder ? trace_dest_own(&g_stx, folder) : &g_stx.all, &d, err, sizeof err);
+                cJSON_Delete(req);
+                if (ok && folder && !trace_dest_set_project(&g_stx, folder, &d)) { ok = 0; snprintf(err, sizeof err, "there's no room for another project's own setting"); }
+                else if (ok && !folder) g_stx.all = d;
+                memset(&d, 0, sizeof d);
+                if (!ok) j->resp = err_reply(400, err, &j->resp_len);
+                else {
+                    if (!was_any) { char dir[1100]; snprintf(dir, sizeof dir, "%s/traces", g_data); pl_make_dir(dir); trace_cursor_to_end(dir); }
+                    memset(&g_stxs, 0, sizeof g_stxs);
+                    stx_save();
+                    char chk[900], msg[1200];
+                    int up = trace_local_check(tl, given, chk, sizeof chk);
+                    snprintf(msg, sizeof msg, "Traces go to %s on the server's machine from now on. %s", tl->name, chk);
+                    cJSON *o = cJSON_CreateObject();
+                    cJSON_AddBoolToObject(o, "ok", 1);
+                    cJSON_AddBoolToObject(o, "running", up);
+                    cJSON_AddStringToObject(o, "message", msg);
+                    j->resp = reply(200, o, &j->resp_len);
+                }
+            }
+        } else j->resp = err_reply(404, "no such thing", &j->resp_len);
+    } else if (!strncmp(r->path, "/api/trace_view", 15) && strcmp(r->method, "POST")) {   /* the owner's: the recorded turns (work/trace_view); one with its steps */
+        char dir[1100], tq[400], tid[40] = "";
+        snprintf(dir, sizeof dir, "%s/traces", g_data);
+        TvFilter f;
+        memset(&f, 0, sizeof f);
+        if (http_query_get(r->query, "agent", tq, sizeof tq)) snprintf(f.agent, sizeof f.agent, "%.31s", tq);
+        if (http_query_get(r->query, "project", tq, sizeof tq)) snprintf(f.project, sizeof f.project, "%s", tq);
+        if (http_query_get(r->query, "day", tq, sizeof tq)) snprintf(f.day, sizeof f.day, "%.10s", tq);
+        f.failed_only = http_query_get(r->query, "failed", tq, sizeof tq) && (tq[0] == '1' || tq[0] == 't');
+        int limit = http_query_get(r->query, "limit", tq, sizeof tq) ? atoi(tq) : 200;
+        if (limit < 1 || limit > 3000) limit = 200;
+        TvList l;
+        if (!strcmp(r->path, "/api/trace_view/turn")) {   /* ?trace=<its id>&day=<its day>: the turn, its steps, its prompt and reply if recorded */
+            http_query_get(r->query, "trace", tid, sizeof tid);
+            tv_load(dir, &f, 3000, &l);
+            int k = 0;
+            while (k < l.n && strcmp(l.t[k].trace_id, tid)) k++;
+            if (k == l.n) j->resp = err_reply(404, "no such turn", &j->resp_len);
+            else {
+                TvList one = { &l.t[k], 1, 1, 0 };
+                cJSON *o = tv_to_json(&one, 1);
+                char *tl = tv_timeline(&l.t[k], 40);
+                cJSON *t0 = cJSON_DetachItemFromArray(cJSON_GetObjectItemCaseSensitive(o, "turns"), 0);
+                cJSON_AddStringToObject(t0, "timeline", tl);
+                free(tl);
+                cJSON_Delete(o);
+                j->resp = reply(200, t0, &j->resp_len);
+            }
+        } else {   /* the list (newest first, up to limit), the totals, and what the filters can be */
+            tv_load(dir, &f, limit, &l);
+            cJSON *o = tv_to_json(&l, 0), *fa = cJSON_AddObjectToObject(o, "facets"), *a;
+            TvList all;
+            tv_load(dir, NULL, 3000, &all);
+            char (*ag)[32] = calloc(64, 32), (*pr)[400] = calloc(64, 400), (*dy)[11] = calloc(60, 11);
+            int na = tv_agents(&all, ag, 64), np = tv_projects(&all, pr, 64), nd = tv_days(dir, dy, 60);
+            a = cJSON_AddArrayToObject(fa, "agents"); for (int k = 0; k < na; k++) cJSON_AddItemToArray(a, cJSON_CreateString(ag[k]));
+            a = cJSON_AddArrayToObject(fa, "projects"); for (int k = 0; k < np; k++) cJSON_AddItemToArray(a, cJSON_CreateString(pr[k]));
+            a = cJSON_AddArrayToObject(fa, "days"); for (int k = 0; k < nd; k++) cJSON_AddItemToArray(a, cJSON_CreateString(dy[k]));
+            free(ag); free(pr); free(dy);
+            tv_list_free(&all);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+        tv_list_free(&l);
+    } else if (!strncmp(r->path, "/api/trace_export", 17)) {   /* the owner's: where traces go, for everything or a project; a test trace */
+        char fq[700] = "", err[600] = "";
+        const char *folder = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")) : NULL;
+        if (!folder && http_query_get(r->query, "folder", fq, sizeof fq) && fq[0]) folder = fq;
+        if (folder && !*folder) folder = NULL;
+        const TraceDest *eff = folder ? trace_dest_for(&g_stx, folder) : &g_stx.all;
+        if (!strcmp(r->path, "/api/trace_export/test") && !strcmp(r->method, "POST")) {
+            char msg[1200];
+            TraceDest d = *eff;
+            char *secret = d.sealed[0] ? stx_unseal(NULL, d.sealed) : NULL;
+            int ok = d.kind != TX_OFF && trace_export_test(&d, secret, C3_VERSION, g_hostname, msg, sizeof msg);
+            if (d.kind == TX_OFF) snprintf(msg, sizeof msg, "Traces aren't sent anywhere%s: choose where first.", folder ? " from this project" : "");
+            if (secret) { memset(secret, 0, strlen(secret)); free(secret); }
+            memset(&d, 0, sizeof d);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "ok", ok);
+            cJSON_AddStringToObject(o, "message", msg);
+            j->resp = reply(200, o, &j->resp_len);
+        } else if (!strcmp(r->path, "/api/trace_export") && !strcmp(r->method, "POST")) {
+            int was_any = trace_export_any(&g_stx), ok = 1;
+            if (folder && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "inherit"))) trace_dest_set_project(&g_stx, folder, NULL);   /* as for everything */
+            else {
+                TraceDest d;
+                ok = stx_from_request(in, folder ? trace_dest_own(&g_stx, folder) : &g_stx.all, &d, err, sizeof err);
+                if (ok && folder && !trace_dest_set_project(&g_stx, folder, &d)) { ok = 0; snprintf(err, sizeof err, "there's no room for another project's own setting"); }
+                else if (ok && !folder) g_stx.all = d;
+                memset(&d, 0, sizeof d);
+            }
+            if (!ok) j->resp = err_reply(400, err, &j->resp_len);
+            else {
+                if (!was_any && trace_export_any(&g_stx)) { char dir[1100]; snprintf(dir, sizeof dir, "%s/traces", g_data); pl_make_dir(dir); trace_cursor_to_end(dir); }   /* from now on */
+                memset(&g_stxs, 0, sizeof g_stxs);
+                stx_save();
+                j->resp = ok_reply(&j->resp_len);
+            }
+        } else {
+            cJSON *o = cJSON_CreateObject(), *pa;
+            char where[600];
+            trace_dest_describe(eff, where, sizeof where);
+            cJSON_AddStringToObject(o, "where", where);
+            cJSON_AddBoolToObject(o, "own", folder && trace_dest_own(&g_stx, folder));
+            cJSON_AddItemToObject(o, "all", stx_dest_json(&g_stx.all));
+            pa = cJSON_AddArrayToObject(o, "projects");
+            for (int k = 0; k < g_stx.nproj; k++) { cJSON *x = stx_dest_json(&g_stx.proj[k].d); cJSON_AddStringToObject(x, "folder", g_stx.proj[k].folder); cJSON_AddItemToArray(pa, x); }
+            cJSON_AddStringToObject(o, "status", g_stxs.last);
+            cJSON_AddNumberToObject(o, "sent", g_stxs.sent);
+            cJSON_AddNumberToObject(o, "pending", g_stxs.pending);
+            cJSON_AddBoolToObject(o, "keys_refused", g_stxs.keys_refused);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/local") && strcmp(r->method, "POST")) {   /* the local model endpoints, and what each offers (asked now) */
+        cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "endpoints");
+        for (int i = 0; i < g_local.n; i++) {
+            const LocalEndpoint *e = &g_local.e[i];
+            cJSON *x = cJSON_CreateObject(), *ms = cJSON_AddArrayToObject(x, "models");
+            cJSON_AddStringToObject(x, "name", e->name);
+            cJSON_AddStringToObject(x, "kind", local_kind_name(e->kind));
+            cJSON_AddStringToObject(x, "url", e->url);
+            cJSON_AddBoolToObject(x, "local", local_host_private(e->url, NULL));
+            char host[200], err[120];
+            int port, https, status = 0;
+            char *body = local_url_host(e->url, host, sizeof host, &port, &https) && !https ? http_request(host, port, "GET", local_models_path(e->kind), e->key[0] ? e->key : NULL, NULL, &status, err, sizeof err) : NULL;
+            char (*names)[96] = calloc(32, 96);
+            int nm = body && status == 200 ? local_models_parse(e->kind, body, names, 32) : 0;
+            for (int k = 0; k < nm; k++) cJSON_AddItemToArray(ms, cJSON_CreateString(names[k]));
+            cJSON_AddBoolToObject(x, "running", body && status == 200);
+            free(names);
+            free(body);
+            cJSON_AddItemToArray(a, x);
+        }
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/local/add") || !strcmp(r->path, "/api/local/remove"))) {   /* the owner's */
+        char err[300];
+        const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name"));
+        if (!strcmp(r->path, "/api/local/add")) {
+            LocalEndpoint e;
+            memset(&e, 0, sizeof e);
+            snprintf(e.name, sizeof e.name, "%s", nm ? nm : "");
+            e.kind = local_kind_parse(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "kind")));
+            if (e.kind < 0) e.kind = LE_OPENAI;
+            const char *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "url")), *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "key"));
+            snprintf(e.url, sizeof e.url, "%s", u ? u : "");
+            snprintf(e.key, sizeof e.key, "%s", k ? k : "");
+            e.anthropic = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "anthropic"));
+            if (!local_add(&g_local, &e, err, sizeof err)) j->resp = err_reply(400, err, &j->resp_len);
+            else { slocal_save(); j->resp = ok_reply(&j->resp_len); }
+        } else {
+            int found = 0;
+            for (int i = 0; nm && i < g_local.n; i++)
+                if (!strcasecmp(g_local.e[i].name, nm)) { memmove(&g_local.e[i], &g_local.e[i + 1], sizeof g_local.e[0] * (size_t)(g_local.n - i - 1)); g_local.n--; found = 1; break; }
+            cJSON *js = local_to_json(&g_local);   /* (the defaults put back) */
+            char *sj = cJSON_PrintUnformatted(js);
+            local_parse(&g_local, sj, err, sizeof err);
+            free(sj);
+            cJSON_Delete(js);
+            slocal_save();
+            j->resp = found ? ok_reply(&j->resp_len) : err_reply(404, "no such endpoint", &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/new")) {
+        const char *agent = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent")) : NULL;
+        const char *folder = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")) : NULL;
+        const char *wtname = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "worktree")) : NULL;
+        const char *mode = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "mode")) : NULL;
+        char werr[320] = "";
+        struct stat st;
+        HThread *n = wtname && folder ? worktree_thread_new(folder, wtname, agent, mode, werr, sizeof werr) : thread_new(folder, mode, agent);   /* its own branch and folder (git/git_core) */
+        const char *nmodel = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "model")) : NULL, *nlocal = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "local")) : NULL;
+        if (n && nmodel) snprintf(n->model, sizeof n->model, "%s", nmodel);
+        if (n && nlocal) snprintf(n->local_ep, sizeof n->local_ep, "%s", nlocal);
+        if (!n && werr[0]) j->resp = err_reply(400, werr, &j->resp_len);
+        else if (!n) j->resp = err_reply(400, folder && !stat(folder, &st) && S_ISDIR(st.st_mode) ? "unknown agent: claude, codex, grok, opencode, cursor, gemini, qwen, goose or copilot"
+                                                                                                  : "that folder doesn't exist on this computer", &j->resp_len);
+        else { cJSON *o = cJSON_CreateObject(); cJSON_AddNumberToObject(o, "id", n->id); if (n->wt_branch[0]) { cJSON_AddStringToObject(o, "branch", n->wt_branch); cJSON_AddStringToObject(o, "folder", n->folder); } j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/spending")) {   /* the last 30 days, by day, agent and project (work/usage_line) */
+        enum { DAYS = 30, AG = 12, PJ = 16 };
+        static double day[DAYS][AG];
+        double agent_tot[AG] = { 0 }, proj_tot[PJ] = { 0 }, total = 0;
+        char agents[AG][24], projs[PJ][64];
+        int na = 0, np = 0;
+        memset(day, 0, sizeof day);
+        long long now = (long long)time(NULL);
+        for (int i = 0; i < g_nt; i++) {
+            HThread *x = g_t[i];
+            const char *an = agent_name(x), *base = strrchr(x->folder, '/') ? strrchr(x->folder, '/') + 1 : x->folder;
+            int a = 0, pj = 0;
+            while (a < na && strcmp(agents[a], an)) a++;
+            if (a == na) { if (na == AG) continue; snprintf(agents[na++], sizeof agents[0], "%s", an); }
+            while (pj < np && strcmp(projs[pj], base)) pj++;
+            if (pj == np) { if (np == PJ) pj = PJ - 1; else snprintf(projs[np++], sizeof projs[0], "%.63s", base); }   /* long names: cut */
+            char p[1300];
+            snprintf(p, sizeof p, "%s/%s.turns.jsonl", g_data, x->uid);
+            char *all = pl_read_file(p, NULL);
+            for (char *ln = all; ln && *ln; ) {
+                char *nl = strchr(ln, '\n');
+                if (nl) *nl = 0;
+                double c, tk;
+                long long ts;
+                if (usage_line(ln, &c, &tk, &ts) && ts >= 0) {
+                    int ago = usage_days_between(ts, now);
+                    if (ago >= 0 && ago < DAYS) { day[ago][a] += c; agent_tot[a] += c; proj_tot[pj] += c; total += c; }
+                }
+                if (!nl) break;
+                ln = nl + 1;
+            }
+            free(all);
+        }
+        cJSON *o = cJSON_CreateObject(), *d = cJSON_AddArrayToObject(o, "days"), *ag = cJSON_AddObjectToObject(o, "agents"), *pr = cJSON_AddObjectToObject(o, "projects");
+        for (int k = 0; k < DAYS; k++) {   /* oldest first */
+            int ago = DAYS - 1 - k;
+            time_t when = (time_t)(now - (long long)ago * 86400);
+            char date[16];
+            strftime(date, sizeof date, "%Y-%m-%d", localtime(&when));
+            cJSON *e = cJSON_CreateObject(), *by = cJSON_AddObjectToObject(e, "agents");
+            cJSON_AddStringToObject(e, "date", date);
+            for (int a = 0; a < na; a++) if (day[ago][a] > 0) cJSON_AddNumberToObject(by, agents[a], day[ago][a]);
+            cJSON_AddItemToArray(d, e);
+        }
+        for (int a = 0; a < na; a++) cJSON_AddNumberToObject(ag, agents[a], agent_tot[a]);
+        for (int pj = 0; pj < np; pj++) if (proj_tot[pj] > 0) cJSON_AddNumberToObject(pr, projs[pj], proj_tot[pj]);
+        cJSON_AddNumberToObject(o, "total", total);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/loops") && strcmp(r->method, "POST")) {   /* every loop (work/loop_core) */
+        cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "loops");
+        for (int i = 0; i < 16; i++) if (g_loops[i].used) cJSON_AddItemToArray(a, sloop_json(&g_loops[i]));
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/loops/report") || !strcmp(r->path, "/api/loops/back")) {   /* a goal's report; going back to one of its checkpoints */
+        char lq[24];
+        int lid = http_query_get(r->query, "loop", lq, sizeof lq) ? atoi(lq) : in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "loop")) : 0;
+        SLoop *L = sloop_by_id(lid);
+        HThread *lt = L ? by_id(L->tid) : NULL;
+        if (!L || !L->gc || !lt || !share_visible(lt->share, is_owner(lt), g_admin)) j->resp = err_reply(404, "no such goal", &j->resp_len);
+        else if (!strcmp(r->path, "/api/loops/report")) {
+            sgoal_write_report(L);
+            char p[1200];
+            sgoal_report_path(L, p, sizeof p);
+            char *md = pl_read_file(p, NULL);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "markdown", md ? md : "");
+            free(md);
+            j->resp = reply(200, o, &j->resp_len);
+        } else if (strcmp(r->method, "POST") || !share_allows(lt->share, is_owner(lt), g_admin, SA_SEND, NULL)) j->resp = err_reply(403, "Going back is for whoever can send in its thread.", &j->resp_len);
+        else if (sloop_active(L)) j->resp = err_reply(409, "Pause the goal first.", &j->resp_len);
+        else {
+            int k = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "checkpoint")) - 1;
+            char err[300], m[300];
+            if (!goal_rollback(L->gc, lt->folder, k, err, sizeof err)) j->resp = err_reply(400, err, &j->resp_len);
+            else {
+                snprintf(m, sizeof m, "Back at checkpoint %d (%s, turn %d). Resume the goal to go on from there.", k + 1, L->gc->cp[k].sha, L->gc->cp[k].iter);
+                add_entry(lt, "info", m, 1);
+                lt->ev_known = 0;
+                sgoal_write_report(L);
+                save_index();
+                j->resp = reply(200, sloop_json(L), &j->resp_len);
+            }
+        }
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/loops/pause") || !strcmp(r->path, "/api/loops/stop"))) {
+        SLoop *L = in ? sloop_by_id((int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "loop"))) : NULL;
+        if (!L) j->resp = err_reply(404, "no such loop", &j->resp_len);
+        else {
+            if (!strcmp(r->path, "/api/loops/stop")) { if (sloop_active(L) || L->core.state == LCS_PAUSED) { L->awaiting = 0; sloop_finish(L, LCS_STOPPED, "stopped by you"); } }
+            else sloop_pause_resume(L);   /* pause, or resume (approving UPER's plan) */
+            j->resp = reply(200, sloop_json(L), &j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/board")) {   /* the cards by column (work/board_core), one project or all */
+        char proj[1024];
+        j->resp = reply(200, board_json(http_query_get(r->query, "project", proj, sizeof proj) ? proj : NULL), &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strncmp(r->path, "/api/backlog", 12)) {   /* add, edit, remove a backlog card */
+        const char *text = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")) : NULL, *folder = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")) : NULL;
+        int idx = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "index")) : -1, ok;
+        if (!strcmp(r->path, "/api/backlog")) {
+            HThread *ft = folder ? NULL : by_id(id);   /* no folder: the thread's project */
+            ok = text && *text && (folder || ft);
+            if (ok) backlog_add(&g_backlog, text, folder ? folder : ft->wt_main[0] ? ft->wt_main : ft->folder);
+        } else if (!strcmp(r->path, "/api/backlog/edit")) ok = backlog_edit(g_backlog, idx, text);
+        else if (!strcmp(r->path, "/api/backlog/remove")) ok = backlog_remove(g_backlog, idx);
+        else ok = -1;
+        if (ok == -1) j->resp = err_reply(404, "no such endpoint", &j->resp_len);
+        else if (!ok) j->resp = err_reply(400, !strcmp(r->path, "/api/backlog") ? "the task and its folder (or a thread's id), please" : "no such backlog card (or no text)", &j->resp_len);
+        else { save_index(); j->resp = reply(200, board_json(NULL), &j->resp_len); }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/board/move")) {
+        char m[400];
+        int ok = in ? board_move(in, m, sizeof m) : 0;
+        if (!ok) j->resp = err_reply(409, m[0] ? m : "which card, and where?", &j->resp_len);
+        else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "message", m); if (ok > 1) cJSON_AddNumberToObject(o, "thread", ok); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strncmp(r->path, "/api/team", 9) && (!r->path[9] || r->path[9] == '/')) {   /* an agent team: plan, start, stop, resume, finish */
+        const char *m = NULL;
+        int code = 200;
+        if (!strcmp(r->path, "/api/team") && strcmp(r->method, "POST")) { j->resp = reply(200, steam_json(), &j->resp_len); goto team_done; }
+        if (strcmp(r->method, "POST")) { code = 405; m = "POST"; }
+        else if (!strcmp(r->path, "/api/team/plan")) {
+            const char *goal = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "goal")), *folder = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder"));
+            const char *plan = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "plan"));
+            HThread *ft = folder ? NULL : by_id(id);
+            char top[1024];
+            const char *where = folder ? folder : ft ? (ft->wt_main[0] ? ft->wt_main : ft->folder) : NULL;
+            if (g_steam.active) { code = 409; m = "An agent team is running already: one at a time."; }
+            else if (g_steam_planning) { code = 409; m = "The planner is still at work."; }
+            else if (!goal || !*goal) { code = 400; m = "goal: what the team is to do"; }
+            else if (!where || !git_toplevel(where, top, sizeof top)) { code = 400; m = "An agent team needs a git repository (folder, or a thread's id): each task gets its own worktree."; }
+            else {
+                snprintf(g_steam_goal, sizeof g_steam_goal, "%s", goal);
+                snprintf(g_steam_folder, sizeof g_steam_folder, "%s", top);
+                free(g_steam_plan);
+                g_steam_plan = NULL;
+                g_steam_err[0] = 0;
+                if (plan) g_steam_plan = strdup(plan);   /* your own plan: no planner */
+                else {
+                    const char *agent = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));
+                    const char *ag[9];
+                    int na = steam_agents(ag, agent ? agent : sexe_found(g_claude) || !ft ? "claude" : ft->agent);   /* Claude plans, read-only, when it's here */
+                    HThread *sc = thread_new(top, !strcmp(ag[0], "claude") ? "plan" : NULL, ag[0]);
+                    if (!sc) { code = 400; m = "couldn't start the planner"; }
+                    else {
+                        sc->judge_of = -1;   /* a helper: not listed, not saved */
+                        sc->team_planner = 1;
+                        snprintf(sc->title, sizeof sc->title, "Agent team planner");
+                        char *pr = team_plan_prompt(goal, ag, na);
+                        g_steam_planning = thread_send(sc, pr) ? sc->id : 0;
+                        free(pr);
+                        if (!g_steam_planning) { code = 500; m = "couldn't reach the agent to plan it"; }
+                    }
+                }
+            }
+        } else if (!strcmp(r->path, "/api/team/start")) {
+            const char *plan = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "plan"));
+            const cJSON *pp = cJSON_GetObjectItemCaseSensitive(in, "parallel");
+            char err[400];
+            const char *ag[9];
+            int na = steam_agents(ag, "claude");
+            if (g_steam.active) { code = 409; m = "An agent team is running already: one at a time."; }
+            else if (!plan && !g_steam_plan) { code = 409; m = "No plan yet: POST /api/team/plan first."; }
+            else if (!team_plan_parse(&g_steam, plan ? plan : g_steam_plan, ag, na, err, sizeof err)
+                     || !team_start(&g_steam, g_steam_folder, g_steam_goal, cJSON_IsNumber(pp) && pp->valueint >= 1 ? (pp->valueint > 6 ? 6 : pp->valueint) : 2, '/',
+                                    (unsigned long)(pl_now_ms() % 100000), err, sizeof err)) { code = 400; snprintf(g_steam_err, sizeof g_steam_err, "%.299s", err); m = g_steam_err; }
+            else { free(g_steam_plan); g_steam_plan = NULL; g_steam_err[0] = 0; steam_pump(); save_index(); }
+        } else if (!strcmp(r->path, "/api/team/discard")) {
+            if (g_steam.active) { code = 409; m = "The team is running: stop it, then merge what landed."; }
+            else { free(g_steam_plan); g_steam_plan = NULL; g_steam_err[0] = 0; team_clear(&g_steam); save_index(); }
+        } else if (!g_steam.active) { code = 409; m = "No agent team is running."; }
+        else if (!strcmp(r->path, "/api/team/stop")) { team_stop(&g_steam); save_index(); }
+        else if (!strcmp(r->path, "/api/team/resume")) { team_resume(&g_steam); steam_pump(); save_index(); }
+        else if (!strcmp(r->path, "/api/team/finish")) {
+            if (team_running(&g_steam)) { code = 409; m = "Some tasks are still running: stop the team and wait for them, then merge."; }
+            else { team_finish(&g_steam); save_index(); }
+        } else { code = 404; m = "no such endpoint"; }
+        if (m) j->resp = err_reply(code, m, &j->resp_len);
+        else j->resp = reply(code, steam_json(), &j->resp_len);
+    team_done:;
+    } else if (!strcmp(r->method, "POST") && !strncmp(r->path, "/api/batch", 10)) {   /* a task batch: start, stop, resume */
+        const char *m = NULL;
+        int code = 200;
+        if (!strcmp(r->path, "/api/batch")) {
+            const char *tasks = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "tasks")) : NULL, *folder = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")) : NULL;
+            const char *agent = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent")) : NULL;
+            HThread *ft = folder ? NULL : by_id(id);
+            int nq, nr;
+            batch_core_counts(&g_sbatch, &nq, &nr, NULL, NULL);
+            if (g_sbatch.active && (nq || nr)) { code = 409; m = "A task batch is already running. Stop it first."; }
+            else if (!folder && !ft) { code = 400; m = "where? (folder, or a thread's id)"; }
+            else {
+                BatchCore nb = { 0 };
+                if (!tasks || batch_core_set_lines(&nb, tasks) < 1) { code = 400; m = "the tasks, one per line, please"; batch_core_clear(&nb); }
+                else {
+                    batch_core_clear(&g_sbatch);
+                    g_sbatch = nb;
+                    snprintf(g_sbatch.folder, sizeof g_sbatch.folder, "%s", folder ? folder : ft->wt_main[0] ? ft->wt_main : ft->folder);
+                    snprintf(g_sbatch.agent, sizeof g_sbatch.agent, "%s", agent ? agent : ft ? ft->agent : "claude");
+                    const cJSON *pp = cJSON_GetObjectItemCaseSensitive(in, "parallel");
+                    g_sbatch.parallel = cJSON_IsNumber(pp) && pp->valueint >= 1 ? (pp->valueint > 8 ? 8 : pp->valueint) : 2;
+                    g_sbatch.worktrees = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(in, "worktrees"));   /* each task in its own worktree, in git */
+                    g_sbatch.active = 1;
+                    sbatch_pump();
+                }
+            }
+        } else if (!strcmp(r->path, "/api/batch/stop")) {
+            if (!g_sbatch.active) { code = 409; m = "No task batch is running."; }
+            else { batch_core_stop(&g_sbatch); g_sbatch.held = 0; sbatch_pump(); }   /* running turns finish; nothing new starts */
+        } else if (!strcmp(r->path, "/api/batch/resume")) {
+            if (!g_sbatch.active || !g_sbatch.held) { code = 409; m = "No held task batch to resume."; }
+            else { g_sbatch.held = 0; sbatch_pump(); }
+        } else { code = 404; m = "no such endpoint"; }
+        if (m) j->resp = err_reply(code, m, &j->resp_len);
+        else { cJSON *o = board_json(NULL); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST")) {   /* what's loaded, and what isn't and why */
+        j->resp = reply(200, splugins_json(), &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/plugins/reload")) {
+        splugins_load();
+        j->resp = reply(200, splugins_json(), &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/plugins/run")) {   /* a command: trust first, then in the background */
+        char m[2400];
+        HThread *pt = in && cJSON_GetObjectItemCaseSensitive(in, "id") ? by_id(id) : NULL;
+        int st = in ? splug_run(pt, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "plugin")), (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "command")),
+                                cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "trust")), m, sizeof m) : 0;
+        if (st == 2) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "error", m); cJSON_AddBoolToObject(o, "needs_trust", 1); j->resp = reply(409, o, &j->resp_len); }
+        else if (!st) j->resp = err_reply(400, in ? m : "which plugin, which command?", &j->resp_len);
+        else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "message", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/races") && strcmp(r->method, "POST")) {   /* every race (work/race_core), newest first */
+        cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "races");
+        for (int k = g_race_seq; k > 0; k--) { SRace *R = srace_by_id(k); if (R) cJSON_AddItemToArray(a, srace_json(R)); }
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/races/judge") || !strcmp(r->path, "/api/races/pick") || !strcmp(r->path, "/api/races/resume"))) {
+        SRace *R = in ? srace_by_id((int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "race"))) : NULL;
+        char m[800] = "";
+        if (!R) j->resp = err_reply(404, "no such race", &j->resp_len);
+        else if (!strcmp(r->path, "/api/races/judge")) j->resp = srace_judge(R, m, sizeof m) ? reply(200, srace_json(R), &j->resp_len) : err_reply(409, m, &j->resp_len);
+        else if (!strcmp(r->path, "/api/races/resume")) j->resp = srace_resume(R, m, sizeof m) ? reply(200, srace_json(R), &j->resp_len) : err_reply(409, m, &j->resp_len);   /* after a restart: go on */
+        else {
+            const cJSON *at = cJSON_GetObjectItemCaseSensitive(in, "attempt");
+            int ok = cJSON_IsNumber(at) && srace_pick(R, at->valueint, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "discard_others")), m, sizeof m);
+            if (!ok) j->resp = err_reply(409, m[0] ? m : "which attempt? (attempt: from 0)", &j->resp_len);
+            else { cJSON *o = srace_json(R); cJSON_AddStringToObject(o, "message", m); j->resp = reply(200, o, &j->resp_len); }
+        }
+    } else if (!strncmp(r->path, "/api/handoffs", 13)) {   /* the handoffs you may read; one; one from a desktop; take one out */
+        char hq[24];
+        int hid = http_query_get(r->query, "h", hq, sizeof hq) ? atoi(hq) : in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "h")) : 0;
+        SHandoff *h = NULL;
+        for (int k = 0; k < g_nho && !h; k++) if (g_ho[k].id == hid && shandoff_visible(&g_ho[k])) h = &g_ho[k];
+        if (!strcmp(r->path, "/api/handoffs") && strcmp(r->method, "POST")) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddItemToObject(o, "handoffs", shandoffs_json(1));
+            j->resp = reply(200, o, &j->resp_len);
+        } else if (!strcmp(r->path, "/api/handoffs/get")) {
+            char p[1400];
+            if (h) snprintf(p, sizeof p, "%s/handoffs/%s", g_data, h->file);
+            char *md = h ? pl_read_file(p, NULL) : NULL;
+            if (!md) j->resp = err_reply(404, "no such handoff", &j->resp_len);
+            else {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "id", h->id);
+                cJSON_AddStringToObject(o, "title", h->title);
+                cJSON_AddStringToObject(o, "author", h->author);
+                cJSON_AddStringToObject(o, "for", h->recipient);
+                cJSON_AddStringToObject(o, "markdown", md);
+                free(md);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/handoffs/add")) {   /* written on a desktop, for the team */
+            const char *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "title")), *rc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "for")),
+                       *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "markdown"));
+            int mid = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "mirror"));
+            HThread *mt = mid ? by_id(mid) : NULL;
+            if (mt && (!mt->mirror || !is_owner(mt))) mt = NULL;   /* its mirror here, if it's theirs */
+            if (!md || !*md) j->resp = err_reply(400, "markdown: the handoff", &j->resp_len);
+            else {
+                Handoff hd;
+                handoff_init(&hd, ti, g_actor[0] ? g_actor : g_owner_name, rc, "", "");
+                time_t now = time(NULL);
+                strftime(hd.date, sizeof hd.date, "%Y-%m-%d", localtime(&now));
+                SHandoff *k = shandoff_keep(&hd, md, mt);
+                if (!k) j->resp = err_reply(500, "couldn't save it", &j->resp_len);
+                else {
+                    if (mt) {
+                        char m[400];
+                        snprintf(m, sizeof m, "\xF0\x9F\x93\x9D %s wrote a handoff%s%s: \"%s\" (handoff %d, in Handoffs).", hd.author, hd.recipient[0] ? " for " : "", hd.recipient, hd.title, k->id);
+                        add_entry(mt, "info", m, 1);
+                        mt->ev_known = 0;
+                    }
+                    cJSON *o = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(o, "h", k->id);
+                    j->resp = reply(200, o, &j->resp_len);
+                }
+            }
+        } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/handoffs/remove")) {
+            if (!h) j->resp = err_reply(404, "no such handoff", &j->resp_len);
+            else if (!g_admin && strcasecmp(h->author, g_actor)) j->resp = err_reply(403, "Only its author (or the server's owner) can take it out.", &j->resp_len);
+            else {
+                char p[1400];
+                snprintf(p, sizeof p, "%s/handoffs/%s", g_data, h->file);
+                pl_delete_file(p);
+                int k = (int)(h - g_ho);
+                memmove(g_ho + k, g_ho + k + 1, sizeof g_ho[0] * (size_t)(g_nho - k - 1));
+                g_nho--;
+                save_index();
+                j->resp = ok_reply(&j->resp_len);
+            }
+        } else j->resp = err_reply(404, "not found", &j->resp_len);
+    } else if (!strcmp(r->path, "/api/plain/settings")) {   /* the owner's: hand the worst sentences back; a dictionary (a path on the server) */
+        char err[300] = "";
+        int bad = 0;
+        if (!strcmp(r->method, "POST")) {
+            const cJSON *hb = cJSON_GetObjectItemCaseSensitive(in, "handback"), *dc = cJSON_GetObjectItemCaseSensitive(in, "dictionary");
+            if (cJSON_IsBool(hb)) g_ste_handback = cJSON_IsTrue(hb);
+            if (cJSON_IsString(dc)) {
+                SteDict nd;
+                if (!dc->valuestring[0]) { ste_dict_free(&g_ste_dict); g_ste_dict_path[0] = 0; }
+                else if (ste_dict_load(&nd, dc->valuestring, err, sizeof err)) { ste_dict_free(&g_ste_dict); g_ste_dict = nd; snprintf(g_ste_dict_path, sizeof g_ste_dict_path, "%s", dc->valuestring); }
+                else bad = 1;
+            }
+            ste_settings_save();
+        }
+        if (bad) j->resp = err_reply(400, err, &j->resp_len);
+        else {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "handback", g_ste_handback);
+            cJSON_AddStringToObject(o, "dictionary", g_ste_dict_path);
+            cJSON_AddNumberToObject(o, "words", g_ste_dict.n);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/plain/trial/resume")) {   /* a held trial: go on ("go_on"), or the report as things stand ("report") */
+        STrial *T = NULL;
+        int want = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "trial")) : 0;
+        for (int i = 0; i < STRIALS; i++) if (g_strials[i].used && g_strials[i].id == want) T = &g_strials[i];
+        const char *how = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "how")) : NULL;
+        HThread *bt = T ? by_id(T->base_tid) : NULL;
+        if (!T || (bt && !share_visible(bt->share, is_owner(bt), g_admin))) j->resp = err_reply(404, "no such trial", &j->resp_len);
+        else if (bt && !share_allows(bt->share, is_owner(bt), g_admin, SA_SEND, NULL)) j->resp = err_reply(403, "Going on with a trial is for whoever can send in its thread.", &j->resp_len);
+        else if (!T->held) j->resp = err_reply(409, T->reported ? "Its report is made already." : "It isn't held: it's running.", &j->resp_len);
+        else if (how && strcmp(how, "go_on") && strcmp(how, "report")) j->resp = err_reply(400, "how: go_on or report", &j->resp_len);
+        else {
+            if (how && !strcmp(how, "report")) strial_report(T);
+            else {
+                T->held = 0;
+                T->quiet = 0;
+                for (int k = 0; k < 2; k++) { HThread *x = by_id(T->tid[k]); if (x && !x->tn.busy) thread_send(x, k_go_on); }
+                save_index();
+            }
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "trial", T->id);
+            cJSON_AddStringToObject(o, "state", T->reported ? "done" : T->held ? "held" : "running");
+            if (T->report) cJSON_AddStringToObject(o, "report", T->report);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/plain/trial") && strcmp(r->method, "POST")) {   /* a trial's report (?trial=N; the latest if none), or how it's going */
+        char tq[32] = "";
+        int want = http_query_get(r->query, "trial", tq, sizeof tq) ? atoi(tq) : 0;
+        STrial *T = NULL;
+        for (int i = 0; i < STRIALS; i++) if (g_strials[i].used && (want ? g_strials[i].id == want : (!T || g_strials[i].id > T->id))) T = &g_strials[i];
+        if (!T) j->resp = err_reply(404, "no trial", &j->resp_len);
+        else {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "trial", T->id);
+            cJSON_AddStringToObject(o, "task", T->task);
+            cJSON_AddStringToObject(o, "level", plain_level_name(T->level));
+            cJSON_AddStringToObject(o, "state", T->reported ? "done" : T->held ? "held" : "running");
+            cJSON_AddNumberToObject(o, "off", T->tid[0]);
+            cJSON_AddNumberToObject(o, "on", T->tid[1]);
+            if (T->report) cJSON_AddStringToObject(o, "report", T->report);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/plain/check")) {   /* the checker on the last reply (or on text you give it): the marks, the score */
+        if (!t && !(in && cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")))) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else {
+            const char *given = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")) : NULL, *lv = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "level")) : NULL;
+            char *text = given ? strdup(given) : last_reply(t);
+            int l = plain_level_parse(lv) >= 0 ? plain_level_parse(lv) : t ? splain_level(t) : PL_STANDARD;
+            SteReport sr;
+            ste_check(text ? text : "", l, g_ste_dict.n ? &g_ste_dict : NULL, &sr);
+            cJSON *o = ste_report_json(text ? text : "", &sr);
+            char *md = ste_report_md(text ? text : "", &sr, 12);
+            cJSON_AddStringToObject(o, "report", md);
+            free(md);
+            ste_report_free(&sr);
+            free(text);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+    else if (!strcmp(r->path, "/api/thread")) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "id", t->id);
+        cJSON_AddStringToObject(o, "title", t->title[0] ? t->title : "New thread");
+        cJSON_AddBoolToObject(o, "busy", t->tn.busy);
+        cJSON_AddStringToObject(o, "owner", t->owner);   /* whose, how it's shared, and what you may do (work/share_core) */
+        cJSON_AddStringToObject(o, "share", share_level_name(t->share));
+        cJSON_AddStringToObject(o, "share_words", share_level_words(t->share));
+        { cJSON *can = cJSON_AddObjectToObject(o, "can"); int ow = is_owner(t);
+          cJSON_AddBoolToObject(can, "comment", share_allows(t->share, ow, g_admin, SA_COMMENT, NULL)); cJSON_AddBoolToObject(can, "approve", share_allows(t->share, ow, g_admin, SA_APPROVE, NULL));
+          cJSON_AddBoolToObject(can, "send", share_allows(t->share, ow, g_admin, SA_SEND, NULL)); cJSON_AddBoolToObject(can, "share", share_allows(t->share, ow, g_admin, SA_MANAGE, NULL)); }
+        { const HThread *rt = t->related ? by_id(t->related) : NULL; if (rt) { cJSON *rl = cJSON_AddObjectToObject(o, "related"); cJSON_AddNumberToObject(rl, "thread", rt->id); cJSON_AddStringToObject(rl, "title", rt->title); } }
+        char *md = t->mirror ? smirror_markdown(t) : thread_markdown(t);
+        cJSON_AddStringToObject(o, "markdown", md);
+        if (t->mirror) {   /* a desktop's thread: busy and its approval as the desktop says */
+            cJSON_ReplaceItemInObjectCaseSensitive(o, "busy", cJSON_CreateBool(t->mirror_busy));
+            cJSON_AddBoolToObject(o, "mirror", 1);
+            if (t->mirror_appr) { cJSON *ap = cJSON_AddObjectToObject(o, "approval"); cJSON_AddStringToObject(ap, "text", t->mirror_appr); cJSON_AddBoolToObject(ap, "file", 0); cJSON_AddBoolToObject(ap, "question", 0); cJSON_AddBoolToObject(ap, "always", 1); }
+        }
+        cJSON *rq = cJSON_AddArrayToObject(o, "requests");   /* your requests, for rewinding to before one */
+        for (int i = 0; i < t->ne; i++) if (!strcmp(t->e[i].role, "user")) {
+            cJSON *req = cJSON_CreateObject();
+            cJSON_AddNumberToObject(req, "entry", i);
+            cJSON_AddStringToObject(req, "text", t->e[i].text);
+            cJSON_AddItemToArray(rq, req);
+        }
+        free(md);
+        if (t->gate_state) cJSON_AddItemToObject(o, "review_gate", sgate_json(t));   /* the review gate: reviewing, or waiting for you */
+        if (t->tn.appr.id) {
+            cJSON *ap = cJSON_AddObjectToObject(o, "approval");
+            cJSON_AddStringToObject(ap, "text", t->tn.appr.text ? t->tn.appr.text : "");
+            cJSON_AddBoolToObject(ap, "file", t->tn.appr.file);
+            cJSON_AddBoolToObject(ap, "question", 0);
+            cJSON_AddBoolToObject(ap, "always", is_acp(t) ? t->tn.appr.opt_always[0] != 0 : 1);
+        }
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/loops")) {   /* a loop on this thread: custom, uper or qa */
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "kind")), *goal = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "goal")),
+                   *check = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "check"));
+        int spec = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "spec")) || (kind && !strcmp(kind, "spec"));   /* work through SPEC.md: one item per iteration, fresh each time */
+        int k = !kind || !strcmp(kind, "custom") || spec ? LCK_CUSTOM : !strcmp(kind, "uper") ? LCK_UPER : !strcmp(kind, "qa") ? LCK_QA : !strcmp(kind, "goal") ? LCK_GOAL : -1;
+        SpecInfo spi;
+        if (spec) { k = LCK_CUSTOM; if (!goal) goal = k_spec_loop_goal; }
+        SLoop *L = NULL;
+        for (int i = 0; i < 16 && !L; i++) if (!g_loops[i].used || (!sloop_active(&g_loops[i]) && g_loops[i].core.state != LCS_PAUSED)) L = &g_loops[i];
+        int busy_loop = 0;
+        for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].tid == t->id && (sloop_active(&g_loops[i]) || g_loops[i].core.state == LCS_PAUSED)) busy_loop = 1;
+        char gerr[300] = "";
+        HThread *gt = NULL;
+        if (k == LCK_GOAL && goal && L && !t->tn.busy && !busy_loop) {   /* a goal: in its own worktree, from this thread's project */
+            const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name"));
+            char wn[64];
+            snprintf(wn, sizeof wn, "goal-%.40s", nm && *nm ? nm : "goal");
+            gt = worktree_thread_new(t->wt_main[0] ? t->wt_main : t->folder, wn, t->agent, NULL, gerr, sizeof gerr);
+        }
+        if (k < 0) j->resp = err_reply(400, "kind: custom, uper, qa, spec or goal (Ralph and triage loops are the desktop's, for now)", &j->resp_len);
+        else if (k == LCK_GOAL && goal && L && !t->tn.busy && !busy_loop && !gt) j->resp = err_reply(400, gerr[0] ? gerr : "A goal needs a git repository: it runs in its own worktree.", &j->resp_len);
+        else if (!goal && k != LCK_QA) j->resp = err_reply(400, "a goal, please", &j->resp_len);
+        else if (k == LCK_QA && (!check || !*check)) j->resp = err_reply(400, "a QA loop needs a check: the test command", &j->resp_len);
+        else if (spec && (!sspec_read(t, &spi, NULL, 0) || !spi.next_line)) j->resp = err_reply(409, spi.total ? "Every spec item is done already." : "This project has no SPEC.md with open items yet.", &j->resp_len);
+        else if (t->tn.busy || busy_loop) j->resp = err_reply(409, "this thread is busy (a turn, or a loop)", &j->resp_len);
+        else if (!L) j->resp = err_reply(503, "too many loops", &j->resp_len);
+        else {
+            if (L->used) { loop_core_free(&L->core); free(L->goal); if (L->gc) { goal_free(L->gc); free(L->gc); } }
+            memset(L, 0, sizeof *L);
+            if (gt) t = gt;   /* (a goal runs in its own worktree's thread) */
+            L->used = 1; L->id = ++g_loop_seq; L->tid = t->id;
+            L->core.kind = k; L->core.last_check_code = -1; L->core.state = LCS_STARTING;
+            snprintf(L->core.marker, sizeof L->core.marker, "%s", k == LCK_UPER ? "LOOP_DONE" : "LOOP_DONE");
+            if (check) snprintf(L->core.check, sizeof L->core.check, "%s", check);
+            const cJSON *x;
+            if ((x = cJSON_GetObjectItemCaseSensitive(in, "max_iterations")) && cJSON_IsNumber(x)) L->core.max_iter = x->valueint; else L->core.max_iter = k == LCK_UPER || spec ? 30 : 10;
+            if ((x = cJSON_GetObjectItemCaseSensitive(in, "max_minutes")) && cJSON_IsNumber(x)) L->core.max_minutes = x->valueint;
+            if ((x = cJSON_GetObjectItemCaseSensitive(in, "max_cost")) && cJSON_IsNumber(x)) L->core.max_cost = x->valuedouble;
+            if ((x = cJSON_GetObjectItemCaseSensitive(in, "stall_limit")) && cJSON_IsNumber(x)) L->core.stall_limit = x->valueint; else L->core.stall_limit = 3;
+            L->core.fresh = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "fresh")) || (spec && !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(in, "fresh")));
+            L->spec = spec;
+            L->goal = goal ? strdup(goal) : NULL;
+            L->started = (long long)(pl_now_ms() / 1000);
+            L->cost_at_start = t->cost;
+            if (k == LCK_GOAL) {   /* work/goal_core: its journal, checkpoints, report; a fresh session each turn; the definition of done as its check */
+                const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name")), *dw = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "done_when"));
+                L->gc = calloc(1, sizeof *L->gc);
+                goal_init(L->gc, goal, dw);
+                snprintf(L->name, sizeof L->name, "%.90s", nm && *nm ? nm : goal);
+                snprintf(L->core.marker, sizeof L->core.marker, "%s", k_goal_marker);
+                snprintf(L->core.check, sizeof L->core.check, "the definition of done");
+                L->core.fresh = 1;
+                if (!cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(in, "max_iterations"))) L->core.max_iter = 100;
+                if (!cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(in, "stall_limit"))) L->core.stall_limit = 4;
+                snprintf(t->title, sizeof t->title, "Goal: %.150s", L->name);
+                add_entry(t, "info", "Goal started, in its own worktree: a turn at a time, the project's definition of done after each, a checkpoint (a commit) after each turn that "
+                                     "changed something. It stops when the agent says GOAL DONE and the checks pass, or at a cap, or when turns stop changing anything.", 1);
+                sgoal_write_report(L);
+                sloop_start_iter(L);
+                save_index();
+                j->resp = reply(200, sloop_json(L), &j->resp_len);
+                goto loop_made;
+            }
+            char line[300];
+            snprintf(line, sizeof line, "Loop started (%s)%s%s", k == LCK_UPER ? "Understand \xE2\x86\x92 Plan \xE2\x86\x92 Execute \xE2\x86\x92 Reflect" : k == LCK_QA ? "QA" : "custom",
+                     check ? ": the check is " : "", check ? check : "");
+            add_entry(t, "info", spec ? "Working through the spec: one item per iteration, until every item in SPEC.md is ticked." : line, 1);
+            if (k == LCK_QA) { L->core.precheck = 1; sloop_run_check(L); }   /* maybe it's green already */
+            else sloop_start_iter(L);
+            j->resp = reply(200, sloop_json(L), &j->resp_len);
+        loop_made:;
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/share")) {   /* who else may watch, comment, answer, take control */
+        int lv = share_level_parse(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "level")));
+        if (lv < 0) j->resp = err_reply(400, "level: private, watch, comment, approve or control", &j->resp_len);
+        else {
+            t->share = lv;
+            t->ev_known = 0;   /* its events go to the people who may see it now */
+            save_index();
+            char m[160];
+            snprintf(m, sizeof m, lv ? "Shared: %s." : "Private again: %s.", share_level_words(lv));
+            add_entry(t, "info", m, 1);
+            j->resp = ok_reply(&j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/comment")) {   /* a teammate's comment: in the thread, not to the agent */
+        const char *tx = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text"));
+        if (!tx || !*tx) j->resp = err_reply(400, "the comment, please", &j->resp_len);
+        else {
+            add_entry(t, "comment", tx, 1);
+            if (t->mirror && strcmp(g_actor, t->owner)) mirror_pull_add(smq(t), MN_COMMENT, g_actor, tx);   /* to the desktop's conversation too */
+            j->resp = ok_reply(&j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/comment/send")) {   /* pass a comment to the agent (the last one, unless "index") */
+        const cJSON *ix = cJSON_GetObjectItemCaseSensitive(in, "index");
+        int k = -1;
+        for (int i = t->ne - 1; i >= 0 && k < 0; i--) if (!strcmp(t->e[i].role, "comment") && (!cJSON_IsNumber(ix) || i == ix->valueint)) k = i;
+        if (k < 0) j->resp = err_reply(404, "no comment to pass on", &j->resp_len);
+        else if (t->tn.busy) j->resp = err_reply(409, "The agent is busy: pass it on when the turn ends.", &j->resp_len);
+        else {
+            size_t n = strlen(t->e[k].text) + 120;
+            char *m = malloc(n);
+            snprintf(m, n, "A comment from %s on this thread:\n\n%s", t->e[k].who[0] ? t->e[k].who : "a teammate", t->e[k].text);
+            thread_send(t, m);
+            free(m);
+            j->resp = ok_reply(&j->resp_len);
+        }
+    } else if (!strncmp(r->path, "/api/spec", 9)) {   /* the project's spec: how far, create it, the next item */
+        SpecInfo si;
+        char path[1100];
+        int have = sspec_read(t, &si, path, sizeof path);
+        if (!strcmp(r->path, "/api/spec/create") && !strcmp(r->method, "POST")) {
+            if (!have && !pl_write_file(path, k_spec_template, strlen(k_spec_template))) { j->resp = err_reply(500, "Couldn't create SPEC.md", &j->resp_len); goto spec_done; }
+            if (!have) add_entry(t, "info", "Created SPEC.md: write the goal and the requirements (a checklist), then Ctrl+K > Work on the next spec item.", 1);
+            have = sspec_read(t, &si, path, sizeof path);
+        } else if (!strcmp(r->path, "/api/spec/next") && !strcmp(r->method, "POST")) {
+            char m[1400];
+            if (!have || !si.next_line) { j->resp = err_reply(409, have ? "Every spec item is done." : "This project has no SPEC.md yet.", &j->resp_len); goto spec_done; }
+            if (t->tn.busy) { j->resp = err_reply(409, "The agent is busy: send the next spec item when the turn ends.", &j->resp_len); goto spec_done; }
+            spec_next_prompt(&si, m, sizeof m);
+            thread_send(t, m);
+        } else if (strcmp(r->path, "/api/spec")) { j->resp = err_reply(404, "no such endpoint", &j->resp_len); goto spec_done; }
+        {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "exists", have);
+            cJSON_AddStringToObject(o, "path", path);
+            cJSON_AddNumberToObject(o, "total", si.total);
+            cJSON_AddNumberToObject(o, "done", si.done);
+            if (si.next_line) cJSON_AddStringToObject(o, "next", si.next);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+      spec_done:;
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/memory/search")) {   /* the project's earlier threads about it */
+        const char *mq = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "query"));
+        if (!mq || !*mq) j->resp = err_reply(400, "what are you looking for?", &j->resp_len);
+        else {
+            int top[5], n = smem_rank(t, mq, top, 5);
+            const char *titles[5];
+            int ord[5];
+            for (int i = 0; i < n; i++) { titles[i] = g_t[top[i]]->title; ord[i] = i; }
+            char *m = mem_list(mq, titles, ord, n);   /* in the thread, as the desktop shows it */
+            add_entry(t, "info", m ? m : "No earlier thread in this project matches that.", 1);
+            free(m);
+            if (n) t->related = g_t[top[0]]->id;   /* the best: what "give" gives */
+            cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "matches");
+            for (int i = 0; i < n; i++) { cJSON *x = cJSON_CreateObject(); cJSON_AddNumberToObject(x, "thread", g_t[top[i]]->id); cJSON_AddStringToObject(x, "title", titles[i]); cJSON_AddItemToArray(a, x); }
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/memory/give")) {   /* give the agent what an earlier thread found */
+        const cJSON *f = cJSON_GetObjectItemCaseSensitive(in, "from");
+        const HThread *o = by_id(cJSON_IsNumber(f) ? f->valueint : t->related);
+        if (!o || o == t) j->resp = err_reply(404, "Which earlier thread? (search first, or from: its id)", &j->resp_len);
+        else if (t->tn.busy) j->resp = err_reply(409, "The agent is busy: give it the earlier thread's notes when the turn ends.", &j->resp_len);
+        else { char *d = smem_digest(o); thread_send(t, d); free(d); j->resp = reply(200, cJSON_CreateObject(), &j->resp_len); }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/races")) {   /* race agents on a task, from this thread's repository */
+        const char *task = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "task"));
+        char m[400] = "";
+        int rid = task && *task ? srace_start(t, task, cJSON_GetObjectItemCaseSensitive(in, "agents"), m, sizeof m) : 0;
+        if (!task || !*task) j->resp = err_reply(400, "the task, please", &j->resp_len);
+        else if (!rid) j->resp = err_reply(400, m[0] ? m : "couldn't start the race", &j->resp_len);
+        else j->resp = reply(200, srace_json(srace_by_id(rid)), &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/worktree/merge") || !strcmp(r->path, "/api/worktree/discard"))) {
+        int merge = !strcmp(r->path, "/api/worktree/merge");
+        char m[700];
+        int conflict = 0;
+        if (!t->wt_branch[0]) j->resp = err_reply(400, "this thread isn't in a worktree", &j->resp_len);
+        else if (t->tn.busy) j->resp = err_reply(409, "Wait for the turn to finish first", &j->resp_len);
+        else if (merge && git_is_dirty(t->folder)) j->resp = err_reply(409, "This worktree has uncommitted changes. Commit them first, then merge again.", &j->resp_len);
+        else if (merge && !git_worktree_merge(t->wt_main, t->wt_branch, m, sizeof m, &conflict)) {   /* the git core's, its words */
+            add_entry(t, "error", m, 1);
+            if (conflict) add_entry(t, "info", "Resolve the conflicts in your main working copy, commit, then remove this worktree.", 1);
+            j->resp = err_reply(409, m, &j->resp_len);
+        } else {
+            if (merge) add_entry(t, "info", m, 1);
+            if (t->proc) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); }
+            git_worktree_remove(t->wt_main, t->folder, t->wt_branch, 1);   /* merged or discarded: its folder and branch go */
+            add_entry(t, "info", merge ? "The worktree and its branch are removed; this thread's history stays." : "Discarded: the worktree and its branch are deleted.", 1);
+            t->wt_branch[0] = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
+        }
+    } else if (!strncmp(r->path, "/api/mirror/", 12) && !t->mirror) {
+        j->resp = err_reply(400, "That thread isn't a desktop's.", &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/mirror/push")) {   /* the desktop: its conversation, working, an approval */
+        const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "markdown"));
+        const cJSON *ap = cJSON_GetObjectItemCaseSensitive(in, "approval");
+        int busy = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "busy"));
+        int changed = busy != t->mirror_busy;
+        if (md && (!t->mirror_md || strcmp(md, t->mirror_md))) { free(t->mirror_md); t->mirror_md = strdup(md); changed = 1; }
+        const char *at = cJSON_GetStringValue(ap);
+        if (at ? !t->mirror_appr || strcmp(at, t->mirror_appr) : t->mirror_appr != NULL) { free(t->mirror_appr); t->mirror_appr = at ? strdup(at) : NULL; changed = 1; }
+        t->mirror_busy = busy;
+        if (changed) {
+            t->updated = (long long)time(NULL);
+            t->ev_known = 0;   /* the team's views follow */
+            if (md) save_index();
+            if (at && t->mq) t->mq->answer = -1;   /* a new request: an old answer isn't for it */
+        }
+        j->resp = ok_reply(&j->resp_len);
+    } else if (!strcmp(r->path, "/api/mirror/pull")) {   /* the desktop: what the team did since */
+        MirrorPull none;
+        mirror_pull_clear(&none);
+        char *js = mirror_pull_json(t->mq ? t->mq : &none);
+        if (t->mq) mirror_pull_clear(t->mq);
+        t->mirror_seen = t->ne;   /* in the desktop's conversation from now on */
+        t->ev_known = 0;
+        j->resp = http_response(200, "application/json", js, strlen(js), &j->resp_len);
+        free(js);
+    } else if (t->mirror && !strcmp(r->method, "POST") && (!strcmp(r->path, "/api/send") || !strcmp(r->path, "/api/stop"))) {   /* for the desktop to do */
+        const char *text = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")) : NULL;
+        int stop = !strcmp(r->path, "/api/stop");
+        if (!stop && (!text || !*text)) j->resp = err_reply(400, "no text", &j->resp_len);
+        else if (!mirror_pull_add(smq(t), stop ? MN_STOP : MN_SEND, g_actor, text)) j->resp = err_reply(409, "The desktop hasn't caught up yet: try again in a moment.", &j->resp_len);
+        else {
+            char m[300];
+            snprintf(m, sizeof m, stop ? "Asked %s's desktop to stop the turn." : "Sent to %s's desktop: %.200s", t->owner, stop ? "" : text);
+            add_entry(t, "info", m, 1);
+            j->resp = ok_reply(&j->resp_len);
+        }
+    } else if (t->mirror && !strcmp(r->method, "POST") && !strcmp(r->path, "/api/approve")) {   /* the answer goes to the desktop */
+        int choice = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "choice")) : -1;
+        if (!t->mirror_appr || choice < 0 || choice > 2) j->resp = err_reply(400, "nothing to approve", &j->resp_len);
+        else {
+            MirrorPull *mp = smq(t);
+            mp->answer = choice;
+            snprintf(mp->answer_who, sizeof mp->answer_who, "%s", g_actor);
+            free(t->mirror_appr);
+            t->mirror_appr = NULL;   /* answered: until the desktop says otherwise */
+            add_entry(t, "info", choice == 2 ? "Declined" : choice == 1 ? "Approved for the rest of this session" : "Approved", 1);
+            j->resp = ok_reply(&j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/plain")) {   /* the plain-language mode (work/plain_lang): where it stands for this thread; its own level, or its project's */
+        char m[600] = "";
+        if (!t) { j->resp = err_reply(404, "no such thread", &j->resp_len); goto plain_done; }
+        if (!strcmp(r->method, "POST")) {
+            const char *lv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "level")), *sc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "scope"));
+            int proj = sc && !strcmp(sc, "project"), inherit = lv && !strcmp(lv, "project") && !proj, l = inherit ? PL_INHERIT : plain_level_parse(lv);
+            if (!inherit && l < 0) { j->resp = err_reply(400, "level: off, light, standard or strict (a thread: or \"project\")", &j->resp_len); goto plain_done; }
+            if (proj) {
+                if (!plain_project_save(splain_folder(t), l)) { j->resp = err_reply(500, "couldn't write .c3code/language.json", &j->resp_len); goto plain_done; }
+                snprintf(m, sizeof m, "This project's plain-language mode: %s (%s). It's in .c3code/language.json: commit it to share it.", plain_level_name(l), plain_level_about(l));
+            } else {
+                t->plain_own = l == PL_INHERIT ? 0 : l + 1;
+                int e = splain_level(t);
+                snprintf(m, sizeof m, "Plain-language mode for this thread: %s%s (%s). It applies from the next message, to what c3code sends the agent and the prose it writes back; never to code.",
+                         plain_level_name(e), l == PL_INHERIT ? ", as the project" : "", plain_level_about(e));
+            }
+            add_entry(t, "info", m, 1);
+            t->ev_known = 0;
+            save_index();
+        }
+        {
+            cJSON *o = cJSON_CreateObject();
+            int e = splain_level(t), pj = splain_project(t);
+            cJSON_AddStringToObject(o, "thread", t->plain_own ? plain_level_name(t->plain_own - 1) : "project");
+            cJSON_AddStringToObject(o, "project", plain_level_name(pj));
+            cJSON_AddStringToObject(o, "level", plain_level_name(e));
+            cJSON_AddStringToObject(o, "about", plain_level_about(e));
+            cJSON_AddNumberToObject(o, "rules", plain_rule_count(e));
+            if (t->ste_total) { cJSON *sc = cJSON_AddObjectToObject(o, "last_reply"); cJSON_AddNumberToObject(sc, "score", t->ste_score); cJSON_AddNumberToObject(sc, "sentences", t->ste_total); cJSON_AddNumberToObject(sc, "marked", t->ste_marked); }
+            if (m[0]) cJSON_AddStringToObject(o, "message", m);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+        plain_done:;
+    } else if (!strcmp(r->path, "/api/plain/trial")) {   /* POST {id, text, level}: the trial starts, from this thread */
+        char err[400] = "";
+        const char *lv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "level"));
+        int l = lv ? plain_level_parse(lv) : PL_STANDARD, tid = 0;
+        if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else if (l <= PL_OFF) j->resp = err_reply(400, "level: light, standard or strict", &j->resp_len);
+        else if (!(tid = strial_start(t, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")), l, err, sizeof err))) j->resp = err_reply(400, err, &j->resp_len);
+        else { cJSON *o = cJSON_CreateObject(); cJSON_AddNumberToObject(o, "trial", tid); j->resp = reply(202, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/plain/tighten")) {   /* what you typed, rewritten to the rules by a helper; you check it before it goes */
+        if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else if (!strcmp(r->method, "POST")) {
+            char m[200];
+            if (!stighten_start(t, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")), m, sizeof m)) j->resp = err_reply(409, m, &j->resp_len);
+            else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "state", "working"); j->resp = reply(202, o, &j->resp_len); }
+        } else {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "state", t->tighten_state == 1 ? "working" : t->tighten_state == 2 ? "done" : t->tighten_state == 3 ? "failed" : "none");
+            if (t->tighten_state == 2 && t->tightened) cJSON_AddStringToObject(o, "text", t->tightened);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/handoff")) {   /* write a handoff of this thread (work/handoff_core) */
+        const char *rc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "for"));
+        char m[200];
+        if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else if (!shandoff_start(t, rc, r->host, m, sizeof m)) j->resp = err_reply(409, m, &j->resp_len);
+        else { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "writing", 1); j->resp = reply(202, o, &j->resp_len); }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/model")) {   /* a thread's model: one of an endpoint's ("local"), or the agent's own */
+        const char *lo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "local")), *mo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "model"));
+        PrivacyPolicy pp;
+        char mwhy[600] = "";
+        int pg = privacy_load(t->folder, &pp);
+        const LocalEndpoint *e = lo && *lo ? local_find(&g_local, lo) : NULL;
+        if (lo && *lo && !e) j->resp = err_reply(404, "no such local endpoint (GET /api/local)", &j->resp_len);
+        else if (pg < 0) j->resp = err_reply(400, pp.error, &j->resp_len);
+        else if ((e && !local_agent_ok(t->agent, e, mwhy, sizeof mwhy)) || !privacy_allows(&pp, t->agent, e, mwhy, sizeof mwhy)) j->resp = err_reply(409, mwhy, &j->resp_len);   /* said where you pick */
+        else if (t->tn.busy) j->resp = err_reply(409, "It's working: change its model when the turn is over.", &j->resp_len);
+        else {
+            snprintf(t->local_ep, sizeof t->local_ep, "%s", e ? e->name : "");
+            snprintf(t->model, sizeof t->model, "%s", mo ? mo : "");
+            if (t->proc) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); }   /* the next message starts it on the model chosen */
+            char m[600];
+            if (e) snprintf(m, sizeof m, "This thread now uses %s on %s (%s)%s. It takes effect from the next message.", t->model[0] ? t->model : "the default model", e->name, e->url,
+                            local_host_private(e->url, NULL) ? ": nothing leaves your network" : "");
+            else snprintf(m, sizeof m, "This thread now uses %s.", t->model[0] ? t->model : "the agent's own default model");
+            add_entry(t, "info", m, 1);
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/takeover")) {   /* continue a desktop's thread here, as a thread of yours */
+        const char *folder = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")), *agent = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));
+        struct stat st;
+        if (!t->mirror) j->resp = err_reply(400, "Only a desktop's thread can be taken over: this one runs here already.", &j->resp_len);
+        else if (!folder || stat(folder, &st) || !S_ISDIR(st.st_mode)) j->resp = err_reply(400, "Where? (folder: the project, on this computer)", &j->resp_len);
+        else {
+            HThread *n = thread_new(folder, NULL, agent ? agent : "claude");
+            if (!n) j->resp = err_reply(400, "unknown agent: claude, codex, grok, opencode, cursor, gemini, qwen, goose or copilot", &j->resp_len);
+            else {
+                char *md = smirror_markdown(t), *pr = mirror_takeover_prompt(t->owner, t->title, md);
+                snprintf(n->title, sizeof n->title, "%.180s", t->title);
+                thread_send(n, pr);
+                free(pr);
+                free(md);
+                MirrorPull *mp = smq(t);
+                snprintf(mp->took_who, sizeof mp->took_who, "%s", g_actor);
+                mp->took_thread = n->id;
+                char m[300];
+                snprintf(m, sizeof m, "%s took this over on the team server: it goes on there (thread %d).", g_actor, n->id);
+                add_entry(t, "info", m, 1);
+                save_index();
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "id", n->id);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/send")) {
+        const char *text = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")) : NULL;
+        if (!text || !*text) j->resp = err_reply(400, "no text", &j->resp_len);
+        else if (t->tn.busy) j->resp = err_reply(409, "the agent is still working: wait, or stop it", &j->resp_len);
+        else { t->done_rounds = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop")) { thread_stop(t); j->resp = ok_reply(&j->resp_len); }
+    else if (!strcmp(r->path, "/api/actions")) { cJSON *o = cJSON_CreateObject(); cJSON_AddArrayToObject(o, "actions"); j->resp = reply(200, o, &j->resp_len); }   /* none here yet */
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/approve")) {
+        int choice = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "choice")) : -1;
+        if (!t->tn.appr.id || choice < 0 || choice > 2) j->resp = err_reply(400, "nothing to approve", &j->resp_len);
+        else {
+            turn_answer(&t->tn, choice);   /* the agent's own answer for the choice (engine/turn) */
+            add_entry(t, "info", choice == 2 ? "Declined" : choice == 1 ? "Approved for the rest of this session" : "Approved", 1);
+            j->resp = ok_reply(&j->resp_len);
+        }
+    }
+    else if (!strcmp(r->path, "/api/changes")) {   /* review (git/review_core): what changed in the thread's folder */
+        RvChange *c = NULL;
+        int n = review_changes(t->folder, &c);
+        cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "files");
+        cJSON_AddBoolToObject(o, "repo", n >= 0);
+        for (int i = 0; i < n; i++) {
+            cJSON *f = cJSON_CreateObject();
+            char stc[3] = { c[i].x, c[i].y, 0 };
+            cJSON_AddStringToObject(f, "path", c[i].path);
+            cJSON_AddStringToObject(f, "status", stc);
+            cJSON_AddNumberToObject(f, "add", c[i].add);
+            cJSON_AddNumberToObject(f, "del", c[i].del);
+            cJSON_AddBoolToObject(f, "untracked", c[i].untracked);
+            cJSON_AddBoolToObject(f, "binary", c[i].binary);
+            cJSON_AddItemToArray(a, f);
+        }
+        free(c);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/undo") || !strcmp(r->path, "/api/redo"))) {   /* the last turn's files, or the undo undone */
+        int redo = !strcmp(r->path, "/api/redo");
+        const char *to = redo ? t->redo : t->turn_ckpt;
+        char nredo[48] = "", err[200] = "", m[300];
+        int removed = 0;
+        if (t->tn.busy) j->resp = err_reply(409, "the agent is working: wait, or stop it", &j->resp_len);
+        else if (!to[0]) j->resp = err_reply(400, redo ? "nothing to redo" : "nothing to undo: no turn started from a checkpoint", &j->resp_len);
+        else if (!git_restore(t->folder, to, nredo, &removed, err, sizeof err)) {
+            snprintf(m, sizeof m, "Couldn't %s: %s", redo ? "redo" : "undo", err);
+            add_entry(t, "error", m, 1);
+            j->resp = err_reply(500, m, &j->resp_len);
+        } else {
+            if (removed) snprintf(m, sizeof m, "%s: files are back to how they were%s (%d new file%s removed).", redo ? "Redone" : "Undone",
+                                  redo ? " before the undo" : " before that turn", removed, removed == 1 ? "" : "s");
+            else snprintf(m, sizeof m, "%s: files are back to how they were%s.", redo ? "Redone" : "Undone", redo ? " before the undo" : " before that turn");
+            add_entry(t, "info", m, 1);   /* (the desktop's words) */
+            if (redo) t->redo[0] = 0; else snprintf(t->redo, sizeof t->redo, "%s", nredo);
+            j->resp = ok_reply(&j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/rewind")) {   /* back to before a request (work/rewind) */
+        int at = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "entry")) : -1;
+        int u = -1;
+        for (int i = at < t->ne ? at : t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "user")) { u = i; break; }
+        if (t->tn.busy) j->resp = err_reply(409, "the agent is working: wait, or stop it", &j->resp_len);
+        else if (u < 0) j->resp = err_reply(400, "no request there to rewind to", &j->resp_len);
+        else {
+            const char *commit = NULL;
+            for (int i = u + 1; i < t->ne && strcmp(t->e[i].role, "user"); i++) if (!strcmp(t->e[i].role, "checkpoint")) { commit = t->e[i].text; break; }
+            char err[200] = "", redo[48] = "";
+            int removed = 0, restored = commit && git_restore(t->folder, commit, redo, &removed, err, sizeof err);
+            HThread *n = thread_new(t->folder, t->mode, t->agent);
+            if (!n) j->resp = err_reply(500, "couldn't make the thread", &j->resp_len);
+            else {
+                snprintf(n->title, sizeof n->title, "Rewound: %.180s", t->title);
+                char **lines = calloc((size_t)(u + 1), sizeof *lines);   /* the conversation before it, as log lines for rewind_context */
+                int nl = 0;
+                for (int i = 0; i < u; i++) {
+                    if (strcmp(t->e[i].role, "checkpoint")) add_entry(n, t->e[i].role, t->e[i].text, 1);
+                    if (!strcmp(t->e[i].role, "user") || !strcmp(t->e[i].role, "assistant")) {
+                        cJSON *o = cJSON_CreateObject();
+                        cJSON_AddStringToObject(o, "c3", !strcmp(t->e[i].role, "user") ? "user" : "text");
+                        cJSON_AddStringToObject(o, "text", t->e[i].text);
+                        lines[nl++] = cJSON_PrintUnformatted(o);
+                        cJSON_Delete(o);
+                    }
+                }
+                char *ctx = rewind_context(lines, nl, 24000);
+                for (int i = 0; i < nl; i++) free(lines[i]);
+                free(lines);
+                if (ctx) {
+                    size_t L = strlen(ctx) + 100;
+                    n->carry = malloc(L);
+                    snprintf(n->carry, L, "Earlier in this conversation (for context; the files are as they were then):\n\n%s", ctx);
+                    free(ctx);
+                }
+                add_entry(n, "info", restored ? "Rewound to before your request: the files are back as they were then. Change the request, or send it as it is."
+                                              : commit ? "Rewound the conversation; the files couldn't be put back." : "Rewound the conversation (no checkpoint: the files weren't changed).", 1);
+                save_index();
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "id", n->id);
+                cJSON_AddStringToObject(o, "request", t->e[u].text);
+                cJSON_AddBoolToObject(o, "restored", restored);
+                if (!restored && err[0]) cJSON_AddStringToObject(o, "error", err);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        }
+    } else if (!strcmp(r->path, "/api/outline")) {   /* the outline (work/outline), from the entries as log lines */
+        char **lines = calloc((size_t)(t->ne + 1), sizeof *lines);
+        int nl = 0;
+        for (int i = 0; i < t->ne; i++) {
+            const char *role = t->e[i].role, *c3 = !strcmp(role, "user") ? "user" : !strcmp(role, "assistant") ? "text" : !strcmp(role, "error") ? "error" : !strcmp(role, "info") ? "info" : NULL;
+            if (!c3 || !t->e[i].text) continue;
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "c3", c3);
+            cJSON_AddStringToObject(o, "text", t->e[i].text);
+            lines[nl++] = cJSON_PrintUnformatted(o);
+            cJSON_Delete(o);
+        }
+        static OutlineTurn ot[400];
+        int n = outline_build(lines, nl, ot, 400);
+        for (int i = 0; i < nl; i++) free(lines[i]);
+        free(lines);
+        char *md = n ? outline_markdown(ot, n) : strdup("*Nothing to outline yet: no requests in this thread.*");
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "markdown", md);
+        free(md);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/context")) {   /* what's in the agent's context, as far as c3code knows (work/context_report) */
+        CtxReport cr;
+        memset(&cr, 0, sizeof cr);
+        const char *a = t->agent;
+        int ak = !a[0] || !strcmp(a, "claude") ? CA_CLAUDE : !strcmp(a, "codex") ? CA_CODEX : !strcmp(a, "gemini") ? CA_GEMINI : !strcmp(a, "copilot") ? CA_COPILOT : !strcmp(a, "cursor") ? CA_CURSOR : CA_OTHER;
+        const char *pf[8], *uf[4];
+        int nu, np = context_instruction_files(ak, pf, 8, uf, 4, &nu);
+        char top[1024], p[1700];
+        if (!git_toplevel(t->folder, top, sizeof top)) snprintf(top, sizeof top, "%s", t->folder);
+        for (int i = 0; i < np; i++) { snprintf(p, sizeof p, "%s/%s", top, pf[i]); size_t n = 0; char *b = pl_read_file(p, &n); if (b) context_add(&cr, CK_INSTRUCTIONS, pf[i], p, n, 0); free(b); }
+        const char *home = getenv("HOME");
+        for (int i = 0; i < nu && home; i++) {
+            char name[96];
+            snprintf(p, sizeof p, "%s/%s", home, uf[i]);
+            snprintf(name, sizeof name, "~/%s (yours, every project)", uf[i]);
+            size_t n = 0; char *b = pl_read_file(p, &n);
+            if (b) context_add(&cr, CK_INSTRUCTIONS, name, p, n, 0);
+            free(b);
+        }
+        size_t said = 0;
+        for (int i = 0; i < t->ne; i++) if (t->e[i].text && (!strcmp(t->e[i].role, "user") || !strcmp(t->e[i].role, "assistant"))) said += strlen(t->e[i].text);
+        if (said) context_add(&cr, CK_CONVERSATION, "Your messages and its replies", NULL, said, 0);
+        if (t->carry) context_add(&cr, CK_ADDED, "Context carried from a rewind (goes with your next message)", NULL, strlen(t->carry), 0);
+        char *md = context_markdown(&cr);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "markdown", md);
+        free(md);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/explain")) {   /* the last turn's changes, explained (work/explain): nothing invented */
+        int from = 0;
+        for (int i = t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "user")) { from = i + 1; break; }
+        const char **edited = calloc((size_t)(t->ne + 1), sizeof *edited), **texts = calloc((size_t)(t->ne + 1), sizeof *texts);
+        int ne = 0, nt = 0;
+        for (int i = from; i < t->ne; i++) {   /* what it said; what its tools touched (a tool entry ends with the file) */
+            if (!t->e[i].text) continue;
+            if (!strcmp(t->e[i].role, "assistant")) texts[nt++] = t->e[i].text;
+            else if (!strcmp(t->e[i].role, "tool")) edited[ne++] = t->e[i].text;
+        }
+        RvChange *c = NULL;
+        int n = review_changes(t->folder, &c);
+        char *md;
+        if (n < 0) md = strdup("This thread's folder isn't in a git repository, so c3code can't see what changed.");
+        else {
+            if (n > 60) n = 60;
+            ExplainChange *ch = calloc((size_t)(n ? n : 1), sizeof *ch);
+            char **diffs = calloc((size_t)(n ? n : 1), sizeof *diffs);
+            for (int i = 0; i < n; i++) {
+                diffs[i] = c[i].binary ? NULL : review_diff(t->folder, c[i].path);
+                ch[i] = (ExplainChange){ c[i].path, c[i].add, c[i].del, c[i].untracked, c[i].x == 'D' || c[i].y == 'D', diffs[i] };
+            }
+            Explanation ex;
+            explain_build(ch, n, edited, ne, texts, nt, &ex);
+            md = explain_markdown(&ex);
+            explain_free(&ex);
+            for (int i = 0; i < n; i++) free(diffs[i]);
+            free(diffs); free(ch);
+        }
+        free(c); free(edited); free(texts);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "markdown", md);
+        free(md);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/diff")) {
+        char path[600];
+        char *d = http_query_get(r->query, "path", path, sizeof path) ? review_diff(t->folder, path) : NULL;
+        if (!d) j->resp = err_reply(400, "no diff for that path", &j->resp_len);
+        else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "diff", d); free(d); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/review_gate")) {   /* the review gate: its switch for the thread's project (the owner's), and where it stands */
+        char top[1024];
+        const cJSON *on = in ? cJSON_GetObjectItemCaseSensitive(in, "on") : NULL;
+        if (!strcmp(r->method, "POST") && !cJSON_IsBool(on)) j->resp = err_reply(400, "on: true or false", &j->resp_len);
+        else if (!strcmp(r->method, "POST") && !g_admin) j->resp = err_reply(403, "Only the server's owner turns the review gate on or off.", &j->resp_len);
+        else if (!strcmp(r->method, "POST") && !git_toplevel(t->folder, top, sizeof top)) j->resp = err_reply(400, "This thread isn't in a git repository.", &j->resp_len);
+        else {
+            if (!strcmp(r->method, "POST")) {
+                sgate_set(t, cJSON_IsTrue(on));
+                add_entry(t, "info", cJSON_IsTrue(on) ? "Review gate: on for this project: another agent reviews the changes before each commit." : "Review gate: off for this project.", 1);
+                t->ev_known = 0;
+            }
+            j->resp = reply(200, sgate_json(t), &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/review_gate/answer")) {   /* commit anyway, send the findings to the agent, or neither */
+        char m[200];
+        if (!sgate_answer(t, review_gate_choice(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "choice"))), m, sizeof m)) j->resp = err_reply(409, m, &j->resp_len);
+        else j->resp = reply(200, sgate_json(t), &j->resp_len);
+    } else if (!strcmp(r->path, "/api/commit/draft")) {   /* the message's first draft (git/git_core) */
+        char *d = git_commit_draft(t->folder, t->title, 0);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "message", d ? d : "");
+        free(d);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/commit") && in && cJSON_GetObjectItemCaseSensitive(in, "action")) {   /* commit, + push, + pull request */
+        const char *act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "action")), *msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "message"));
+        const char *before = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "before_commit"));
+        int a = act && !strcmp(act, "commit") ? GF_COMMIT : act && !strcmp(act, "push") ? GF_PUSH : act && !strcmp(act, "pr") ? GF_PR : 0;
+        char top[1024];
+        if (!a) j->resp = err_reply(400, "action: commit, push or pr", &j->resp_len);
+        else if (t->tn.busy) j->resp = err_reply(409, "the agent is working in this folder: wait, or stop it", &j->resp_len);
+        else if (t->committing) j->resp = err_reply(409, "A commit is already under way.", &j->resp_len);
+        else if (!git_toplevel(t->folder, top, sizeof top)) j->resp = err_reply(400, "not a git repository", &j->resp_len);
+        else {
+            int dirty = git_is_dirty(t->folder);
+            if (a == GF_COMMIT && !dirty) j->resp = err_reply(409, "Nothing to commit.", &j->resp_len);
+            else {
+                SFlow *f = calloc(1, sizeof *f);
+                f->tid = t->id;
+                snprintf(f->folder, sizeof f->folder, "%s", t->folder);
+                f->msg = msg && *msg ? strdup(msg) : git_commit_draft(t->folder, t->title, 0);   /* no message: the draft */
+                f->before = before && *before ? strdup(before) : NULL;
+                int have_gh = a == GF_PR && pl_find_program("gh", f->gh, sizeof f->gh);
+                f->rq = (GitFlowReq){ f->msg, f->before, have_gh ? f->gh : NULL, a, !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(in, "stage_all")), !dirty };   /* clean: a worktree's branch, ready */
+                int reviewing = sgate_on(t) && sgate_start(t, f);   /* the review gate: it waits for another agent's review */
+                if (!reviewing) sflow_go(t, f);
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddBoolToObject(o, "started", 1);
+                if (reviewing) cJSON_AddBoolToObject(o, "review", 1);
+                j->resp = reply(202, o, &j->resp_len);
+            }
+        }
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/revert") || !strcmp(r->path, "/api/commit"))) {
+        char err[200] = "";
+        int revert = !strcmp(r->path, "/api/revert");
+        const char *what = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, revert ? "path" : "message")) : NULL;
+        if (t->tn.busy) j->resp = err_reply(409, "the agent is working in this folder: wait, or stop it", &j->resp_len);
+        else if (!revert && sgate_on(t)) {   /* a project with the review gate: the commit is reviewed first, as the flow's is */
+            if (t->committing) j->resp = err_reply(409, "A commit is already under way.", &j->resp_len);
+            else if (!git_is_dirty(t->folder)) j->resp = err_reply(409, "Nothing to commit.", &j->resp_len);
+            else {
+                SFlow *f = calloc(1, sizeof *f);
+                f->tid = t->id;
+                snprintf(f->folder, sizeof f->folder, "%s", t->folder);
+                f->msg = what && *what ? strdup(what) : git_commit_draft(t->folder, t->title, 0);
+                f->rq = (GitFlowReq){ f->msg, NULL, NULL, GF_COMMIT, 1, 0 };
+                int reviewing = sgate_start(t, f);
+                if (!reviewing) sflow_go(t, f);
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddBoolToObject(o, "started", 1);
+                if (reviewing) cJSON_AddBoolToObject(o, "review", 1);
+                j->resp = reply(202, o, &j->resp_len);
+            }
+        }
+        else if (revert ? review_revert(t->folder, what, err, sizeof err) : review_commit(t->folder, what, err, sizeof err)) j->resp = ok_reply(&j->resp_len);
+        else j->resp = err_reply(400, err[0] ? err : "it didn't work", &j->resp_len);
+    }
+    else j->resp = err_reply(404, "unknown request", &j->resp_len);
+    cJSON_Delete(in);
+    g_actor[0] = 0;   /* the agent's from here, until the next request */
+    g_admin = 0;
+    pl_sem_post(j->done);
+}
+
+typedef struct { char token[96], who[40]; int found; PlSem *done; } WhoJob;
+static void who_main(void *arg)   /* main thread: whose token is it? (g_people is the main thread's) */
+{
+    WhoJob *w = arg;
+    int i = people_find(g_people, g_npeople, w->token);
+    if (i >= 0) { snprintf(w->who, sizeof w->who, "%s", g_people[i].name); w->found = 1; }
+    pl_sem_post(w->done);
+}
+
+static int person_of(const char *token, char *who, size_t cap)   /* a teammate's token: 1 and their name */
+{
+    if (!token || !*token) return 0;
+    WhoJob w = { { 0 }, { 0 }, 0, pl_sem_new() };
+    snprintf(w.token, sizeof w.token, "%s", token);
+    if (pl_post_main(who_main, &w)) pl_sem_wait(w.done);
+    pl_sem_free(w.done);
+    if (w.found) snprintf(who, cap, "%s", w.who);
+    return w.found;
+}
+
+static void client(void *arg)
+{
+    PlSock *c = arg;
+    size_t cap = 65536, len = 0;
+    char *buf = malloc(cap + 1);
+    HttpReq r;
+    int st = 0;
+    while (st == 0) {
+        if (len == cap) { if (cap >= (2u << 20)) { st = -1; break; } cap *= 2; buf = realloc(buf, cap + 1); }
+        int n = pl_sock_recv(c, buf + len, (int)(cap - len), 5000);
+        if (n <= 0) { st = -1; break; }
+        len += (size_t)n;
+        st = http_parse(buf, len, &r);
+    }
+    char *resp = NULL, qt[96];
+    size_t rl = 0;
+    if (st == 1) {
+        const char *given = r.token[0] ? r.token : (http_query_get(r.query, "t", qt, sizeof qt) ? qt : "");
+        int admin = http_token_equal(given, g_token), ok = admin;   /* the server's owner */
+        char who[40] = "";
+        if (admin) snprintf(who, sizeof who, "%s", g_owner_name);
+        else ok = person_of(given, who, sizeof who);   /* a teammate (work/share_core) */
+        if (!strcmp(r.path, "/") || !strcmp(r.path, "/index.html"))
+            resp = ok ? http_response(200, "text/html; charset=utf-8", k_remote_page, sizeof k_remote_page - 1, &rl)
+                      : http_response(401, "text/plain; charset=utf-8", "Open the link c3code-server printed: it carries the access token.\n", 66, &rl);
+        else if (!ok) resp = err_reply(401, "wrong or missing access token", &rl);
+        else if (!strcmp(r.path, "/api/events")) { stream_events(c, who, admin); free(buf); pl_sock_close(c); return; }   /* live, until it closes */
+        else if (!strncmp(r.path, "/api/", 5)) {
+            Job *j = calloc(1, sizeof *j);
+            j->r = r;
+            j->r.body = NULL;
+            if (r.body_len) { j->body = malloc(r.body_len + 1); memcpy(j->body, r.body, r.body_len); j->body[r.body_len] = 0; }
+            j->done = pl_sem_new();
+            snprintf(j->who, sizeof j->who, "%s", who);
+            j->admin = admin;
+            if (admin && !strcmp(r.path, "/api/packs/fetch") && !strcmp(r.method, "POST")) {   /* the clone, here: not on the main thread */
+                cJSON *pb = j->body ? cJSON_Parse(j->body) : NULL;
+                const char *src = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pb, "source"));
+                char pd[1000];
+                snprintf(pd, sizeof pd, "%.990s/packs", g_data);
+                pl_make_dir(pd);
+                snprintf(j->pack_tmp, sizeof j->pack_tmp, "%s/_new-%llu", pd, (unsigned long long)pl_now_ms());
+                if (!src || !*src) snprintf(j->pack_err, sizeof j->pack_err, "Where is it? (source: a git repository's address)");
+                else if (!pack_fetch(src, j->pack_tmp, j->pack_err, sizeof j->pack_err)) pack_remove_dir(j->pack_tmp);
+                cJSON_Delete(pb);
+            }
+            if (pl_post_main(api_main, j)) { pl_sem_wait(j->done); resp = j->resp; rl = j->resp_len; }
+            pl_sem_free(j->done);
+            free(j->body);
+            free(j);
+        } else resp = err_reply(404, "not found", &rl);
+    } else if (len) resp = http_response(400, "text/plain", "bad request", 11, &rl);
+    if (resp) { pl_sock_send(c, resp, rl); free(resp); }
+    free(buf);
+    pl_sock_close(c);
+}
+
+/* ---- the definition of done (work/done_checks): after a turn, when the repository changed since the checks last ran ---- */
+
+typedef struct { int id; char folder[1024], print[65]; DoneDef def; DoneResult r[DONE_MAX]; int failed; } DoneJob;
+static int thread_send(HThread *t, const char *text);
+
+static void repo_print(const char *folder, char *out)   /* the uncommitted state, as a hash: did anything change? */
+{
+    int code;
+    size_t len = 0, len2 = 0;
+    char *st = pl_run_len("git status --porcelain=v1 -z --untracked-files=all", folder, NULL, 8u << 20, 30000, &code, &len);
+    char *ns = pl_run_len("git diff HEAD --numstat", folder, NULL, 8u << 20, 30000, &code, &len2);
+    size_t L = len + len2;
+    char *both = malloc(L + 1);
+    if (st) memcpy(both, st, len);
+    if (ns) memcpy(both + len, ns, len2);
+    sha256_hex(both, L, out);
+    free(both); free(st); free(ns);
+}
+
+static void done_deliver(void *arg)   /* main thread: into the conversation, the thread's state, and maybe back to the agent */
+{
+    DoneJob *j = arg;
+    HThread *t = NULL;
+    for (int i = 0; i < g_nt; i++) if (g_t[i]->id == j->id) t = g_t[i];
+    if (t) {
+        t->done_running = 0;
+        snprintf(t->done_print, sizeof t->done_print, "%s", j->print);
+        char *sum = done_summary(&j->def, j->r);
+        size_t cap = strlen(sum) + 64;
+        for (int i = 0; i < j->def.n; i++) if (j->r[i].code) cap += strlen(j->r[i].tail) + 80;
+        char *m = malloc(cap);
+        size_t len = (size_t)snprintf(m, cap, "%s %s", j->failed ? "Not done yet:" : "Done:", sum);
+        for (int i = 0; i < j->def.n; i++) if (j->r[i].code) len += (size_t)snprintf(m + len, cap - len, "\n\n%s (exit %d):\n%s", j->def.c[i].name, j->r[i].code, j->r[i].tail);
+        add_entry(t, j->failed ? "error" : "info", m, 1);
+        free(m);
+        free(sum);
+        t->done_state = j->failed ? 2 : 1;
+        if (j->failed && t->done_rounds < j->def.fix_rounds && !t->tn.busy) {   /* back to the agent, on its own */
+            t->done_rounds++;
+            char note[120];
+            snprintf(note, sizeof note, "Handing the failures back to the agent (round %d of %d).", t->done_rounds, j->def.fix_rounds);
+            add_entry(t, "info", note, 1);
+            char *rep = done_report(&j->def, j->r);
+            t->done_sending = 1;
+            thread_send(t, rep);
+            t->done_sending = 0;
+            free(rep);
+        }
+        t->ev_known = 0;   /* tell the stream: its done state changed */
+    }
+    done_results_free(j->r, j->def.n);
+    free(j);
+}
+
+static void done_worker(void *arg) { DoneJob *j = arg; j->failed = done_run(j->folder, &j->def, "%s", j->r); pl_post_main(done_deliver, j); }
+
+static void done_after_turn(HThread *t)
+{
+    if (t->done_running) return;
+    DoneJob *j = calloc(1, sizeof *j);
+    j->id = t->id;
+    if (!git_toplevel(t->folder, j->folder, sizeof j->folder) || done_load(j->folder, &j->def) != 1) { free(j); return; }
+    repo_print(j->folder, j->print);
+    if (!strcmp(j->print, t->done_print)) { free(j); return; }   /* nothing changed since the checks last ran */
+    t->done_running = 1;
+    pl_thread_start(done_worker, j);
+}
+
+static void record_turn(const HThread *t, double cost)   /* one line per turn, in work/usage_line's format: the spending history */
+{
+    char p[1300], line[160];
+    snprintf(p, sizeof p, "%s/%s.turns.jsonl", g_data, t->uid);
+    snprintf(line, sizeof line, "{\"c3\":\"done\",\"cost\":%.6f,\"tokens\":0,\"c3ts\":%lld}\n", cost > 0 ? cost : 0, (long long)time(NULL));
+    FILE *f = fopen(p, "ab");
+    if (f) { fputs(line, f); fclose(f); }
+}
+
+static void publish_changes(void)   /* compare each thread with what the stream last said; publish the difference */
+{
+    for (int i = 0; i < g_nt; i++) {
+        HThread *t = g_t[i];
+        int waiting = t->tn.appr.id != NULL || t->gate_state == 2;   /* an approval, or the review gate's question */
+        const char *title = t->title[0] ? t->title : "New thread";
+        if (t->ev_known && t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); }   /* a turn just ended */
+        if (!t->ev_known) t->ev_cost = t->cost;
+        if (!t->ev_known || t->ev_busy != t->tn.busy || t->ev_wait != waiting || strcmp(t->ev_title, title)) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "type", "thread");
+            cJSON_AddNumberToObject(o, "id", t->id);
+            cJSON_AddStringToObject(o, "owner", t->owner);   /* who may see it (stream_events filters) */
+            cJSON_AddNumberToObject(o, "share", t->share);
+            cJSON_AddStringToObject(o, "title", title);
+            cJSON_AddStringToObject(o, "agent", agent_name(t));
+            cJSON_AddBoolToObject(o, "busy", t->tn.busy);
+            cJSON_AddBoolToObject(o, "waiting", waiting);
+            cJSON_AddNumberToObject(o, "done", t->done_state);
+            char *s = cJSON_PrintUnformatted(o);
+            sse_publish(g_hub, s);
+            free(s);
+            cJSON_Delete(o);
+            if (waiting && !t->ev_wait && t->tn.appr.id) {   /* what it's asking */
+                o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "type", "approval");
+                cJSON_AddNumberToObject(o, "id", t->id);
+                cJSON_AddStringToObject(o, "owner", t->owner);
+                cJSON_AddNumberToObject(o, "share", t->share);
+                cJSON_AddStringToObject(o, "text", t->tn.appr.text ? t->tn.appr.text : "");
+                cJSON_AddBoolToObject(o, "file", t->tn.appr.file);
+                s = cJSON_PrintUnformatted(o);
+                sse_publish(g_hub, s);
+                free(s);
+                cJSON_Delete(o);
+            }
+            if (!t->ev_known) t->ev_ne = t->ne;   /* a new thread: its entries from here on */
+            t->ev_known = 1;
+            t->ev_busy = t->tn.busy;
+            t->ev_wait = waiting;
+            snprintf(t->ev_title, sizeof t->ev_title, "%s", title);
+        }
+        for (; t->ev_ne < t->ne; t->ev_ne++) {   /* new conversation entries */
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "type", "entry");
+            cJSON_AddNumberToObject(o, "id", t->id);
+            cJSON_AddStringToObject(o, "owner", t->owner);
+            cJSON_AddNumberToObject(o, "share", t->share);
+            if (t->e[t->ev_ne].who[0]) cJSON_AddStringToObject(o, "who", t->e[t->ev_ne].who);
+            cJSON_AddStringToObject(o, "role", t->e[t->ev_ne].role);
+            cJSON_AddStringToObject(o, "text", t->e[t->ev_ne].text ? t->e[t->ev_ne].text : "");
+            char *s = cJSON_PrintUnformatted(o);
+            sse_publish(g_hub, s);
+            free(s);
+            cJSON_Delete(o);
+        }
+    }
+}
+
+static int event_for(const char *ev, const char *who, int admin)   /* may this person see it? (a thread's: its sharing) */
+{
+    if (admin) return 1;
+    const char *js = strstr(ev, "data: ");
+    cJSON *o = js ? cJSON_Parse(js + 6) : NULL;
+    const char *owner = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "owner"));
+    int ok = !owner || share_visible((int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "share")), !strcmp(owner, who), 0);
+    cJSON_Delete(o);
+    return ok;
+}
+
+static void stream_events(PlSock *c, const char *who, int admin)   /* GET /api/events: open until the client goes; a heartbeat when it's quiet; only what this person may see */
+{
+    static const char head[] = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n";
+    SseSub *sub = sse_subscribe(g_hub);
+    if (!sub) { size_t rl; char *r = err_reply(503, "too many live connections", &rl); pl_sock_send(c, r, rl); free(r); return; }
+    static const char ready[] = "data: {\"type\":\"ready\"}\n\n", lostm[] = "data: {\"type\":\"lost\"}\n\n";
+    int ok = pl_sock_send(c, head, sizeof head - 1) && pl_sock_send(c, ready, sizeof ready - 1);
+    while (ok && g_run) {
+        int lost = 0;
+        char *ev = sse_take(sub, 15000, &lost);
+        if (lost) ok = pl_sock_send(c, lostm, sizeof lostm - 1);   /* it fell behind: re-read the state */
+        if (ok && ev && !event_for(ev, who, admin)) { free(ev); continue; }   /* not shared with them */
+        if (ok) ok = ev ? pl_sock_send(c, ev, strlen(ev)) : pl_sock_send(c, ": ping\n\n", 8);
+        free(ev);
+    }
+    sse_unsubscribe(g_hub, sub);
+}
+
+static void accept_loop(void *arg) { (void)arg; PlSock *c; while (g_run && (c = pl_tcp_accept(g_listener))) pl_thread_start(client, c); }
+static void on_signal(int s) { (void)s; g_run = 0; }
+
+int main(int argc, char **argv)
+{
+    const char *home = getenv("HOME");
+    snprintf(g_data, sizeof g_data, "%s/.c3code-server", home ? home : ".");
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--port") && i + 1 < argc) g_port = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--token") && i + 1 < argc) snprintf(g_token, sizeof g_token, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--data") && i + 1 < argc) snprintf(g_data, sizeof g_data, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--claude") && i + 1 < argc) snprintf(g_claude, sizeof g_claude, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--codex") && i + 1 < argc) snprintf(g_codex, sizeof g_codex, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--grok") && i + 1 < argc) snprintf(g_grok, sizeof g_grok, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--gemini") && i + 1 < argc) snprintf(g_gemini, sizeof g_gemini, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--qwen") && i + 1 < argc) snprintf(g_qwen, sizeof g_qwen, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--goose") && i + 1 < argc) snprintf(g_goose, sizeof g_goose, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--copilot") && i + 1 < argc) snprintf(g_copilot, sizeof g_copilot, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--opencode") && i + 1 < argc) snprintf(g_opencode, sizeof g_opencode, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--cursor") && i + 1 < argc) snprintf(g_cursor, sizeof g_cursor, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--lan")) g_lan = 1;
+        else if (!strcmp(argv[i], "--name") && i + 1 < argc) snprintf(g_owner_name, sizeof g_owner_name, "%.39s", argv[++i]);   /* the owner's name, as the team sees it */
+        else { fprintf(stderr, "usage: c3code-server [--port 8765] [--lan] [--token T] [--name NAME] [--data DIR] [--claude PATH] [--codex PATH]\n"
+                        "                     [--grok PATH] [--opencode PATH] [--cursor PATH]\n"); return 2; }
+    }
+    char p[1100];
+    snprintf(p, sizeof p, "%s/threads", g_data);
+    mkdir(g_data, 0700);
+    mkdir(p, 0700);
+    snprintf(p, sizeof p, "%s/token", g_data);
+    if (!g_token[0]) {   /* the same token across restarts, so links keep working */
+        char *saved = pl_read_file(p, NULL);
+        if (saved && strlen(saved) >= 16) snprintf(g_token, sizeof g_token, "%.64s", strtok(saved, "\r\n"));
+        free(saved);
+        if (!g_token[0]) {
+            unsigned char r[16];
+            pl_random(r, sizeof r);
+            for (int i = 0; i < 16; i++) snprintf(g_token + i * 2, 3, "%02x", r[i]);
+            pl_write_file(p, g_token, strlen(g_token));
+            chmod(p, 0600);
+        }
+    }
+    people_load();   /* <data>/people.json */
+    slocal_load();   /* <data>/local_models.json */
+    strace_load();   /* <data>/traces.json */
+    sgate_load();   /* <data>/review_gate.json */
+    stx_load();      /* <data>/trace_export.json */
+    ste_settings_load();   /* <data>/plain.json */
+    load_all();
+    splugins_load();   /* <data>/plugins */
+    g_hub = sse_hub_new();
+    for (int i = 0; i < g_nt; i++) {   /* what's there already isn't news */
+        HThread *t = g_t[i];
+        t->ev_known = 1; t->ev_busy = t->tn.busy; t->ev_wait = t->tn.appr.id != NULL; t->ev_ne = t->ne; t->ev_cost = t->cost;
+        snprintf(t->ev_title, sizeof t->ev_title, "%s", t->title[0] ? t->title : "New thread");
+    }
+    char err[160];
+    g_listener = pl_tcp_listen(g_port, g_lan, err, sizeof err);
+    if (!g_listener) { fprintf(stderr, "c3code-server: %s\n", err); return 1; }
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+    signal(SIGPIPE, SIG_IGN);
+    char lan[64] = "";
+    printf("c3code-server: %d thread%s, data in %s\n", g_nt, g_nt == 1 ? "" : "s", g_data);
+    printf("  http://127.0.0.1:%d/?t=%s\n", g_port, g_token);
+    if (g_lan && pl_lan_address(lan, sizeof lan)) printf("  http://%s:%d/?t=%s\n", lan, g_port, g_token);
+    printf("Keep the link private. No encryption: across the internet, use a private network (Tailscale, WireGuard).\n");
+    fflush(stdout);
+    pl_thread_start(accept_loop, NULL);
+    while (g_run) { pl_run_posted(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
+    for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
+    save_index();
+    pl_sock_close(g_listener);
+    printf("c3code-server: stopped\n");
+    return 0;
+}

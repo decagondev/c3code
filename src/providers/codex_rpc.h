@@ -1,0 +1,58 @@
+/* c3code providers: the Codex app-server's JSON-RPC conversation as plain events. Portable C (uses cJSON).
+ * Shared by the headless server now, and by the Windows app's Codex provider later. */
+#ifndef C3_CODEX_RPC_H
+#define C3_CODEX_RPC_H
+
+typedef struct cJSON cJSON;
+
+typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK } CxKind;
+
+typedef struct {
+    CxKind kind;
+    char *text;                   /* a message; a tool's summary; what an approval is for; an error (new strings) */
+    char id[128];                 /* CX_THREAD: the thread id (resume uses it); CX_TURN_STARTED: the turn id */
+    char *request_id;             /* CX_APPROVAL / CX_UNSUPPORTED: the request's id as JSON, to answer it (new string) */
+    char *reason;                 /* CX_APPROVAL: why codex asks, if it says (new string, or NULL) */
+    int file;                     /* CX_APPROVAL / CX_TOOL: a file change (else a command) */
+    int failed;                   /* CX_TURN_DONE: the turn failed or was interrupted; CX_TOOL_DONE: the step failed */
+    char item_id[96];             /* CX_TOOL / CX_TOOL_DONE: the item, to match its start and its end */
+    char model[96];               /* CX_THREAD: the model Codex chose, if it said */
+    char *body;                   /* CX_TOOL: an edit's diff; CX_TOOL_DONE: a command's output (new strings, or NULL) */
+    int mcp;                      /* CX_TOOL: an MCP tool call */
+    int rid;                      /* CX_RESPONSE: the request it answers (one the front end made); CX_ERROR: the request that failed (0: none) */
+    double tokens;                /* CX_TURN_DONE: what the turn used, if Codex said */
+    char *raw;                    /* CX_TOOL: a command, as it is (the text is its summary, "Shell ...") */
+} CxEvent;
+
+typedef struct { int next, rpc_init, rpc_thread, rpc_turn, rpc_interrupt; const char *item_id, *item_text; } CxConn;   /* request ids in flight, per connection; the latest item (an approval may name only it) */
+
+typedef struct {                  /* a turn's extras (any may be NULL / 0) */
+    const char *model, *effort, *cyber;   /* per-turn overrides; they become the thread's defaults */
+    const char *summary;          /* reasoning summaries ("auto"), or NULL */
+    const char *const *image_paths; int nimages;
+} CxTurnOpts;
+
+/* Lines for codex's stdin (new strings, without the newline). The app-server's JSON-RPC omits the "jsonrpc" field. */
+char *cx_initialize(CxConn *c);
+char *cx_initialized(void);
+char *cx_thread_start(CxConn *c, const char *cwd, const char *approval_policy, const char *sandbox, const char *model);
+char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval_policy, const char *sandbox, const char *model, int daybreak);   /* + Codex's extra setting */
+char *cx_thread_fork(CxConn *c, const char *from_thread, const char *model);   /* a new thread from another one's history */
+char *cx_call(CxConn *c, const char *method, const char *params_json, int *id);   /* any request (the model catalogue...); *id: its id */
+char *cx_thread_resume(CxConn *c, const char *thread_id);
+char *cx_turn_start(CxConn *c, const char *thread_id, const char *text);
+char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, const CxTurnOpts *opts);   /* images first; text if any */
+char *cx_turn_interrupt(CxConn *c, const char *thread_id, const char *turn_id);
+char *cx_approval_answer(const char *request_id_json, int choice);   /* 0 accept, 1 for the session, 2 decline */
+
+/* A request from codex, already parsed: an approval (CX_APPROVAL), or one c3code doesn't handle (CX_UNSUPPORTED, to be
+ * answered with cx_error_answer so codex isn't left waiting). item_id / item_text: the last item codex started, if known;
+ * a file-change approval for that item describes it. */
+void cx_request_from(const char *method, const cJSON *id, const cJSON *params, const char *item_id, const char *item_text, CxEvent *e);
+char *cx_error_answer(const char *request_id_json, const char *message);
+
+/* A line from codex's stdout: its events (up to max). */
+int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max);
+void cx_free(CxEvent *ev, int n);
+
+#endif

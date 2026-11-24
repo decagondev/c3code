@@ -1,0 +1,1910 @@
+/* c3code tui: the main screen (see main_screen.h). */
+#include "tui/main_screen.h"
+#include "tui/md_term.h"
+#include "tui/keymap.h"
+#include "work/onboarding.h"
+#include "work/intent.h"
+#include "text/wcwidth.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
+    { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
+    { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
+    { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
+    { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
+    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 },
+    { "Plain language: check the last reply", C_PL_CHECK, -1 }, { "Plain language: hand back the worst sentences (or not)", C_PL_HANDBACK, -1 },
+    { "Plain language: does it help? Try what you typed both ways", C_PL_TRIAL, -1 }, { "Plain language: the trial's report", C_PL_TRIAL_REPORT, -1 },
+    { "Review gate: on or off for this project", C_GATE, -1 }, { "Review gate: answer it (commit anyway, send the findings, or neither)\xE2\x80\xA6", C_GATE_ANSWER, -1 },
+    { "Board", C_BOARD, -1 },
+    { "Project spec (SPEC.md)", C_SPEC, -1 }, { "Work on the next spec item", C_SPEC_NEXT, -1 }, { "Work through the spec (loop)", C_SPEC_LOOP, -1 },
+    { "Share this thread\xE2\x80\xA6", C_SHARE, -1 }, { "Comment on this thread\xE2\x80\xA6", C_COMMENT, -1 },
+    { "Pass the last comment to the agent", C_COMMENT_SEND, -1 }, { "Add a teammate to this server\xE2\x80\xA6", C_PERSON_ADD, -1 },
+    { "Take over this thread here\xE2\x80\xA6", C_TAKEOVER, -1 }, { "Write a handoff of this thread\xE2\x80\xA6", C_HANDOFF, -1 }, { "Handoffs", C_HANDOFFS, -1 }, { "Agent team: split a goal across agents\xE2\x80\xA6", C_TEAM, -1 },
+    { "Add a team pack\xE2\x80\xA6", C_PACK_ADD, -1 }, { "Team packs", C_PACKS, -1 }, { "Update team packs", C_PACK_UPDATE, -1 },
+    { "Use the team's rules in this project", C_PACK_RULES, -1 }, { "Remove a team pack\xE2\x80\xA6", C_PACK_REMOVE, -1 },
+    { "Plugins\xE2\x80\xA6", C_PLUGINS, -1 }, { "Reload plugins", C_PLUGINS_RELOAD, -1 },
+    { "Commit and push\xE2\x80\xA6", C_PUSH, -1 }, { "Commit, push and open a pull request\xE2\x80\xA6", C_PR, -1 },
+    { "Search this project's past threads\xE2\x80\xA6", C_MEM_SEARCH, -1 }, { "Give the agent what the related thread found", C_MEM_GIVE, -1 }, { "Races", C_RACES, -1 }, { "Race agents on a task\xE2\x80\xA6", C_RACE_START, -1 }, { "Rewind to before\xE2\x80\xA6", C_REWIND, -1 }, { "Spending", C_SPENDING, A_SPENDING }, { "Keys", C_HELP, A_HELP },
+    { "Theme: dark, light, or high contrast", C_THEME, -1 }, { "Quit", C_QUIT, A_QUIT } };
+#define NCMDS ((int)(sizeof k_cmd_defs / sizeof k_cmd_defs[0]))
+static const char *k_agents[] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot" };
+static void board_reload(MainScreen *m);
+static void team_reload(MainScreen *m);
+static int board_ncol(const MainScreen *m, int col);
+static EngCard *board_card(MainScreen *m, int col, int row);
+static const char *k_agent_names[] = { "Claude", "Codex", "Grok", "OpenCode", "Cursor", "Gemini", "Qwen Code", "Goose", "Copilot" };
+
+struct MainScreen {
+    Engine *e;
+    const Theme *th;
+    char folder_default[512];
+    const EngThread *list; int n;
+    ListItem li[256]; char right[256][48]; ListView lv;
+    int cur;
+    char *md; TLines lines; int lines_w; TextView view;
+    TextInput in;
+    int focus, sidebar;
+    Palette pal; int pal_mode;   /* 0 commands, 1 choosing an agent */
+    PalItem agent_items[9];
+    int asking_folder; TextInput folder; char new_agent[32];
+    EngApproval appr; int appr_for, appr_hidden; Modal modal;
+    char status[200]; time_t status_at;
+    /* review: the folder's changes, a file's diff, revert and commit */
+    int review, nchg, confirming, asking_commit;
+    EngChange *chg; ListItem rli[256]; char rright[256][40]; ListView rlv;
+    char *diff; TLines dlines; TextView dview; TextInput commitmsg; Modal confirm; char confirm_body[700];
+    int spending; EngSpending sp; int sp_ok;   /* the spending view */
+    int explaining; TLines elines; int elines_w; char *explain_md;   /* the review's right pane: the explanation, not the diff */
+    Keymap km; PalItem cmds[80 + 40]; int help; char sugg[3][220]; int ncmds;
+    Intent intent; char intent_label[340];   /* a request in plain words (work/intent), pinned first in the palette */
+    EngRequest *reqs; int nreqs; PalItem req_items[64]; char req_labels[64][90];   /* rewind: your requests, newest first */
+    int team_view, team_tick; EngTeam tm;   /* the agent team (work/team_core): its plan or its graph, in the document view */
+    PalItem lm_items[64]; char lm_labels[64][160], lm_ep[64][40], lm_model[64][96]; int nlm;   /* local models to pick from */
+    int tr_rec, tr_con; char tr_title[120];   /* traces: as they were when asked */
+    char tx_folder[512], tx_title[400], tx_kind[16], tx_region[16]; PalItem tx_items[8]; int tx_act[8], ntx;   /* trace export: for everything ("") or a project */
+    EngTool tl[8]; int ntl, tl_i; PalItem tl_items[8];
+    int pl_project, pl_tightening, pl_tick, pl_for, pl_trial_n; char pl_title[200];   /* the plain-language mode: which one's level is being chosen; a request being tightened (for thread pl_for) */   /* tracing tools to run locally; the one chosen */
+    int tv_view, tv_sel, tv_top, tv_failed; EngTvList tv; char tv_agent[32], tv_project[400], tv_day[11];   /* the trace viewer: the turns, what they're filtered by */
+    int asking_tx, tx_nf, tx_fi; const char *tx_label[6], *tx_hint[6]; int tx_secret[6]; char tx_val[6][700]; TextInput txin;   /* ...what it needs, asked in turn */
+    EngHandoff *hos; int nhos; PalItem ho_items[64]; char ho_labels[64][120];   /* the handoffs you may read, newest first */
+    int rewind_entry, rewinding, rewind_pending; Modal rw_modal; char rw_body[600];
+    int undoing; Modal ud_modal;   /* "Undo the last turn?" */
+    int loops_view, nlp, lsel, loops_tick, asking_goal; EngLoop *lp; TextInput goalin; char loop_kind[8];   /* loops (work/loop_core, on the server) */
+    /* races (work/race_core, on the server): the view, the agents to race, the task, the winner asked about */
+    int races_view, nrc, rcsel, atsel, races_tick, race_agents, agsel, asking_task, picking; EngRace *rc; TextInput taskin;
+    int race_tick[9]; Modal pk_modal; char pk_body[500];
+    int asking_pack; TextInput packin; int pack_asking; Modal pk_ask; char pk_text[1400];   /* a team pack: where (1) or its name (2); then "Add it?" */
+    int asking_note; TextInput notein;   /* a comment (1), a teammate's name (2), the take-over's folder (3), who a handoff is for (4), an agent team's goal (5) */
+    char person_msg[300]; Modal person_modal; int person_shown;
+    int asking_mem; TextInput memin;   /* a search of the project's past threads (work/memory_rank, on the server) */
+    EngPlugCmd *pcmd; int npcmd, plug_asking; Modal pg_modal; char pg_q[2400];   /* plugins' commands (on the server), the trust question */
+    int asking_flow; TextInput flowin;   /* the commit message for commit + push (+ a pull request): 1 push, 2 pr */
+    /* the board (work/board_core, on the server): the cards, the chosen column and card, adding a card, a batch */
+    int board_view, nbc, bcol, brow, board_tick, asking_card, asking_batch; EngCard *bc; EngBatch batch; TextInput cardin, batchin;
+    int ctx_view; char *ctx_md; TLines clines; int clines_w; TextView cview; const char *doc_title;   /* a document: the context, or the outline */
+    Rect r_side, r_conv, r_comp;
+};
+
+static int screen_rows_hint(const MainScreen *m);
+static void say(MainScreen *m, const char *msg) { snprintf(m->status, sizeof m->status, "%.*s", (int)sizeof m->status - 1, msg); m->status_at = time(NULL); }   /* one line */
+
+static int gate_answer_open(MainScreen *m)   /* the review gate waits for you on this thread: what now? (1 if it asks) */
+{
+    char st[16], err[200];
+    char *f = NULL;
+    if (!m->cur || !m->e->review_gate || m->e->review_gate(m->e, m->cur, -1, st, sizeof st, &f, err, sizeof err) < 0 || strcmp(st, "waiting")) { free(f); return 0; }
+    int n = 0;
+    for (const char *p = f; p && *p; p++) if ((p == f || p[-1] == '\n') && (*p == '-' || *p == '*')) n++;
+    free(f);
+    static PalItem items[] = { { "Commit anyway", NULL, 1 }, { "Send the findings to the agent", NULL, 2 }, { "Neither: no commit, nothing sent", NULL, 3 } };
+    if (n) snprintf(m->pl_title, sizeof m->pl_title, "Review gate: the review found %d problem%s (in the thread). What now?", n, n == 1 ? "" : "s");
+    else snprintf(m->pl_title, sizeof m->pl_title, "Review gate: the review found problems, or gave no verdict (in the thread). What now?");
+    palette_open(&m->pal, items, 3);
+    m->pal.title = m->pl_title;
+    m->pal_mode = 14;
+    return 1;
+}
+
+static const EngThread *find(MainScreen *m, int id) { for (int i = 0; i < m->n; i++) if (m->list[i].id == id) return &m->list[i]; return NULL; }
+
+static void load_list(MainScreen *m)
+{
+    m->list = m->e->threads(m->e, &m->n);
+    if (m->n > 256) m->n = 256;
+    int sel = 0;
+    for (int i = 0; i < m->n; i++) {
+        const EngThread *t = &m->list[i];
+        if (t->waiting) snprintf(m->right[i], sizeof m->right[i], "needs you");
+        else if (t->busy) snprintf(m->right[i], sizeof m->right[i], "working");
+        else if (t->done == 2) snprintf(m->right[i], sizeof m->right[i], "\xE2\x9C\x97 not done");   /* its checks failed */
+        else if (t->done == 1) snprintf(m->right[i], sizeof m->right[i], "\xE2\x9C\x93 %s", t->agent);
+        else snprintf(m->right[i], sizeof m->right[i], "%s", t->agent);
+        m->li[i] = (ListItem){ t->title[0] ? t->title : "New thread", m->right[i], 0, t->waiting ? 2 : t->busy ? 1 : t->done == 2 ? 3 : 0 };
+        if (t->id == m->cur) sel = i;
+    }
+    m->lv.items = m->li;
+    m->lv.n = m->n;
+    m->lv.sel = sel;
+    if (!m->cur && m->n) m->cur = m->list[0].id;
+}
+
+static void load_thread(MainScreen *m)   /* the conversation and any approval, from the engine */
+{
+    free(m->md);
+    m->md = m->cur ? m->e->markdown(m->e, m->cur) : NULL;
+    m->lines_w = 0;   /* re-render on the next draw */
+    const EngThread *t = find(m, m->cur);
+    int had = m->appr_for == m->cur;
+    if (t && t->waiting && m->e->approval(m->e, m->cur, &m->appr)) {
+        if (!had) m->appr_hidden = 0;   /* a new question: show it */
+        m->appr_for = m->cur;
+        m->modal = (Modal){ "Needs your approval", m->appr.text, { "Yes", "Always", "No" }, 3, 0 };
+    } else m->appr_for = 0;
+}
+
+static void diff_load(MainScreen *m)   /* the selected file's diff, coloured line by line */
+{
+    free(m->diff);
+    m->diff = NULL;
+    tlines_clear(&m->dlines);
+    m->dview.top = 0;
+    m->dview.follow = 0;
+    if (m->nchg <= 0 || m->rlv.sel >= m->nchg) return;
+    m->diff = m->e->diff(m->e, m->cur, m->chg[m->rlv.sel].path);
+    for (const char *p = m->diff ? m->diff : ""; *p; ) {
+        const char *nl = strchr(p, '\n');
+        size_t n = nl ? (size_t)(nl - p) : strlen(p);
+        Style st = m->th->text;
+        if (n >= 3 && (!strncmp(p, "+++", 3) || !strncmp(p, "---", 3))) st = m->th->dim;
+        else if (n && p[0] == '+') st = m->th->ok;
+        else if (n && p[0] == '-') st = m->th->err;
+        else if (n >= 2 && !strncmp(p, "@@", 2)) st = m->th->accent;
+        else if (n >= 5 && (!strncmp(p, "diff ", 5) || !strncmp(p, "index", 5) || !strncmp(p, "new f", 5))) st = m->th->dim;
+        tline_add(tlines_new_line(&m->dlines), p, n, st);
+        if (!nl) break;
+        p = nl + 1;
+    }
+}
+
+static void review_load(MainScreen *m)   /* the folder's changes, from the engine */
+{
+    free(m->chg);
+    m->chg = NULL;
+    m->nchg = m->cur ? m->e->changes(m->e, m->cur, &m->chg) : -1;
+    int n = m->nchg > 256 ? 256 : m->nchg;
+    for (int i = 0; i < n; i++) {
+        const EngChange *c = &m->chg[i];
+        if (c->binary) snprintf(m->rright[i], sizeof m->rright[i], "binary");
+        else if (c->untracked) snprintf(m->rright[i], sizeof m->rright[i], "new +%d", c->add);
+        else snprintf(m->rright[i], sizeof m->rright[i], "+%d \xE2\x88\x92%d", c->add, c->del);
+        m->rli[i] = (ListItem){ c->path, m->rright[i], 0, c->untracked ? 1 : 0 };
+    }
+    m->rlv.items = m->rli;
+    m->rlv.n = n > 0 ? n : 0;
+    if (m->rlv.sel >= m->rlv.n) m->rlv.sel = m->rlv.n ? m->rlv.n - 1 : 0;
+    diff_load(m);
+}
+
+static void open_thread(MainScreen *m, int id)
+{
+    if (id == m->cur && m->md) return;
+    m->cur = id;
+    m->view.follow = 1;
+    m->appr_for = 0;
+    load_list(m);
+    load_thread(m);
+    if (m->review) review_load(m);
+}
+
+MainScreen *ms_new(Engine *e, const Theme *th, const char *folder)
+{
+    MainScreen *m = calloc(1, sizeof *m);
+    m->e = e;
+    m->th = th;
+    snprintf(m->folder_default, sizeof m->folder_default, "%s", folder ? folder : ".");
+    m->focus = F_COMPOSER;
+    m->sidebar = 1;
+    m->race_tick[0] = m->race_tick[1] = 1;   /* Claude and Codex, as the desktop starts */
+    m->view.lines = &m->lines;
+    m->view.follow = 1;
+    for (int i = 0; i < 9; i++) m->agent_items[i] = (PalItem){ k_agents[i], NULL, i + 1 };
+    keymap_defaults(&m->km);
+    load_list(m);
+    load_thread(m);
+    return m;
+}
+
+void ms_free(MainScreen *m)
+{
+    if (!m) return;
+    free(m->md);
+    tlines_clear(&m->lines);
+    input_free(&m->in);
+    input_free(&m->folder);
+    input_free(&m->pal.q);
+    input_free(&m->commitmsg);
+    free(m->chg);
+    free(m->diff);
+    tlines_clear(&m->dlines);
+    tlines_clear(&m->elines);
+    free(m->explain_md);
+    free(m->reqs);
+    free(m->hos);
+    free(m->tm.plan);
+    free(m->tm.graph);
+    free(m->lp);
+    free(m->rc);
+    free(m->bc);
+    free(m->pcmd);
+    input_free(&m->goalin);
+    input_free(&m->txin);
+    free(m->tv.t);
+    input_free(&m->taskin);
+    input_free(&m->cardin);
+    input_free(&m->memin);
+    input_free(&m->notein);
+    input_free(&m->packin);
+    input_free(&m->flowin);
+    input_free(&m->batchin);
+    free(m->ctx_md);
+    tlines_clear(&m->clines);
+    free(m);
+}
+
+int ms_current(const MainScreen *m) { return m->cur; }
+Keymap *ms_keymap(MainScreen *m) { return &m->km; }
+void ms_notice(MainScreen *m, const char *msg) { say(m, msg); }
+
+static void open_commands(MainScreen *m)   /* the palette, with today's keys beside each command */
+{
+    for (int i = 0; i < NCMDS; i++) m->cmds[i] = (PalItem){ k_cmd_defs[i].label, k_cmd_defs[i].action >= 0 ? keymap_label(&m->km, k_cmd_defs[i].action) : NULL, k_cmd_defs[i].cmd };
+    int n = NCMDS;
+    _Static_assert(NCMDS + 3 + 40 <= (int)(sizeof m->cmds / sizeof m->cmds[0]), "room for every command, three suggestions and 40 plugin commands");
+    free(m->pcmd);   /* the plugins' commands, as the server has them now */
+    m->pcmd = NULL;
+    m->npcmd = m->e->plugins ? m->e->plugins(m->e, &m->pcmd, NULL, 0) : 0;
+    if (m->npcmd > 40) m->npcmd = 40;
+    for (int i = 0; i < m->npcmd; i++) m->cmds[n++] = (PalItem){ m->pcmd[i].title, m->pcmd[i].plugin, C_PLUGIN + i };
+    const EngThread *t = find(m, m->cur);
+    if (t) {   /* safe first tasks for this kind of project (work/onboarding) */
+        const char *tasks[3];
+        starter_tasks(t->kind, tasks);
+        for (int i = 0; i < 3; i++) { snprintf(m->sugg[i], sizeof m->sugg[i], "Suggested: %s", tasks[i]); m->cmds[n++] = (PalItem){ m->sugg[i], NULL, C_SUGGEST + i }; }
+    }
+    m->ncmds = n;
+    palette_open(&m->pal, m->cmds, n);
+    m->pal_mode = 0;
+}
+
+static const char *k_agents_lc[] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot" };
+
+static void palette_intent(MainScreen *m)   /* the query as a request: pinned first, if it's one c3 tui can do exactly */
+{
+    const char *q = m->pal.q.buf ? m->pal.q.buf : "";
+    int kind = strchr(q, ' ') ? intent_parse(q, k_agents_lc, 9, NULL, 0, &m->intent) : IN_NONE;
+    int ok = kind == IN_NEW_THREAD || kind == IN_REVIEW || kind == IN_OUTLINE || kind == IN_CONTEXT || kind == IN_REWIND || kind == IN_STOP || kind == IN_COMMIT;
+    int n = m->ncmds;
+    if (ok && n < (int)(sizeof m->cmds / sizeof m->cmds[0])) {
+        snprintf(m->intent_label, sizeof m->intent_label, "\xE2\x86\x92 %s", m->intent.preview);
+        m->cmds[n++] = (PalItem){ m->intent_label, "Enter does it", C_INTENT };
+    }
+    m->pal.pin_id = ok ? C_INTENT : 0;
+    palette_set_items(&m->pal, m->cmds, n);
+}
+
+static void do_rewind(MainScreen *m)
+{
+    int nid = 0;
+    char request[2000] = "", err[200] = "";
+    if (m->e->rewind(m->e, m->cur, m->reqs[m->rewind_entry].entry, &nid, request, sizeof request, err, sizeof err)) {
+        open_thread(m, nid);
+        input_set(&m->in, request);
+        m->focus = F_COMPOSER;
+        say(m, "Rewound: change the request, or send it as it is.");
+    } else say(m, err[0] ? err : "Couldn't rewind.");
+}
+
+int ms_tick(MainScreen *m)
+{
+    if (m->rewind_pending) { m->rewind_pending = 0; do_rewind(m); return 1; }   /* the screen already says "Rewinding..." */
+    if (m->loops_view && ++m->loops_tick % 4 == 0 && m->e->loops) {   /* the loops move on: look again */
+        free(m->lp);
+        m->lp = NULL;
+        m->nlp = m->e->loops(m->e, &m->lp);
+        if (m->lsel >= m->nlp) m->lsel = m->nlp ? m->nlp - 1 : 0;
+        return 1;
+    }
+    if (m->pl_tightening && ++m->pl_tick % 4 == 0) {   /* the request being tightened: back yet? */
+        char *tx = NULL;
+        int st = m->e->plain_tightened(m->e, m->pl_for, &tx);
+        if (st != 1) {
+            m->pl_tightening = 0;
+            if (st == 2 && tx && m->cur == m->pl_for) { input_set(&m->in, tx); say(m, "Tightened to plain language: check it, then send."); }
+            else say(m, st == 2 ? "Tightened (it's in that thread's box)." : "Couldn't tighten it; your text is unchanged.");
+            free(tx);
+            return 1;
+        }
+    }
+    if (m->board_view && ++m->board_tick % 4 == 0) { board_reload(m); return 1; }
+    if (m->team_view && ++m->team_tick % 4 == 0) { int top = m->cview.top; team_reload(m); m->cview.top = top; return 1; }   /* the tasks move on: look again */   /* the cards move on: look again */
+    if (m->races_view && ++m->races_tick % 4 == 0 && m->e->races) {   /* the attempts move on: look again */
+        int keep = m->nrc && m->rcsel < m->nrc ? m->rc[m->rcsel].id : 0;
+        free(m->rc);
+        m->rc = NULL;
+        m->nrc = m->e->races(m->e, &m->rc);
+        m->rcsel = 0;
+        for (int i = 0; i < m->nrc; i++) if (m->rc[i].id == keep) m->rcsel = i;   /* the same race stays chosen */
+        return 1;
+    }
+    int tid = 0, f = m->e->poll(m->e, &tid);
+    if (!f) return m->status[0] && time(NULL) - m->status_at == 5;   /* the status message goes after a while */
+    if (f & ENG_CHANGED_LIST) load_list(m);
+    if ((f & ENG_CHANGED_THREAD) && (tid == m->cur || tid <= 0)) { load_thread(m); if (m->review) review_load(m); }
+    else if (f & ENG_CHANGED_LIST) { const EngThread *t = find(m, m->cur); if (t && t->waiting && m->appr_for != m->cur) load_thread(m); }
+    return 1;
+}
+
+static void step_thread(MainScreen *m, int dir)
+{
+    if (!m->n) return;
+    int i = m->lv.sel + dir;
+    if (i < 0) i = 0;
+    if (i >= m->n) i = m->n - 1;
+    open_thread(m, m->list[i].id);
+}
+
+static void next_waiting(MainScreen *m)
+{
+    for (int k = 1; k <= m->n; k++) {
+        int i = (m->lv.sel + k) % m->n;
+        if (m->list[i].waiting) { open_thread(m, m->list[i].id); return; }
+    }
+    say(m, "Nothing needs you right now.");
+}
+
+static void team_reload(MainScreen *m)   /* the team as it stands, as a document: the plan (or the planner at work), the graph */
+{
+    free(m->tm.plan);
+    free(m->tm.graph);
+    memset(&m->tm, 0, sizeof m->tm);
+    if (!m->e->team || !m->e->team(m->e, &m->tm)) return;
+    size_t cap = 2000 + (m->tm.plan ? strlen(m->tm.plan) : 0) + (m->tm.graph ? strlen(m->tm.graph) : 0);
+    char *md = malloc(cap);
+    size_t L = (size_t)snprintf(md, cap, "**Goal:** %s\n\n", m->tm.goal[0] ? m->tm.goal : "(none yet)");
+    if (m->tm.has_plan && m->tm.planning) L += (size_t)snprintf(md + L, cap - L, "## Planning\xE2\x80\xA6\n\nAn agent is splitting the goal into tasks. The plan shows here when it's ready.\n\n");
+    else if (m->tm.has_plan) {
+        L += (size_t)snprintf(md + L, cap - L, "## The plan\n\n");
+        if (m->tm.err[0]) L += (size_t)snprintf(md + L, cap - L, "**It needs a fix:** %s\n\n", m->tm.err);
+        L += (size_t)snprintf(md + L, cap - L, "```text\n%s\n```\n\n", m->tm.plan ? m->tm.plan : "");
+    }
+    if (m->tm.has_team)
+        snprintf(md + L, cap - L, "## The team: %s\n\nOn branch `%s`.\n\n```text\n%s```\n\n%s\n", m->tm.active ? (m->tm.held ? "held" : "running") : "finished", m->tm.branch,
+                 m->tm.graph ? m->tm.graph : "", m->tm.note);
+    free(m->ctx_md);
+    m->ctx_md = md;
+    m->clines_w = 0;
+}
+
+static const char *team_keys(const MainScreen *m)
+{
+    if (m->tm.has_team && m->tm.active) return m->tm.held ? "r resume \xC2\xB7 m merge what landed \xC2\xB7 Esc back" : "s stop starting new tasks \xC2\xB7 Esc back";
+    if (m->tm.has_plan && !m->tm.planning) return "s start it \xC2\xB7 x discard it \xC2\xB7 Esc back";
+    return m->tm.has_team ? "x clear it \xC2\xB7 Esc back" : "Esc back";
+}
+
+static void team_open(MainScreen *m)
+{
+    team_reload(m);
+    m->cview.top = 0;
+    m->cview.follow = 0;
+    m->team_view = m->ctx_view = 1;
+    m->doc_title = "Agent team";
+}
+
+/* ---- trace export (work/trace_export on the server, roadmap 22b): where traces go, for everything or a project ---- */
+enum { TXA_LANGFUSE = 1, TXA_LANGSMITH, TXA_COLLECTOR, TXA_OFF, TXA_TEST, TXA_PROJECT, TXA_INHERIT };
+static void tx_open(MainScreen *m)
+{
+    EngTraceExport x;
+    if (!m->e->trace_export_get || !m->e->trace_export_get(m->e, m->tx_folder[0] ? m->tx_folder : NULL, &x)) { say(m, m->e->trace_export_get ? "Only the server's owner can set where traces go." : "Trace export needs c3code-server."); return; }
+    const char *proj = m->tx_folder[0] ? strrchr(m->tx_folder, '/') : NULL;
+    snprintf(m->tx_title, sizeof m->tx_title, "%s%s%s: %s%s%s", proj ? "This project (" : "Traces", proj ? proj + 1 : "", proj ? ")" : "", x.where, proj && !x.own ? ", as for everything" : "",
+             x.status[0] ? " \xC2\xB7 " : "");
+    size_t L = strlen(m->tx_title);
+    if (x.status[0]) snprintf(m->tx_title + L, sizeof m->tx_title - L, "%s", x.status);
+    static const char *const lab[] = { NULL, "Langfuse\xE2\x80\xA6", "LangSmith\xE2\x80\xA6", "An OpenTelemetry collector\xE2\x80\xA6", "Off", "Send a test trace", "For this thread's project only\xE2\x80\xA6", "As for everything" };
+    int acts[8], n = 0;
+    for (int a = TXA_LANGFUSE; a <= TXA_TEST; a++) acts[n++] = a;
+    if (!m->tx_folder[0] && find(m, m->cur)) acts[n++] = TXA_PROJECT;
+    if (m->tx_folder[0] && x.own) acts[n++] = TXA_INHERIT;
+    for (int i = 0; i < n; i++) { m->tx_act[i] = acts[i]; m->tx_items[i] = (PalItem){ acts[i] == TXA_OFF && m->tx_folder[0] ? "Off for this project" : lab[acts[i]], NULL, i + 1 }; }
+    m->ntx = n;
+    palette_open(&m->pal, m->tx_items, n);
+    m->pal.title = m->tx_title;
+    m->pal_mode = 8;
+}
+static void tx_field(MainScreen *m, const char *label, const char *hint, int secret)
+{
+    m->tx_label[m->tx_nf] = label;
+    m->tx_hint[m->tx_nf] = hint;
+    m->tx_secret[m->tx_nf] = secret;
+    m->tx_val[m->tx_nf][0] = 0;
+    m->tx_nf++;
+}
+static void tx_form(MainScreen *m)   /* what the destination needs, asked in turn */
+{
+    m->tx_nf = m->tx_fi = 0;
+    int own = !strcmp(m->tx_region, "own");
+    if (!strcmp(m->tx_kind, "langfuse")) {
+        if (own) tx_field(m, "Your Langfuse", "Its address (http://localhost:3000)", 0);
+        tx_field(m, "Langfuse: public key", "pk-lf-...", 0);
+        tx_field(m, "Langfuse: secret key", "sk-lf-..., kept in the server's keyring; or env:NAME, an environment variable the server starts with", 1);
+    } else if (!strcmp(m->tx_kind, "langsmith")) {
+        if (own) tx_field(m, "Your LangSmith", "Its address (https://langsmith.example.com)", 0);
+        tx_field(m, "LangSmith: API key", "lsv2_..., kept in the server's keyring; or env:NAME, an environment variable the server starts with", 1);
+        tx_field(m, "LangSmith: project", "The project traces go to (empty: LangSmith's default)", 0);
+    } else {
+        tx_field(m, "OpenTelemetry collector", "Its OTLP/HTTP address (http://localhost:4318)", 0);
+        tx_field(m, "Collector: headers", "Ones that aren't secret, Name: value, separated by ; (or nothing)", 0);
+        tx_field(m, "Collector: secret headers", "Authorization: Bearer ..., separated by ; (or nothing); or env:NAME", 1);
+    }
+    input_set(&m->txin, "");
+    m->asking_tx = 1;
+}
+static void tx_submit(MainScreen *m)   /* the form filled: set it */
+{
+    char err[600] = "", *v[6];
+    for (int i = 0; i < 6; i++) v[i] = m->tx_val[i];
+    if (!strcmp(m->tx_kind, "local")) {   /* a tracing tool run locally: its preset, then is it running */
+        const char *key = m->tx_nf > 2 ? v[2] : NULL;
+        char msg[1200];
+        m->e->trace_local_act(m->e, "use", m->tl[m->tl_i].id, v[0], m->tx_nf > 1 ? v[1] : NULL, key && strncmp(key, "env:", 4) ? key : NULL, key && !strncmp(key, "env:", 4) ? key + 4 : NULL, msg, sizeof msg);
+        for (int k = 0; k < 6; k++) memset(m->tx_val[k], 0, sizeof m->tx_val[k]);
+        input_set(&m->txin, "");
+        m->asking_tx = 0;
+        say(m, msg);
+        return;
+    }
+    int own = !strcmp(m->tx_region, "own"), i = 0;
+    EngTxSet t = { .kind = m->tx_kind, .region = m->tx_region };
+    const char *key = NULL;
+    if (!strcmp(m->tx_kind, "langfuse")) { if (own) t.url = v[i++]; t.public_key = v[i++]; key = v[i++]; }
+    else if (!strcmp(m->tx_kind, "langsmith")) { if (own) t.url = v[i++]; key = v[i++]; t.project = v[i++]; }
+    else {
+        t.url = v[0]; t.headers = v[1]; key = v[2];
+        for (char *c = v[1]; *c; c++) if (*c == ';') *c = '\n';
+        if (strncmp(v[2], "env:", 4)) for (char *c = v[2]; *c; c++) if (*c == ';') *c = '\n';
+    }
+    if (key && !strncmp(key, "env:", 4)) t.key_env = key + 4; else t.key = key;
+    int ok = m->e->trace_export_set(m->e, m->tx_folder[0] ? m->tx_folder : NULL, &t, err, sizeof err);
+    for (int k = 0; k < 6; k++) memset(m->tx_val[k], 0, sizeof m->tx_val[k]);
+    input_set(&m->txin, "");
+    m->asking_tx = 0;
+    if (!ok) { say(m, err[0] ? err : "Couldn't set it."); return; }
+    EngTraceExport x;
+    char msg[500];
+    if (m->e->trace_export_get(m->e, m->tx_folder[0] ? m->tx_folder : NULL, &x)) snprintf(msg, sizeof msg, "Traces go to %s from now on. Send a test trace to check.", x.where);
+    else snprintf(msg, sizeof msg, "Set.");
+    say(m, msg);
+}
+
+static void run_command(MainScreen *m, int c, int *quit)
+{
+    char err[200] = "";
+    switch (c) {
+    case C_NEW: palette_open(&m->pal, m->agent_items, 9); m->pal.title = "Which agent?"; m->pal_mode = 1; break;
+    case C_STOP: if (m->cur && m->e->stop(m->e, m->cur, err, sizeof err)) say(m, "Stopping the turn."); else say(m, err[0] ? err : "No thread to stop."); break;
+    case C_SIDEBAR: m->sidebar = !m->sidebar; break;
+    case C_THEME: m->th = theme_get(!strcmp(m->th->name, "dark") ? "light" : !strcmp(m->th->name, "light") ? "contrast" : "dark"); m->lines_w = 0; say(m, m->th->name); break;   /* dark, light, contrast */
+    case C_NEXT_WAITING: next_waiting(m); break;
+    case C_APPROVAL: if (m->appr_for == m->cur && m->cur) m->appr_hidden = 0; else if (!gate_answer_open(m)) say(m, "This thread isn't waiting for you."); break;
+    case C_QUIT: *quit = 1; break;
+    case C_HELP: m->help = 1; break;
+    case C_LOOPS:
+        free(m->lp);
+        m->lp = NULL;
+        m->nlp = m->e->loops ? m->e->loops(m->e, &m->lp) : 0;
+        m->lsel = m->nlp ? m->nlp - 1 : 0;
+        m->loops_view = 1;
+        break;
+    case C_PACK_ADD: case C_PACK_REMOVE:   /* where it is; which one */
+        if (!m->e->packs) { say(m, "Team packs need c3code-server."); break; }
+        input_set(&m->packin, "");
+        m->asking_pack = c == C_PACK_ADD ? 1 : 2;
+        break;
+    case C_PACKS: case C_PACK_UPDATE: case C_PACK_RULES: {
+        if (!m->e->packs || (c == C_PACK_RULES && !m->cur)) { say(m, m->e->packs ? "Open a thread in the project first." : "Team packs need c3code-server."); break; }
+        int ok = m->e->packs(m->e, c == C_PACKS ? "list" : c == C_PACK_UPDATE ? "update" : "rules", NULL, c == C_PACK_RULES ? m->cur : 0, m->pk_text, sizeof m->pk_text);
+        if (c == C_PACKS && ok) { m->pk_ask = (Modal){ "Team packs", m->pk_text, { "OK" }, 1, 0 }; m->pack_asking = 2; }
+        else say(m, m->pk_text[0] ? m->pk_text : ok ? "Done." : "Couldn't do that.");
+        break;
+    }
+    case C_SHARE: {   /* who else may watch, comment, answer approvals, take control */
+        static const PalItem levels[] = { { "Private: only you", NULL, 1 }, { "Watch: the team can watch", NULL, 2 }, { "Comment: watch and comment", NULL, 3 },
+                                          { "Approve: watch, comment and answer approvals", NULL, 4 }, { "Control: everything but sharing it", NULL, 5 } };
+        if (!m->cur || !m->e->share) { say(m, m->cur ? "Sharing needs c3code-server." : "Open a thread first."); break; }
+        palette_open(&m->pal, levels, 5);
+        m->pal.title = "Share this thread";
+        m->pal_mode = 4;
+        break;
+    }
+    case C_COMMENT: case C_PERSON_ADD: case C_TAKEOVER:
+        if (!m->e->comment || (c != C_PERSON_ADD && !m->cur)) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        input_set(&m->notein, "");
+        m->asking_note = c == C_COMMENT ? 1 : c == C_PERSON_ADD ? 2 : 3;
+        break;
+    case C_HANDOFF:   /* who it's for: then a helper writes it, in the background */
+        if (!m->cur || !m->e->handoff) { say(m, m->cur ? "Handoffs need c3code-server." : "Open a thread first."); break; }
+        input_set(&m->notein, "");
+        m->asking_note = 4;
+        break;
+    case C_TEAM:   /* the agent team there is, or a goal for a new one */
+        if (!m->e->team) { say(m, "Agent teams need c3code-server."); break; }
+        team_reload(m);
+        if ((m->tm.has_team && m->tm.active) || m->tm.has_plan) { team_open(m); break; }
+        if (!m->cur) { say(m, "Open a thread in the project first."); break; }
+        input_set(&m->notein, "");
+        m->asking_note = 5;
+        break;
+    case C_HANDOFFS: {   /* the ones you may read: pick one to read it */
+        if (!m->e->handoffs) { say(m, "Handoffs need c3code-server."); break; }
+        free(m->hos);
+        m->hos = NULL;
+        m->nhos = m->e->handoffs(m->e, &m->hos);
+        if (m->nhos <= 0) { say(m, "No handoffs yet. Ctrl+K > Write a handoff of this thread"); break; }
+        int k = 0;
+        for (int i = 0; i < m->nhos && k < 64; i++, k++) {
+            const EngHandoff *h = &m->hos[i];
+            if (h->recipient[0]) snprintf(m->ho_labels[k], sizeof m->ho_labels[k], "%.70s (%.20s for %.20s)", h->title, h->author, h->recipient);
+            else snprintf(m->ho_labels[k], sizeof m->ho_labels[k], "%.80s (by %.20s)", h->title, h->author);
+            m->ho_items[k] = (PalItem){ m->ho_labels[k], NULL, i + 1 };
+        }
+        palette_open(&m->pal, m->ho_items, k);
+        m->pal.title = "Read which handoff?";
+        m->pal_mode = 5;
+        break;
+    }
+    case C_COMMENT_SEND:
+        if (!m->cur || !m->e->comment_send) break;
+        say(m, m->e->comment_send(m->e, m->cur, err, sizeof err) ? "Passed the last comment to the agent." : err[0] ? err : "Couldn't pass it on.");
+        break;
+    case C_PLUGINS: case C_PLUGINS_RELOAD: {   /* what's loaded (and not, and why); read the folder again */
+        if (!m->e->plugins) { say(m, "Plugins need c3code-server."); break; }
+        EngPlugCmd *tmp = NULL;
+        if (c == C_PLUGINS_RELOAD && !m->e->plugins_reload(m->e, err, sizeof err)) { say(m, err[0] ? err : "Couldn't reload them."); break; }
+        m->e->plugins(m->e, &tmp, m->pg_q, sizeof m->pg_q);
+        free(tmp);
+        if (c == C_PLUGINS_RELOAD) { say(m, "Plugins reloaded."); break; }
+        m->pg_modal = (Modal){ "Plugins", m->pg_q, { "OK" }, 1, 0 };   /* what's loaded, and what isn't and why */
+        m->plug_asking = -1;
+        break;
+    }
+    case C_PUSH: case C_PR: {   /* commit, push (+ a pull request) on the server: the draft first, yours to change */
+        if (!m->cur || !m->e->commit_flow) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        char *d = m->e->commit_draft(m->e, m->cur);
+        if (d && !strstr(d, "\n- ")) {   /* nothing to commit: the branch as it is */
+            say(m, m->e->commit_flow(m->e, m->cur, c == C_PR ? "pr" : "push", NULL, err, sizeof err) ? (c == C_PR ? "Pushing and opening a pull request\xE2\x80\xA6" : "Pushing\xE2\x80\xA6") : err[0] ? err : "Couldn't do that.");
+        } else {
+            input_set(&m->flowin, d ? d : "");
+            m->asking_flow = c == C_PR ? 2 : 1;
+        }
+        free(d);
+        break;
+    }
+    case C_SPEC: case C_SPEC_NEXT: case C_SPEC_LOOP: case C_MEM_SEARCH: case C_MEM_GIVE: {   /* the spec and memory (on the server) */
+        char msg[600], nx[400] = "";
+        int tot = 0, dn = 0, r;
+        if (!m->cur || !m->e->spec) { say(m, m->cur ? "The spec and memory need c3code-server." : "Open a thread in the project first."); break; }
+        if (c == C_SPEC) {
+            r = m->e->spec(m->e, m->cur, &tot, &dn, nx, sizeof nx);
+            if (r == 0 && m->e->spec_act(m->e, m->cur, "create", err, sizeof err)) say(m, "Created SPEC.md at the repository's top: write the goal and a checklist, then Ctrl+K > Work on the next spec item.");
+            else if (r == 1 && nx[0]) { snprintf(msg, sizeof msg, "SPEC.md: %d of %d done. Next: %s", dn, tot, nx); say(m, msg); }
+            else if (r == 1) { snprintf(msg, sizeof msg, "SPEC.md: all %d done.", tot); say(m, msg); }
+            else say(m, err[0] ? err : "Couldn't read the spec.");
+        } else if (c == C_SPEC_NEXT) say(m, m->e->spec_act(m->e, m->cur, "next", err, sizeof err) ? "Sent the next spec item." : err[0] ? err : "Couldn't send it.");
+        else if (c == C_SPEC_LOOP) say(m, m->e->loop_start(m->e, m->cur, "spec", NULL, NULL, err, sizeof err) ? "Working through the spec: one item per iteration, until every item is ticked." : err[0] ? err : "Couldn't start it.");
+        else if (c == C_MEM_SEARCH) { input_set(&m->memin, ""); m->asking_mem = 1; }
+        else say(m, m->e->mem_give(m->e, m->cur, err, sizeof err) ? "Gave the agent what the earlier thread found." : err[0] ? err : "Couldn't give it.");
+        break;
+    }
+    case C_BOARD:
+        if (!m->e->board) { say(m, "The board needs c3code-server."); break; }
+        board_reload(m);
+        m->board_view = 1;
+        if (m->brow >= board_ncol(m, m->bcol)) m->brow = 0;
+        break;
+    case C_RACES:
+        free(m->rc);
+        m->rc = NULL;
+        m->nrc = m->e->races ? m->e->races(m->e, &m->rc) : 0;
+        m->rcsel = 0;   /* the newest */
+        m->atsel = 0;
+        m->races_view = 1;
+        break;
+    case C_RACE_START:   /* which agents, then the task (as the desktop asks) */
+        if (!m->cur || !m->e->race_start) { say(m, "Open a thread in the repository first."); break; }
+        m->race_agents = 1;
+        m->agsel = 0;
+        break;
+    case C_LOCAL: {   /* what each endpoint offers: pick one (or the agent's own models) */
+        if (!m->cur || !m->e->local_list) { say(m, m->cur ? "Local models need c3code-server." : "Open a thread first."); break; }
+        EngLocal *ls = NULL;
+        int n = m->e->local_list(m->e, &ls), k = 0;
+        for (int i = 0; i < n && k < 63; i++)
+            for (int j = 0; j < ls[i].nmodels && k < 63; j++, k++) {
+                snprintf(m->lm_ep[k], sizeof m->lm_ep[k], "%s", ls[i].name);
+                snprintf(m->lm_model[k], sizeof m->lm_model[k], "%s", ls[i].models[j]);
+                snprintf(m->lm_labels[k], sizeof m->lm_labels[k], "%.40s/%.90s%s", ls[i].name, ls[i].models[j], ls[i].local ? "" : " (not on your network)");
+                m->lm_items[k] = (PalItem){ m->lm_labels[k], NULL, k + 1 };
+            }
+        free(ls);
+        if (!k) { say(m, "No local model is running (Ollama on 11434, LM Studio on 1234, or yours: POST /api/local/add)."); break; }
+        m->lm_ep[k][0] = 0;   /* the last: the agent's own */
+        m->lm_model[k][0] = 0;
+        snprintf(m->lm_labels[k], sizeof m->lm_labels[k], "The agent's own models (the cloud)");
+        m->lm_items[k] = (PalItem){ m->lm_labels[k], NULL, k + 1 };
+        m->nlm = k + 1;
+        palette_open(&m->pal, m->lm_items, m->nlm);
+        m->pal.title = "Which model?";
+        m->pal_mode = 6;
+        break;
+    }
+    case C_PL_THREAD: case C_PL_PROJECT: {   /* the plain-language mode: the levels (a thread's own, or back to its project's) */
+        char th_l[32] = "", pj_l[32] = "", lv[32] = "";
+        if (!m->cur || !m->e->plain_get) { say(m, m->cur ? "The plain-language mode needs c3code-server." : "Open a thread first."); break; }
+        if (!m->e->plain_get(m->e, m->cur, th_l, pj_l, lv, sizeof lv)) { say(m, "Couldn't ask the server."); break; }
+        m->pl_project = c == C_PL_PROJECT;
+        static PalItem items[5];
+        static char inh[80];
+        int n = 0;
+        if (!m->pl_project) { snprintf(inh, sizeof inh, "As the project (%s)", pj_l); items[n++] = (PalItem){ inh, NULL, 100 }; }
+        items[n++] = (PalItem){ "Off", NULL, 1 };
+        items[n++] = (PalItem){ "Light: short sentences, one instruction each, the active voice, one word for one thing", NULL, 2 };
+        items[n++] = (PalItem){ "Standard: about 80% of STE (10 rules)", NULL, 3 };
+        items[n++] = (PalItem){ "Strict: 14 rules", NULL, 4 };
+        if (m->pl_project) snprintf(m->pl_title, sizeof m->pl_title, "Plain language for this project (now: %s; in .c3code/language.json)", pj_l);
+        else snprintf(m->pl_title, sizeof m->pl_title, "Plain language for this thread (now: %s%s)", lv, !strcmp(th_l, "project") ? ", as the project" : "");
+        palette_open(&m->pal, items, n);
+        m->pal.title = m->pl_title;
+        m->pal_mode = 12;
+        break;
+    }
+    case C_PL_CHECK: {   /* the last reply's marks, in the document view */
+        if (!m->cur || !m->e->plain_check) { say(m, m->cur ? "This needs c3code-server." : "Open a thread first."); break; }
+        char *md = m->e->plain_check(m->e, m->cur);
+        if (!md) { say(m, "Couldn't check it."); break; }
+        free(m->ctx_md);
+        m->ctx_md = md;
+        m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0; m->ctx_view = 1; m->doc_title = "Plain-language check";
+        break;
+    }
+    case C_PL_TRIAL: {   /* what you typed, twice on the thread's agent: the mode off, and at a level */
+        if (!m->cur || !m->e->plain_trial_start) { say(m, m->cur ? "This needs c3code-server." : "Open a thread first."); break; }
+        if (!m->in.buf || m->in.len < 4) { say(m, "Type the task first, then try it both ways."); break; }
+        static PalItem lv[] = { { "Light (4 rules)", NULL, 1 }, { "Standard (10 rules)", NULL, 2 }, { "Strict (14 rules)", NULL, 3 } };
+        palette_open(&m->pal, lv, 3);
+        m->pal.title = "Does plain language help? The level for the side with the mode";
+        m->pal_mode = 13;
+        break;
+    }
+    case C_GATE: {   /* the review gate: switched, for the thread's project (the owner's) */
+        if (!m->cur || !m->e->review_gate) { say(m, m->cur ? "This needs c3code-server." : "Open a thread first."); break; }
+        int on = m->e->review_gate(m->e, m->cur, -1, NULL, 0, NULL, err, sizeof err);
+        if (on >= 0) on = m->e->review_gate(m->e, m->cur, !on, NULL, 0, NULL, err, sizeof err);
+        if (on < 0) { say(m, err[0] ? err : "Couldn't."); break; }
+        say(m, on ? "Review gate: on for this project: another agent reviews the changes before each commit." : "Review gate: off for this project.");
+        break;
+    }
+    case C_GATE_ANSWER: if (!gate_answer_open(m)) say(m, "Nothing here waits for the review gate."); break;
+    case C_PL_TRIAL_REPORT: {
+        char *rep = NULL;
+        int n = 0, st = m->e->plain_trial_get ? m->e->plain_trial_get(m->e, 0, &n, &rep) : 0;
+        if (!st) { say(m, "There's no trial yet (Plain language: does it help?)."); break; }
+        if (st == 1) { char msg[120]; snprintf(msg, sizeof msg, "Plain trial %d is still running: the report comes when both sides have settled.", n); say(m, msg); break; }
+        if (st == 3) {   /* held: the server restarted while it ran */
+            static PalItem items[] = { { "Go on: both sides carry on, then the report", NULL, 1 }, { "The report now, as things stand", NULL, 2 } };
+            snprintf(m->pl_title, sizeof m->pl_title, "Plain trial %d was cut off by a restart. What now?", n);
+            palette_open(&m->pal, items, 2);
+            m->pal.title = m->pl_title;
+            m->pal_mode = 15;
+            m->pl_trial_n = n;
+            break;
+        }
+        free(m->ctx_md);
+        m->ctx_md = rep;
+        m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0; m->ctx_view = 1; m->doc_title = "Does plain language help?";
+        break;
+    }
+    case C_PL_HANDBACK: {   /* the owner's: switched */
+        int now = 0;
+        if (!m->e->plain_settings || !m->e->plain_settings(m->e, -1, &now, err, sizeof err) || !m->e->plain_settings(m->e, !now, &now, err, sizeof err)) { say(m, err[0] ? err : "This needs c3code-server."); break; }
+        say(m, now ? "In standard or strict, the worst sentences go back to the agent to rewrite, at most twice a request." : "The worst sentences aren't handed back now.");
+        break;
+    }
+    case C_PL_TIGHTEN: {   /* what you typed, rewritten to the rules by a helper; it comes back into the box for you to check */
+        if (!m->cur || !m->e->plain_tighten) { say(m, m->cur ? "This needs c3code-server." : "Open a thread first."); break; }
+        if (!m->in.buf || m->in.len < 8) { say(m, "Type a request first, then tighten it."); break; }
+        if (!m->e->plain_tighten(m->e, m->cur, m->in.buf, err, sizeof err)) { say(m, err[0] ? err : "Couldn't."); break; }
+        m->pl_tightening = 1;
+        m->pl_for = m->cur;
+        say(m, "Tightening it to plain language\xE2\x80\xA6");
+        break;
+    }
+    case C_TL:   /* which tool */
+        if (!m->e->trace_local || !(m->ntl = m->e->trace_local(m->e, m->tl, 8))) { say(m, m->e->trace_local ? "Only the server's owner can set where traces go." : "This needs c3code-server."); break; }
+        for (int i = 0; i < m->ntl; i++) m->tl_items[i] = (PalItem){ m->tl[i].name, NULL, i + 1 };
+        palette_open(&m->pal, m->tl_items, m->ntl);
+        m->pal.title = "A tracing tool on the server's machine";
+        m->pal_mode = 10;
+        break;
+    case C_TV:   /* the recorded turns, newest first (on the server: the owner's) */
+        if (!m->e->trace_view) { say(m, "The trace viewer needs c3code-server."); break; }
+        free(m->tv.t);
+        if (m->e->trace_view(m->e, m->tv_agent, m->tv_project, m->tv_day, m->tv_failed, &m->tv) < 0) { memset(&m->tv, 0, sizeof m->tv); say(m, "Only the server's owner can see the traces."); break; }
+        if (m->tv_sel >= m->tv.n) m->tv_sel = m->tv.n ? m->tv.n - 1 : 0;
+        m->tv_view = 1;
+        break;
+    case C_TX:   /* where traces go: for everything (a project's from there) */
+        m->tx_folder[0] = 0;
+        tx_open(m);
+        break;
+    case C_TRACES: {   /* each turn as an OpenTelemetry span, on the server (the owner's): recorded or not, with content or not */
+        int rec = 0, con = 0, days = 0;
+        if (!m->e->traces || !m->e->traces(m->e, -1, -1, &rec, &con, &days, err, sizeof err)) { say(m, m->e->traces ? (err[0] ? err : "Couldn't ask the server.") : "Traces need c3code-server."); break; }
+        static PalItem tr_items[2];
+        tr_items[0] = (PalItem){ rec ? "Stop recording turns" : "Record each turn", NULL, 1 };
+        tr_items[1] = (PalItem){ con ? "Leave out prompts and outputs" : "Include prompts and outputs (they can hold code and secrets)", NULL, 2 };
+        m->tr_rec = rec;
+        m->tr_con = con;
+        palette_open(&m->pal, tr_items, 2);
+        snprintf(m->tr_title, sizeof m->tr_title, "Traces: %s, %s; %d day%s kept", rec ? "recorded" : "not recorded", con ? "with content" : "without content", days, days == 1 ? "" : "s");
+        m->pal.title = m->tr_title;
+        m->pal_mode = 7;
+        break;
+    }
+    case C_GOAL:   /* a goal (work/goal_core): its objective; it runs in its own worktree, from this thread's project */
+        if (!m->cur || !m->e->loop_start) { say(m, m->cur ? "Goals need c3code-server." : "Open a thread in the project first."); break; }
+        snprintf(m->loop_kind, sizeof m->loop_kind, "goal");
+        input_set(&m->goalin, "");
+        m->asking_goal = 1;
+        break;
+    case C_LOOP_START: {   /* which kind, then the goal (or, for QA, the test command) */
+        static const PalItem kinds[] = { { "Custom: a goal, iterated until it's done", NULL, 1 }, { "Understand \xE2\x86\x92 Plan \xE2\x86\x92 Execute \xE2\x86\x92 Reflect", NULL, 2 },
+                                         { "QA: until the tests pass", NULL, 3 } };
+        if (!m->cur || !m->e->loop_start) break;
+        palette_open(&m->pal, kinds, 3);
+        m->pal.title = "Which kind of loop?";
+        m->pal_mode = 3;
+        break;
+    }
+    case C_UNDO:   /* it asks first, as the desktop does */
+        if (!m->cur || !m->e->undo) break;
+        m->ud_modal = (Modal){ "Undo", "Undo the last turn? Its files go back to how they were before it; Redo brings them back.", { "Undo", "Cancel" }, 2, 1 };
+        m->undoing = 1;
+        break;
+    case C_REDO:   /* the undo, undone: no question (it puts back what the undo replaced) */
+        if (m->cur && m->e->undo && !m->e->undo(m->e, m->cur, 1, err, sizeof err)) say(m, err[0] ? err : "Couldn't redo.");
+        break;
+    case C_INTENT: {   /* what the request asked for */
+        const EngThread *t = find(m, m->cur);
+        switch (m->intent.kind) {
+        case IN_NEW_THREAD: {
+            int nid = 0;
+            const char *agent = m->intent.agent >= 0 ? k_agents_lc[m->intent.agent] : t ? t->agent : "claude";
+            char lc[40];
+            snprintf(lc, sizeof lc, "%s", agent);
+            for (char *ch = lc; *ch; ch++) if (*ch >= 'A' && *ch <= 'Z') *ch += 32;
+            if (m->e->create(m->e, t ? t->folder : ".", lc, &nid, err, sizeof err)) { open_thread(m, nid); input_set(&m->in, m->intent.arg); m->focus = F_COMPOSER; }
+            else say(m, err[0] ? err : "Couldn't start it.");
+            break;
+        }
+        case IN_REVIEW: run_command(m, C_REVIEW, quit); if (m->review) { m->explaining = 1; free(m->explain_md); m->explain_md = m->e->explain ? m->e->explain(m->e, m->cur) : NULL; m->elines_w = 0; } break;
+        case IN_OUTLINE: run_command(m, C_OUTLINE, quit); break;
+        case IN_CONTEXT: run_command(m, C_CONTEXT, quit); break;
+        case IN_STOP: run_command(m, C_STOP, quit); break;
+        case IN_REWIND: {   /* before the last request: asked first */
+            free(m->reqs);
+            m->reqs = NULL;
+            m->nreqs = m->cur && m->e->requests ? m->e->requests(m->e, m->cur, &m->reqs) : 0;
+            if (m->nreqs <= 0) { say(m, "Nothing to rewind to yet."); break; }
+            m->rewind_entry = m->nreqs - 1;
+            snprintf(m->rw_body, sizeof m->rw_body, "Rewind to before \xE2\x80\x9C%.200s\xE2\x80\x9D? The files go back to how they were then; a new thread starts "
+                     "from there, with that request in the message box to change and send again. This thread stays as it is.", m->reqs[m->rewind_entry].text);
+            m->rw_modal = (Modal){ "Rewind", m->rw_body, { "Rewind", "Cancel" }, 2, 1 };
+            m->rewinding = 1;
+            break;
+        }
+        case IN_COMMIT: run_command(m, C_REVIEW, quit); if (m->review && m->nchg > 0) { m->asking_commit = 1; input_set(&m->commitmsg, m->intent.arg); } break;
+        }
+        break;
+    }
+    default:
+        if (c >= C_PLUGIN && c < C_PLUGIN + m->npcmd) {   /* a plugin's command: trust first (once per manifest), then on the server */
+            const EngPlugCmd *pc = &m->pcmd[c - C_PLUGIN];
+            int r = m->e->plugin_run(m->e, m->cur, pc->plugin, pc->index, 0, m->pg_q, sizeof m->pg_q);
+            if (r == 2) { m->pg_modal = (Modal){ "A plugin", m->pg_q, { "Run it", "Cancel" }, 2, 1 }; m->plug_asking = c - C_PLUGIN + 1; }
+            else say(m, m->pg_q[0] ? m->pg_q : r ? "Running\xE2\x80\xA6" : "Couldn't run it.");
+        }
+        break;
+    case C_SUGGEST: case C_SUGGEST + 1: case C_SUGGEST + 2: {   /* a suggested task, into the composer */
+        const EngThread *t = find(m, m->cur);
+        const char *tasks[3];
+        starter_tasks(t ? t->kind : "", tasks);
+        input_set(&m->in, tasks[c - C_SUGGEST]);
+        m->focus = F_COMPOSER;
+        break;
+    }
+    case C_CONTEXT:
+        free(m->ctx_md);
+        m->ctx_md = m->cur && m->e->context ? m->e->context(m->e, m->cur) : NULL;
+        m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0;
+        m->ctx_view = 1; m->doc_title = "What's in the context";
+        break;
+    case C_OUTLINE:   /* the same document view: the outline */
+        free(m->ctx_md);
+        m->ctx_md = m->cur && m->e->outline ? m->e->outline(m->e, m->cur) : NULL;
+        m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0;
+        m->ctx_view = 1; m->doc_title = "Outline";
+        break;
+    case C_REWIND: {   /* your requests, newest first, to pick one */
+        free(m->reqs);
+        m->reqs = NULL;
+        m->nreqs = m->cur && m->e->requests ? m->e->requests(m->e, m->cur, &m->reqs) : 0;
+        if (m->nreqs <= 0) { say(m, "Nothing to rewind to yet."); break; }
+        int k = 0;
+        for (int i = m->nreqs - 1; i >= 0 && k < 64; i--, k++) {
+            snprintf(m->req_labels[k], sizeof m->req_labels[k], "%.85s", m->reqs[i].text);
+            for (char *ch = m->req_labels[k]; *ch; ch++) if (*ch == '\n') *ch = ' ';
+            m->req_items[k] = (PalItem){ m->req_labels[k], NULL, i + 1 };
+        }
+        palette_open(&m->pal, m->req_items, k);
+        m->pal.title = "Rewind to before which request?";
+        m->pal_mode = 2;
+        break;
+    }
+    case C_SPENDING: m->sp_ok = m->e->spending && m->e->spending(m->e, &m->sp); m->spending = 1; break;
+    case C_REVIEW: if (m->cur) { m->review = 1; m->rlv.sel = 0; review_load(m); } else say(m, "Open a thread first."); break;
+    }
+}
+
+int ms_key(MainScreen *m, const TermKey *k)
+{
+    int quit = 0;
+    char err[200] = "";
+    int act = keymap_action(&m->km, k);
+    if (act == A_QUIT) return 0;   /* always: even over a question */
+    if (m->help) { m->help = 0; return 1; }   /* any key closes the list of keys */
+    if (m->asking_tx) {   /* trace export: one field after another */
+        if (k->key == K_ESC) { m->asking_tx = 0; for (int i = 0; i < 6; i++) memset(m->tx_val[i], 0, sizeof m->tx_val[i]); input_set(&m->txin, ""); return 1; }
+        if (input_key(&m->txin, k) == 2) {
+            snprintf(m->tx_val[m->tx_fi], sizeof m->tx_val[0], "%s", m->txin.buf ? m->txin.buf : "");
+            if (m->txin.buf) memset(m->txin.buf, 0, m->txin.len);
+            input_set(&m->txin, "");
+            if (++m->tx_fi >= m->tx_nf) tx_submit(m);
+        }
+        return 1;
+    }
+    if (m->asking_goal) {   /* a loop's goal (or check) */
+        if (k->key == K_ESC) { m->asking_goal = 0; return 1; }
+        if (input_key(&m->goalin, k) == 2) {
+            int qa = !strcmp(m->loop_kind, "qa");
+            const char *txt = m->goalin.buf ? m->goalin.buf : "";
+            if (m->e->loop_start(m->e, m->cur, m->loop_kind, qa ? NULL : txt, qa ? txt : NULL, err, sizeof err)) {
+                m->asking_goal = 0;
+                run_command(m, C_LOOPS, &quit);   /* there it is */
+            } else say(m, err[0] ? err : "Couldn't start the loop.");
+        }
+        return 1;
+    }
+    if (m->tv_view) {   /* the trace viewer: choose a turn, its timeline; a, p, d go round the agents, projects and days; f only what failed */
+        if (k->key == K_ESC) { m->tv_view = 0; return 1; }
+        if (k->key == K_UP && m->tv_sel > 0) m->tv_sel--;
+        else if (k->key == K_DOWN && m->tv_sel + 1 < m->tv.n) m->tv_sel++;
+        else if (k->key == K_PGUP) m->tv_sel = m->tv_sel > 10 ? m->tv_sel - 10 : 0;
+        else if (k->key == K_PGDN) m->tv_sel = m->tv_sel + 10 < m->tv.n ? m->tv_sel + 10 : (m->tv.n ? m->tv.n - 1 : 0);
+        else if (k->key == K_ENTER && m->tv_sel < m->tv.n && m->e->trace_turn) {   /* its timeline, in the document view */
+            free(m->ctx_md);
+            m->ctx_md = m->e->trace_turn(m->e, m->tv.t[m->tv_sel].trace_id, m->tv.t[m->tv_sel].day);
+            if (m->ctx_md) { m->tv_view = 0; m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0; m->ctx_view = 1; m->doc_title = "Trace"; }
+            else say(m, "That turn isn't there any more.");
+        } else if (k->key == K_CHAR && !k->mods && (k->ch == 'a' || k->ch == 'p' || k->ch == 'd')) {   /* the next one round (then any) */
+            int n = k->ch == 'a' ? m->tv.nagents : k->ch == 'p' ? m->tv.nprojects : m->tv.ndays, at = -1;
+            char *cur = k->ch == 'a' ? m->tv_agent : k->ch == 'p' ? m->tv_project : m->tv_day;
+            size_t cap = k->ch == 'a' ? sizeof m->tv_agent : k->ch == 'p' ? sizeof m->tv_project : sizeof m->tv_day;
+            for (int i = 0; i < n; i++) if (!strcmp(cur, k->ch == 'a' ? m->tv.agents[i] : k->ch == 'p' ? m->tv.projects[i] : m->tv.days[i])) at = i;
+            snprintf(cur, cap, "%s", at + 1 < n ? (k->ch == 'a' ? m->tv.agents[at + 1] : k->ch == 'p' ? m->tv.projects[at + 1] : m->tv.days[at + 1]) : "");
+            m->tv_sel = 0;
+            run_command(m, C_TV, &quit);
+        } else if (k->key == K_CHAR && !k->mods && k->ch == 'f') { m->tv_failed = !m->tv_failed; m->tv_sel = 0; run_command(m, C_TV, &quit); }
+        else if (k->key == K_CHAR && !k->mods && k->ch == 'r') run_command(m, C_TV, &quit);
+        return 1;
+    }
+    if (m->loops_view) {   /* the loops: choose, pause or resume, stop, a new one */
+        if (k->key == K_ESC) { m->loops_view = 0; return 1; }
+        if (k->key == K_UP && m->lsel > 0) m->lsel--;
+        else if (k->key == K_DOWN && m->lsel + 1 < m->nlp) m->lsel++;
+        else if (k->key == K_CHAR && !k->mods && (k->ch == 'p' || k->ch == 's') && m->lsel < m->nlp) {
+            if (!m->e->loop_act(m->e, m->lp[m->lsel].id, k->ch == 's', err, sizeof err)) say(m, err[0] ? err : "Couldn't.");
+            run_command(m, C_LOOPS, &quit);
+        } else if (k->key == K_CHAR && !k->mods && k->ch == 'n') { m->loops_view = 0; run_command(m, C_LOOP_START, &quit); }
+        else if (k->key == K_CHAR && !k->mods && k->ch == 'r' && m->lsel < m->nlp && m->lp[m->lsel].is_goal && m->e->loop_report) {   /* a goal's report, in the document view */
+            free(m->ctx_md);
+            m->ctx_md = m->e->loop_report(m->e, m->lp[m->lsel].id);
+            if (m->ctx_md) { m->loops_view = 0; m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0; m->ctx_view = 1; m->doc_title = "Goal"; }
+            else say(m, "No report.");
+        }
+        return 1;
+    }
+    if (m->plug_asking) {   /* "Run the plugin ...? It runs this on ..." */
+        int r = modal_key(&m->pg_modal, k);
+        if (r == 0 && m->plug_asking > 0 && m->plug_asking - 1 < m->npcmd) {
+            const EngPlugCmd *pc = &m->pcmd[m->plug_asking - 1];
+            char msg[400] = "";
+            int ok = m->e->plugin_run(m->e, m->cur, pc->plugin, pc->index, 1, msg, sizeof msg);
+            say(m, msg[0] ? msg : ok ? "Running\xE2\x80\xA6" : "Couldn't run it.");
+        }
+        if (r != -1) m->plug_asking = 0;
+        return 1;
+    }
+    if (m->asking_flow) {   /* the commit message: Enter commits (and pushes, and opens the pull request) */
+        if (k->key == K_ESC) { m->asking_flow = 0; return 1; }
+        if (input_key(&m->flowin, k) == 2) {
+            int pr = m->asking_flow == 2;
+            if (m->e->commit_flow(m->e, m->cur, pr ? "pr" : "push", m->flowin.buf ? m->flowin.buf : "", err, sizeof err)) {
+                say(m, pr ? "Committing, pushing and opening a pull request\xE2\x80\xA6" : "Committing and pushing\xE2\x80\xA6");
+                m->asking_flow = 0;
+            } else say(m, err[0] ? err : "Couldn't commit.");
+        }
+        return 1;
+    }
+    if (m->pack_asking) {   /* "Add it?" (1); the list (2) */
+        int r = modal_key(&m->pk_ask, k);
+        if (r != -1 && m->pack_asking == 1) {
+            char msg[400] = "";
+            int ok = m->e->packs(m->e, r == 0 ? "accept" : "reject", NULL, 0, msg, sizeof msg);
+            say(m, msg[0] ? msg : ok ? "Done." : "Couldn't add it.");
+        }
+        if (r != -1) m->pack_asking = 0;
+        return 1;
+    }
+    if (m->asking_pack) {   /* a team pack: where it is (fetched: what it brings), or which to remove */
+        if (k->key == K_ESC) { m->asking_pack = 0; return 1; }
+        if (input_key(&m->packin, k) == 2 && m->packin.buf && *m->packin.buf) {
+            if (m->asking_pack == 1) {
+                say(m, "Fetching the team pack\xE2\x80\xA6");
+                if (m->e->packs(m->e, "fetch", m->packin.buf, 0, m->pk_text, sizeof m->pk_text)) { m->pk_ask = (Modal){ "A team pack", m->pk_text, { "Yes, add it", "No" }, 2, 0 }; m->pack_asking = 1; m->asking_pack = 0; }
+                else say(m, m->pk_text[0] ? m->pk_text : "Couldn't fetch it.");
+            } else {
+                char msg[300] = "";
+                if (m->e->packs(m->e, "remove", m->packin.buf, 0, msg, sizeof msg)) { say(m, msg); m->asking_pack = 0; }
+                else say(m, msg[0] ? msg : "Couldn't remove it.");
+            }
+        }
+        return 1;
+    }
+    if (m->person_shown) {   /* a teammate's link, shown once */
+        if (modal_key(&m->person_modal, k) != -1) m->person_shown = 0;
+        return 1;
+    }
+    if (m->asking_note) {   /* a comment; a teammate's name */
+        if (k->key == K_ESC) { m->asking_note = 0; return 1; }
+        if (input_key(&m->notein, k) == 2 && (m->asking_note == 4 || (m->notein.buf && *m->notein.buf))) {
+            if (m->asking_note == 5) {   /* the goal: the planner starts */
+                if (m->e->team_plan(m->e, m->cur, m->notein.buf ? m->notein.buf : "", err, sizeof err)) { m->asking_note = 0; team_open(m); }
+                else say(m, err[0] ? err : "Couldn't start planning.");
+            } else if (m->asking_note == 4) {   /* "" is fine: whoever picks it up */
+                if (m->e->handoff(m->e, m->cur, m->notein.buf ? m->notein.buf : "", err, sizeof err)) { say(m, "Writing the handoff\xE2\x80\xA6 The thread says when it's done (Ctrl+K > Handoffs)."); m->asking_note = 0; }
+                else say(m, err[0] ? err : "Couldn't start writing it.");
+            } else if (m->asking_note == 3) {   /* the folder: the take-over starts there, from the conversation so far */
+                int n = m->e->takeover(m->e, m->cur, m->notein.buf, err, sizeof err);
+                if (n) { m->asking_note = 0; open_thread(m, n); say(m, "Taken over: it goes on here, from the conversation so far."); }
+                else say(m, err[0] ? err : "Couldn't take it over.");
+            } else if (m->asking_note == 1) {
+                if (m->e->comment(m->e, m->cur, m->notein.buf, err, sizeof err)) { say(m, "Commented."); m->asking_note = 0; }
+                else say(m, err[0] ? err : "Couldn't comment.");
+            } else {
+                char tok[64];
+                if (m->e->person_add(m->e, m->notein.buf, tok, sizeof tok, err, sizeof err)) {
+                    snprintf(m->person_msg, sizeof m->person_msg, "%s's token (shown once: give it to them): %s\n\nThey connect with: c3 connect http://<this server's address>/?t=%s",
+                             m->notein.buf, tok, tok);
+                    m->person_modal = (Modal){ "A teammate added", m->person_msg, { "OK" }, 1, 0 };
+                    m->person_shown = 1;
+                    m->asking_note = 0;
+                } else say(m, err[0] ? err : "Couldn't add them.");
+            }
+        }
+        return 1;
+    }
+    if (m->asking_mem) {   /* what to look for in the project's past threads */
+        if (k->key == K_ESC) { m->asking_mem = 0; return 1; }
+        if (input_key(&m->memin, k) == 2 && m->memin.buf && *m->memin.buf) {
+            int n = m->e->mem_search(m->e, m->cur, m->memin.buf, err, sizeof err);
+            char msg[200];
+            if (n > 0) snprintf(msg, sizeof msg, "%d earlier thread%s found (in the thread). Ctrl+K > Give the agent what the related thread found", n, n == 1 ? "" : "s");
+            else snprintf(msg, sizeof msg, "%s", n == 0 ? "No earlier thread in this project matches that." : err[0] ? err : "Couldn't search.");
+            say(m, msg);
+            m->asking_mem = 0;
+        }
+        return 1;
+    }
+    if (m->asking_card || m->asking_batch) {   /* a backlog card's task; a batch's tasks, one per line */
+        TextInput *in = m->asking_card ? &m->cardin : &m->batchin;
+        if (k->key == K_ESC) { m->asking_card = m->asking_batch = 0; return 1; }
+        if (input_key(in, k) == 2) {
+            const char *txt = in->buf ? in->buf : "";
+            int ok = m->asking_card ? m->e->backlog_add(m->e, m->cur, txt, err, sizeof err) : m->e->batch_start(m->e, m->cur, txt, 2, err, sizeof err);
+            if (ok) { say(m, m->asking_card ? "Added to the backlog." : "The batch is running: two tasks at a time."); m->asking_card = m->asking_batch = 0; board_reload(m); }
+            else say(m, err[0] ? err : "Couldn't do that.");
+        }
+        return 1;
+    }
+    if (m->board_view) {   /* the board: a column, a card, moving it */
+        EngCard *c = board_card(m, m->bcol, m->brow);
+        if (k->key == K_ESC) { m->board_view = 0; return 1; }
+        if (k->key == K_LEFT && m->bcol > 0) { m->bcol--; m->brow = 0; }
+        else if (k->key == K_RIGHT && m->bcol < 5) { m->bcol++; m->brow = 0; }
+        else if (k->key == K_UP && m->brow > 0) m->brow--;
+        else if (k->key == K_DOWN && m->brow + 1 < board_ncol(m, m->bcol)) m->brow++;
+        else if (c && ((k->key == K_CHAR && !k->mods && k->ch >= '1' && k->ch <= '6') || (k->key == K_ENTER && !strcmp(c->kind, "backlog")))) {
+            int to = k->key == K_ENTER ? 2 : (int)(k->ch - '1');   /* Enter on a backlog card: start it (Working) */
+            char msg[400] = "";
+            const EngThread *ot = find(m, m->cur);
+            const char *agent = NULL;   /* the open thread's agent, by id */
+            for (int i = 0; ot && i < 9; i++) if (!strcmp(ot->agent, k_agent_names[i]) || !strcmp(ot->agent, k_agents[i])) agent = k_agents[i];
+            int r = m->e->board_move(m->e, c, to, agent, msg, sizeof msg);
+            say(m, msg[0] ? msg : r ? "Moved." : "It can't go there.");
+            board_reload(m);
+            if (r) { m->bcol = to; m->brow = 0; }
+        } else if (c && k->key == K_ENTER && c->id) { m->board_view = 0; open_thread(m, c->id); }   /* its thread */
+        else if (k->key == K_CHAR && !k->mods && k->ch == 'a') {
+            if (!m->cur) say(m, "Open a thread in the project first: its cards go there.");
+            else { input_set(&m->cardin, ""); m->asking_card = 1; }
+        } else if (c && k->key == K_CHAR && !k->mods && k->ch == 'd') {
+            if (strcmp(c->kind, "backlog")) say(m, "Only backlog cards can be removed here.");
+            else if (m->e->backlog_remove(m->e, c->index, err, sizeof err)) { say(m, "Removed from the backlog."); board_reload(m); if (m->brow && m->brow >= board_ncol(m, m->bcol)) m->brow--; }
+            else say(m, err[0] ? err : "Couldn't remove it.");
+        } else if (k->key == K_CHAR && !k->mods && k->ch == 'b') {
+            if (!m->cur) say(m, "Open a thread in the project first: the batch runs there.");
+            else { input_set(&m->batchin, ""); m->asking_batch = 1; }
+        } else if (k->key == K_CHAR && !k->mods && (k->ch == 's' || k->ch == 'r')) {
+            if (m->e->batch_act(m->e, k->ch == 's' ? "stop" : "resume", err, sizeof err)) { say(m, k->ch == 's' ? "Batch stopped: running tasks finish, nothing new starts." : "Batch resumed."); board_reload(m); }
+            else say(m, err[0] ? err : "Couldn't do that.");
+        }
+        return 1;
+    }
+    if (m->race_agents) {   /* tick the agents: two or more */
+        int n = 0;
+        for (int i = 0; i < 9; i++) n += m->race_tick[i];
+        if (k->key == K_ESC) m->race_agents = 0;
+        else if (k->key == K_UP && m->agsel > 0) m->agsel--;
+        else if (k->key == K_DOWN && m->agsel < 8) m->agsel++;
+        else if (k->key == K_CHAR && !k->mods && k->ch == ' ') m->race_tick[m->agsel] = !m->race_tick[m->agsel];
+        else if (k->key == K_ENTER) {
+            if (n < 2) say(m, "Tick two agents or more (Space).");
+            else { m->race_agents = 0; input_set(&m->taskin, ""); m->asking_task = 1; }
+        }
+        return 1;
+    }
+    if (m->asking_task) {   /* the race's task */
+        if (k->key == K_ESC) { m->asking_task = 0; return 1; }
+        if (input_key(&m->taskin, k) == 2) {
+            const char *ag[9];
+            int n = 0;
+            for (int i = 0; i < 9; i++) if (m->race_tick[i]) ag[n++] = k_agents[i];
+            if (m->e->race_start(m->e, m->cur, m->taskin.buf ? m->taskin.buf : "", ag, n, err, sizeof err)) {
+                m->asking_task = 0;
+                run_command(m, C_RACES, &quit);   /* there it is */
+            } else say(m, err[0] ? err : "Couldn't start the race.");
+        }
+        return 1;
+    }
+    if (m->picking) {   /* "Use X's result?" */
+        int r = modal_key(&m->pk_modal, k);
+        if ((r == 0 || r == 1) && m->rcsel < m->nrc) {
+            char msg[400] = "";
+            int ok = m->e->race_pick(m->e, m->rc[m->rcsel].id, m->atsel, r == 0, msg, sizeof msg);
+            say(m, msg[0] ? msg : ok ? "Merged." : "Couldn't merge it.");
+            run_command(m, C_RACES, &quit);
+            m->atsel = m->nrc && m->rc[0].picked >= 0 ? m->rc[0].picked : 0;
+        }
+        if (r != -1) m->picking = 0;
+        return 1;
+    }
+    if (m->races_view) {   /* the races: an attempt, a judge, the winner, its thread */
+        EngRace *R = m->rcsel < m->nrc ? &m->rc[m->rcsel] : NULL;
+        if (k->key == K_ESC) { m->races_view = 0; return 1; }
+        if (k->key == K_UP && m->atsel > 0) m->atsel--;
+        else if (k->key == K_DOWN && R && m->atsel + 1 < R->n) m->atsel++;
+        else if (k->key == K_LEFT && m->rcsel + 1 < m->nrc) { m->rcsel++; m->atsel = 0; }   /* an older race */
+        else if (k->key == K_RIGHT && m->rcsel > 0) { m->rcsel--; m->atsel = 0; }          /* a newer one */
+        else if (k->key == K_CHAR && !k->mods && k->ch == 'n') { m->races_view = 0; run_command(m, C_RACE_START, &quit); }
+        else if (R && k->key == K_CHAR && !k->mods && k->ch == 'g' && m->e->race_resume) {   /* after a restart: the interrupted attempts go on */
+            say(m, m->e->race_resume(m->e, R->id, err, sizeof err) ? "The interrupted attempts are going on where they left off." : err[0] ? err : "Couldn't.");
+            run_command(m, C_RACES, &quit);
+        } else if (R && k->key == K_CHAR && !k->mods && k->ch == 'j') {
+            if (m->e->race_judge(m->e, R->id, err, sizeof err)) say(m, "A judge is comparing the attempts\xE2\x80\xA6");
+            else say(m, err[0] ? err : "Couldn't ask a judge.");
+            run_command(m, C_RACES, &quit);
+        } else if (R && m->atsel < R->n && k->key == K_CHAR && !k->mods && k->ch == 'w') {
+            const EngRacer *a = &R->a[m->atsel];
+            if (!strcmp(a->state, "merged") || !strcmp(a->state, "discarded")) say(m, "That attempt's worktree is gone.");
+            else if (!strcmp(a->state, "working")) say(m, "That agent is still working. Pick when it's done.");
+            else {
+                snprintf(m->pk_body, sizeof m->pk_body, "Use %s's result? Its changes are committed in its worktree and merged back. "
+                         "The other worktrees of this race can go too (their folders and branches).", a->agent);
+                m->pk_modal = (Modal){ "Pick the winner", m->pk_body, { "Keep it, discard the others", "Keep it", "Cancel" }, 3, 2 };
+                m->picking = 1;
+            }
+        } else if (R && m->atsel < R->n && k->key == K_ENTER) {   /* its thread */
+            m->races_view = 0;
+            open_thread(m, R->a[m->atsel].thread);
+        }
+        return 1;
+    }
+    if (m->asking_folder) {   /* step two of a new thread: where */
+        if (k->key == K_ESC) { m->asking_folder = 0; return 1; }
+        if (input_key(&m->folder, k) == 2) {
+            int id = 0;
+            if (m->e->create(m->e, m->folder.buf, m->new_agent, &id, err, sizeof err)) {
+                m->asking_folder = 0;
+                open_thread(m, id);
+                m->focus = F_COMPOSER;
+                say(m, "New thread: type what you'd like done.");
+            } else say(m, err[0] ? err : "Couldn't start the thread.");
+        }
+        return 1;
+    }
+    if (m->pal.open) {
+        int r = palette_key(&m->pal, k);
+        if (r < 0 && m->pal.open && m->pal_mode == 0) palette_intent(m);   /* the words so far, as a request */
+        if (r >= 0 && m->pal_mode == 2 && r - 1 < m->nreqs) {   /* a request chosen: ask first */
+            m->rewind_entry = r - 1;
+            snprintf(m->rw_body, sizeof m->rw_body, "Rewind to before \xE2\x80\x9C%.200s\xE2\x80\x9D? The files go back to how they were then; a new thread starts "
+                     "from there, with that request in the message box to change and send again. This thread stays as it is.", m->reqs[r - 1].text);
+            m->rw_modal = (Modal){ "Rewind", m->rw_body, { "Rewind", "Cancel" }, 2, 1 };
+            m->rewinding = 1;
+            m->pal_mode = 0;
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 8 && r - 1 < m->ntx) {   /* trace export: what to do */
+            int a = m->tx_act[r - 1];
+            m->pal_mode = 0;
+            if (a == TXA_LANGFUSE || a == TXA_LANGSMITH) {   /* its region first */
+                static const PalItem lf[] = { { "EU", NULL, 1 }, { "US", NULL, 2 }, { "Japan", NULL, 3 }, { "HIPAA", NULL, 4 }, { "Your own\xE2\x80\xA6", NULL, 5 } };
+                static const PalItem ls[] = { { "US", NULL, 1 }, { "EU", NULL, 2 }, { "APAC", NULL, 3 }, { "AWS US", NULL, 4 }, { "Your own\xE2\x80\xA6", NULL, 5 } };
+                snprintf(m->tx_kind, sizeof m->tx_kind, "%s", a == TXA_LANGFUSE ? "langfuse" : "langsmith");
+                palette_open(&m->pal, a == TXA_LANGFUSE ? lf : ls, 5);
+                m->pal.title = a == TXA_LANGFUSE ? "Langfuse: which region?" : "LangSmith: which region?";
+                m->pal_mode = 9;
+            } else if (a == TXA_COLLECTOR) { snprintf(m->tx_kind, sizeof m->tx_kind, "collector"); m->tx_region[0] = 0; tx_form(m); }
+            else if (a == TXA_OFF || a == TXA_INHERIT) {
+                EngTxSet t = { .kind = "off", .inherit = a == TXA_INHERIT };
+                if (m->e->trace_export_set(m->e, m->tx_folder[0] ? m->tx_folder : NULL, &t, err, sizeof err))
+                    say(m, a == TXA_INHERIT ? "This project's traces go where everything's do." : m->tx_folder[0] ? "This project's traces aren't sent anywhere now." : "Traces aren't sent anywhere now.");
+                else say(m, err[0] ? err : "Couldn't.");
+            } else if (a == TXA_TEST) {
+                char msg[1200];
+                say(m, "Sending a test trace\xE2\x80\xA6");
+                m->e->trace_export_test(m->e, m->tx_folder[0] ? m->tx_folder : NULL, msg, sizeof msg);
+                say(m, msg);
+            } else if (a == TXA_PROJECT) {
+                const EngThread *t = find(m, m->cur);
+                if (t) { snprintf(m->tx_folder, sizeof m->tx_folder, "%s", t->folder); tx_open(m); }
+            }
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 15) {   /* a held trial: go on, or the report now */
+            m->pal_mode = 0;
+            if (!m->e->plain_trial_resume(m->e, m->pl_trial_n, r == 1 ? "go_on" : "report", err, sizeof err)) say(m, err[0] ? err : "Couldn't.");
+            else if (r == 1) say(m, "Both sides are carrying on; the report comes when they've settled.");
+            else { int quit2 = 0; run_command(m, C_PL_TRIAL_REPORT, &quit2); }
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 14) {   /* the review gate: what you decided */
+            static const char *const ch[] = { "commit", "send", "neither" };
+            static const char *const said[] = { "Committing anyway\xE2\x80\xA6", "The findings went to the agent; nothing was committed.", "Nothing was committed or sent." };
+            m->pal_mode = 0;
+            say(m, m->e->review_gate_answer(m->e, m->cur, ch[(r - 1) % 3], err, sizeof err) ? said[(r - 1) % 3] : err[0] ? err : "Couldn't.");
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 13) {   /* the trial's level: it starts */
+            static const char *const lv[] = { "light", "standard", "strict" };
+            m->pal_mode = 0;
+            int n = m->e->plain_trial_start(m->e, m->cur, m->in.buf ? m->in.buf : "", lv[(r - 1) % 3], err, sizeof err);
+            if (n) { char msg[200]; snprintf(msg, sizeof msg, "Plain trial %d started: the task twice, the mode off and %s. Plain language: the trial's report, when both have settled.", n, lv[(r - 1) % 3]); input_set(&m->in, ""); say(m, msg); }
+            else say(m, err[0] ? err : "Couldn't start it.");
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 12) {   /* a level chosen */
+            static const char *const lv[] = { "off", "light", "standard", "strict" };
+            char msg[600] = "";
+            m->pal_mode = 0;
+            if (m->e->plain_set(m->e, m->cur, r == 100 ? "project" : lv[(r - 1) & 3], m->pl_project, msg, sizeof msg)) say(m, msg[0] ? msg : "Set.");
+            else say(m, msg[0] ? msg : "Couldn't set it.");
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 10 && r - 1 < m->ntl) {   /* the tool: what to do with it */
+            static const PalItem acts[] = { { "What it takes", NULL, 1 }, { "Check it's running", NULL, 2 }, { "Use it for traces\xE2\x80\xA6", NULL, 3 } };
+            m->tl_i = r - 1;
+            palette_open(&m->pal, acts, 3);
+            m->pal.title = m->tl[m->tl_i].name;
+            m->pal_mode = 11;
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 11) {
+            const EngTool *t = &m->tl[m->tl_i];
+            m->pal_mode = 0;
+            if (r == 1) { free(m->ctx_md); size_t gl = strlen(t->guide) + 1; m->ctx_md = malloc(gl); memcpy(m->ctx_md, t->guide, gl); m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0; m->ctx_view = 1; m->doc_title = "Guide"; }
+            else if (r == 2) { char msg[1200]; say(m, "Checking\xE2\x80\xA6"); m->e->trace_local_act(m->e, "check", t->id, NULL, NULL, NULL, NULL, msg, sizeof msg); say(m, msg); }
+            else {   /* its address (and Langfuse's keys), asked in turn */
+                snprintf(m->tx_kind, sizeof m->tx_kind, "local");
+                m->tx_nf = m->tx_fi = 0;
+                tx_field(m, t->name, "Where it answers (Enter: its default)", 0);
+                snprintf(m->tx_val[0], sizeof m->tx_val[0], "%s", t->base);
+                if (t->keys) { tx_field(m, "Langfuse: public key", "From your Langfuse project's settings, API keys (pk-lf-...)", 0); tx_field(m, "Langfuse: secret key", "sk-lf-..., kept in the server's keyring; or env:NAME", 1); }
+                input_set(&m->txin, t->base);
+                m->asking_tx = 1;
+            }
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 9) {   /* the region: then what it needs */
+            static const char *const lfr[] = { "eu", "us", "jp", "hipaa", "own" }, *const lsr[] = { "us", "eu", "apac", "aws", "own" };
+            snprintf(m->tx_region, sizeof m->tx_region, "%s", (!strcmp(m->tx_kind, "langfuse") ? lfr : lsr)[r - 1 < 5 ? r - 1 : 4]);
+            m->pal_mode = 0;
+            tx_form(m);
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 7) {   /* traces: one of the two switched */
+            int rec, con, days;
+            if (m->e->traces(m->e, r == 1 ? !m->tr_rec : -1, r == 2 ? !m->tr_con : -1, &rec, &con, &days, err, sizeof err))
+                say(m, r == 1 ? (rec ? "Each turn is recorded as a trace." : "Turns aren't recorded now.") : (con ? "Traces include prompts, replies and tool arguments now." : "Traces leave out prompts, replies and tool arguments."));
+            else say(m, err[0] ? err : "Couldn't change it.");
+            m->pal_mode = 0;
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 6 && r - 1 < m->nlm) {   /* a model chosen: the server says whether the policy lets it */
+            int i = r - 1;
+            if (m->e->thread_model(m->e, m->cur, m->lm_ep[i][0] ? m->lm_ep[i] : NULL, m->lm_ep[i][0] ? m->lm_model[i] : NULL, err, sizeof err))
+                say(m, m->lm_ep[i][0] ? "On the local model, from the next message." : "On the agent's own models.");
+            else say(m, err[0] ? err : "Couldn't change its model.");
+            m->pal_mode = 0;
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 5 && r - 1 < m->nhos) {   /* a handoff chosen: read it, in the document view */
+            free(m->ctx_md);
+            m->ctx_md = m->e->handoff_get(m->e, m->hos[r - 1].id);
+            if (!m->ctx_md) say(m, "That handoff isn't there any more.");
+            else { m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0; m->ctx_view = 1; m->doc_title = "Handoff"; }
+            m->pal_mode = 0;
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 4) {   /* a sharing level chosen */
+            static const char *lv[] = { "private", "watch", "comment", "approve", "control" };
+            say(m, m->e->share(m->e, m->cur, lv[r - 1], err, sizeof err) ? (r == 1 ? "Private: only you can see it." : "Shared with the team.") : err[0] ? err : "Couldn't share it.");
+            m->pal_mode = 0;
+            return 1;
+        }
+        if (r >= 0 && m->pal_mode == 3) {   /* a kind chosen: now its goal */
+            snprintf(m->loop_kind, sizeof m->loop_kind, "%s", r == 2 ? "uper" : r == 3 ? "qa" : "custom");
+            input_set(&m->goalin, "");
+            m->asking_goal = 1;
+            m->pal_mode = 0;
+            return 1;
+        }
+        if (r >= 0 && m->pal_mode == 1) {   /* an agent chosen: now the folder */
+            snprintf(m->new_agent, sizeof m->new_agent, "%s", k_agents[r - 1]);
+            const EngThread *t = find(m, m->cur);
+            input_set(&m->folder, t && t->folder[0] ? t->folder : m->folder_default);
+            m->asking_folder = 1;
+        } else if (r >= 0) run_command(m, r, &quit);
+        if (!m->pal.open && !m->asking_folder) m->pal_mode = 0;
+        return !quit;
+    }
+    if (m->undoing) {   /* "Undo the last turn?" */
+        int r = modal_key(&m->ud_modal, k);
+        if (r == 0 && !m->e->undo(m->e, m->cur, 0, err, sizeof err)) say(m, err[0] ? err : "Couldn't undo.");
+        if (r != -1) m->undoing = 0;
+        return 1;
+    }
+    if (m->rewinding) {   /* "Rewind to before...?" */
+        int r = modal_key(&m->rw_modal, k);
+        if (r == 0) { m->rewind_pending = 1; say(m, "Rewinding\xE2\x80\xA6"); }   /* it takes a moment (the files): say so first, do it on the next tick */
+        if (r != -1) m->rewinding = 0;
+        return 1;
+    }
+    if (m->appr_for == m->cur && m->cur && !m->appr_hidden) {   /* the approval comes first */
+        int r = modal_key(&m->modal, k);
+        if (r == -2) { m->appr_hidden = 1; say(m, "Approval hidden: Ctrl+Y to answer it."); }
+        else if (r >= 0) {
+            if (m->e->answer(m->e, m->cur, r, err, sizeof err)) { say(m, r == 2 ? "Declined." : r == 1 ? "Approved, always." : "Approved."); m->appr_for = 0; }
+            else say(m, err[0] ? err : "Couldn't answer.");
+        }
+        return 1;
+    }
+    if (m->team_view) {   /* the agent team: start, stop, resume, merge, discard; it scrolls */
+        const char *tact = NULL;
+        if (k->key == K_ESC) { m->team_view = m->ctx_view = 0; return 1; }
+        if (k->key == K_CHAR && !k->mods) {
+            int running = m->tm.has_team && m->tm.active;
+            if (k->ch == 's') tact = running ? (m->tm.held ? NULL : "stop") : m->tm.has_plan && !m->tm.planning ? "start" : NULL;
+            else if (k->ch == 'r' && running && m->tm.held) tact = "resume";
+            else if (k->ch == 'm' && running && m->tm.held) tact = "finish";
+            else if (k->ch == 'x' && !running) tact = "discard";
+        }
+        if (tact) {
+            if (m->e->team_act(m->e, tact, err, sizeof err))
+                say(m, !strcmp(tact, "start") ? "The agent team started." : !strcmp(tact, "stop") ? "Nothing new starts: the running tasks finish." : !strcmp(tact, "resume") ? "The agent team goes on." : !strcmp(tact, "finish") ? "Merged what landed." : "Cleared.");
+            else say(m, err[0] ? err : "Couldn't.");
+            team_reload(m);
+            return 1;
+        }
+        Rect any = { 0, 0, 200, 200 };
+        textview_key(&m->cview, k, any);
+        return 1;
+    }
+    if (m->ctx_view) {   /* the context view: Esc goes back; it scrolls */
+        if (k->key == K_ESC) m->ctx_view = 0;
+        else { Rect any = { 0, 0, 200, 200 }; textview_key(&m->cview, k, any); }
+        return 1;
+    }
+    if (m->spending) {   /* the spending view: Esc goes back, r looks again */
+        if (k->key == K_ESC) m->spending = 0;
+        else if (k->key == K_CHAR && !k->mods && k->ch == 'r') m->sp_ok = m->e->spending && m->e->spending(m->e, &m->sp);
+        return 1;
+    }
+    if (m->review) {   /* the review: files, their diffs, revert, commit */
+        if (m->asking_commit) {
+            if (k->key == K_ESC) { m->asking_commit = 0; return 1; }
+            if (input_key(&m->commitmsg, k) == 2 && m->commitmsg.len) {
+                if (m->e->commit(m->e, m->cur, m->commitmsg.buf, err, sizeof err)) { say(m, "Committed."); input_remember(&m->commitmsg); m->asking_commit = 0; review_load(m); }
+                else say(m, err[0] ? err : "Couldn't commit.");
+            }
+            return 1;
+        }
+        if (m->confirming) {
+            int r = modal_key(&m->confirm, k);
+            if (r == 0 && m->rlv.sel < m->nchg) {
+                if (m->e->revert(m->e, m->cur, m->chg[m->rlv.sel].path, err, sizeof err)) say(m, "Put back as it was committed.");
+                else say(m, err[0] ? err : "Couldn't put it back.");
+                review_load(m);
+            }
+            if (r != -1) m->confirming = 0;
+            return 1;
+        }
+        Rect fr = { m->r_side.w, 0, 1, screen_rows_hint(m) };
+        if (k->key == K_ESC || act == A_REVIEW) { m->review = 0; return 1; }
+        if (k->key == K_UP || k->key == K_DOWN || k->key == K_HOME || k->key == K_END) { int s0 = m->rlv.sel; list_key(&m->rlv, k, fr); if (m->rlv.sel != s0) diff_load(m); return 1; }
+        if (k->key == K_PGUP || k->key == K_PGDN || k->key == K_MOUSE) { textview_key(&m->dview, k, box_inner(m->r_conv)); return 1; }
+        if (k->key == K_CHAR && !k->mods && k->ch == 'r' && m->nchg > 0) {
+            snprintf(m->confirm_body, sizeof m->confirm_body, "Put %s back as it was in the last commit? %s", m->chg[m->rlv.sel].path,
+                     m->chg[m->rlv.sel].untracked ? "It's new, so it will be deleted." : "Its changes will be lost.");
+            m->confirm = (Modal){ "Revert a file", m->confirm_body, { "Yes", "No" }, 2, 1 };
+            m->confirming = 1;
+            return 1;
+        }
+        if (k->key == K_CHAR && !k->mods && k->ch == 'c' && m->nchg > 0) { m->asking_commit = 1; input_set(&m->commitmsg, ""); return 1; }
+        if (k->key == K_CHAR && !k->mods && k->ch == 'e') {   /* the explanation, or back to the diff */
+            m->explaining = !m->explaining;
+            if (m->explaining) { free(m->explain_md); m->explain_md = m->e->explain ? m->e->explain(m->e, m->cur) : NULL; m->elines_w = 0; m->dview.top = 0; }
+            return 1;
+        }
+        if (act == A_PALETTE) { open_commands(m); return 1; }
+        return 1;
+    }
+    switch (act) {   /* the actions, whatever keys they're on */
+    case A_REVIEW: run_command(m, C_REVIEW, &quit); return 1;
+    case A_PALETTE: open_commands(m); return 1;
+    case A_NEW: run_command(m, C_NEW, &quit); return 1;
+    case A_STOP: run_command(m, C_STOP, &quit); return 1;
+    case A_SIDEBAR: run_command(m, C_SIDEBAR, &quit); return 1;
+    case A_APPROVAL: run_command(m, C_APPROVAL, &quit); return 1;
+    case A_NEXT_WAITING: next_waiting(m); return 1;
+    case A_PREV_THREAD: step_thread(m, -1); return 1;
+    case A_NEXT_THREAD: step_thread(m, 1); return 1;
+    case A_HELP: m->help = 1; return 1;
+    case A_SPENDING: run_command(m, C_SPENDING, &quit); return 1;
+    case A_FOCUS_NEXT: m->focus = (m->focus + 1) % 3; if (m->focus == F_SIDEBAR && !(m->sidebar && m->r_side.w)) m->focus = F_COMPOSER; return 1;
+    case A_FOCUS_PREV: m->focus = (m->focus + 2) % 3; if (m->focus == F_SIDEBAR && !(m->sidebar && m->r_side.w)) m->focus = F_CONVERSATION; return 1;
+    default: break;
+    }
+    if (k->key == K_PGUP || k->key == K_PGDN) { textview_key(&m->view, k, box_inner(m->r_conv)); return 1; }
+    if (k->key == K_MOUSE) {
+        if (rect_has(m->r_side, k->mx, k->my)) {
+            Rect in = box_inner(m->r_side);
+            if (list_key(&m->lv, k, in) && k->button == MBT_LEFT && m->lv.sel < m->n) open_thread(m, m->list[m->lv.sel].id);
+            m->focus = F_SIDEBAR;
+        } else if (rect_has(m->r_conv, k->mx, k->my)) { textview_key(&m->view, k, box_inner(m->r_conv)); }
+        else if (rect_has(m->r_comp, k->mx, k->my)) m->focus = F_COMPOSER;
+        return 1;
+    }
+    if (m->focus == F_SIDEBAR) {
+        if (k->key == K_ENTER && m->lv.sel < m->n) { open_thread(m, m->list[m->lv.sel].id); m->focus = F_COMPOSER; return 1; }
+        if (list_key(&m->lv, k, box_inner(m->r_side))) { if (m->lv.sel < m->n) open_thread(m, m->list[m->lv.sel].id); return 1; }
+        if (k->key == K_CHAR && !k->mods) { m->focus = F_COMPOSER; input_key(&m->in, k); }   /* typing goes to the composer */
+        return 1;
+    }
+    if (m->focus == F_CONVERSATION) {
+        if (textview_key(&m->view, k, box_inner(m->r_conv))) return 1;
+        if (k->key == K_CHAR && !k->mods) { m->focus = F_COMPOSER; input_key(&m->in, k); }
+        return 1;
+    }
+    int r = input_key(&m->in, k);   /* the composer */
+    if (r == 2 && m->in.len) {
+        if (!m->cur) say(m, "Start a thread first: Ctrl+N.");
+        else if (m->e->send(m->e, m->cur, m->in.buf, err, sizeof err)) { input_remember(&m->in); m->view.follow = 1; say(m, "Sent."); }
+        else say(m, err[0] ? err : "Couldn't send.");
+    }
+    return 1;
+}
+
+static int screen_rows_hint(const MainScreen *m) { return m->r_conv.h > 2 ? m->r_conv.h - 2 : 10; }
+
+static const uint32_t k_agent_colours[12] = { 0xD97757, 0x10A37F, 0x9CA3AF, 0xFAB43C, 0x5A8CF0, 0x4285F4, 0x965AE6, 0xE65A78, 0x6EC8DC, 0xB5BD68, 0xDE935F, 0x81A2BE };
+
+static void draw_spending(MainScreen *m, Screen *s, int W, int H)   /* 30 days as bars stacked by agent, the legend, the projects */
+{
+    const Theme *th = m->th;
+    Rect r = { 0, 0, W, H - 1 };
+    char t[120];
+    snprintf(t, sizeof t, "Spending \xC2\xB7 last 30 days \xC2\xB7 $%.2f", m->sp_ok ? m->sp.total : 0.0);
+    box_draw(s, r, t, th, 1);
+    Rect in = box_inner(r);
+    if (!m->sp_ok) { screen_text(s, in.x + 2, in.y + 1, "The engine couldn't say what was spent.", th->dim, in.w - 4); return; }
+    double peak = 0;
+    for (int d = 0; d < 30; d++) { double v = 0; for (int a = 0; a < m->sp.nagents; a++) v += m->sp.day[d][a]; if (v > peak) peak = v; }
+    int ch = in.h - 8 - (m->sp.nproj > 4 ? 4 : m->sp.nproj);
+    if (ch > 14) ch = 14;
+    if (ch < 3) ch = 3;
+    int bw = (in.w - 12) / 30;
+    if (bw < 1) bw = 1;
+    if (bw > 3) bw = 3;
+    int x0 = in.x + 10, base = in.y + 1 + ch;   /* the bars' baseline */
+    char lbl[32];
+    snprintf(lbl, sizeof lbl, "$%.2f", peak);
+    screen_text(s, in.x + 1, in.y + 1, lbl, th->dim, 8);
+    screen_text(s, in.x + 1, base - 1, "$0", th->dim, 8);
+    for (int d = 0; d < 30; d++) {
+        int y = base, cum = 0;
+        double sum = 0;
+        for (int a = 0; a < m->sp.nagents; a++) {   /* stacked: each agent's share, rounded so the bar adds up */
+            sum += m->sp.day[d][a];
+            int upto = peak > 0 ? (int)(sum / peak * ch + 0.5) : 0;
+            Style st = { k_agent_colours[a % 12], VT_DEFAULT, 0 };
+            for (; cum < upto; cum++) screen_fill(s, x0 + d * bw, --y, bw > 1 ? bw - 1 : 1, 1, 0x2588, st);
+        }
+        if (!cum) screen_fill(s, x0 + d * bw, base - 1, bw > 1 ? bw - 1 : 1, 1, 0x2581, th->frame);   /* nothing that day */
+    }
+    screen_text(s, x0, base, m->sp.first, th->dim, 12);
+    screen_text(s, x0 + 30 * bw - 10, base, m->sp.last, th->dim, 12);
+    int y = base + 2, x = in.x + 2;
+    for (int a = 0; a < m->sp.nagents; a++) {   /* the legend */
+        char e[64];
+        snprintf(e, sizeof e, "%s $%.2f", m->sp.agent[a], m->sp.agent_total[a]);
+        int w = utf8_columns(e) + 4;
+        if (x + w > in.x + in.w) { x = in.x + 2; y++; }
+        screen_fill(s, x, y, 1, 1, 0x25A0, (Style){ k_agent_colours[a % 12], VT_DEFAULT, 0 });
+        screen_text(s, x + 2, y, e, th->text, w);
+        x += w + 2;
+    }
+    y += 2;
+    if (m->sp.nproj) screen_text(s, in.x + 2, y++, "By project", th->heading, in.w - 4);
+    for (int p = 0; p < m->sp.nproj && y < in.y + in.h; p++, y++) {
+        char v[32];
+        snprintf(v, sizeof v, "$%.2f", m->sp.proj_cost[p]);
+        screen_text(s, in.x + 2, y, m->sp.proj[p], th->text, 30);
+        screen_text(s, in.x + 34, y, v, th->dim, 12);
+    }
+}
+
+static void draw_review(MainScreen *m, Screen *s, int sw, int W, int H)   /* files on the left, the diff on the right */
+{
+    const Theme *th = m->th;
+    int fw = (W - sw) / 3 < 24 ? 24 : (W - sw) / 3 > 44 ? 44 : (W - sw) / 3;
+    Rect files = { sw, 0, fw, H - 1 }, diff = { sw + fw, 0, W - sw - fw, H - 1 };
+    m->r_conv = diff;
+    char t[80];
+    if (m->nchg < 0) snprintf(t, sizeof t, "Changes");
+    else snprintf(t, sizeof t, "Changes \xC2\xB7 %d file%s", m->nchg, m->nchg == 1 ? "" : "s");
+    box_draw(s, files, t, th, 1);
+    Rect fi = box_inner(files);
+    if (m->nchg < 0) screen_text(s, fi.x + 1, fi.y, "Not a git repository.", th->dim, fi.w - 2);
+    else if (!m->nchg) screen_text(s, fi.x + 1, fi.y, "Nothing changed.", th->dim, fi.w - 2);   /* short: the list is narrow */
+    list_draw(&m->rlv, s, fi, th, 1);
+    box_draw(s, diff, m->explaining ? "Explanation (e: the diff)" : m->nchg > 0 && m->rlv.sel < m->nchg ? m->chg[m->rlv.sel].path : "Diff", th, 0);
+    Rect di = box_inner(diff);
+    di.x += 1; di.w -= 2;
+    m->dview.lines = &m->dlines;
+    if (m->explaining) {   /* the explanation, as Markdown, where the diff was */
+        if (m->elines_w != di.w) { tlines_clear(&m->elines); const char *md = m->explain_md ? m->explain_md : "*No explanation: the engine couldn't say.*"; md_term(md, strlen(md), di.w, th, &m->elines); m->elines_w = di.w; }
+        m->dview.lines = &m->elines;
+        textview_draw(&m->dview, s, di, th);
+        goto overlays;
+    }
+    if (!m->nchg) screen_text(s, di.x, di.y, "Everything is as it was in the last commit.", th->dim, di.w);   /* the full word, where there's room */
+    else if (m->nchg < 0) screen_text(s, di.x, di.y, "This thread's folder isn't in a git repository, so there's nothing to review.", th->dim, di.w);
+    textview_draw(&m->dview, s, di, th);
+overlays:
+    if (m->confirming) modal_draw(&m->confirm, s, th);
+    if (m->asking_commit) {
+        Modal q = { "Commit", "A message for the commit (Enter to commit, Esc to cancel):", { "Commit" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        input_draw(&m->commitmsg, s, fr, th, 1, NULL);
+    }
+}
+
+static void board_reload(MainScreen *m)   /* the cards again: the same column, the card kept in range */
+{
+    free(m->bc);
+    m->bc = NULL;
+    m->nbc = m->e->board ? m->e->board(m->e, &m->bc, &m->batch) : 0;
+}
+
+static int board_ncol(const MainScreen *m, int col) { int n = 0; for (int i = 0; i < m->nbc; i++) n += m->bc[i].col == col; return n; }
+
+static EngCard *board_card(MainScreen *m, int col, int row)   /* the row-th card in column col */
+{
+    for (int i = 0; i < m->nbc; i++) if (m->bc[i].col == col && row-- == 0) return &m->bc[i];
+    return NULL;
+}
+
+static void draw_board(MainScreen *m, Screen *s, int W, int H)   /* six columns, the cards in each, the batch */
+{
+    static const char *k_cols[6] = { "Backlog", "Queued", "Working", "Needs you", "Review", "Done" };
+    const Theme *th = m->th;
+    char title[160];
+    if (m->batch.state[0] && strcmp(m->batch.state, "none"))
+        snprintf(title, sizeof title, "Board \xC2\xB7 batch %s: %d queued, %d running, %d done%s", m->batch.state, m->batch.queued, m->batch.running, m->batch.done, m->batch.failed ? ", some failed" : "");
+    else snprintf(title, sizeof title, "Board");
+    Rect r = { 0, 0, W, H - 1 };
+    screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);   /* over everything */
+    box_draw(s, r, title, th, 1);
+    Rect in = box_inner(r);
+    int cw = in.w / 6;
+    for (int c = 0; c < 6; c++) {
+        int x = in.x + c * cw, w = c == 5 ? in.w - 5 * cw : cw;
+        char head[40];
+        snprintf(head, sizeof head, " %d %s (%d)", c + 1, k_cols[c], board_ncol(m, c));
+        screen_text(s, x, in.y, head, c == m->bcol ? th->accent : th->dim, w - 1);
+        int row = 0;
+        for (int i = 0; i < m->nbc; i++) {
+            const EngCard *bc = &m->bc[i];
+            if (bc->col != c) continue;
+            int y = in.y + 2 + row * 2;
+            if (y + 1 >= in.y + in.h) break;
+            int sel = c == m->bcol && row == m->brow;
+            char t1[260], t2[140];
+            snprintf(t1, sizeof t1, " %s", bc->text);
+            for (char *q = t1; *q; q++) if (*q == '\n') *q = ' ';
+            if (!strcmp(bc->kind, "thread")) snprintf(t2, sizeof t2, " %s%s%s", bc->agent, bc->branch[0] ? " \xC2\xB7 " : "", bc->branch);
+            else snprintf(t2, sizeof t2, " %s", !strcmp(bc->kind, "backlog") ? "Enter starts it" : "queued in the batch");
+            if (sel) screen_fill(s, x, y, w - 1, 2, ' ', th->sel);
+            screen_text(s, x, y, t1, sel ? th->sel : th->text, w - 1);
+            screen_text(s, x, y + 1, t2, sel ? th->sel : th->dim, w - 1);
+            row++;
+        }
+    }
+    status_draw(s, (Rect){ 0, H - 1, W, 1 }, m->status[0] && time(NULL) - m->status_at < 5 ? m->status : "Board",
+                "\xE2\x86\x90\xE2\x86\x92\xE2\x86\x91\xE2\x86\x93 card \xC2\xB7 1-6 move \xC2\xB7 Enter open/start \xC2\xB7 a add \xC2\xB7 d remove \xC2\xB7 b batch \xC2\xB7 s/r stop/resume \xC2\xB7 Esc back", th);
+    if (m->asking_card || m->asking_batch) {
+        Modal q = { m->asking_card ? "Add a card to the backlog" : "Run a task batch",
+                    m->asking_card ? "The task (it's sent to the agent when you start the card). Enter to add, Esc to cancel"
+                                   : "The tasks, one per line (Alt+Enter for a new line): each runs as its own thread, two at a time. Enter to start", { "OK" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 80 ? 70 : W - 4, h = m->asking_batch ? 5 : 1;
+        Rect fr = { (W - w) / 2 + 3, H / 2 - (h > 1 ? 1 : 0), w - 6, h };
+        screen_fill(s, fr.x, fr.y, fr.w, fr.h, ' ', th->sel_dim);
+        input_draw(m->asking_card ? &m->cardin : &m->batchin, s, fr, th, 1, NULL);
+    }
+}
+
+static void draw_races(MainScreen *m, Screen *s, int W, int H)   /* a race: its attempts, the judge's pick, why */
+{
+    const Theme *th = m->th;
+    Rect r = { 0, 0, W, H - 1 };
+    const EngRace *R = m->rcsel < m->nrc ? &m->rc[m->rcsel] : NULL;
+    char title[360];
+    if (R) snprintf(title, sizeof title, "Race %d of %d: %.250s", m->nrc - m->rcsel, m->nrc, R->task);
+    else snprintf(title, sizeof title, "Races");
+    for (char *c = title; *c; c++) if (*c == '\n') *c = ' ';
+    screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);   /* over everything */
+    box_draw(s, r, title, th, 1);
+    Rect in = box_inner(r);
+    if (!R) screen_text(s, in.x + 2, in.y + 1, "No races yet: n races agents on a task, each in its own worktree.", th->dim, in.w - 4);
+    int y = in.y;
+    for (int i = 0; R && i < R->n && y < in.y + in.h - 1; i++, y++) {
+        const EngRacer *a = &R->a[i];
+        char nm[40], info[160], line[260];
+        snprintf(nm, sizeof nm, "%s%s", R->winner == i ? "\xE2\x98\x85 " : "  ", a->agent);   /* the judge's pick */
+        if (a->stats) snprintf(info, sizeof info, "%d file%s   +%d \xE2\x88\x92%d   \xC2\xB7   %dm %02ds   \xC2\xB7   $%.2f", a->files, a->files == 1 ? "" : "s", a->added, a->removed,
+                               a->seconds / 60, a->seconds % 60, a->cost);
+        else snprintf(info, sizeof info, "%dm %02ds   \xC2\xB7   $%.2f", a->seconds / 60, a->seconds % 60, a->cost);
+        snprintf(line, sizeof line, "%-16s %-10s %s", nm, a->state, info);
+        Style st = i == m->atsel ? th->sel : !strcmp(a->state, "merged") ? th->ok : !strcmp(a->state, "failed") ? th->err : !strcmp(a->state, "needs you") ? th->accent
+                 : !strcmp(a->state, "discarded") ? th->dim : th->text;
+        if (i == m->atsel) screen_fill(s, in.x, y, in.w, 1, ' ', th->sel);
+        screen_text(s, in.x + 2, y, line, st, in.w - 4);
+    }
+    if (R) {   /* the judge: reading, or its pick and why */
+        y++;
+        char jl[700];
+        if (R->judging) snprintf(jl, sizeof jl, "A judge is comparing the attempts\xE2\x80\xA6");
+        else if (R->winner >= 0 && R->winner < R->n) snprintf(jl, sizeof jl, "The judge picks #%d (%s). The pick is yours: w.", R->winner + 1, R->a[R->winner].agent);
+        else if (R->why[0]) snprintf(jl, sizeof jl, "The judge made %s. Compare them yourself.", R->why);
+        else jl[0] = 0;
+        if (jl[0] && y < in.y + in.h) screen_text(s, in.x + 2, y++, jl, R->judging ? th->dim : th->accent, in.w - 4);
+        for (const char *p = R->winner >= 0 ? R->why : ""; *p && y < in.y + in.h; y++) {   /* why, line by line */
+            const char *nl = strchr(p, '\n');
+            int L = nl ? (int)(nl - p) : (int)strlen(p);
+            char ln[600];
+            snprintf(ln, sizeof ln, "%.*s", L < 599 ? L : 599, p);
+            screen_text(s, in.x + 2, y, ln, th->dim, in.w - 4);
+            p = nl ? nl + 1 : p + L;
+        }
+    }
+    status_draw(s, (Rect){ 0, H - 1, W, 1 }, m->status[0] && time(NULL) - m->status_at < 5 ? m->status : "Races", "\xE2\x86\x91\xE2\x86\x93 attempt \xC2\xB7 \xE2\x86\x90\xE2\x86\x92 race \xC2\xB7 j ask a judge \xC2\xB7 g go on \xC2\xB7 w pick winner \xC2\xB7 Enter its thread \xC2\xB7 n new \xC2\xB7 Esc back", th);
+    if (m->picking) modal_draw(&m->pk_modal, s, th);
+}
+
+static void draw_race_agents(MainScreen *m, Screen *s, int W, int H)   /* which agents race */
+{
+    const Theme *th = m->th;
+    int w = W > 60 ? 50 : W - 4, h = 9 + 4;
+    Rect r = { (W - w) / 2, (H - h) / 2, w, h };
+    screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);
+    box_draw(s, r, "Race agents on a task", th, 1);
+    Rect in = box_inner(r);
+    screen_text(s, in.x + 1, in.y, "Each gets the task in its own worktree.", th->dim, in.w - 2);
+    for (int i = 0; i < 9; i++) {
+        char line[60];
+        snprintf(line, sizeof line, "[%s] %s", m->race_tick[i] ? "x" : " ", k_agent_names[i]);
+        if (i == m->agsel) screen_fill(s, in.x, in.y + 2 + i, in.w, 1, ' ', th->sel);
+        screen_text(s, in.x + 2, in.y + 2 + i, line, i == m->agsel ? th->sel : th->text, in.w - 4);
+    }
+    status_draw(s, (Rect){ 0, H - 1, W, 1 }, "Race", "\xE2\x86\x91\xE2\x86\x93 choose \xC2\xB7 Space tick \xC2\xB7 Enter next: the task \xC2\xB7 Esc cancel", th);
+}
+
+void ms_draw(MainScreen *m, Screen *s)
+{
+    const Theme *th = m->th;
+    int W = screen_cols(s), H = screen_rows(s);
+    int sw = m->sidebar && W >= 70 ? (W / 4 < 24 ? 24 : W / 4 > 36 ? 36 : W / 4) : 0;   /* narrow: the conversation gets it all */
+    int comp_rows = 1;
+    for (const char *p = m->in.buf; p && *p; p++) if (*p == '\n') comp_rows++;
+    if (comp_rows > 5) comp_rows = 5;
+    int comph = comp_rows + 2;
+    m->r_side = (Rect){ 0, 0, sw, H - 1 };
+    m->r_conv = (Rect){ sw, 0, W - sw, H - 1 - comph };
+    m->r_comp = (Rect){ sw, H - 1 - comph, W - sw, comph };
+    if (sw) {
+        char title[32];
+        snprintf(title, sizeof title, "Threads %d", m->n);
+        box_draw(s, m->r_side, title, th, m->focus == F_SIDEBAR);
+        Rect in = box_inner(m->r_side);
+        if (!m->n) screen_text(s, in.x + 1, in.y, "None yet: Ctrl+N", th->dim, in.w - 2);
+        list_draw(&m->lv, s, in, th, m->focus == F_SIDEBAR);
+    }
+    if (m->tv_view) {   /* the recorded turns, newest first, and what they're filtered by */
+        Rect r = { 0, 0, W, H - 1 };
+        screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);
+        box_draw(s, r, "Traces", th, 1);
+        Rect in = box_inner(r);
+        const char *pb = strrchr(m->tv_project, '/');
+        char fl[700];
+        snprintf(fl, sizeof fl, "agent: %s  \xC2\xB7  project: %s  \xC2\xB7  day: %s  \xC2\xB7  %s", m->tv_agent[0] ? m->tv_agent : "any", m->tv_project[0] ? (pb ? pb + 1 : m->tv_project) : "any",
+                 m->tv_day[0] ? m->tv_day : "any", m->tv_failed ? "only what failed" : "everything");
+        screen_text(s, in.x + 2, in.y, fl, th->dim, in.w - 4);
+        screen_text(s, in.x + 2, in.y + 1, m->tv.n || m->tv.totals[0] ? m->tv.totals : "", th->text, in.w - 4);
+        int rows = in.h - 3;
+        if (!m->tv.n) screen_text(s, in.x + 2, in.y + 3, m->tv_agent[0] || m->tv_project[0] || m->tv_day[0] || m->tv_failed ? "No turn matches these filters." : "No turns recorded yet.", th->dim, in.w - 4);
+        if (m->tv_sel < m->tv_top) m->tv_top = m->tv_sel;
+        if (rows > 0 && m->tv_sel >= m->tv_top + rows) m->tv_top = m->tv_sel - rows + 1;
+        for (int i = m->tv_top, y = in.y + 3; i < m->tv.n && y < in.y + in.h; i++, y++) {
+            Style st = i == m->tv_sel ? th->sel : m->tv.t[i].failed ? th->err : th->text;
+            if (i == m->tv_sel) screen_fill(s, in.x, y, in.w, 1, ' ', th->sel);
+            screen_text(s, in.x + 2, y, m->tv.t[i].line, st, in.w - 4);
+        }
+        status_draw(s, (Rect){ 0, H - 1, W, 1 }, "Traces", "\xE2\x86\x91\xE2\x86\x93 choose \xC2\xB7 Enter its timeline \xC2\xB7 a agent \xC2\xB7 p project \xC2\xB7 d day \xC2\xB7 f only what failed \xC2\xB7 r refresh \xC2\xB7 Esc back", th);
+        return;
+    }
+    if (m->loops_view) {   /* every loop: its kind, state, iteration, stage, why */
+        Rect r = { 0, 0, W, H - 1 };
+        screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);   /* over everything */
+        box_draw(s, r, "Loops", th, 1);
+        Rect in = box_inner(r);
+        if (!m->nlp) screen_text(s, in.x + 2, in.y + 1, "No loops yet: n starts one on this thread.", th->dim, in.w - 4);
+        for (int i = 0; i < m->nlp && i < in.h - 1; i++) {
+            const EngLoop *L = &m->lp[i];
+            char line[400];
+            if (L->is_goal) {   /* a goal: its name, where it stands */
+                char chk[40] = "", bud[40] = "";
+                if (L->total > 0) snprintf(chk, sizeof chk, "  \xC2\xB7  checks %d/%d", L->passed, L->total);
+                if (L->budget > 0) snprintf(bud, sizeof bud, " of $%.2f", L->budget);
+                snprintf(line, sizeof line, "#%d  goal    %-8s  %.40s  \xC2\xB7  turn %d%s  \xC2\xB7  $%.2f%s  \xC2\xB7  %d milestone%s%s%.100s", L->id, L->state, L->name, L->iteration, chk, L->spent, bud,
+                         L->milestones, L->milestones == 1 ? "" : "s", L->progress[0] ? "  \xC2\xB7  " : "", L->why[0] && strcmp(L->state, "working") ? L->why : L->progress);
+            } else
+            snprintf(line, sizeof line, "#%d  %-6s  %-8s  iteration %d%s%s%s%s", L->id, L->kind, L->state, L->iteration, L->stage[0] ? "  \xC2\xB7  " : "", L->stage,
+                     L->why[0] ? "  \xC2\xB7  " : "", L->why);
+            Style st = i == m->lsel ? th->sel : !strcmp(L->state, "done") ? th->ok : !strcmp(L->state, "stuck") || !strcmp(L->state, "failed") ? th->err : th->text;
+            if (i == m->lsel) screen_fill(s, in.x, in.y + i, in.w, 1, ' ', th->sel);
+            screen_text(s, in.x + 2, in.y + i, line, st, in.w - 4);
+        }
+        status_draw(s, (Rect){ 0, H - 1, W, 1 }, "Loops", "\xE2\x86\x91\xE2\x86\x93 choose \xC2\xB7 p pause/resume \xC2\xB7 s stop \xC2\xB7 r a goal's report \xC2\xB7 n new \xC2\xB7 Esc back", th);
+        return;
+    }
+    if (m->races_view) { draw_races(m, s, W, H); return; }
+    if (m->board_view) { draw_board(m, s, W, H); return; }
+    if (m->ctx_view) {   /* a document (the context, the outline, a handoff), as Markdown: over the whole screen */
+        screen_fill(s, 0, 0, W, H, ' ', STYLE_PLAIN);
+        Rect r = { 0, 0, W, H - 1 };
+        box_draw(s, r, m->doc_title ? m->doc_title : "", th, 1);
+        Rect in = box_inner(r);
+        in.x += 2; in.w -= 4;
+        if (m->clines_w != in.w) { tlines_clear(&m->clines); const char *md = m->ctx_md ? m->ctx_md : "*The engine couldn't say.*"; md_term(md, strlen(md), in.w, th, &m->clines); m->clines_w = in.w; }
+        m->cview.lines = &m->clines;
+        textview_draw(&m->cview, s, in, th);
+        status_draw(s, (Rect){ 0, H - 1, W, 1 }, m->team_view && m->status[0] && time(NULL) - m->status_at < 5 ? m->status : m->doc_title ? m->doc_title : "",
+                    m->team_view ? team_keys(m) : "Esc back \xC2\xB7 PgUp/PgDn scroll", th);
+        return;
+    }
+    if (m->spending) {
+        draw_spending(m, s, W, H);
+        status_draw(s, (Rect){ 0, H - 1, W, 1 }, "Spending", "Esc back \xC2\xB7 r refresh", m->th);
+        return;
+    }
+    if (m->review) {
+        draw_review(m, s, sw, W, H);
+        char left[200];
+        snprintf(left, sizeof left, "%s", m->status[0] && time(NULL) - m->status_at < 5 ? m->status : "Review");
+        status_draw(s, (Rect){ 0, H - 1, W, 1 }, left, "\xE2\x86\x91\xE2\x86\x93 files \xC2\xB7 e explain \xC2\xB7 r revert \xC2\xB7 c commit \xC2\xB7 PgUp/PgDn scroll \xC2\xB7 Esc back", m->th);
+        if (m->pal.open) palette_draw(&m->pal, s, m->th);
+        return;
+    }
+    const EngThread *t = find(m, m->cur);
+    char ctitle[260];
+    snprintf(ctitle, sizeof ctitle, "%s%s%s", t ? (t->title[0] ? t->title : "New thread") : "c3", t ? " \xC2\xB7 " : "", t ? t->agent : "");
+    box_draw(s, m->r_conv, ctitle, th, m->focus == F_CONVERSATION);
+    Rect ci = box_inner(m->r_conv);
+    ci.x += 1; ci.w -= 2;
+    if (m->lines_w != ci.w) {   /* render the Markdown at this width */
+        tlines_clear(&m->lines);
+        char *welcome = NULL;
+        if (t && !(m->md && *m->md)) {   /* an empty thread: where it is, and safe first tasks (work/onboarding) */
+            const char *agents[2] = { t->agent, NULL };
+            const char *base = strrchr(t->folder, '/') ? strrchr(t->folder, '/') + 1 : t->folder;
+            welcome = welcome_markdown(agents, t->kind, base);
+        }
+        const char *md = m->md && *m->md ? m->md : welcome ? welcome
+                                                    : "# Welcome to c3\n\nNo threads yet. Press **Ctrl+N** to start one, **Ctrl+K** for everything else.";
+        md_term(md, strlen(md), ci.w, th, &m->lines);
+        free(welcome);
+        m->lines_w = ci.w;
+    }
+    textview_draw(&m->view, s, ci, th);
+    box_draw(s, m->r_comp, t && t->busy ? "Message \xC2\xB7 the agent is working" : "Message", th, m->focus == F_COMPOSER);
+    Rect pi = box_inner(m->r_comp);
+    pi.x += 1; pi.w -= 2;
+    input_draw(&m->in, s, pi, th, m->focus == F_COMPOSER && !m->pal.open && !m->asking_folder, t ? "Type a message, Enter to send" : "Ctrl+N starts a thread");
+    char left[260];
+    if (m->status[0] && time(NULL) - m->status_at < 5) snprintf(left, sizeof left, "%s", m->status);
+    else if (t) snprintf(left, sizeof left, "%s%s%s%s%s%s%s%s \xC2\xB7 %s%s%s", t->agent, t->local[0] ? " \xC2\xB7 " : "", t->local[0] ? (t->model[0] ? t->model : "default") : "", t->local[0] ? " (local)" : "", !t->mine && t->owner[0] ? " \xC2\xB7 " : "", !t->mine && t->owner[0] ? t->owner : "",
+                         !t->mine && t->owner[0] ? "'s" : "", t->share[0] && strcmp(t->share, "private") ? (!strcmp(t->share, "watch") ? " \xC2\xB7 shared: watch" : !strcmp(t->share, "comment") ? " \xC2\xB7 shared: comment"
+                         : !strcmp(t->share, "approve") ? " \xC2\xB7 shared: approve" : " \xC2\xB7 shared: control") : "", t->waiting ? "needs you (Ctrl+Y)" : t->busy ? "working\xE2\x80\xA6" : "ready",
+                         t->waiting || t->busy ? "" : t->done == 2 ? " \xC2\xB7 \xE2\x9C\x97 not done" : t->done == 1 ? " \xC2\xB7 \xE2\x9C\x93 done" : "",
+                         t->sandbox == 2 ? " \xC2\xB7 \xF0\x9F\x94\x92 sandboxed" : t->sandbox == 1 ? " \xC2\xB7 partly sandboxed" : t->sandbox == 0 ? " \xC2\xB7 not sandboxed" : "");   /* only when a policy applies */
+    else snprintf(left, sizeof left, "c3");
+    char hints[300];   /* from the keymap: rebind a key and the hint follows */
+    snprintf(hints, sizeof hints, "%s commands \xC2\xB7 %s keys \xC2\xB7 %s new \xC2\xB7 %s review \xC2\xB7 %s focus \xC2\xB7 %s quit", keymap_label(&m->km, A_PALETTE), keymap_label(&m->km, A_HELP),
+             keymap_label(&m->km, A_NEW), keymap_label(&m->km, A_REVIEW), keymap_label(&m->km, A_FOCUS_NEXT), keymap_label(&m->km, A_QUIT));
+    status_draw(s, (Rect){ 0, H - 1, W, 1 }, left, hints, th);
+    if (m->appr_for == m->cur && m->cur && !m->appr_hidden && !m->pal.open) modal_draw(&m->modal, s, th);
+    if (m->pal.open) palette_draw(&m->pal, s, th);
+    if (m->rewinding) modal_draw(&m->rw_modal, s, th);
+    if (m->undoing) modal_draw(&m->ud_modal, s, th);
+    if (m->plug_asking) modal_draw(&m->pg_modal, s, th);
+    if (m->help) {   /* every action and its key */
+        int w = W > 64 ? 56 : W - 4, h = A_COUNT + 4;
+        Rect r = { (W - w) / 2, (H - h) / 2 > 0 ? (H - h) / 2 : 0, w, h };
+        screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);
+        box_draw(s, r, "Keys", th, 1);
+        for (int a = 0; a < A_COUNT && r.y + 2 + a < r.y + r.h - 1; a++) {
+            screen_text(s, r.x + 3, r.y + 2 + a, keymap_describe(a), th->text, w - 20);
+            screen_text(s, r.x + w - 16, r.y + 2 + a, keymap_label(&m->km, a), th->accent, 14);
+        }
+    }
+    if (m->asking_tx && m->tx_fi < m->tx_nf) {   /* trace export's fields: a key isn't shown */
+        Modal q = { m->tx_label[m->tx_fi], m->tx_hint[m->tx_fi], { "Next" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        if (m->tx_secret[m->tx_fi] && !(m->txin.buf && !strncmp(m->txin.buf, "env:", 4))) {
+            char dots[80];
+            size_t n = m->txin.len < sizeof dots - 1 ? m->txin.len : sizeof dots - 1;
+            memset(dots, '*', n);
+            dots[n] = 0;
+            screen_text(s, fr.x, fr.y, dots, th->text, fr.w);
+        } else input_draw(&m->txin, s, fr, th, 1, NULL);
+    }
+    if (m->asking_goal) {   /* the loop's goal, or QA's test command */
+        int qa = !strcmp(m->loop_kind, "qa");
+        int gl = !strcmp(m->loop_kind, "goal");
+        Modal q = { gl ? "Work toward a goal" : "New loop", qa ? "The test command, run after each iteration (Enter to start, Esc to cancel)"
+                    : gl ? "The goal: it runs in its own worktree, turn after turn, until the project's definition of done passes (Enter to start, Esc to cancel)" : "The goal (Enter to start, Esc to cancel)", { "Start" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        input_draw(&m->goalin, s, fr, th, 1, NULL);
+    }
+    if (m->race_agents) draw_race_agents(m, s, W, H);
+    if (m->asking_flow) {   /* the commit message (drafted): a box of its own, the hint above the message */
+        int w = W > 84 ? 76 : W - 4, h = H > 20 ? 14 : H - 4;
+        Rect r = { (W - w) / 2, (H - h) / 2, w, h };
+        screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);
+        box_draw(s, r, m->asking_flow == 2 ? "Commit, push and open a pull request" : "Commit and push", th, 1);
+        Rect in = box_inner(r);
+        screen_text(s, in.x + 1, in.y, "The message (drafted from the thread and the files). Alt+Enter: a new line.", th->dim, in.w - 2);
+        screen_text(s, in.x + 1, in.y + in.h - 1, "Enter: go \xC2\xB7 Esc: cancel", th->dim, in.w - 2);
+        Rect fr = { in.x + 1, in.y + 2, in.w - 2, in.h - 4 };
+        screen_fill(s, fr.x, fr.y, fr.w, fr.h, ' ', th->sel_dim);
+        input_draw(&m->flowin, s, fr, th, 1, NULL);
+    }
+    if (m->asking_note) {   /* a comment, a teammate's name */
+        Modal q = { m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : "Take over this thread here",
+                    m->asking_note == 1 ? "Your comment: in the thread, for the team (not sent to the agent). Enter to post, Esc to cancel"
+                    : m->asking_note == 5 ? "The goal: an agent plans it as tasks for the agents here, each in its own worktree; you see the plan first. Enter to plan it, Esc to cancel"
+                    : m->asking_note == 4 ? "Who's it for? A teammate's name, or nothing for whoever picks it up (you, next week). Enter to write it, Esc to cancel"
+                    : m->asking_note == 2 ? "Their name, as the team will see it. Enter to add (you'll get their token), Esc to cancel"
+                                          : "It's a desktop's thread: it goes on here, as yours. The project's folder on the server's computer? Enter to go, Esc to cancel", { "OK" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        input_draw(&m->notein, s, fr, th, 1, NULL);
+    }
+    if (m->person_shown) modal_draw(&m->person_modal, s, th);
+    if (m->asking_pack) {   /* where the pack is; which to remove */
+        Modal q = { m->asking_pack == 1 ? "Add a team pack" : "Remove a team pack",
+                    m->asking_pack == 1 ? "Where it is: a git repository's address (or its folder on the server's computer). Enter to fetch, Esc to cancel"
+                                        : "Its name. Its plugins and rules go. Enter to remove, Esc to cancel", { "OK" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        input_draw(&m->packin, s, fr, th, 1, NULL);
+    }
+    if (m->pack_asking) modal_draw(&m->pk_ask, s, th);
+    if (m->asking_mem) {   /* the search */
+        Modal q = { "Search this project's past threads", "What are you looking for? (their messages and answers are searched; Enter to search, Esc to cancel)", { "Search" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        input_draw(&m->memin, s, fr, th, 1, NULL);
+    }
+    if (m->asking_task) {   /* the race's task */
+        Modal q = { "Race agents on a task", "The task: each agent gets it in its own worktree (Enter to start, Esc to cancel)", { "Start" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        input_draw(&m->taskin, s, fr, th, 1, NULL);
+    }
+    if (m->asking_folder) {
+        Modal q = { "New thread", "Which folder? (Enter to start, Esc to cancel)", { "Start" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        input_draw(&m->folder, s, fr, th, 1, NULL);
+    }
+}

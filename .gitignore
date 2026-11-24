@@ -1,0 +1,8 @@
+# built programs and test output
+/build/
+/core
+/core.[0-9]*
+*.o
+*.obj
+__pycache__/
+*.pyc

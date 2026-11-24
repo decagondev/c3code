@@ -1,0 +1,388 @@
+# c3code roadmap, round 3: 20 features for usability
+
+Written down here so the plan survives the conversation that made it. Rounds 1 and 2 (v0.1 to v0.86) are in the
+changelog in README.md.
+
+## What this round is for
+
+Research in November 2026 points the same way from several sides:
+
+- Developers' top frustration with AI coding tools is output that is *almost* right, and the debugging that follows
+  (Stack Overflow's 2025 survey: 66% and 45%). Trust in AI output is falling while use rises.
+- Experienced developers want plans, control and quality, not autonomy; collaboration is the lowest-rated benefit of
+  agents.
+- The terminal is where serious agent work happens now. The best-loved terminal UIs (Crush, OpenCode) are praised for
+  polish, mid-session model switching, themes and session continue / fork / share.
+- The big tools converged on rewind (code *and* conversation), agent teams with shared task lists, long-running goals,
+  and OS-level sandboxing.
+
+So this round is about **trust, understanding and control**, in every front end, starting with a real terminal UI.
+
+## Design rules (unchanged, extended)
+
+- **One engine, several front ends.** The Win32 desktop, the TUI, the web remote page and `c3` all drive the same
+  engine through narrow interfaces. No front end depends on another (dependency inversion).
+- **Portable core.** New logic goes in portable modules (`core/`, `work/`, `git/`, `providers/`, `text/`, `tui/`) with a
+  header each and unit tests that run natively. `make portable-check` and `make layers` keep it so.
+- **Open/closed.** Features register commands, menu items, screens and panes; front ends render what's registered.
+- **Interface segregation.** Small engine interfaces (threads, approvals, git/review, models, events), not one big API.
+- **Testable without a screen.** Every screen renders to a cell buffer first; tests compare buffers, and end-to-end tests
+  drive the TUI in a pseudo-terminal and read it back with c3code's own VT parser (`text/vt.c`).
+
+## The 20 features
+
+Effort: S (a day), M (a few days), L (a week), XL (several weeks, in milestones).
+
+### Stage J: one engine, live, and a real TUI
+
+**1. The TUI: `c3`, full screen, cross-platform (XL).** A keyboard-first terminal UI for Linux, macOS and Windows
+(Windows Terminal and the classic console, through their VT mode): a thread sidebar with states; the conversation with
+Markdown and syntax colours; a multi-line composer with history; approvals inline; agent and model switching mid-session;
+the command palette; a diff viewer and the review flow; split panes; themes; mouse support; resize handling; key hints
+on screen. It connects to a local engine (started for you) or a remote c3code-server. Milestones:
+  - 1a. *Done (v0.87).* `platform` terminal layer: raw mode, size, key / mouse / resize events (termios on POSIX, the console API on
+    Windows); `tui/screen`: a cell buffer with diff rendering, so only changed cells are redrawn.
+  - 1b. *Done (v0.88).* `tui/widgets`: list, scroll view, text input, modal, palette, status bar, tabs; `tui/md_term`: Markdown to styled
+    cells (md4c + `text/lexer`).
+  - 1c. *Done (v0.89).* Screens: threads, conversation, composer, approvals; agent / model / mode switching.
+  - 1d. *Done (v0.90).* Diff and review: files, hunks, comments on lines, revert, commit.
+  - 1e. Parity. *Done: spending (v0.91), keymaps and F1 (v0.91, v0.98), themes incl. high contrast (v0.99).* Left, each after its
+    engine slice: 1e-i loops and races (after 3f), 1e-ii the board (after 3g), 1e-iii plugins' commands (after 3j).
+
+**2. Live events from the engine (M).** *Done in v0.87.* A server-sent events stream (`/api/events`) for thread changes, streaming text,
+approvals and status, replacing polling in the TUI, `c3` and the remote page. Built on the existing event bus.
+
+**3. One engine for every front end (XL).** The desktop's thread engine (providers, sessions, checkpoints, loops, spec,
+memory, git workflow) and c3code-server's simpler copy converge into one portable engine that both link. The server then
+offers everything the desktop can do, so the TUI and the remote page reach parity, and the same thread can be continued
+from the desktop, the TUI or a phone. Slices (each one release; see the plan of record for their order):
+  - 3a. *Done (v0.90).* Review: `git/review_core` (changes, diffs, revert, commit).
+  - 3b. *Done (v0.91).* Spending: the server records turns; `/api/spending`.
+  - 3c. *Done (v0.92-v1.00).* Shared logic grown with stages K and L, used by the desktop and the server alike: `work/done_checks`,
+    `explain`, `rewind`, `sandbox_policy`, `context_report`, `onboarding`, `focus`.
+  - 3d. *Done (v1.03-v1.08).* Sessions: one portable turn engine (start an agent, send, stream, approvals, stop, a turn's end) that the desktop and
+    the server both run, instead of the server's own copy. The parsers and the process layer (`pl_proc`) are shared already;
+    this is the state machine around them. In three slices (decided at v1.02, before starting, because the desktop's
+    providers are ~1,280 lines that drive everything it shows during a turn): 3d-1 the engine, with the server on it;
+    3d-2 the desktop's Codex and ACP providers (itself in three: 3d-2a the engine's richer events, 3d-2b Codex, 3d-2c ACP;
+    decided at v1.03 after mapping the providers); 3d-3 the desktop's Claude provider and the command lines.
+    3d-2b, mapped at v1.04 against the desktop's Codex provider: the engine first gains (i) options when it opens a thread
+    (model, approval policy, sandbox, Codex's extra settings, a fork of another thread); (ii) images with a message;
+    (iii) the model Codex reports; (iv) requests the front end makes (the model catalogue) and their answers; (v) a turn's
+    token usage and its failure message; and, found when reading the desktop's provider closely, (vi) recovery where the
+    desktop always has (a resume or a fork that fails starts a new thread and says so; a start that fails says so and
+    stops waiting) and (vii) an event when the thread is open (for follow-ups). The desktop keeps what's its own (how
+    items look, live streaming of the reply, token figures, compactions), read from the same lines the engine passes
+    through. Then the desktop's Codex provider runs on the engine, the old code goes, and the
+    desktop's Codex tests (t02, t13, t16, t30's Codex parts...) pass unchanged.
+    3d-2c, mapped at v1.05 against the desktop's ACP provider (providers/acp.c, acp_cursor.c; all seven ACP agents):
+    the engine first gains (i) the agent's requests it doesn't own (Cursor's questions, its to-dos) passed to the front
+    end, which answers them through the engine; (ii) the front end's own requests (a model or a mode) and their answers,
+    for ACP too; (iii) recovery as the desktop has it (a start or a sign-in that fails says so and stops waiting; a
+    session that can't be reopened starts a new one and says so; one that can't be opened says so); (iv) the session-open
+    event for ACP (the desktop then applies your model and mode, and sends what waited); (v) a session's history, replayed
+    as it reopens, marked so it isn't shown twice; (vi) images in a prompt; (vii) a turn's end with its stop reason and
+    error; and, found reading acp_begin and the permission UI closely, (viii) the project's MCP servers in the session
+    (the server too, which never sent them), (ix) "this agent can't reopen earlier sessions" said, (x) whether an
+    approval is a command (the allow list applies to those), (xi) whether the agent takes images, (xii) "always" when
+    there's no "allow once". Then the same switch as Codex's: presentation split out, the engine's path behind a setting
+    and a mark, the ACP tests on it, the default, the old code gone.
+    3d-3b, mapped at v1.07 against the desktop's Claude provider: Claude's protocol is thin (no handshake; the session
+    from its first line; a turn ends with a result), and nearly all of providers/claude.c is the desktop's own (logging
+    its raw lines, which the history is replayed from; live streaming; accounting; the interrupt's bookkeeping). The
+    engine gains (i) images with a message, in Claude's format, and (ii) the interrupt's id, exposed (the desktop marks an
+    interrupted turn by it). Then the switch: on_live_line fed from the engine's raw callback, unchanged.
+  - 3e. *Done (v1.09).* Checkpoints and undo. Mapped at v1.08 (step 5): the implementation is already one (git/git_core's
+    git_checkpoint and git_restore, which the desktop's ckpt_create and ckpt_restore only wrap, and the server calls);
+    what differs is what's built on it. So 3e is parity: (a) a turn's change summary ("1 file changed, +1 -2"), portable,
+    so the server records it as the desktop does; (b) undoing and redoing a turn on the server (it can only rewind); (c)
+    the same in c3 tui (it asks first).
+  - 3f. Loops and races in the engine; then the TUI gets them (1e-i).
+  - 3g. The board and batches in the engine; then the TUI gets the board (1e-ii).
+  - 3h. The spec and memory in the engine.
+  - 3i. The git workflow (worktrees, commits, pull requests) in the engine.
+  - 3j. Plugins' commands over the engine; then the TUI gets them (1e-iii).
+
+### Stage K: trust and verification
+
+**4. A definition of done (M).** *Done (v0.92): desktop, server and TUI.* Per project: the checks that make a turn "done" (tests, lint, type check, build, a
+screenshot). They run after each turn; the thread shows ✓ or ✗ with the failing output, and can hand failures back to the
+agent automatically a set number of times before asking you.
+
+**5. Explain this change (M).** *Done (v0.93): grounded in git, the turn's edits and the agent's words; desktop, server, TUI.* For every turn: a plain-language, per-file explanation of what changed and why, linked
+to the diff, with the risky parts flagged first; "walk me through it" steps through a change hunk by hunk.
+
+**6. Rewind to any message (M).** *Done (v0.94): desktop, server, TUI.* Right-click any message: put the files back as they were there, and fork the
+conversation from that point. Threads that branch show as a small tree. Builds on checkpoints and replay.
+
+**7. Sandboxed runs (L).** *Done (v0.95): each agent's own OS-level sandbox, configured from a project policy; none said plainly; strict refuses.* Run an agent with limits: only its project folder writable, no network unless allowed, a
+restricted token and a job object on Windows; namespaces or a container on Linux. A per-project policy, shown plainly.
+
+**8. Context inspector (M).** *Done (v0.96): what c3code can know, and plainly what it can't.* What's in the agent's context right now: AGENTS.md and memory, attached files, MCP tools,
+the conversation, with a token count for each. Pin, drop or summarise parts; see which instructions are in effect.
+
+### Stage L: flow and usability
+
+**9. First run and help (M).** *Done (v0.97): the welcome, safe first tasks, F1 from the command registry.* A guided first run (find installed agents with the doctor, sign in, pick a project, a
+sample task), helpful empty states everywhere, and contextual "what can I do here?" help with the keys to do it.
+
+**10. Keymaps (M).** *Done (v0.98): one keys.json for the desktop and c3 tui; any command can have a key.* Every action rebindable through one keymap file shared by the desktop and the TUI, an on-screen
+shortcut overlay, and optional Vim-style navigation.
+
+**11. Accessibility (L).** *Done (v0.99): high contrast (system colours, WCAG AA), visible focus, the TUI's contrast theme. Not done: screen-reader support for the custom-drawn lists, which needs UI Automation providers.* Screen-reader names and roles for c3code's custom controls (UI Automation), high-contrast
+and colour-blind-safe themes, keyboard focus everywhere, scalable fonts, less motion.
+
+**12. A focus view (M).** *Done (v1.00): Everything that needs you, in one ordered list; quiet hours and a digest.* One screen for everything that needs you across all threads and projects (approvals,
+questions, failed checks, reviews waiting), ordered by priority and age, with do-not-disturb hours and a digest.
+
+**13. Outline for long threads (M).** *Done (v1.01).* An automatic outline of a long conversation (requests, decisions, results) to
+jump through; tool noise folded away; search within the thread with highlights.
+
+**14. Natural-language commands (M).** *Done (v1.02).* The palette understands requests like "switch to codex", "new worktree thread
+for the login bug" or "show me what failed": rules first, a quick model only when the rules don't match.
+
+### Stage M: working with others
+
+**15. Shared threads (L).** Publish a thread to a c3code-server your team uses: teammates watch it live, comment, and
+(if you allow) answer approvals or take it over. Needs features 2 and 3.
+
+**16. Team packs (M).** A shareable bundle of AGENTS.md rules, recipes, plugins, routing and MCP servers, imported from
+a git repository or a URL, versioned, and kept up to date.
+
+**17. Handoff notes (S).** One action writes a handoff for a teammate (or yourself next week): what was done, the
+decisions, open questions, the next steps, with links to the threads and commits.
+
+### Stage N: bigger work, safely
+
+**18. Agent teams across agents (L).** One goal split into tasks with dependencies, assigned to different agents (Claude
+for the refactor, Codex for the tests...), each in its own worktree, with a live task graph and merges at the end.
+Unifies batches, races and "after" dependencies.
+
+**19. Goals (L).** A long-running objective (hours or days) iterating against the definition of done, with budget and
+time caps, checkpoints, milestone reports, and resuming after a restart. Builds on loops.
+
+**20. Local and private models (M).** Run with local models (Ollama, LM Studio, any OpenAI-compatible endpoint) through
+the agents that support them; a per-project privacy policy ("never send this repository to a cloud model") that c3code
+enforces when you pick an agent or model.
+
+### Stage O: visibility (added at v1.04, by request; after stage N)
+
+Seeing what agents did, step by step, in the tools teams already use (LangSmith, Langfuse...), self-hosted, or in
+c3code itself. Researched at v1.04: Langfuse and LangSmith both take OpenTelemetry (OTLP over HTTP): Langfuse at
+`<host>/api/public/otel` with Basic auth (public key : secret key), cloud and self-hosted alike; LangSmith at
+`https://api.smith.langchain.com/otel` (self-hosted: `<host>/api/v1/otel`) with an `x-api-key` header and an optional
+`Langsmith-Project` one. Any OTLP/HTTP collector (the OpenTelemetry Collector, Jaeger, Grafana...) takes the same. The
+OpenTelemetry GenAI conventions give agents a vocabulary (`invoke_agent` with `execute_tool` children, `gen_ai.*`
+attributes, token usage), but they are still marked Development, unreleased: c3code maps to them in one place, to follow
+them as they settle.
+
+**21. Traces from what c3code knows (M).** Each turn becomes an `invoke_agent` span (the agent, the model, tokens, cost,
+how it ended), each tool step an `execute_tool` child (its name, status, duration), from the engine's events, so the
+desktop and the server emit the same. Prompts, outputs and tool arguments are left out unless you turn them on (they can
+hold code and secrets). Portable (`work/trace`), unit-tested against the conventions' shapes.
+
+**22. Export to the tools you use (M).** One OTLP/HTTP exporter, batched, retried, queued on disk when offline, with a
+dropdown of destinations: Langfuse (cloud, its regions, or self-hosted), LangSmith (cloud, EU, or self-hosted; a project),
+any OpenTelemetry collector (a URL and headers), or off. Keys go in the system's keyring, as c3code's other secrets do.
+"Send a test trace" says plainly whether it arrived. Per project or for everything.
+
+**23. A built-in trace viewer (M).** For anyone who doesn't want another service: the same spans in c3code, a timeline of
+each turn and its steps with durations, tokens, cost and failures, filtered by agent, project or day; on the desktop, in
+c3 tui and on the remote page (the server serves them). Nothing leaves the machine.
+
+**24. Running a tracing tool locally (S).** For a self-hosted tool on your own machine: what it takes (Langfuse's Docker
+setup, for instance), a check that it's reachable, and the right preset filled in. c3code doesn't install it for you.
+
+### Stage P: plain, precise language (added at v1.04, by request; after stage O)
+
+A mode that holds what goes to the agents, and the prose they write back, to the core of ASD-STE100 Simplified Technical
+English, the aerospace standard for text that a reader cannot misread. Researched at v1.04:
+
+- The standard: Issue 9 (January 2025), now an international standard: 53 writing rules in 9 sections and a dictionary of
+  about 900 approved words, each with one meaning. Its best-known rules: at most 20 words a sentence for instructions and
+  25 for descriptions, one instruction a sentence, active voice, at most 6 sentences a paragraph, noun clusters of at most
+  3 words, nothing left out (articles, verbs) to make text shorter.
+- Licensing: free to obtain, not free to redistribute. c3code ships neither the dictionary nor the rules' text: it
+  paraphrases the rules it uses, links to the official copy (asd-ste100.org), and can use a copy you point it to.
+- What prompting can and can't do: models keep local rules (sentence length, one instruction a sentence, active voice);
+  rules over a whole text ("one meaning per word, throughout") don't survive as instructions, and need checking.
+- Too many rules backfire: in a 2026 study, every model tested failed to follow all of its instructions once there were
+  80 of them. So the mode prompts with a short list of the highest-value rules (the "80%"), not all 53.
+- Whether it helps reasoning: one preliminary study found more formal, concrete prompts went with fewer hallucinations;
+  readability alone was inconclusive. There's no direct evidence for STE itself, so stage P measures it (27).
+
+**25. The mode (M).** Off, light, standard (about 80% of STE) or strict, for a project or a thread. It applies to what
+c3code sends the agents (your task, and its own messages: a definition of done's failures, a review request, a rewind's
+context), as a short block of paraphrased rules, and to the prose the agents write back (plans, summaries, explanations,
+commit messages), never to code. "Tighten this to STE" rewrites a request before it goes, for you to check, as
+Sharpen does today.
+
+**26. A checker (M).** Portable (`work/ste_check`), deterministic, no model: sentence length by kind (procedure or
+description), more than one instruction in a sentence, passive voice, noun clusters, long paragraphs, vague words (a list
+of c3code's own, not the STE dictionary), and, with a copy of the dictionary you provide, words outside it. It marks what
+breaks a rule, and, in standard or strict, can hand the worst sentences back to the agent to rewrite, as the definition of
+done hands back failures, at most a few times.
+
+**27. Does it help? (S).** The same task with the mode on and off, side by side (races), compared on what c3code already
+measures: the definition of done, the turns and cost it took, what the explanation flags, how the checker scores it. A
+report you can trust or dismiss, not a claim.
+
+## Plan of record
+
+*Decided at v1.00 (option B), after the order drifted: from v0.91, stages K and L were built before stage J was finished,
+which wasn't written down here. This section is now the order, and the rules below keep it so.*
+
+Why this order: features 13, 14, 16, 17 and 20 don't need the shared engine; 1e (TUI parity) and 15 (shared threads)
+do, and 18 (agent teams) and 19 (goals) build on loops and the board. So stage L finishes first (13, 14), then stage J is
+closed as a milestone of its own (feature 3's remaining slices, each followed by the TUI parity it unlocks), and only then
+stages M and N.
+
+| Step | Release | Work | Needs |
+|---|---|---|---|
+| 1 | v1.00 | 12. Everything that needs you; quiet hours | - |
+| 2 | v1.01 | 13. Outline for long threads | - |
+| 3 | v1.02 | 14. Natural-language commands | - |
+| 4a | v1.03 | 3d-1. A portable turn engine (start, send, lines into events, approvals, stop, a turn's end; Claude, Codex, ACP); c3code-server runs on it | - |
+| 4b-1 | v1.04 | 3d-2a. The engine's events grow to what the desktop shows: tool steps with their id, kind, output or diff, and progress; the agent's thinking; its plan; its modes and options; and a way through for requests the engine doesn't own. The server and c3 tui show the plans and diffs too | 3d-1 |
+| 4b-2 | v1.05 | 3d-2b. The desktop's Codex provider runs on the engine | 3d-2a |
+| 4b-3 | v1.06 | 3d-2c. The desktop's ACP provider runs on the engine | 3d-2a |
+| 4c-1 | v1.07 | 3d-3a. Each agent's command line built in one place (Claude, Codex, the ACP agents), from one set of options, for the desktop and the server (which gains the model, the effort and the project's MCP servers) | 3d-2a |
+| 4c-2 | v1.08 | 3d-3b. The desktop's Claude provider runs on the engine | 3d-3a |
+| 5 | v1.09 | 3e. Checkpoints and undo | 3d |
+| 6a | v1.10 | 3f-1a. Loops' core, portable (the state machine, the five kinds' prompts, the limits, the check and the "did anything change?" fingerprint, saving them), the desktop's loops on it | 3d |
+| 6b | v1.11 | 3f-1b. Loops on c3code-server (start, pause, resume, stop, the list), and c3 tui's Loops view (1e-i, loops) | 3f-1a |
+| 6c-1 | v1.12 | 3f-2a. Races' core, portable (each attempt's change stats, the judge's prompt, reading its verdict, the winner's commit message), the desktop's races on it | 3f-1b |
+| B1 | v1.13 | *Done.* Bugs from real use: the main window repainted only the new strip on a resize, leaving the top bar's and status bar's old pixels behind (now it repaints all of itself); the agent dropdown cut "OpenCode" short. Not reproduced on v1.12: tables shown raw; Codex not found after its new installer | - |
+| 6c-2a | v1.14 | *Done.* 3f-2b-1. Worktrees, portable (create, merge back, remove: the git core), the desktop's on them, and worktree threads on c3code-server (built once at v1.12, lost to an environment reset before release: redone) | 3f-2a |
+| 6c-2b | v1.15 | *Done.* 3f-2b-2. Races on c3code-server (attempts in worktrees, the judge, the winner picked and merged) and c3 tui's Races view (1e-i, races) | 3f-2b-1 |
+| 7a | v1.16 | *Done.* 3g-1. The board's core, portable: the backlog (add, edit, remove, start; imported issues not twice), the cards and their columns (by project, the recent Done ones), and the task batch (which task starts next, when it's finished, saving it, coming back held after a restart); the desktop's board and batches on it | 3d |
+| 7b | v1.17 | *Done.* 3g-2. The board and batches on c3code-server (the cards, the backlog, moving a card, a batch run N at a time) and c3 tui's Board view (1e-ii) | 3g-1 |
+| 8 | v1.18 | *Done.* 3h. The spec and memory | 3d |
+| 9 | v1.19 | *Done.* 3i. The git workflow (worktrees were 3f-2b-1: this is commits, pushes, pull requests; the review gate stays the desktop's for now: it asks with a dialog, and moves when stage N's web UI can ask) | 3d, 3e |
+| 10 | v1.20 | *Done.* 3j. Plugins' commands, then 1e-iii in the TUI | 3d |
+| - | - | *Stage J is closed here: features 1 and 3 done.* | |
+| 11a | v1.21 | *Done.* 15a. The team server: people (each with their own token and name; who sent, commented or answered, on every entry), each thread's sharing (private, or the team can watch, comment, answer approvals, or take control: the server enforces it), comments (the owner can pass one to the agent); in c3 tui: share a thread, comment, see who said what | stage J |
+| 11b | v1.22 | *Done.* 15b. A desktop thread published to the team server: mirrored live, teammates' comments and approval answers back to the desktop, take over (a teammate continues it on the server) | 15a |
+| 12a | v1.23 | *Done.* 16a. Team packs on the desktop: a pack (a git repository or a folder: pack.json, and any of AGENTS.md, recipes.md, plugins/, routing.json, mcp.json) added after seeing what it brings; its recipes, plugins, routing and MCP servers in use; its rules in a project's AGENTS.md when you choose; checked for a newer version daily, updated and applied again (work/pack_core: portable) | - |
+| 12b | v1.24 | *Done.* 16b. Team packs on c3code-server (its owner's: plugins, MCP servers, rules) and in c3 tui | 16a |
+| 13 | v1.25 | *Done.* 17. Handoff notes: one action writes a handoff of a thread (what was done, decisions, open questions, next steps; links to the threads and commits) on the desktop, c3code-server and c3 tui (work/handoff_core: portable) | - |
+| 14a | v1.26 | *Done.* 18a. Agent teams' core, portable (the plan: tasks with an agent each and what each waits for, from a planner agent or written by hand, checked for unknown steps and loops; which task starts next; a task's work landing on the team's branch, which the tasks after it start from; what a failure stops; the live graph; saving it, coming back held), and agent teams on the desktop (plan, review, run in worktrees, the graph window, the merge at the end) | 3f, 3g |
+| 14b | v1.27 | *Done.* 18b. Agent teams on c3code-server and in c3 tui | 18a |
+| 14c | v1.28 | *Done.* 18c. One scheduler: work/sched_core (portable) holds the rules of work that waits for other work (what may start, what room there is, what a failure stops, when it's all settled, what a queued message does when the thread it waits for ends); the agent team's tasks and the task batch's are its nodes, and "after" (the desktop's queued message) asks it. A race can be a team's step ("agent: claude, codex": each tries it in its own worktree, the judge picks, the winner lands), on the desktop and c3code-server, shown in c3 tui | 18a, 18b |
+| 15a | v1.29 | *Done.* 19a. Goals' core, portable (the goal's journal from each turn's PROGRESS and MILESTONE lines, carried into every prompt so a fresh session knows where it stands; the definition of done as its check; a checkpoint each iteration (a commit on the goal's own branch) and going back to one; the milestone report; budget and time caps; saving it, and going on after a restart), a goal as a kind of loop (work/loop_core), and goals on the desktop (the Goal dialog, its own worktree, the report, Go back to a checkpoint) | 3f, 4 |
+| 15b | v1.30 | *Done.* 19b. Goals on c3code-server and in c3 tui | 19a |
+| 16a | v1.31 | *Done.* 20a. Local models' core, portable (the endpoints: Ollama, LM Studio, any OpenAI-compatible one; the models one offers; which agents can use one, and how each is pointed at it: Claude through its Anthropic-compatible endpoint, Codex as a provider of its own, Qwen Code and Goose through their settings; what's local (this machine, the private network, the hosts you name)), the privacy policy (.c3code/privacy.json: "local-only", and the local model to use), enforced where an agent starts (helpers too) and said where you pick one, and both on the desktop (Local models..., a thread on a local model) | 3d |
+| 16b | v1.32 | *Done.* 20b. Local models and the privacy policy on c3code-server and in c3 tui | 20a |
+| - | - | *Stage O, added at v1.04 by request: after stage N, so it builds on the finished engine.* | |
+| 17 | v1.33 | *Done.* 21. Traces from what c3code knows: each turn an `invoke_agent` span (the agent, its provider, the model, tokens, cost, how it ended) with an `execute_tool` child per tool step (its name, id, kind, status, how long), built by the turn engine (work/trace, portable), so the desktop and c3code-server record the same, in the data folder's traces as OTLP/JSON; prompts, outputs and tool arguments only if you turn them on; the switches on the desktop, the server (the owner's) and in c3 tui | 3d |
+| 18a | v1.34 | *Done.* 22a. Export's core, portable (the destinations: Langfuse's regions or your own, LangSmith's regions or your own and a project, any OpenTelemetry collector with its headers, or off; for everything or per project; the spans as OTLP protobuf, which every OTLP/HTTP receiver takes; batches read from the trace files where the last one sent ended, so what wasn't sent waits on disk; retries with backoff, and what isn't worth retrying said; the test trace and whether it arrived), and export on the desktop (its keys sealed as its other secrets are) | 21 |
+| 18b | v1.35 | *Done.* 22b. Export on c3code-server (the owner's) and in c3 tui | 22a |
+| 19a | v1.36 | *Done.* 23a. The trace viewer's core, portable (the recorded turns read from the trace files, newest first: each with its agent, model, project, thread, when, how long, tokens, cost, how it ended, and its steps; filtered by agent, project, day, or only what failed; the totals; a turn's timeline), and the viewer on the desktop (Traces: open the viewer) | 21 |
+| 19b | v1.37 | *Done.* 23b. The viewer on c3code-server (it serves the turns, the owner's), on its remote page, and in c3 tui | 23a |
+| 20 | v1.38 | *Done.* 24. Running a tracing tool locally: Langfuse (Docker Compose), Jaeger and Arize Phoenix (a Docker command each): what it takes and how to start it, a check that it's running, and the export preset filled in (Langfuse's keys asked); on the desktop, c3code-server (the owner's) and c3 tui. c3code doesn't install them | 22 |
+| - | - | *Stage P, added at v1.04 by request: after stage O.* | |
+| 21a | v1.39 | *Done.* 25a. The plain-language mode's core, portable (the levels: off, light, standard, strict; the rules, paraphrased, a short block for each level; when the block goes and when a one-line reminder does; a project's level in .c3code/language.json, a thread's own over it; the prompt that tightens a request), and the mode on the desktop: everything c3code sends a thread's agent (your task and c3code's own messages; not its hidden helpers, whose answers c3code reads), and "Tighten this to STE" | - |
+| 21b | v1.40 | *Done.* 25b. The mode on c3code-server and in c3 tui | 25a |
+| 22a | v1.41 | *Done.* 26a. The checker's core, portable (work/ste_check: code left out; sentences and paragraphs; sentence length by kind, more than one instruction, the passive, noun clusters, long paragraphs, vague words, contractions in strict, and words outside a dictionary you provide; a score; the worst sentences, and the message that hands them back), and on the desktop: check the last reply, a score after each turn, the worst sentences handed back (at most twice a request) when you turn that on, your dictionary | 25 |
+| 22b | v1.42 | *Done.* 26b. The checker on c3code-server and in c3 tui | 26a |
+| 23a | v1.43 | *Done.* 27a. Does it help? The trial's core, portable (two sides of one task, the mode off and on, compared: the definition of done, the turns and cost, what the explanation's risk rules flag in the change, the checker's score of the last reply, its length, the change's size; a report that says what differs and what doesn't, on this one task, and no more), and the trial on the desktop (two worktree threads on the same agent, the report in the thread you started it from when both have settled) | 25, 26 |
+| 23b | v1.44 | *Done.* 27b. The trial on c3code-server and in c3 tui | 27a |
+| | | *Round 4, closing what's open (written at v1.44, before its work; see "Round 4" below)* | |
+| 24a | v1.45 | *Done.* 28a. The review gate's core, portable (work/review_gate: the reviewer's prompt from the diff, the new files and AGENTS.md; reading its verdict and findings, narration before it included; what's left for you to decide; the message that sends the findings to the agent), and the desktop's gate on it | - |
+| 24b | v1.46 | *Done.* 28b. The gate on c3code-server (a project's switch, the owner's; the commit waits for the review; on changes asked for, or no verdict, it waits for you: commit anyway, send the findings to the agent, or neither, answered over the API and listed with what needs you) and in c3 tui | 28a |
+| 25 | v1.47 | *Done.* 29. Nothing lost on a restart: on c3code-server, races, every kind of loop, plain trials and the review gate's question are saved and come back after a restart, held where they were running (as agent teams and batches already do; a goal still goes on by itself, as since v1.27), for you to go on with, from the API and c3 tui | - |
+| 26a | v1.48 | *Done.* 30a. Screen readers, part one: the main window's custom-drawn lists (the thread list, the conversation, the palette) give names, roles, states and focus through Active Accessibility (IAccessible on WM_GETOBJECT), which Windows' UI Automation passes on to Narrator, NVDA and JAWS; announcements for what changes (a turn ended, an approval waits) | - |
+| 26b | v1.49 | *Done.* 30b. Screen readers, part two: the other custom-drawn windows (the board, the loops board, the batch board, the inbox, the trace viewer, the review panel) on 30a's provider. *Widened at v1.48, before the work:* a survey found eight more owner-drawn lists (races, pull requests, processes, replay, the outline, the changes overview, automations, triage results), the slash-command popup and the spending chart; the lists cost a few lines each on the same provider, so they're in this step; the chart is read as a list of its bars. The terminal's grid is left out: a screen reader reads a terminal as a document, which needs a text provider, not a list (a known open item) | 30a |
+| 27 | v1.50 | 31. The TUI test's rewind check: run it until it fails or 100 runs pass; on a failure, the evidence trap's record finds the cause and it's fixed; on 100 passes, it's closed as not reproducible, the trap left armed | - |
+
+Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
+(At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
+became 6c-1 and 6c-2; the later steps' releases move on by one.) (At v1.09, mapping step 6 showed loops (630 lines, the desktop's own) and races (353) are each bigger than the earlier
+slices: step 6 became 6a-6c, and the later steps' releases move on by two.) (Step 4 was split into 4a-4c at v1.02, before it started, for the reason given under 3d; the later steps' releases move on
+by two. At v1.06, mapping 4c showed two pieces of work of different kinds (the command lines, which differ most between
+the desktop and the server, and the Claude provider itself), so 4c became 4c-1 and 4c-2; the later steps' releases move
+on by one more. At v1.03, mapping the desktop's providers before 4b showed they show far more than the engine's events carry
+(tool steps by id with output and diffs, thinking, plans, the agent's modes and options, other features' requests), so
+4b became 4b-1 (the engine's events grow first, which the server and the TUI gain too), 4b-2 (Codex) and 4b-3 (ACP); the
+later steps' releases move on by two more.)
+
+## Status
+
+Updated with every release. *Partly done* always says exactly what's left.
+
+| Feature | Status |
+|---|---|
+| 1. The TUI | Done (v1.20): 1a-1d; 1e-i (loops v1.11, races v1.15), 1e-ii (the Board view v1.17), 1e-iii (plugins' commands v1.20). Every desktop workflow is in c3 tui, over c3code-server (the review gate, the last, at v1.46: feature 28). Known, open (released with v1.11 by decision, the evidence trap armed): the TUI test's rewind check failed intermittently (the output stopped mid-frame; not the server, not the kernel's pseudo-terminals, not the emulator); not seen in 18 runs since; on a failure, the test keeps the raw bytes, where each process waits, and what was written and received |
+| 2. Live events | Done (v0.87) |
+| 3. One engine | Done (v1.20): 3a-3d (v1.03-v1.08), 3e (v1.09), 3f-1 (v1.10-v1.11: loops), 3f-2a (v1.12: races' core) 3f-2b-1 (v1.14: worktrees portable, the desktop's on them, worktree threads on c3code-server) and 3f-2b-2 (v1.15: races on c3code-server, c3 tui's Races view) done: 3f is done. 3g-1 (v1.16: the board's core, portable; the desktop's board and batches on it) done. 3g-2 (v1.17: the board and batches on c3code-server, c3 tui's Board view) done: 3g is done. 3h (v1.18: the spec and memory on c3code-server and in c3 tui) done. 3i (v1.19: committing, pushing, pull requests in the git core; on c3code-server and in c3 tui) done. 3j (v1.20: plugins in work/plugins_core; on c3code-server and in c3 tui) done. On the server, a plugin's "composer" output goes into the thread (there's no message box there), and its menu items are commands. Races on the server live while it runs (as loops do) |
+| 4. Definition of done | Done (v0.92) |
+| 5. Explain this change | Done (v0.93) |
+| 6. Rewind | Done (v0.94) |
+| 7. Sandboxed runs | Done (v0.95) |
+| 8. Context inspector | Done (v0.96) |
+| 9. First run and help | Done (v0.97) |
+| 10. Keymaps | Done (v0.98) |
+| 11. Accessibility | Done (v0.99), except screen-reader support for the custom-drawn lists: round 4's feature 30 (the main window's at v1.48) |
+| 12. Everything that needs you | Done (v1.00) |
+| 13. Outline for long threads | Done (v1.01): the outline on the desktop, the server and c3 tui. Search with highlights already existed (Ctrl+F); tool steps were already one line each |
+| 14. Natural-language commands | Done (v1.02): the rules (work/intent) on the desktop and in c3 tui; the quick-model fallback on the desktop, only when you ask, and only a pick among the commands, for you to run. c3 tui uses the rules alone |
+| 15. Shared threads | Done (v1.22): 15a (v1.21: the team server: people, each thread's sharing, comments, who did what; in c3 tui) and 15b (v1.22: a desktop thread shared with the team: a live copy on the team server, the team's comments, messages, stop and approval answers back to the desktop, take over; in c3 tui). A desktop's copy shows its conversation as the desktop last sent it (every 2 seconds, when it changed), then what the team did since. |
+| 16. Team packs | Done (v1.24): 16a (v1.23: on the desktop) and 16b (v1.24: on c3code-server, its owner's: plugins, MCP servers, rules in a project; in c3 tui). A pack's routing fills the agents you hadn't set when it's applied; removing the pack leaves it (it's yours then). The server has no recipes or routing of its own: a pack's are the desktop's. |
+| 17. Handoff notes | Done (v1.25): on the desktop (saved in the data folder, on the clipboard, sent to the team server for a shared thread), on c3code-server (who may read one: its author, who it's for, who can see its thread) and in c3 tui. The four parts are the helper agent's; c3code adds the links. |
+| 18. Agent teams across agents | Done (v1.26-v1.28): on the desktop, c3code-server (the owner's) and c3 tui; one scheduler (work/sched_core) for teams, batches and "after"; a race as a team's step. |
+| 19. Goals | Done (v1.29-v1.30): a goal as a kind of loop (work/goal_core), on the desktop, c3code-server (saved, going on after a restart) and c3 tui. |
+| 20. Local and private models | Done (v1.31-v1.32): local model endpoints and the project's privacy policy (work/local_models), on the desktop, c3code-server and c3 tui. |
+| 21. Traces from what c3code knows | Done (v1.33): work/trace (portable), built by engine/turn for every agent; on the desktop, c3code-server and c3 tui. Each turn's span is written when it ends; a turn still running when c3code closes isn't recorded. |
+| 22. Export to the tools you use | Done (v1.34-v1.35): work/trace_export (portable), on the desktop (keys sealed for your Windows account), c3code-server (the owner's; keys in the system's keyring, or named as an environment variable the server starts with, on a machine without one) and c3 tui. |
+| 23. A built-in trace viewer | Done (v1.36-v1.37): work/trace_view (portable); the desktop's viewer; c3code-server serves the turns (the owner's), its remote page has a Traces view (the desktop's own remote page doesn't serve them: the button stays hidden there); c3 tui's Traces view. |
+| 24. Running a tracing tool locally | Done (v1.38): work/trace_local (portable): Langfuse, Jaeger, Arize Phoenix; on the desktop, c3code-server and c3 tui. Stage O is done. |
+| 25. Plain, precise language: the mode | Done (v1.39-v1.40): work/plain_lang (portable); on the desktop, c3code-server and c3 tui. A thread's own level, a project's in .c3code/language.json; the rules once, then a reminder; c3code's helpers left out; Tighten. |
+| 26. A checker | Done (v1.41-v1.42): work/ste_check (portable, no model); on the desktop, c3code-server and c3 tui: the last reply's marks, a score after each turn in the mode, the worst sentences handed back (off unless turned on; at most twice a request), your dictionary. |
+| 27. Does it help? (measured) | Done (v1.43-v1.44): work/plain_trial (portable); the trial on the desktop, c3code-server and c3 tui. Stage P is done. |
+| 28. The review gate everywhere | Done (v1.45-v1.46): work/review_gate (portable); the desktop's gate on it; on c3code-server (a project's switch, the owner's, in <data>/review_gate.json; the flow's commits and the review panel's both reviewed first; what's left to decide waits as something that needs you), on its remote page and in c3 tui. A review under way when the server stops is lost, and the commit with it (feature 29 is about what a restart keeps) |
+| 29. Nothing lost on a restart | Done (v1.47): on c3code-server, the custom, UPER, QA and spec loops (paused where they were, the same number), races (their attempts "interrupted", a judge's reading "ask again"; POST /api/races/resume), plain trials (held; POST /api/plain/trial/resume, go on or the report now) and the review gate's question (still waiting; a review under way is lost, and said so) come back after a restart; each says so in its thread; in c3 tui, the Races view's g and the trial's report command. The remote page doesn't offer the races' or trials' going on (it has neither view) |
+| 30. Screen readers | Done (v1.48-v1.49): ui/accessible.c, one IAccessible in plain C. The main window: the thread list (an outline), the tabs and the palette; the conversation, the message box and the pickers named; an announcer (a polite live region) for the status bar, ended turns and threads that need you. The other windows: the board (its buttons, then cards that say their column; the arrows move the focus), the trace viewer (totals, turns, the chosen one's timeline), the spending chart (as a list), the slash-command popup, and twelve owner-drawn lists answered from the list box itself with what each row shows (loops, batch tasks, the inbox, changed files, races, pull requests, processes, replay, the outline, the changes overview, automations, triage). Read back from another process in the tests (tests/acc_probe.c; t90, t91, t02). Not done: the terminal's grid (a screen reader reads a terminal as a document: that needs a text provider); not yet tried with Narrator, NVDA or JAWS on Windows (Wine's oleacc only) |
+| 31. The rewind check, settled | Not started (27) |
+
+**The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29).* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
+
+## Round 4: closing what's open (written at v1.44, before its work)
+
+Round 3's plan is done; what it left open is small, known, and each piece is a promise c3code doesn't yet keep in every
+front end. So round 4 adds no new kinds of work: it makes the existing ones whole, before a round 5 is researched.
+
+**28. The review gate everywhere (M).** The gate (a second agent reviews the diff before a commit) is the one desktop
+workflow c3 tui lacks, because it asks with a dialog. Its logic moves to a portable module (the prompt, the verdict, the
+findings), and the question becomes something that waits for you, as approvals do, which the server can hold and any
+front end can answer. The desktop first (on the new core, unchanged to you), then the server and c3 tui.
+
+**29. Nothing lost on a restart (M).** On c3code-server, goals and agent teams survive a restart; races, the other loops
+and plain trials don't. They're saved as they change, and come back held: a loop paused where it was, a race with its
+attempts' worktrees and what was judged, a trial still waiting to report. Nothing restarts an agent by itself.
+*Added at v1.46, before the work:* the review gate's question too (v1.46 left a commit waiting for you to be lost in a
+restart: the same loss). It comes back still waiting; a review that was under way is lost, and said so (the commit didn't
+happen: commit again). What's interrupted says so: an attempt "interrupted", a judge that was reading "ask again", a
+trial "held"; each has its way to go on (a loop: resume; a race: go on, the interrupted attempts told to carry on; a
+trial: go on, or the report as things stand), in the API and in c3 tui.
+
+**30. Screen readers (L).** Round 3's accessibility feature stopped short of screen readers for the lists c3code draws
+itself. Active Accessibility (IAccessible, answered on WM_GETOBJECT) rather than a native UI Automation provider: it's a
+COM interface plain C can implement in one place, Windows' UI Automation proxies it to every current screen reader, and
+Wine's oleacc implements the client side, so the regression tests can read back what a screen reader would. The main
+window first (30a), then the other custom-drawn windows on the same provider (30b).
+
+**31. The rewind check, settled (S).** The TUI test's rewind check failed intermittently before v1.11 and not since.
+It's run until it fails or 100 runs pass: a failure is diagnosed from the evidence trap and fixed; 100 passes close it as
+not reproducible, with the trap left in place.
+
+Why this order: 28 is the only gap in what a front end can do, so it goes first; 29 is about not losing work; 30 is the
+largest, and nothing else waits for it; 31 is a matter of runs, last.
+
+## Rules against drift
+
+1. The plan of record is the order. To change it, write the change and its reason here first, then start the work.
+2. No step starts while what it needs is open.
+3. Every release updates the status table, and its changelog entry names the step it completes.
+4. "In slices" or "partly done" always lists what's left, by name.
+5. Each feature ships when its tests pass, as before: unit tests for the portable parts, a regression test for each
+   feature, screenshots or screen buffers for anything visual; and the whole desktop suite before every release.

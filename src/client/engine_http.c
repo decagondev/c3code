@@ -1,0 +1,1232 @@
+/* c3: the TUI's engine over HTTP (see engine_http.h). A background thread keeps the event stream open (reconnecting
+ * with a growing pause) and records what changed; the UI collects it with poll(). */
+#define _POSIX_C_SOURCE 200809L
+#include "client/engine_http.h"
+#include "core/http.h"
+#include "platform/platform.h"
+#include "tui/app.h"
+#include "cJSON.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <time.h>
+
+typedef struct {
+    char host[256], token[128];
+    int port, running;
+    EngThread *list; int n, cap, list_valid;
+    PlSem *lock; int flags, thread;   /* what changed, since the last poll */
+} Http;
+
+static void flag(Http *h, int f, int id)
+{
+    pl_sem_wait(h->lock);
+    h->flags |= f;
+    if (id) h->thread = h->thread && h->thread != id ? -1 : id;   /* -1: more than one */
+    pl_sem_post(h->lock);
+    tui_redraw();   /* the UI looks on its next pass */
+}
+
+static cJSON *get(Http *h, const char *method, const char *path, cJSON *body, int *st, char *err, unsigned errcap)
+{
+    char *b = body ? cJSON_PrintUnformatted(body) : NULL, e2[200];
+    int s = 0;
+    unsigned long long t0 = pl_now_ms();
+    char *o = http_request(h->host, h->port, method, path, h->token, b, &s, err ? err : e2, err ? errcap : sizeof e2);
+    const char *trace = getenv("C3_HTTP_TRACE");   /* each request and how long it took, for finding a stall */
+    if (trace && *trace) { FILE *f = fopen(trace, "a"); if (f) { fprintf(f, "%llu %s %s -> %d in %llu ms\n", t0, method, path, s, pl_now_ms() - t0); fclose(f); } }
+    free(b);
+    if (st) *st = s;
+    cJSON *j = o ? cJSON_Parse(o) : NULL;
+    if (s >= 400 && err) {
+        const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "error"));
+        snprintf(err, errcap, "%s", m ? m : s == 401 ? "the server refused the token" : "the server said no");
+    }
+    free(o);
+    if (s >= 400) { cJSON_Delete(j); return NULL; }
+    return j;
+}
+
+static int on_event(void *ctx, const char *data)
+{
+    Http *h = ctx;
+    cJSON *e = cJSON_Parse(data);
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "type"));
+    const cJSON *idv = cJSON_GetObjectItemCaseSensitive(e, "id");
+    int id = cJSON_IsNumber(idv) ? idv->valueint : 0;
+    if (type) {
+        if (!strcmp(type, "entry")) flag(h, ENG_CHANGED_THREAD, id);
+        else if (!strcmp(type, "thread") || !strcmp(type, "approval")) flag(h, ENG_CHANGED_LIST | ENG_CHANGED_THREAD, id);
+        else if (!strcmp(type, "lost") || !strcmp(type, "ready")) flag(h, ENG_CHANGED_LIST | ENG_CHANGED_THREAD | ENG_LOST, 0);
+    }
+    cJSON_Delete(e);
+    return h->running;
+}
+
+static void events_thread(void *arg)   /* the stream, kept open */
+{
+    Http *h = arg;
+    unsigned pause = 1000;
+    while (h->running) {
+        int st = 0;
+        char err[160];
+        int r = http_events(h->host, h->port, "/api/events", h->token, 40000, on_event, h, &st, err, sizeof err);
+        if (!h->running) break;
+        if (r == -1 && st == 404) { flag(h, ENG_LOST, 0); break; }   /* an old server: no live updates */
+        flag(h, ENG_CHANGED_LIST | ENG_CHANGED_THREAD | ENG_LOST, 0);
+        for (unsigned t = 0; t < pause && h->running; t += 100) { struct timespec ts = { 0, 100000000L }; nanosleep(&ts, NULL); }
+        if (pause < 10000) pause *= 2;
+    }
+}
+
+static void refresh_list(Http *h)
+{
+    cJSON *a = get(h, "GET", "/api/threads", NULL, NULL, NULL, 0), *t;
+    if (!a) return;
+    h->n = 0;
+    cJSON_ArrayForEach(t, a) {
+        if (h->n == h->cap) { h->cap = h->cap ? h->cap * 2 : 32; h->list = realloc(h->list, (size_t)h->cap * sizeof *h->list); }
+        EngThread *e = &h->list[h->n++];
+        memset(e, 0, sizeof *e);
+        e->id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(t, "id"));
+        const char *s;
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "title")))) snprintf(e->title, sizeof e->title, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "agent")))) snprintf(e->agent, sizeof e->agent, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "model")))) snprintf(e->model, sizeof e->model, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "folder")))) snprintf(e->folder, sizeof e->folder, "%s", s);
+        e->busy = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "busy"));
+        e->waiting = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "waiting"));
+        e->done = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(t, "done"));
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "kind")))) snprintf(e->kind, sizeof e->kind, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "owner")))) snprintf(e->owner, sizeof e->owner, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "share")))) snprintf(e->share, sizeof e->share, "%s", s);
+        { const cJSON *mn = cJSON_GetObjectItemCaseSensitive(t, "mine"); e->mine = !mn || cJSON_IsTrue(mn); }
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "local")))) snprintf(e->local, sizeof e->local, "%s", s);
+        const cJSON *sbx = cJSON_GetObjectItemCaseSensitive(t, "sandbox");
+        e->sandbox = cJSON_IsNumber(sbx) ? sbx->valueint : -1;
+    }
+    cJSON_Delete(a);
+    h->list_valid = 1;
+}
+
+static const EngThread *h_threads(Engine *e, int *n) { Http *h = e->self; if (!h->list_valid) refresh_list(h); *n = h->n; return h->list; }
+
+static char *h_markdown(Engine *e, int id)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/api/thread?id=%d", id);
+    cJSON *t = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+    const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "markdown"));
+    char *r = NULL;
+    if (md) { size_t L = strlen(md); r = malloc(L + 1); memcpy(r, md, L + 1); }
+    cJSON_Delete(t);
+    return r;
+}
+
+static int h_approval(Engine *e, int id, EngApproval *out)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/api/thread?id=%d", id);
+    cJSON *t = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(t, "approval");
+    int has = a && !cJSON_IsNull(a);
+    if (has) {
+        const char *tx = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "text"));
+        snprintf(out->text, sizeof out->text, "%s", tx ? tx : "");
+        out->file = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "file"));
+    }
+    cJSON_Delete(t);
+    return has;
+}
+
+static int post(Engine *e, const char *path, cJSON *b, char *err, unsigned errcap)
+{
+    cJSON *r = get(e->self, "POST", path, b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (!r) return 0;
+    cJSON_Delete(r);
+    return 1;
+}
+static int h_send(Engine *e, int id, const char *text, char *err, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "text", text);
+    return post(e, "/api/send", b, err, cap);
+}
+static int h_answer(Engine *e, int id, int choice, char *err, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddNumberToObject(b, "choice", choice);
+    return post(e, "/api/approve", b, err, cap);
+}
+static int h_stop(Engine *e, int id, char *err, unsigned cap) { cJSON *b = cJSON_CreateObject(); cJSON_AddNumberToObject(b, "id", id); return post(e, "/api/stop", b, err, cap); }
+static int h_create(Engine *e, const char *folder, const char *agent, int *id, char *err, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddStringToObject(b, "folder", folder);
+    if (agent && *agent) cJSON_AddStringToObject(b, "agent", agent);
+    cJSON *r = get(e->self, "POST", "/api/new", b, NULL, err, cap);
+    cJSON_Delete(b);
+    if (!r) return 0;
+    *id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(r, "id"));
+    cJSON_Delete(r);
+    ((Http *)e->self)->list_valid = 0;
+    return 1;
+}
+
+static int h_changes(Engine *e, int id, EngChange **out)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/api/changes?id=%d", id);
+    cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0), *f;
+    *out = NULL;
+    if (!o) return -1;
+    if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repo"))) { cJSON_Delete(o); return -1; }
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "files");
+    int n = cJSON_GetArraySize(a), k = 0;
+    *out = calloc((size_t)(n ? n : 1), sizeof **out);
+    cJSON_ArrayForEach(f, a) {
+        EngChange *c = &(*out)[k++];
+        const char *s;
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "path")))) snprintf(c->path, sizeof c->path, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "status")))) snprintf(c->status, sizeof c->status, "%s", s);
+        c->add = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(f, "add"));
+        c->del = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(f, "del"));
+        c->untracked = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "untracked"));
+        c->binary = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(f, "binary"));
+    }
+    cJSON_Delete(o);
+    return k;
+}
+
+static void url_enc(const char *in, char *out, size_t cap)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t k = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p && k + 4 < cap; p++) {
+        if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.' || *p == '/') out[k++] = (char)*p;
+        else { out[k++] = '%'; out[k++] = hex[*p >> 4]; out[k++] = hex[*p & 15]; }
+    }
+    out[k] = 0;
+}
+
+static char *h_diff(Engine *e, int id, const char *path)
+{
+    char enc[1600], p[1700];
+    url_enc(path, enc, sizeof enc);
+    snprintf(p, sizeof p, "/api/diff?id=%d&path=%s", id, enc);
+    cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+    const char *d = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "diff"));
+    char *r = NULL;
+    if (d) { size_t L = strlen(d); r = malloc(L + 1); memcpy(r, d, L + 1); }
+    cJSON_Delete(o);
+    return r;
+}
+
+static int h_revert(Engine *e, int id, const char *path, char *err, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "path", path);
+    return post(e, "/api/revert", b, err, cap);
+}
+
+static int h_commit(Engine *e, int id, const char *message, char *err, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "message", message);
+    return post(e, "/api/commit", b, err, cap);
+}
+
+static int h_spending(Engine *e, EngSpending *out)
+{
+    memset(out, 0, sizeof *out);
+    cJSON *o = get(e->self, "GET", "/api/spending", NULL, NULL, NULL, 0), *x;
+    if (!o) return 0;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(o, "agents")) {
+        if (out->nagents == 12) break;
+        snprintf(out->agent[out->nagents], 24, "%s", x->string);
+        out->agent_total[out->nagents++] = x->valuedouble;
+    }
+    int k = 0;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(o, "days")) {
+        if (k == 30) break;
+        const char *date = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "date"));
+        if (date && !k) snprintf(out->first, sizeof out->first, "%s", date);
+        if (date) snprintf(out->last, sizeof out->last, "%s", date);
+        cJSON *a;
+        cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(x, "agents"))
+            for (int i = 0; i < out->nagents; i++) if (!strcmp(out->agent[i], a->string)) out->day[k][i] = a->valuedouble;
+        k++;
+    }
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(o, "projects")) {
+        if (out->nproj == 16) break;
+        snprintf(out->proj[out->nproj], 64, "%s", x->string);
+        out->proj_cost[out->nproj++] = x->valuedouble;
+    }
+    out->total = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "total"));
+    cJSON_Delete(o);
+    return 1;
+}
+
+static char *h_md(Engine *e, const char *what, int id)   /* a GET that answers {"markdown": ...} */
+{
+    char p[96];
+    snprintf(p, sizeof p, "/api/%s?id=%d", what, id);
+    cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+    const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "markdown"));
+    char *r = NULL;
+    if (md) { size_t L = strlen(md); r = malloc(L + 1); memcpy(r, md, L + 1); }
+    cJSON_Delete(o);
+    return r;
+}
+static char *h_context(Engine *e, int id) { return h_md(e, "context", id); }
+static char *h_outline(Engine *e, int id) { return h_md(e, "outline", id); }
+
+static char *h_explain(Engine *e, int id)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/api/explain?id=%d", id);
+    cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+    const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "markdown"));
+    char *r = NULL;
+    if (md) { size_t L = strlen(md); r = malloc(L + 1); memcpy(r, md, L + 1); }
+    cJSON_Delete(o);
+    return r;
+}
+
+static int h_requests(Engine *e, int id, EngRequest **out)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/api/thread?id=%d", id);
+    cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0), *q;
+    *out = NULL;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "requests");
+    int n = cJSON_GetArraySize(a), k = 0;
+    *out = calloc((size_t)(n ? n : 1), sizeof **out);
+    cJSON_ArrayForEach(q, a) {
+        (*out)[k].entry = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(q, "entry"));
+        const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(q, "text"));
+        snprintf((*out)[k].text, sizeof (*out)[k].text, "%s", t ? t : "");
+        k++;
+    }
+    cJSON_Delete(o);
+    return k;
+}
+
+static void cpy(char *d, size_t cap, const cJSON *o, const char *k) { const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k)); snprintf(d, cap, "%s", v ? v : ""); }
+static int num(const cJSON *o, const char *k) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k); return cJSON_IsNumber(v) ? v->valueint : 0; }
+
+static int h_loops(Engine *e, EngLoop **out)
+{
+    cJSON *o = get(e->self, "GET", "/api/loops", NULL, NULL, NULL, 0), *l;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "loops");
+    int n = cJSON_GetArraySize(a), k = 0;
+    *out = calloc((size_t)(n ? n : 1), sizeof **out);
+    cJSON_ArrayForEach(l, a) {
+        EngLoop *x = &(*out)[k++];
+        x->id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(l, "id"));
+        x->thread = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(l, "thread"));
+        x->iteration = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(l, "iteration"));
+        const char *s;
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(l, "kind")))) snprintf(x->kind, sizeof x->kind, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(l, "state")))) snprintf(x->state, sizeof x->state, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(l, "stage")))) snprintf(x->stage, sizeof x->stage, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(l, "why")))) snprintf(x->why, sizeof x->why, "%s", s);
+        const cJSON *g = cJSON_GetObjectItemCaseSensitive(l, "goal");
+        if (cJSON_IsObject(g)) {   /* a goal: where it stands */
+            x->is_goal = 1;
+            x->passed = num(g, "passed");
+            x->total = num(g, "total");
+            x->milestones = num(g, "milestones");
+            x->checkpoints = num(g, "checkpoints");
+            x->spent = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(g, "spent"));
+            x->budget = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(g, "budget"));
+            cpy(x->name, sizeof x->name, g, "name");
+            cpy(x->progress, sizeof x->progress, g, "progress");
+        }
+    }
+    cJSON_Delete(o);
+    return k;
+}
+
+static char *h_loop_report(Engine *e, int loop)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/api/loops/report?loop=%d", loop);
+    cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+    const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "markdown"));
+    char *r = md ? strdup(md) : NULL;
+    cJSON_Delete(o);
+    return r;
+}
+
+static int h_loop_start(Engine *e, int id, const char *kind, const char *goal, const char *check, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "kind", kind);
+    if (goal) cJSON_AddStringToObject(b, "goal", goal);
+    if (check) cJSON_AddStringToObject(b, "check", check);
+    cJSON *r = get(e->self, "POST", "/api/loops", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    int lid = r ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(r, "id")) : 0;
+    cJSON_Delete(r);
+    return lid;
+}
+
+static int h_loop_act(Engine *e, int loop, int stop, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "loop", loop);
+    cJSON *r = get(e->self, "POST", stop ? "/api/loops/stop" : "/api/loops/pause", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (!r) return 0;
+    cJSON_Delete(r);
+    return 1;
+}
+
+
+static int h_board(Engine *e, EngCard **out, EngBatch *batch)
+{
+    cJSON *o = get(e->self, "GET", "/api/board", NULL, NULL, NULL, 0), *c;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "cards"), *b = cJSON_GetObjectItemCaseSensitive(o, "batch");
+    int n = cJSON_GetArraySize(a), k = 0;
+    *out = calloc((size_t)(n ? n : 1), sizeof **out);
+    cJSON_ArrayForEach(c, a) {
+        EngCard *x = &(*out)[k++];
+        cpy(x->kind, sizeof x->kind, c, "kind");
+        cpy(x->text, sizeof x->text, c, "text");
+        cpy(x->agent, sizeof x->agent, c, "agent");
+        cpy(x->branch, sizeof x->branch, c, "branch");
+        x->col = num(c, "col");
+        x->index = num(c, "index");
+        x->id = num(c, "id");
+    }
+    if (batch) {
+        memset(batch, 0, sizeof *batch);
+        cpy(batch->state, sizeof batch->state, b, "state");
+        batch->queued = num(b, "queued"); batch->running = num(b, "running"); batch->done = num(b, "done"); batch->failed = num(b, "failed"); batch->parallel = num(b, "parallel");
+    }
+    cJSON_Delete(o);
+    return k;
+}
+
+static int post_ok(Engine *e, const char *path, cJSON *b, char *err, unsigned errcap, cJSON **keep)   /* 1 if it worked */
+{
+    cJSON *r = get(e->self, "POST", path, b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (keep) *keep = r; else cJSON_Delete(r);
+    return r != NULL;
+}
+
+static int h_backlog_add(Engine *e, int id, const char *text, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "text", text);
+    return post_ok(e, "/api/backlog", b, err, errcap, NULL);
+}
+
+static int h_backlog_remove(Engine *e, int index, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "index", index);
+    return post_ok(e, "/api/backlog/remove", b, err, errcap, NULL);
+}
+
+static int h_board_move(Engine *e, const EngCard *c, int col, const char *agent, char *msg, unsigned msgcap)
+{
+    cJSON *b = cJSON_CreateObject(), *r = NULL;
+    cJSON_AddStringToObject(b, "kind", c->kind);
+    cJSON_AddNumberToObject(b, "index", c->index);
+    cJSON_AddNumberToObject(b, "id", c->id);
+    cJSON_AddNumberToObject(b, "col", col);
+    if (agent) cJSON_AddStringToObject(b, "agent", agent);
+    if (!post_ok(e, "/api/board/move", b, msg, msgcap, &r)) return 0;
+    cpy(msg, msgcap, r, "message");
+    int t = num(r, "thread");
+    cJSON_Delete(r);
+    return t ? t : 1;
+}
+
+static int h_batch_start(Engine *e, int id, const char *tasks, int parallel, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "tasks", tasks);
+    cJSON_AddNumberToObject(b, "parallel", parallel);
+    return post_ok(e, "/api/batch", b, err, errcap, NULL);
+}
+
+static int h_batch_act(Engine *e, const char *act, char *err, unsigned errcap)
+{
+    char path[40];
+    snprintf(path, sizeof path, "/api/batch/%s", act);
+    return post_ok(e, path, cJSON_CreateObject(), err, errcap, NULL);
+}
+
+static int h_spec(Engine *e, int id, int *total, int *done, char *next, unsigned nextcap)
+{
+    char path[40];
+    snprintf(path, sizeof path, "/api/spec?id=%d", id);
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0);
+    if (!o) return -1;
+    int have = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "exists"));
+    *total = num(o, "total");
+    *done = num(o, "done");
+    cpy(next, nextcap, o, "next");
+    cJSON_Delete(o);
+    return have;
+}
+
+static int h_spec_act(Engine *e, int id, const char *act, char *err, unsigned errcap)
+{
+    char path[40];
+    snprintf(path, sizeof path, "/api/spec/%s", act);
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    return post_ok(e, path, b, err, errcap, NULL);
+}
+
+static int h_mem_search(Engine *e, int id, const char *query, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject(), *r = NULL;
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "query", query);
+    if (!post_ok(e, "/api/memory/search", b, err, errcap, &r)) return -1;
+    int n = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(r, "matches"));
+    cJSON_Delete(r);
+    return n;
+}
+
+static int h_mem_give(Engine *e, int id, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    return post_ok(e, "/api/memory/give", b, err, errcap, NULL);
+}
+
+static char *h_commit_draft(Engine *e, int id)
+{
+    char path[48];
+    snprintf(path, sizeof path, "/api/commit/draft?id=%d", id);
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0);
+    const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "message"));
+    char *d = m ? strdup(m) : NULL;
+    cJSON_Delete(o);
+    return d;
+}
+
+static int h_commit_flow(Engine *e, int id, const char *action, const char *message, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "action", action);
+    if (message) cJSON_AddStringToObject(b, "message", message);
+    return post_ok(e, "/api/commit", b, err, errcap, NULL);
+}
+
+static int h_plugins(Engine *e, EngPlugCmd **out, char *summary, unsigned cap)
+{
+    cJSON *o = get(e->self, "GET", "/api/plugins", NULL, NULL, NULL, 0), *p, *c;
+    int n = 0, k = 0;
+    size_t L = 0;
+    *out = NULL;
+    if (summary && cap) L = (size_t)snprintf(summary, cap, "Plugins live in %s on the server.", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "folder")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "folder")) : "?");
+    cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(o, "plugins")) n += cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(p, "commands"));
+    *out = calloc((size_t)(n ? n : 1), sizeof **out);
+    cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(o, "plugins")) {
+        const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "name"));
+        int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(p, "ok"));
+        int nc = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(p, "commands"));
+        if (summary && L < cap) {
+            if (ok) L += (size_t)snprintf(summary + L, cap - L, " %s: %d command%s%s.", name ? name : "?", nc, nc == 1 ? "" : "s", cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(p, "trusted")) ? ", trusted" : "");
+            else L += (size_t)snprintf(summary + L, cap - L, " %s: not loaded: %s.", name ? name : "?", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "error")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "error")) : "");
+        }
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(p, "commands")) {
+            EngPlugCmd *x = &(*out)[k++];
+            snprintf(x->plugin, sizeof x->plugin, "%s", name ? name : "");
+            cpy(x->title, sizeof x->title, c, "title");
+            cpy(x->sub, sizeof x->sub, c, "subtitle");
+            x->index = num(c, "index");
+        }
+    }
+    if (summary && cap && !cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(o, "plugins")) && L < cap) snprintf(summary + L, cap - L, " None yet.");
+    cJSON_Delete(o);
+    return k;
+}
+
+static int h_plugins_reload(Engine *e, char *err, unsigned errcap) { return post_ok(e, "/api/plugins/reload", cJSON_CreateObject(), err, errcap, NULL); }
+
+static int h_plugin_run(Engine *e, int id, const char *plugin, int index, int trust, char *msg, unsigned msgcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    if (id) cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "plugin", plugin);
+    cJSON_AddNumberToObject(b, "command", index);
+    if (trust) cJSON_AddBoolToObject(b, "trust", 1);
+    int st = 0;
+    cJSON *r = get(e->self, "POST", "/api/plugins/run", b, &st, msg, msgcap);   /* refused: msg gets the server's words */
+    cJSON_Delete(b);
+    if (!r) return st == 409 && strstr(msg, "Run the plugin") ? 2 : 0;   /* 409 with the question: it needs your trust first */
+    cpy(msg, msgcap, r, "message");
+    cJSON_Delete(r);
+    return 1;
+}
+
+static int h_share(Engine *e, int id, const char *level, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "level", level);
+    return post_ok(e, "/api/share", b, err, errcap, NULL);
+}
+
+static int h_comment(Engine *e, int id, const char *text, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "text", text);
+    return post_ok(e, "/api/comment", b, err, errcap, NULL);
+}
+
+static int h_comment_send(Engine *e, int id, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    return post_ok(e, "/api/comment/send", b, err, errcap, NULL);
+}
+
+static int h_person_add(Engine *e, const char *name, char *token, unsigned tokcap, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject(), *r = NULL;
+    cJSON_AddStringToObject(b, "name", name);
+    if (!post_ok(e, "/api/people/add", b, err, errcap, &r)) return 0;
+    cpy(token, tokcap, r, "token");
+    cJSON_Delete(r);
+    return 1;
+}
+
+static int h_takeover(Engine *e, int id, const char *folder, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject(), *r = NULL;
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "folder", folder);
+    if (!post_ok(e, "/api/takeover", b, err, errcap, &r)) return 0;
+    int n = num(r, "id");
+    cJSON_Delete(r);
+    return n;
+}
+
+static int h_packs(Engine *e, const char *act, const char *arg, int id, char *msg, unsigned msgcap)
+{
+    cJSON *r = NULL;
+    int st = 0;
+    if (!strcmp(act, "list")) r = get(e->self, "GET", "/api/packs", NULL, &st, msg, msgcap);
+    else {
+        char path[48];
+        cJSON *b = cJSON_CreateObject();
+        snprintf(path, sizeof path, "/api/packs/%s", act);
+        if (arg) cJSON_AddStringToObject(b, !strcmp(act, "fetch") ? "source" : "name", arg);
+        if (id) cJSON_AddNumberToObject(b, "id", id);
+        r = get(e->self, "POST", path, b, &st, msg, msgcap);
+        cJSON_Delete(b);
+    }
+    if (!r) return 0;
+    const cJSON *pd = cJSON_GetObjectItemCaseSensitive(r, "pending"), *p;
+    if (!strcmp(act, "fetch") && pd) {   /* what it brings, to accept or not */
+        const char *ds = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pd, "description"));
+        snprintf(msg, msgcap, "%s%s%s\n\nAdd it? It's kept up to date from %s.", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pd, "summary")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pd, "summary")) : "",
+                 ds && *ds ? "\n\n" : "", ds ? ds : "", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pd, "source")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pd, "source")) : "?");
+    } else if (!strcmp(act, "list")) {
+        size_t L = (size_t)snprintf(msg, msgcap, "Team packs on the server (kept up to date once a day):");
+        int n = 0;
+        cJSON_ArrayForEach(p, cJSON_GetObjectItemCaseSensitive(r, "packs")) {
+            if (L < msgcap) L += (size_t)snprintf(msg + L, msgcap - L, "\n\xE2\x80\xA2 %s (from %s)", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "summary")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "source")));
+            n++;
+        }
+        const char *last = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "message"));
+        if (!n && L < msgcap) L += (size_t)snprintf(msg + L, msgcap - L, " none yet (Ctrl+K > Add a team pack).");
+        if (last && L < msgcap) snprintf(msg + L, msgcap - L, "\n\n%s", last);
+    } else cpy(msg, msgcap, r, "said");
+    cJSON_Delete(r);
+    return 1;
+}
+
+static int h_handoff(Engine *e, int id, const char *recipient, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    if (recipient && *recipient) cJSON_AddStringToObject(b, "for", recipient);
+    return post_ok(e, "/api/handoff", b, err, errcap, NULL);
+}
+
+static int h_handoffs(Engine *e, EngHandoff **out)
+{
+    cJSON *o = get(e->self, "GET", "/api/handoffs", NULL, NULL, NULL, 0), *x;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "handoffs");
+    int n = cJSON_GetArraySize(a), k = 0;
+    *out = calloc((size_t)(n ? n : 1), sizeof **out);
+    cJSON_ArrayForEach(x, a) {
+        EngHandoff *h = &(*out)[k++];
+        h->id = num(x, "id");
+        h->thread = num(x, "thread");
+        h->made = (long long)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "made"));
+        cpy(h->title, sizeof h->title, x, "title");
+        cpy(h->author, sizeof h->author, x, "author");
+        cpy(h->recipient, sizeof h->recipient, x, "for");
+    }
+    cJSON_Delete(o);
+    return k;
+}
+
+static char *h_handoff_get(Engine *e, int h)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/api/handoffs/get?h=%d", h);
+    cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+    const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "markdown"));
+    char *r = NULL;
+    if (md) { size_t L = strlen(md); r = malloc(L + 1); memcpy(r, md, L + 1); }
+    cJSON_Delete(o);
+    return r;
+}
+
+static int h_team(Engine *e, EngTeam *out)
+{
+    memset(out, 0, sizeof *out);
+    cJSON *o = get(e->self, "GET", "/api/team", NULL, NULL, NULL, 0);
+    if (!o) return 0;
+    const cJSON *p = cJSON_GetObjectItemCaseSensitive(o, "plan"), *t = cJSON_GetObjectItemCaseSensitive(o, "team");
+    if (cJSON_IsObject(p)) {
+        out->has_plan = 1;
+        out->planning = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(p, "planning"));
+        cpy(out->goal, sizeof out->goal, p, "goal");
+        cpy(out->err, sizeof out->err, p, "error");
+        const char *tx = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "text"));
+        if (tx) out->plan = strdup(tx);
+    }
+    if (cJSON_IsObject(t)) {
+        out->has_team = 1;
+        out->active = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "active"));
+        out->held = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "held"));
+        if (!out->has_plan) cpy(out->goal, sizeof out->goal, t, "goal");
+        cpy(out->note, sizeof out->note, t, "note");
+        cpy(out->branch, sizeof out->branch, t, "branch");
+        const char *g = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "graph"));
+        if (g) out->graph = strdup(g);
+    }
+    cJSON_Delete(o);
+    return 1;
+}
+
+static int h_team_plan(Engine *e, int id, const char *goal, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "goal", goal);
+    return post_ok(e, "/api/team/plan", b, err, errcap, NULL);
+}
+
+static int h_team_act(Engine *e, const char *action, char *err, unsigned errcap)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/api/team/%s", action);
+    return post_ok(e, p, cJSON_CreateObject(), err, errcap, NULL);
+}
+
+static int h_local_list(Engine *e, EngLocal **out)
+{
+    cJSON *o = get(e->self, "GET", "/api/local", NULL, NULL, NULL, 0), *x;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "endpoints");
+    int n = cJSON_GetArraySize(a), k = 0;
+    *out = calloc((size_t)(n ? n : 1), sizeof **out);
+    cJSON_ArrayForEach(x, a) {
+        EngLocal *l = &(*out)[k++];
+        cpy(l->name, sizeof l->name, x, "name");
+        cpy(l->kind, sizeof l->kind, x, "kind");
+        cpy(l->url, sizeof l->url, x, "url");
+        l->running = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "running"));
+        l->local = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "local"));
+        const cJSON *m;
+        cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(x, "models")) if (cJSON_IsString(m) && l->nmodels < 16) snprintf(l->models[l->nmodels++], 96, "%s", m->valuestring);
+    }
+    cJSON_Delete(o);
+    return k;
+}
+
+static int h_thread_model(Engine *e, int id, const char *local, const char *model, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    if (local) cJSON_AddStringToObject(b, "local", local);
+    if (model) cJSON_AddStringToObject(b, "model", model);
+    return post_ok(e, "/api/thread/model", b, err, errcap, NULL);
+}
+
+static int h_traces(Engine *e, int record, int content, int *rec, int *con, int *days, char *err, unsigned errcap)
+{
+    cJSON *b = NULL;
+    if (record >= 0 || content >= 0) {
+        b = cJSON_CreateObject();
+        if (record >= 0) cJSON_AddBoolToObject(b, "record", record);
+        if (content >= 0) cJSON_AddBoolToObject(b, "content", content);
+    }
+    cJSON *o = get(e->self, b ? "POST" : "GET", "/api/traces", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (!o) return 0;
+    *rec = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "record"));
+    *con = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "content"));
+    *days = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(o, "days"));
+    cJSON_Delete(o);
+    return 1;
+}
+
+static void tx_folder_q(char *out, size_t cap, const char *folder)   /* ?folder=..., escaped */
+{
+    size_t k = (size_t)snprintf(out, cap, "/api/trace_export");
+    if (!folder || !*folder) return;
+    k += (size_t)snprintf(out + k, cap - k, "?folder=");
+    for (const unsigned char *c = (const unsigned char *)folder; *c && k + 4 < cap; c++)
+        k += isalnum(*c) || strchr("-_.~/", *c) ? (size_t)snprintf(out + k, cap - k, "%c", *c) : (size_t)snprintf(out + k, cap - k, "%%%02X", *c);
+}
+
+static int h_trace_export_get(Engine *e, const char *folder, EngTraceExport *x)
+{
+    char path[2200];
+    tx_folder_q(path, sizeof path, folder);
+    memset(x, 0, sizeof *x);
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0);
+    if (!o || cJSON_GetObjectItemCaseSensitive(o, "error")) { cJSON_Delete(o); return 0; }
+    cpy(x->where, sizeof x->where, o, "where");
+    cpy(x->status, sizeof x->status, o, "status");
+    x->own = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "own"));
+    x->sent = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "sent"));
+    x->pending = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "pending"));
+    x->keys_refused = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "keys_refused"));
+    cJSON_Delete(o);
+    return 1;
+}
+
+static int h_trace_export_set(Engine *e, const char *folder, const EngTxSet *t, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    if (folder && *folder) cJSON_AddStringToObject(b, "folder", folder);
+    if (t->inherit) cJSON_AddBoolToObject(b, "inherit", 1);
+    const char *k[] = { "kind", "region", "url", "public_key", "project", "headers", "key", "key_env" };
+    const char *v[] = { t->kind, t->region, t->url, t->public_key, t->project, t->headers, t->key, t->key_env };
+    for (int i = 0; i < 8; i++) if (v[i] && *v[i]) cJSON_AddStringToObject(b, k[i], v[i]);
+    return post_ok(e, "/api/trace_export", b, err, errcap, NULL);
+}
+
+static int h_trace_export_test(Engine *e, const char *folder, char *msg, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject(), *o = NULL;
+    if (folder && *folder) cJSON_AddStringToObject(b, "folder", folder);
+    if (!post_ok(e, "/api/trace_export/test", b, msg, cap, &o)) return 0;
+    cpy(msg, cap, o, "message");
+    int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ok"));
+    cJSON_Delete(o);
+    return ok;
+}
+
+static void q_add(char *o, size_t *k, size_t cap, const char *name, const char *v)   /* &name=v, escaped */
+{
+    if (!v || !*v || *k + 8 >= cap) return;
+    *k += (size_t)snprintf(o + *k, cap - *k, "&%s=", name);
+    for (const unsigned char *c = (const unsigned char *)v; *c && *k + 4 < cap; c++)
+        *k += isalnum(*c) || strchr("-_.~/", *c) ? (size_t)snprintf(o + *k, cap - *k, "%c", *c) : (size_t)snprintf(o + *k, cap - *k, "%%%02X", *c);
+}
+
+static const char *tv_base(const char *p) { const char *a = strrchr(p, '/'), *b = strrchr(p, '\\'); const char *c = a > b ? a : b; return c ? c + 1 : p; }
+static void tv_dur(double ms, char *o, size_t cap) { if (ms < 1000) snprintf(o, cap, "%.0f ms", ms); else if (ms < 60000) snprintf(o, cap, "%.1f s", ms / 1000); else snprintf(o, cap, "%.0f min %.0f s", (double)(long long)(ms / 60000), (double)((long long)ms % 60000 / 1000)); }
+static void tv_tok(double n, char *o, size_t cap) { if (n < 1000) snprintf(o, cap, "%.0f", n); else if (n < 1e6) snprintf(o, cap, "%.1fk", n / 1000); else snprintf(o, cap, "%.1fM", n / 1e6); }
+
+static int h_trace_view(Engine *e, const char *agent, const char *project, const char *day, int failed, EngTvList *out)
+{
+    char path[2400];
+    size_t k = (size_t)snprintf(path, sizeof path, "/api/trace_view?limit=500");
+    q_add(path, &k, sizeof path, "agent", agent);
+    q_add(path, &k, sizeof path, "project", project);
+    q_add(path, &k, sizeof path, "day", day);
+    if (failed) q_add(path, &k, sizeof path, "failed", "1");
+    memset(out, 0, sizeof *out);
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0), *x;
+    if (!o || cJSON_GetObjectItemCaseSensitive(o, "error")) { cJSON_Delete(o); return -1; }
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "turns");
+    int n = cJSON_GetArraySize(a);
+    out->t = calloc((size_t)(n ? n : 1), sizeof *out->t);
+    cJSON_ArrayForEach(x, a) {
+        EngTvTurn *t = &out->t[out->n++];
+        cpy(t->trace_id, sizeof t->trace_id, x, "trace_id");
+        cpy(t->day, sizeof t->day, x, "day");
+        t->failed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "failed"));
+        time_t secs = (time_t)(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "start_ms")) / 1000);
+        struct tm *tm = localtime(&secs);
+        char when[24] = "", d[32], in[16], ou[16], tk[48] = "", c[24] = "", f[260] = "";
+        if (tm) strftime(when, sizeof when, "%d %b %H:%M", tm);
+        tv_dur(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "dur_ms")), d, sizeof d);
+        const cJSON *ti = cJSON_GetObjectItemCaseSensitive(x, "in_tokens"), *to = cJSON_GetObjectItemCaseSensitive(x, "out_tokens"), *tt = cJSON_GetObjectItemCaseSensitive(x, "total_tokens");
+        if (ti || to) { tv_tok(cJSON_GetNumberValue(ti), in, sizeof in); tv_tok(cJSON_GetNumberValue(to), ou, sizeof ou); snprintf(tk, sizeof tk, "  %s in / %s out", in, ou); }
+        else if (tt) { tv_tok(cJSON_GetNumberValue(tt), in, sizeof in); snprintf(tk, sizeof tk, "  %s tokens", in); }
+        double cost = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "cost"));
+        if (cost > 0) snprintf(c, sizeof c, "  $%.4f", cost);
+        int ns = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "nsteps")), fs = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "failed_steps"));
+        if (t->failed) snprintf(f, sizeof f, "  failed: %.200s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "error")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "error")) : "error");
+        else if (fs) snprintf(f, sizeof f, "  %d step%s failed", fs, fs == 1 ? "" : "s");
+        const char *ag = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "agent")), *pj = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "project"));
+        snprintf(t->line, sizeof t->line, "%s  %-8.8s  %-16.16s  %8s%s%s  %d step%s%s", when, ag ? ag : "", pj ? tv_base(pj) : "", d, tk, c, ns, ns == 1 ? "" : "s", f);
+    }
+    const cJSON *tt = cJSON_GetObjectItemCaseSensitive(o, "totals");
+    char d[32], in[16], ou[16];
+    tv_dur(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(tt, "dur_ms")), d, sizeof d);
+    tv_tok(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(tt, "in_tokens")), in, sizeof in);
+    tv_tok(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(tt, "out_tokens")), ou, sizeof ou);
+    snprintf(out->totals, sizeof out->totals, "%d turns, %d failed  \xC2\xB7  %d steps  \xC2\xB7  %s  \xC2\xB7  %s in / %s out  \xC2\xB7  $%.4f%s",
+             (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(tt, "turns")), (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(tt, "failed")),
+             (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(tt, "steps")), d, in, ou, cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(tt, "cost")),
+             cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "more")) ? "  (the newest 500)" : "");
+    const cJSON *fa = cJSON_GetObjectItemCaseSensitive(o, "facets");
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(fa, "agents")) if (cJSON_IsString(x) && out->nagents < 32) snprintf(out->agents[out->nagents++], 32, "%s", x->valuestring);
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(fa, "projects")) if (cJSON_IsString(x) && out->nprojects < 32) snprintf(out->projects[out->nprojects++], 400, "%s", x->valuestring);
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(fa, "days")) if (cJSON_IsString(x) && out->ndays < 30) snprintf(out->days[out->ndays++], 11, "%.10s", x->valuestring);
+    cJSON_Delete(o);
+    return out->n;
+}
+
+static char *h_trace_turn(Engine *e, const char *trace_id, const char *day)
+{
+    char path[300];
+    size_t k = (size_t)snprintf(path, sizeof path, "/api/trace_view/turn?x=1");
+    q_add(path, &k, sizeof path, "trace", trace_id);
+    q_add(path, &k, sizeof path, "day", day);
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0);
+    const char *tl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "timeline"));
+    if (!tl) { cJSON_Delete(o); return NULL; }
+    const char *in = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "input")), *ou = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "output"));
+    size_t cap = strlen(tl) + (in ? strlen(in) : 0) + (ou ? strlen(ou) : 0) + 200;
+    char *md = malloc(cap);
+    snprintf(md, cap, "```\n%s```\n%s%s%s%s", tl, in ? "\n**Prompt**\n\n" : "", in ? in : "", ou ? "\n\n**Reply**\n\n" : "", ou ? ou : "");
+    cJSON_Delete(o);
+    return md;
+}
+
+static int h_trace_local(Engine *e, EngTool *out, int max)
+{
+    cJSON *o = get(e->self, "GET", "/api/trace_local", NULL, NULL, NULL, 0), *x;
+    int n = 0;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(o, "tools")) {
+        if (n >= max) break;
+        EngTool *t = &out[n++];
+        cpy(t->id, sizeof t->id, x, "id");
+        cpy(t->name, sizeof t->name, x, "name");
+        cpy(t->base, sizeof t->base, x, "base");
+        cpy(t->guide, sizeof t->guide, x, "guide");
+        t->keys = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "keys"));
+    }
+    cJSON_Delete(o);
+    return n;
+}
+
+static int h_trace_local_act(Engine *e, const char *action, const char *tool, const char *url, const char *public_key, const char *key, const char *key_env, char *msg, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject(), *o = NULL;
+    const char *k[] = { "tool", "url", "public_key", "key", "key_env" }, *v[] = { tool, url, public_key, key, key_env };
+    for (int i = 0; i < 5; i++) if (v[i] && *v[i]) cJSON_AddStringToObject(b, k[i], v[i]);
+    char path[80];
+    snprintf(path, sizeof path, "/api/trace_local/%s", action);
+    if (!post_ok(e, path, b, msg, cap, &o)) return 0;
+    cpy(msg, cap, o, "message");
+    int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, !strcmp(action, "use") ? "running" : "ok"));
+    cJSON_Delete(o);
+    return ok;
+}
+
+static int h_plain_get(Engine *e, int id, char *thread, char *project, char *level, unsigned cap)
+{
+    char path[80];
+    snprintf(path, sizeof path, "/api/plain?id=%d", id);
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0);
+    if (!o || cJSON_GetObjectItemCaseSensitive(o, "error")) { cJSON_Delete(o); return 0; }
+    cpy(thread, cap, o, "thread");
+    cpy(project, cap, o, "project");
+    cpy(level, cap, o, "level");
+    cJSON_Delete(o);
+    return 1;
+}
+
+static int h_plain_set(Engine *e, int id, const char *level, int project, char *msg, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject(), *o = NULL;
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "level", level);
+    if (project) cJSON_AddStringToObject(b, "scope", "project");
+    if (!post_ok(e, "/api/plain", b, msg, cap, &o)) return 0;
+    cpy(msg, cap, o, "message");
+    cJSON_Delete(o);
+    return 1;
+}
+
+static int h_plain_tighten(Engine *e, int id, const char *text, char *err, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "text", text);
+    return post_ok(e, "/api/plain/tighten", b, err, cap, NULL);
+}
+
+static int h_plain_tightened(Engine *e, int id, char **text)
+{
+    char path[80];
+    snprintf(path, sizeof path, "/api/plain/tighten?id=%d", id);
+    *text = NULL;
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0);
+    const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "state")), *tx = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "text"));
+    int r = !st ? 0 : !strcmp(st, "working") ? 1 : !strcmp(st, "done") ? 2 : !strcmp(st, "failed") ? 3 : 0;
+    if (r == 2 && tx) { size_t n = strlen(tx) + 1; *text = malloc(n); memcpy(*text, tx, n); }
+    cJSON_Delete(o);
+    return r;
+}
+
+static char *h_plain_check(Engine *e, int id)
+{
+    char path[80];
+    snprintf(path, sizeof path, "/api/plain/check?id=%d", id);
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0);
+    const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "report"));
+    char *r = NULL;
+    if (md) { size_t n = strlen(md) + 1; r = malloc(n); memcpy(r, md, n); }
+    cJSON_Delete(o);
+    return r;
+}
+
+static int h_plain_settings(Engine *e, int handback, int *now, char *err, unsigned cap)
+{
+    cJSON *b = NULL, *o;
+    if (handback >= 0) { b = cJSON_CreateObject(); cJSON_AddBoolToObject(b, "handback", handback); }
+    o = get(e->self, b ? "POST" : "GET", "/api/plain/settings", b, NULL, err, cap);
+    cJSON_Delete(b);
+    if (!o) return 0;
+    *now = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "handback"));
+    cJSON_Delete(o);
+    return 1;
+}
+
+static int h_plain_trial_start(Engine *e, int id, const char *text, const char *level, char *err, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject(), *o = NULL;
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "text", text);
+    cJSON_AddStringToObject(b, "level", level);
+    if (!post_ok(e, "/api/plain/trial", b, err, cap, &o)) return 0;
+    int n = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "trial"));
+    cJSON_Delete(o);
+    return n;
+}
+
+static int h_review_gate(Engine *e, int id, int on, char *state, unsigned statecap, char **findings, char *err, unsigned cap)
+{
+    cJSON *b = NULL, *o = NULL;
+    char path[60];
+    if (findings) *findings = NULL;
+    if (state && statecap) state[0] = 0;
+    if (on >= 0) {
+        b = cJSON_CreateObject();
+        cJSON_AddNumberToObject(b, "id", id);
+        cJSON_AddBoolToObject(b, "on", on);
+        if (!post_ok(e, "/api/review_gate", b, err, cap, &o)) return -1;
+    } else {
+        snprintf(path, sizeof path, "/api/review_gate?id=%d", id);
+        o = get(e->self, "GET", path, NULL, NULL, err, cap);
+        if (!o) return -1;
+    }
+    const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "state")), *f = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "findings"));
+    if (state && statecap) snprintf(state, statecap, "%s", st ? st : "none");
+    if (findings && f) { size_t n = strlen(f) + 1; *findings = malloc(n); if (*findings) memcpy(*findings, f, n); }
+    int r = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "on"));
+    cJSON_Delete(o);
+    return r;
+}
+
+static int h_review_gate_answer(Engine *e, int id, const char *choice, char *err, unsigned cap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "choice", choice);
+    return post_ok(e, "/api/review_gate/answer", b, err, cap, NULL);
+}
+
+static int h_plain_trial_get(Engine *e, int trial, int *number, char **report)
+{
+    char path[80];
+    if (trial) snprintf(path, sizeof path, "/api/plain/trial?trial=%d", trial); else snprintf(path, sizeof path, "/api/plain/trial");
+    *report = NULL;
+    *number = 0;
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, NULL, 0);
+    const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "state")), *rp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "report"));
+    int r = !st ? 0 : !strcmp(st, "done") ? 2 : !strcmp(st, "held") ? 3 : 1;   /* 3: held, after a restart */
+    *number = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "trial"));
+    if (r == 2 && rp) { size_t n = strlen(rp) + 1; *report = malloc(n); memcpy(*report, rp, n); }
+    cJSON_Delete(o);
+    return r;
+}
+
+static int h_races(Engine *e, EngRace **out)
+{
+    cJSON *o = get(e->self, "GET", "/api/races", NULL, NULL, NULL, 0), *r, *x;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, "races");
+    int n = cJSON_GetArraySize(a), k = 0;
+    *out = calloc((size_t)(n ? n : 1), sizeof **out);
+    cJSON_ArrayForEach(r, a) {
+        EngRace *R = &(*out)[k++];
+        const char *s;
+        R->id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(r, "id"));
+        R->winner = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(r, "winner"));
+        R->picked = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(r, "picked"));
+        R->judging = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "judging"));
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "task")))) snprintf(R->task, sizeof R->task, "%s", s);
+        if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "why")))) snprintf(R->why, sizeof R->why, "%s", s);
+        cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(r, "attempts")) {
+            if (R->n == 9) break;
+            EngRacer *t = &R->a[R->n++];
+            const cJSON *f = cJSON_GetObjectItemCaseSensitive(x, "files");
+            t->thread = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "thread"));
+            t->stats = cJSON_IsNumber(f);
+            if (t->stats) {
+                t->files = f->valueint;
+                t->added = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "added"));
+                t->removed = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "removed"));
+            }
+            t->seconds = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "seconds"));
+            t->cost = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(x, "cost"));
+            if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "agent")))) snprintf(t->agent, sizeof t->agent, "%s", s);
+            if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "state")))) snprintf(t->state, sizeof t->state, "%s", s);
+        }
+    }
+    cJSON_Delete(o);
+    return k;
+}
+
+static int h_race_start(Engine *e, int id, const char *task, const char *const *agents, int n, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject(), *a;
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddStringToObject(b, "task", task);
+    a = cJSON_AddArrayToObject(b, "agents");
+    for (int i = 0; i < n; i++) cJSON_AddItemToArray(a, cJSON_CreateString(agents[i]));
+    cJSON *r = get(e->self, "POST", "/api/races", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    int rid = r ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(r, "id")) : 0;
+    cJSON_Delete(r);
+    return rid;
+}
+
+static int h_race_resume(Engine *e, int race, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "race", race);
+    return post_ok(e, "/api/races/resume", b, err, errcap, NULL);
+}
+
+static int h_plain_trial_resume(Engine *e, int trial, const char *how, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "trial", trial);
+    cJSON_AddStringToObject(b, "how", how);
+    return post_ok(e, "/api/plain/trial/resume", b, err, errcap, NULL);
+}
+
+static int h_race_judge(Engine *e, int race, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "race", race);
+    cJSON *r = get(e->self, "POST", "/api/races/judge", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (!r) return 0;
+    cJSON_Delete(r);
+    return 1;
+}
+
+static int h_race_pick(Engine *e, int race, int attempt, int discard_others, char *msg, unsigned msgcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "race", race);
+    cJSON_AddNumberToObject(b, "attempt", attempt);
+    cJSON_AddBoolToObject(b, "discard_others", discard_others);
+    cJSON *r = get(e->self, "POST", "/api/races/pick", b, NULL, msg, msgcap);
+    cJSON_Delete(b);
+    if (!r) return 0;
+    const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "message"));
+    if (m && msgcap) snprintf(msg, msgcap, "%s", m);
+    cJSON_Delete(r);
+    return 1;
+}
+
+static int h_undo(Engine *e, int id, int redo, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON *r = get(e->self, "POST", redo ? "/api/redo" : "/api/undo", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (!r) return 0;
+    cJSON_Delete(r);
+    ((Http *)e->self)->list_valid = 0;
+    return 1;
+}
+
+static int h_rewind(Engine *e, int id, int entry, int *new_id, char *request, unsigned reqcap, char *err, unsigned errcap)
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", id);
+    cJSON_AddNumberToObject(b, "entry", entry);
+    cJSON *r = get(e->self, "POST", "/api/rewind", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (!r) return 0;
+    *new_id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(r, "id"));
+    const char *q = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "request"));
+    snprintf(request, reqcap, "%s", q ? q : "");
+    cJSON_Delete(r);
+    ((Http *)e->self)->list_valid = 0;
+    return 1;
+}
+
+static int h_poll(Engine *e, int *thread)
+{
+    Http *h = e->self;
+    pl_sem_wait(h->lock);
+    int f = h->flags;
+    if (thread) *thread = h->thread;
+    h->flags = 0;
+    h->thread = 0;
+    pl_sem_post(h->lock);
+    if (f & ENG_CHANGED_LIST) h->list_valid = 0;
+    return f;
+}
+
+static void h_close(Engine *e) { Http *h = e->self; h->running = 0; free(h->list); /* the stream thread ends on its own */ }
+
+Engine *engine_http_open(const char *host, int port, const char *token, char *err, unsigned errcap)
+{
+    Http *h = calloc(1, sizeof *h);
+    snprintf(h->host, sizeof h->host, "%s", host);
+    snprintf(h->token, sizeof h->token, "%s", token ? token : "");
+    h->port = port;
+    int st = 0;
+    cJSON *probe = get(h, "GET", "/api/threads", NULL, &st, err, errcap);   /* reachable, and the token's good? */
+    if (!probe) { if (err && !err[0]) snprintf(err, errcap, "can't reach %s:%d", host, port); free(h); return NULL; }
+    cJSON_Delete(probe);
+    h->lock = pl_sem_new();
+    pl_sem_post(h->lock);
+    h->running = 1;
+    static Engine e;
+    e = (Engine){ .self = h, .threads = h_threads, .markdown = h_markdown, .approval = h_approval, .send = h_send, .answer = h_answer,
+                  .stop = h_stop, .create = h_create, .changes = h_changes, .diff = h_diff, .revert = h_revert, .commit = h_commit, .spending = h_spending, .explain = h_explain, .requests = h_requests, .context = h_context, .outline = h_outline, .undo = h_undo, .loops = h_loops, .loop_start = h_loop_start, .loop_report = h_loop_report, .loop_act = h_loop_act, .board = h_board, .backlog_add = h_backlog_add, .backlog_remove = h_backlog_remove, .board_move = h_board_move, .batch_start = h_batch_start, .batch_act = h_batch_act, .spec = h_spec, .spec_act = h_spec_act, .mem_search = h_mem_search, .mem_give = h_mem_give, .commit_draft = h_commit_draft, .commit_flow = h_commit_flow, .plugins = h_plugins, .plugins_reload = h_plugins_reload, .plugin_run = h_plugin_run, .share = h_share, .comment = h_comment, .comment_send = h_comment_send, .person_add = h_person_add, .takeover = h_takeover, .packs = h_packs, .handoff = h_handoff, .handoffs = h_handoffs, .handoff_get = h_handoff_get, .team = h_team, .team_plan = h_team_plan, .team_act = h_team_act, .local_list = h_local_list, .thread_model = h_thread_model, .traces = h_traces, .trace_export_get = h_trace_export_get, .trace_export_set = h_trace_export_set, .trace_export_test = h_trace_export_test, .trace_view = h_trace_view, .trace_turn = h_trace_turn, .trace_local = h_trace_local, .trace_local_act = h_trace_local_act, .plain_get = h_plain_get, .plain_set = h_plain_set, .plain_tighten = h_plain_tighten, .plain_tightened = h_plain_tightened, .plain_check = h_plain_check, .plain_settings = h_plain_settings, .plain_trial_start = h_plain_trial_start, .plain_trial_get = h_plain_trial_get, .review_gate = h_review_gate, .review_gate_answer = h_review_gate_answer, .races = h_races, .race_start = h_race_start, .race_judge = h_race_judge, .race_resume = h_race_resume, .plain_trial_resume = h_plain_trial_resume, .race_pick = h_race_pick, .rewind = h_rewind,
+                  .poll = h_poll, .close = h_close };
+    pl_thread_start(events_thread, h);
+    return &e;
+}

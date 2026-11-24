@@ -1,0 +1,119 @@
+/* c3code engine: one turn engine for every front end (roadmap 3d). The state machine around an agent's session: the
+ * handshake (Codex's initialize and thread start, ACP's initialize, sign-in and session), a message waiting until the
+ * session is ready, the agent's lines turned into events, approvals and their answers, stopping a turn, a turn's end, the
+ * process ending. The agent's output is parsed by the shared parsers (providers/claude_stream, codex_rpc, acp_rpc); the
+ * process is the platform's (pl_proc); what to do with each event is the front end's, through a TurnSink.
+ * Portable C. Used by c3code-server (3d-1), then the desktop's providers (3d-2, 3d-3). */
+#ifndef C3_ENGINE_TURN_H
+#define C3_ENGINE_TURN_H
+#include <stddef.h>
+
+#include "providers/codex_rpc.h"
+#include "providers/acp_rpc.h"
+#include "providers/claude_stream.h"
+
+typedef enum { TK_CLAUDE, TK_CODEX, TK_ACP } TurnKind;
+
+typedef struct {   /* an approval the agent is waiting for */
+    char *id, *text;           /* the agent's request id; what it wants to run or edit (Codex: "command  ·  reason") */
+    int file;                  /* an edit, not a command */
+    int command;               /* ACP: it runs a command (an allow list applies to those) */
+    char opt_allow[64], opt_always[64], opt_deny[64];   /* ACP: the agent's own option ids for each answer */
+} TurnApproval;
+
+enum { TS_START, TS_UPDATE, TS_DONE, TS_FAILED };
+typedef struct {   /* a tool step, structured (the desktop shows it; the server shows edits' diffs) */
+    const char *id, *kind;     /* the agent's id for it (to match start and end); "command", "edit", "mcp", "read"... */
+    const char *title, *body;  /* "Edit src/app.js"; a diff, or output (may be NULL) */
+    const char *lang;          /* the body's: "diff", "text", or NULL */
+    int status;                /* TS_* */
+} TurnToolStep;
+
+typedef struct {   /* how to open the agent's thread (Codex; any may be NULL / 0: the defaults from the mode) */
+    const char *model, *approval, *sandbox;   /* "gpt-5"; "on-request" / "never"...; "workspace-write" / "read-only"... */
+    const char *fork_from;     /* a new thread from another one's history */
+    int daybreak;              /* Codex's extra setting */
+    const char *name;          /* the agent's name, for messages ("Grok couldn't sign in: ...") */
+    const char *mcp_json;      /* ACP: the project's MCP servers, for the session (as c3code keeps them) */
+} TurnOpts;
+
+typedef struct {   /* one message's extras (Codex) */
+    const char *model, *effort;   /* for this turn on (they become the thread's) */
+    const char *const *image_paths; int nimages;
+    const char *cyber, *summary;  /* Codex's extra setting; reasoning summaries ("auto") */
+    const AcImage *acp_images; int nacp_images;   /* ACP: images, as data (the agent reads no files) */
+    const CsImage *claude_images; int nclaude_images;   /* Claude: images, as data, in its own format */
+} TurnSendOpts;
+
+typedef struct {   /* the front end's side: what happens with each event (any may be NULL, except write) */
+    void *ctx;
+    void (*write)(void *ctx, const char *line);                 /* a line to the agent (JSON; the newline is the sink's) */
+    void (*raw)(void *ctx, const char *line);                   /* every line from the agent, as it came (the desktop logs them) */
+    void (*session)(void *ctx, const char *id);                 /* the agent's session id: keep it, to resume */
+    void (*text)(void *ctx, const char *text);                  /* a whole message from the agent */
+    void (*tool)(void *ctx, const char *summary);               /* a tool step ("Edit src/app.js") */
+    void (*tool_error)(void *ctx, const char *text);            /* a tool that failed */
+    void (*approval)(void *ctx, const TurnApproval *a);         /* waiting for you */
+    void (*turn_done)(void *ctx, int failed, const char *why, double cost, double secs);   /* why: "interrupted", "cancelled"... */
+    void (*error)(void *ctx, const char *text);                 /* from the agent (the turn may go on) */
+    void (*step)(void *ctx, const TurnToolStep *s);                 /* a tool step, structured: started, updated, done, failed */
+    void (*thought)(void *ctx, const char *text);               /* its thinking, whole */
+    void (*plan)(void *ctx, const char *lines);                 /* its plan: a line each, "x " done, "> " now, "  " to do */
+    void (*mode)(void *ctx, const char *id);                    /* ACP: the agent's mode changed */
+    void (*options)(void *ctx, const char *json);               /* ACP: the agent's options changed (JSON) */
+    void (*catalog)(void *ctx, const char *json);               /* ACP: its session's modes and models (the reply, JSON) */
+    void (*model)(void *ctx, const char *model);                /* Codex: the model it chose for the thread */
+    void (*response)(void *ctx, int id, const char *line);      /* an answer to a request the front end made (turn_request) */
+    void (*usage)(void *ctx, double tokens);                    /* what the turn used, just before it ends (if the agent said) */
+    void (*notice)(void *ctx, const char *text);                /* something to tell you that isn't an error ("Couldn't resume...: a new thread") */
+    void (*opened)(void *ctx, int resumed, int forked);         /* Codex: the thread is open (follow-ups: settings, a compaction asked for early) */
+    void (*interrupt_ack)(void *ctx);                           /* Codex: it took the interrupt; the turn's end follows */
+    int  (*request)(void *ctx, const char *id_json, const char *method, const char *line);   /* ACP: the agent asks something the engine
+                                   * doesn't own (Cursor's questions...): 1 if the front end will answer (turn_respond); else "not supported" */
+    void (*trace)(void *ctx, const char *otlp_json);            /* a turn's trace, as it ends (with turn_trace_on): one line of OTLP/JSON */
+} TurnSink;
+
+typedef struct {
+    TurnKind kind;
+    TurnSink sink;
+    char session[128], folder[1024], mode[24], turn_id[128], acp_auth[32];
+    char o_model[96], o_approval[24], o_sandbox[32], o_fork[128]; int o_daybreak;   /* TurnOpts, kept */
+    char item_id[96], item_text[600];   /* Codex: the latest item, for an approval that names only it */
+    char name[32];             /* the agent's, for messages */
+    int loading;               /* ACP: a session reopening replays its history first: not passed on (nothing twice) */
+    int can_images;            /* ACP: the agent takes images in a prompt */
+    char *mcp_json;            /* TurnOpts.mcp_json, kept */
+    char last_error[400];      /* the turn's error, if it ended in one (the front end words it) */
+    char interrupt_id[32];     /* Claude: the last interrupt's request id (its answer names it) */
+    int ready, busy, can_load, can_resume, interrupt_seq;
+    char *pending;             /* a message waiting for the session */
+    char *chunk; size_t chunk_len;   /* ACP: the message so far */
+    char *thinking; size_t thinking_len;   /* ACP: the thought so far */
+    TurnApproval appr;         /* appr.id != NULL: waiting */
+    CxConn cx;
+    AcConn ac;
+    struct TraceTurn_ *trace;  /* turn_trace_on: the turn being traced (work/trace) */
+    char tr_agent[32], tr_model[96], tr_thread[64], tr_project[200], tr_version[24], tr_host[64]; int tr_capture;
+} Turn;
+
+/* mode: Codex's approval mode ("on-request", "never", "read-only"); acp_auth: an auth method to use when asked (Cursor's
+ * "cursor_login"), or NULL; session: one to resume, or NULL. */
+void turn_init(Turn *t, TurnKind kind, const char *folder, const char *mode, const char *session, const char *acp_auth, TurnSink sink);
+void turn_set_options(Turn *t, const TurnOpts *o);   /* before turn_opened */
+void turn_opened(Turn *t);                   /* the agent's process started: the handshake begins */
+void turn_line(Turn *t, const char *line);   /* a line from the agent */
+int  turn_send(Turn *t, const char *text);   /* a message: now, or when the session is ready. 1 if it's on its way */
+int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */
+void turn_stop(Turn *t);                     /* stop the turn (the agent says when it has) */
+int  turn_request(Turn *t, const char *method, const char *params_json);   /* a request of the front end's own (Codex, ACP); its id (0: not here) */
+int  turn_respond(Turn *t, const char *id_json, const char *result_json);   /* ACP: the front end's answer to the agent's request */
+int  turn_respond_error(Turn *t, const char *id_json, int code, const char *message);   /* ACP: ...or its error */
+int  turn_answer(Turn *t, int choice);       /* the waiting approval: 0 allow, 1 always (if offered), 2 deny. 1 if there was one */
+void turn_closed(Turn *t);
+/* traces (roadmap 21): each turn from here on becomes a span, given to sink.trace as it ends (after turn_init).
+ * agent: its slug ("claude", "codex", "gemini"...); capture: prompts, outputs and tool arguments too (they can hold code
+ * and secrets: off unless you turn it on). on 0: off */
+void turn_trace_on(Turn *t, int on, int capture, const char *agent, const char *thread, const char *project, const char *version, const char *host);                   /* the process ended: a turn in progress ends as an error */
+void turn_free(Turn *t);
+
+#endif

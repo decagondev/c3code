@@ -1,0 +1,783 @@
+/* c3code: the TUI end to end. c3 tui --demo runs in a pseudo-terminal; what it writes goes through c3code's VT parser,
+ * and the test reads the screen as a person would see it. Run with: make tui-test */
+#define _XOPEN_SOURCE 700
+#include "platform/platform.h"
+#include "text/vt.h"
+#include "text/wcwidth.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static pthread_mutex_t g_m = PTHREAD_MUTEX_INITIALIZER;
+static char *g_out; static size_t g_len, g_fed;
+static volatile int g_done;
+static Vt *g_vt;
+static int g_fails, g_run;
+
+static void on_data(void *ctx, const char *d, size_t n)
+{
+    (void)ctx;
+    pthread_mutex_lock(&g_m);
+    g_out = realloc(g_out, g_len + n + 1);
+    memcpy(g_out + g_len, d, n);
+    g_len += n;
+    g_out[g_len] = 0;
+    pthread_mutex_unlock(&g_m);
+}
+static void on_done(void *ctx) { (void)ctx; g_done = 1; }
+
+static void pump(void)   /* what arrived, into the VT parser */
+{
+    pthread_mutex_lock(&g_m);
+    if (g_len > g_fed) { vt_feed(g_vt, g_out + g_fed, g_len - g_fed); g_fed = g_len; }
+    pthread_mutex_unlock(&g_m);
+}
+
+static void row_text(int y, char *buf, size_t cap)
+{
+    const VtCell *r = vt_row(g_vt, y);
+    size_t k = 0;
+    for (int x = 0; x < vt_cols(g_vt) && k + 5 < cap; x++) k += (size_t)utf8_put(r[x].ch ? r[x].ch : ' ', buf + k);
+    buf[k] = 0;
+}
+
+static int screen_has(const char *want)
+{
+    char row[2048];
+    for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); if (strstr(row, want)) return 1; }
+    return 0;
+}
+
+static int wait_for(const char *want, int ms)
+{
+    for (int t = 0; t < ms; t += 20) {
+        pump();
+        if (screen_has(want)) return 1;
+        struct timespec ts = { 0, 20 * 1000000 };
+        nanosleep(&ts, NULL);
+    }
+    return 0;
+}
+
+static void check(const char *what, int ok)
+{
+    g_run++;
+    printf("  %s  %s\n", ok ? "ok  " : "FAIL", what);
+    if (ok) return;
+    g_fails++;
+    pthread_mutex_lock(&g_m);   /* every byte the TUI sent so far, as it came: was it sent, or not shown? */
+    FILE *rawf = fopen("/tmp/tui_raw.bin", "wb");
+    if (rawf) { if (g_out) fwrite(g_out, 1, g_len, rawf); fclose(rawf); }
+    FILE *rcv = fopen("/tmp/tui_received.txt", "w");
+    if (rcv) { fprintf(rcv, "%llu received %zu (this session)\n", (unsigned long long)pl_now_ms(), g_len); fclose(rcv); }
+    pthread_mutex_unlock(&g_m);
+    char diag[700];   /* where everyone is waiting, while it's stalled: the TUI, and this test's own threads (the reader too) */
+    snprintf(diag, sizeof diag, "for p in $(pgrep -x c3); do echo \"tui $p: $(cat /proc/$p/wchan) | syscall $(cut -d' ' -f1 /proc/$p/syscall)\"; done > /tmp/tui_state.txt; "
+             "for t in /proc/%d/task/*; do echo \"test thread $(basename $t): $(cat $t/wchan) | syscall $(cut -d' ' -f1 $t/syscall)\"; done >> /tmp/tui_state.txt", (int)getpid());
+    if (system(diag)) {}
+    char row[2048];   /* what was on screen: the first thing to look at */
+    for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("      |%s\n", row); }
+}
+
+int main(void)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);   /* results survive a timeout */
+    g_vt = vt_new(60, 14, 0);
+    char err[200];
+    setenv("TERM", "xterm-256color", 1);
+    PlPty *p = pl_pty_start("./build/c3 tui --demo", NULL, 60, 14, on_data, on_done, NULL, err, sizeof err);
+    if (!p) { printf("couldn't start a pseudo-terminal: %s\n", err); return 2; }
+    check("it draws its frame and title", wait_for("c3 \xC2\xB7 terminal check", 3000) && screen_has("\xE2\x94\x8C"));
+    check("it knows the terminal's size", screen_has("size: 60x14"));
+    check("it's on the alternate screen (your scrollback is left alone)", vt_alt_screen(g_vt));
+    pl_pty_write(p, "x", 1);
+    check("a key: x", wait_for("last key: x", 2000));
+    pl_pty_write(p, "\x1b[1;5C", 6);
+    check("a modified key: Ctrl+Right", wait_for("last key: Ctrl+Right", 2000));
+    pl_pty_write(p, "\x1b", 1);
+    check("Esc on its own (after a moment, it isn't the start of a sequence)", wait_for("last key: Esc", 2000));
+    pl_pty_write(p, "\x1b[<0;5;6M", 9);
+    check("a mouse click, at its cell", wait_for("last key: mouse at 4,5", 2000));
+    pl_pty_resize(p, 70, 16);
+    vt_resize(g_vt, 70, 16);
+    check("a resize: redrawn at the new size", wait_for("size: 70x16", 3000));
+    pl_pty_write(p, "q", 1);
+    for (int t = 0; t < 3000 && !g_done; t += 20) { struct timespec ts = { 0, 20 * 1000000 }; nanosleep(&ts, NULL); }
+    pump();
+    check("q quits", g_done);
+    check("the terminal is put back (main screen, cursor shown)", !vt_alt_screen(g_vt) && g_out && strstr(g_out, "\x1b[?25h"));
+    pl_pty_finish(p, 2000);
+
+    /* the widget gallery: a conversation from Markdown, a composer, the palette */
+    vt_free(g_vt);
+    g_vt = vt_new(70, 20, 0);
+    free(g_out); g_out = NULL; g_len = g_fed = 0; g_done = 0;
+    p = pl_pty_start("./build/c3 tui --gallery", NULL, 70, 20, on_data, on_done, NULL, err, sizeof err);
+    if (!p) { printf("couldn't start a pseudo-terminal: %s\n", err); return 2; }
+    check("the gallery: its Markdown rendered (heading, code)", wait_for("Welcome", 3000) && screen_has("int main(void)"));
+    check("the composer shows its placeholder, the status bar its keys", screen_has("Type a message") && screen_has("Ctrl+K commands"));
+    const char *typed = "hello **world**";
+    pl_pty_write(p, typed, strlen(typed));
+    check("typing shows in the composer", wait_for("hello **world**", 2000));
+    pl_pty_write(p, "\r", 1);
+    int bold = 0;
+    if (wait_for("hello world", 2000)) {   /* sent: rendered in the conversation, "world" in bold */
+        for (int y = 0; y < vt_rows(g_vt) && !bold; y++) {
+            const VtCell *r = vt_row(g_vt, y);
+            for (int x = 0; x + 4 < vt_cols(g_vt); x++)
+                if (r[x].ch == 'w' && r[x + 1].ch == 'o' && r[x + 4].ch == 'd' && (r[x].attr & VT_BOLD) && x > 6 && r[x - 6].ch == 'h') { bold = 1; break; }
+        }
+    }
+    check("Enter sends it: rendered as Markdown (bold)", bold);
+    check("and the composer is empty again", screen_has("Type a message"));
+    pl_pty_write(p, "\x0b", 1);   /* Ctrl+K */
+    check("Ctrl+K opens the palette", wait_for("Commands", 2000) && screen_has("Switch the model"));
+    pl_pty_write(p, "sp", 2);
+    pl_pty_write(p, "\r", 1);
+    check("fuzzy-find and run a command", wait_for("chose: Spending", 2000));
+    pl_pty_resize(p, 50, 20);
+    vt_resize(g_vt, 50, 20);
+    check("a narrower terminal: the conversation re-flows", wait_for("Ctrl+K", 3000) && wait_for("Welcome", 1000));
+    pl_pty_write(p, "\x1b", 1);
+    for (int t = 0; t < 3000 && !g_done; t += 20) { struct timespec ts = { 0, 20 * 1000000 }; nanosleep(&ts, NULL); }
+    check("Esc quits the gallery", g_done);
+    pl_pty_finish(p, 2000);
+
+    /* the real TUI, against a real c3code-server with stand-in agents */
+    char dir[] = "/tmp/c3tui-XXXXXX", cmd[2048];
+    if (!mkdtemp(dir)) return 2;
+    char pj[600];   /* a plugin (work/plugins_core), there before the server starts: it loads them then */
+    snprintf(pj, sizeof pj, "mkdir -p %s/data/plugins/hello && printf '%%s' '{\"name\":\"Hello\",\"commands\":[{\"title\":\"Say where the TUI is\",\"run\":\"echo tui plugin ran in $C3_THREAD_FOLDER\",\"when\":\"thread\"}]}' > %s/data/plugins/hello/plugin.json", dir, dir);
+    if (system(pj)) return 2;
+    snprintf(cmd, sizeof cmd, "mkdir -p %s/proj %s/cproj %s/data && FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt ./build/c3code-server --port 8783 --token tk "
+             "--data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native > %s/server.txt 2>&1 & echo $! > %s/pid",
+             dir, dir, dir, dir, dir, dir, dir, dir);   /* (reply.txt: a canned reply while it's there) */
+    if (system(cmd)) return 2;
+    struct timespec half = { 0, 800000000L };
+    nanosleep(&half, NULL);
+    setenv("C3_SERVER", "http://127.0.0.1:8783/?t=tk", 1);
+    snprintf(cmd, sizeof cmd, "cd %s/proj && git init -q && git config user.email t@t && git config user.name T && printf 'one\\ntwo\\n' > app.js && "
+             "git add -A && git commit -qm init && printf 'one\\nTWO\\nthree\\n' > app.js && printf 'x\\n' > new.txt", dir);   /* something to review */
+    if (system(cmd)) return 2;
+    snprintf(cmd, sizeof cmd, "mkdir -p %s/proj/.c3code && printf '{\"checks\":[{\"name\":\"tests\",\"run\":\"echo fine\"}]}' > %s/proj/.c3code/done.json", dir, dir);
+    if (system(cmd)) return 2;   /* a definition of done: it runs after the first turn */
+    snprintf(cmd, sizeof cmd, "./build/c3 new %s/proj > /dev/null", dir);
+    if (system(cmd)) return 2;
+    vt_free(g_vt);
+    g_vt = vt_new(110, 30, 0);
+    free(g_out); g_out = NULL; g_len = g_fed = 0; g_done = 0;
+    char kfile[600];   /* your keys: review on Ctrl+E; stop on Ctrl+K is refused (the palette has it) */
+    snprintf(kfile, sizeof kfile, "%s/keys.json", dir);
+    FILE *kf = fopen(kfile, "wb");
+    if (kf) { fputs("{\"review\": \"Ctrl+E\", \"stop\": \"Ctrl+K\"}", kf); fclose(kf); }
+    setenv("C3_KEYS", kfile, 1);
+    char here[1024], tui_cmd[1200];
+    if (!getcwd(here, sizeof here)) return 2;
+    snprintf(tui_cmd, sizeof tui_cmd, "%s/build/c3 tui", here);   /* it runs in the project folder: the path must be whole */
+    p = pl_pty_start(tui_cmd, dir, 110, 30, on_data, on_done, NULL, err, sizeof err);
+    if (!p) { printf("couldn't start a pseudo-terminal: %s\n", err); return 2; }
+    check("c3 tui: the server's threads in the sidebar", wait_for("Threads 1", 4000) && screen_has("New thread"));
+    check("keys.json: a refused binding is reported, and why", screen_has("stop: already used by palette"));
+    check("keys.json: the rebound key in the hints", wait_for("Ctrl+E review", 7000));
+    pl_pty_write(p, "hello from the tui", 18);
+    pl_pty_write(p, "\r", 1);
+    check("a message sent: the agent's reply arrives live", wait_for("The port is set", 8000));
+    check("and the thread is ready again", wait_for("ready", 8000));
+    check("the definition of done ran after the turn, and says so", wait_for("Done: \xE2\x9C\x93 tests", 8000) && wait_for("\xE2\x9C\x93 done", 4000));
+    snprintf(cmd, sizeof cmd, "ID=$(./build/c3 new %s/cproj --agent codex) && ./build/c3 send $ID 'do the task' < /dev/null > /dev/null; true", dir);
+    if (system(cmd)) {}
+    check("another client's thread appears, needing you", wait_for("Threads 2", 5000) && wait_for("needs you", 5000));
+    pl_pty_write(p, "\x1bn", 2);   /* Alt+N: the next thread that needs you */
+    check("Alt+N goes to it: the approval, in front", wait_for("Needs your approval", 4000));
+    int answered = 0;
+    for (int t = 0; t < 12000 && !screen_has("Codex \xC2\xB7 ready"); t += 100) {   /* answer each question as it comes (the stand-in asks twice) */
+        pump();
+        if (screen_has("Needs your approval")) {
+            pl_pty_write(p, "y", 1);
+            answered++;
+            for (int w = 0; w < 3000 && screen_has("Needs your approval"); w += 50) { struct timespec ts = { 0, 50000000L }; nanosleep(&ts, NULL); pump(); }
+        }
+        struct timespec ts = { 0, 100000000L };
+        nanosleep(&ts, NULL);
+    }
+    check("answered from the TUI (both questions): the turn finishes", answered >= 2 && wait_for("Codex \xC2\xB7 ready", 2000));
+    pl_pty_write(p, "\x1bn", 2);   /* nothing else needs you now */
+    check("Alt+N with nothing waiting says so", wait_for("Nothing needs you", 2000));
+    for (int tries = 0; tries < 4 && !screen_has("hello from the tui \xC2\xB7"); tries++) {   /* the first thread, by its title (the order moves as threads update) */
+        pl_pty_write(p, tries < 2 ? "\x1b[1;3A" : "\x1b[1;3B", 7);
+        wait_for("hello from the tui \xC2\xB7", 1000);
+    }
+    pl_pty_write(p, "\x05", 1);        /* Ctrl+E: review, as keys.json put it */
+    int listed = wait_for("Changes \xC2\xB7", 4000) && wait_for("app.js", 2000) && screen_has("new.txt");   /* (the stand-in agent's logs and done.json are changes too) */
+    for (int tries = 0; tries < 8 && !screen_has("\xE2\x95\xAD\xE2\x94\x80 app.js "); tries++) { pl_pty_write(p, "\x1b[B", 3); wait_for("\xE2\x95\xAD\xE2\x94\x80 app.js ", 500); }   /* down to app.js, by name */
+    check("Ctrl+R: the folder's changes, and app.js's diff", listed && wait_for("+TWO", 3000));
+    pl_pty_write(p, "e", 1);
+    check("e: the explanation from the server, in the diff's place", wait_for("Explanation (e: the diff)", 3000) && wait_for("files changed", 3000) && screen_has("### ") == 0);
+    pl_pty_write(p, "e", 1);
+    check("e again: back to the diff", wait_for("+TWO", 3000));
+    pl_pty_write(p, "r", 1);
+    if (wait_for("Revert a file", 3000)) pl_pty_write(p, "y", 1);
+    int restored = 0;
+    char ap[600];
+    snprintf(ap, sizeof ap, "%s/proj/app.js", dir);
+    char content[64] = "";
+    for (int t = 0; t < 4000 && !restored; t += 100) {   /* the file, back as committed */
+        FILE *af = fopen(ap, "rb");
+        if (af) { size_t got = fread(content, 1, sizeof content - 1, af); content[got] = 0; fclose(af); }
+        restored = !strcmp(content, "one\ntwo\n");
+        if (!restored) { struct timespec ts = { 0, 100000000L }; nanosleep(&ts, NULL); pump(); }
+    }
+    check("r, y: the file put back as committed, on disk", restored);
+    pl_pty_write(p, "c", 1);
+    if (wait_for("A message for the commit", 3000)) { pl_pty_write(p, "Ship it", 7); pl_pty_write(p, "\r", 1); }
+    snprintf(cmd, sizeof cmd, "cd %s/proj && git log -1 --format=%%s | grep -q 'Ship it'", dir);
+    check("c: committed with the message, nothing left to review", wait_for("Nothing changed.", 4000) && !system(cmd));
+    pl_pty_write(p, "\x1b", 1);
+    check("Esc: back to the conversation", wait_for("Message", 3000));
+    pl_pty_write(p, "\x0b", 1);   /* Ctrl+K: Rewind to before... */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "rewind", 6);
+    wait_for("Rewind to before", 2000);
+    pl_pty_write(p, "\r", 1);
+    check("rewind: your requests to choose from", wait_for("Rewind to before which request?", 3000) && screen_has("hello from the tui"));
+    pl_pty_write(p, "\r", 1);
+    int asked = wait_for("Rewind to before \xE2\x80\x9C", 3000) && screen_has("Cancel");   /* (the dialog wraps its words: match within a line) */
+    pl_pty_write(p, "r", 1);
+    check("rewind: asked first, then a new thread with the request ready", asked && wait_for("Rewound: change the request", 15000) && screen_has("Rewound:"));
+    pl_pty_write(p, "\x0b", 1);   /* Ctrl+K: Outline of this thread */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "outline", 7);
+    wait_for("Outline of this thread", 2000);
+    pl_pty_write(p, "\r", 1);
+    check("the outline, from the server", wait_for("request", 4000) && wait_for("Esc back", 2000));
+    pl_pty_write(p, "\x1b", 1);
+    wait_for("Ctrl+K", 2000);
+    pl_pty_write(p, "\x0b", 1);   /* Ctrl+K: a request in plain words */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "new codex thread for the login bug", 34);
+    int seen = wait_for("New thread with Codex: the login bug", 3000);
+    pl_pty_write(p, "\r", 1);
+    check("a request in plain words: previewed, then done (a Codex thread, the task in the composer)", seen && wait_for("the login bug", 4000) && wait_for("Codex", 2000));
+    pl_pty_write(p, "\x0b", 1);   /* the engine's richer events, in the terminal: Codex's edit with its diff */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "new codex thread for edit the file", 34);
+    wait_for("New thread with Codex", 3000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("edit the file", 4000);
+    pl_pty_write(p, "\r", 1);
+    check("an edit's diff, in the terminal", wait_for("+const port = process.env.PORT", 8000) && wait_for("Edited app.js.", 3000));
+    pl_pty_write(p, "\x0b", 1);   /* undo, from the server (3e): it asks, then the files go back */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "undo the last", 13);
+    wait_for("Undo the last turn", 2000);
+    pl_pty_write(p, "\r", 1);
+    int asked_u = wait_for("Its files go back", 3000);
+    pl_pty_write(p, "u", 1);
+    check("undo: asked first, then the last turn's files back", asked_u && wait_for("Undone: files are back", 8000));
+    pl_pty_write(p, "\x0b", 1);   /* a loop on the server (3f-1b): QA, the tests green already */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "start a loop", 12);
+    wait_for("Start a loop on this thread", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("Which kind of loop?", 2000);
+    pl_pty_write(p, "qa", 2);
+    wait_for("QA: until the tests pass", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("The test command", 2000);
+    pl_pty_write(p, "true\r", 5);
+    check("a loop from c3 tui, on the server, in the Loops view", wait_for("Loops", 3000) && wait_for("done", 8000) && screen_has("nothing to fix"));
+    pl_pty_write(p, "\x1b", 1);
+    wait_for("Ctrl+K", 2000);
+    pl_pty_write(p, "\x0b", 1);   /* a race on the server (3f-2b-2): Claude and Codex, each in its own worktree; Claude's kept */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "race agents", 11);
+    wait_for("Race agents on a task", 2000);
+    pl_pty_write(p, "\r", 1);
+    int picker = wait_for("[x] Codex", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("The task:", 2000);
+    pl_pty_write(p, "touch a file\r", 13);
+    check("a race from c3 tui: the agents ticked, the task, the Races view", picker && wait_for("Race 1 of 1: touch a file", 4000));
+    check("races: each attempt's state and change, live", wait_for("files   +", 8000) && wait_for("needs you", 8000));
+    pl_pty_write(p, "w", 1);
+    int asked_w = wait_for("Use Claude's result?", 2000);
+    pl_pty_write(p, "k", 1);
+    check("races: the winner asked about, then merged back", asked_w && wait_for("Merged c3/race-1-claude into", 6000) && wait_for("merged", 3000));
+    pl_pty_write(p, "\x1b", 1);
+    wait_for("Ctrl+K", 2000);
+    pl_pty_write(p, "\x0b", 1);   /* the board on the server (3g-2): a backlog card, started, moved; a task batch */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "board", 5);
+    wait_for("Board", 2000);
+    pl_pty_write(p, "\r", 1);
+    int board = wait_for("1 Backlog (0)", 3000) && wait_for("6 Done (", 1000);
+    pl_pty_write(p, "a", 1);
+    wait_for("Add a card to the backlog", 2000);
+    pl_pty_write(p, "write the notes\r", 16);
+    check("the board in c3 tui: six columns; a card added to the backlog", board && wait_for("1 Backlog (1)", 3000) && wait_for("Enter starts it", 1000));
+    pl_pty_write(p, "\r", 1);
+    check("board: Enter starts a backlog card, in its own worktree", wait_for("Started in its own worktree", 4000) && wait_for("1 Backlog (0)", 3000));
+    wait_for("4 Needs you (2)", 6000);   /* the open thread is Codex's: the card waits on its approval, as the race's does */
+    pl_pty_write(p, "\x1b[C", 3);
+    pl_pty_write(p, "6", 1);
+    check("board: a card moved to Done", wait_for("Moved to Done.", 4000));
+    pl_pty_write(p, "b", 1);
+    wait_for("Run a task batch", 2000);
+    pl_pty_write(p, "say one\x1b\rsay two\r", 17);
+    check("board: a task batch from c3 tui runs each task as its own thread", wait_for("The batch is running", 3000) && wait_for("say two", 8000));
+    pl_pty_write(p, "\x1b", 1);
+    wait_for("Ctrl+K", 2000);
+    pl_pty_write(p, "\x0b", 1);   /* the spec on the server (3h): created from c3 tui, then how far it is */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "project spec", 12);
+    wait_for("Project spec (SPEC.md)", 2000);
+    pl_pty_write(p, "\r", 1);
+    int spec_made = wait_for("Created SPEC.md at the repository's top", 3000);
+    pl_pty_write(p, "\x0b", 1);
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "project spec", 12);
+    wait_for("Project spec (SPEC.md)", 2000);
+    pl_pty_write(p, "\r", 1);
+    check("the spec from c3 tui: created, then how far it is", spec_made && wait_for("SPEC.md: 0 of", 3000) && wait_for("Next:", 1000));
+    pl_pty_write(p, "\x0b", 1);   /* memory (3h): the project's past threads */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "past threads", 12);
+    wait_for("Search this project", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("What are you looking for?", 2000);
+    pl_pty_write(p, "hello tui\r", 10);
+    check("memory from c3 tui: a search of the project's past threads, the matches in the thread", wait_for("earlier thread", 4000) && wait_for("Earlier threads in this project about", 4000));
+    pl_pty_write(p, "\x0b", 1);   /* commit and push from c3 tui (3i): the drafted message, then what happened (no remote here) */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "commit and push", 15);
+    wait_for("Commit and push", 2000);
+    pl_pty_write(p, "\r", 1);
+    int drafted = wait_for("The message (drafted", 3000) && wait_for("SPEC.md (new)", 2000);
+    pl_pty_write(p, "\r", 1);
+    check("commit and push from c3 tui: the drafted message; committed, the push's failure said", drafted && wait_for("Committed ", 6000) && wait_for("Push failed", 3000));
+    pl_pty_write(p, "\x0b", 1);   /* a plugin's command from c3 tui (3j): trust asked, then it runs on the server */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "say where the tui", 17);
+    wait_for("Say where the TUI is", 2000);
+    pl_pty_write(p, "\r", 1);
+    int asked_p = wait_for("Run the plugin", 3000);   /* (the rest of the question wraps) */
+    pl_pty_write(p, "r", 1);
+    check("a plugin's command from c3 tui: its trust asked, then its output in the thread", asked_p && wait_for("tui plugin ran in", 5000));
+    pl_pty_write(p, "\x0b", 1);   /* the team server from c3 tui (15a): share, comment, a teammate */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "share this thread", 17);
+    wait_for("Share this thread", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("Watch: the team can watch", 2000);
+    pl_pty_write(p, "watch", 5);
+    pl_pty_write(p, "\r", 1);
+    check("sharing from c3 tui: a level chosen; the status bar says how it's shared", wait_for("Shared with the team.", 3000) && wait_for("shared: watch", 5000));
+    pl_pty_write(p, "\x0b", 1);
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "comment on", 10);
+    wait_for("Comment on this thread", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("Your comment", 2000);
+    pl_pty_write(p, "looks good to me\r", 17);
+    check("comments from c3 tui: posted, in the thread", wait_for("Commented.", 3000) && wait_for("(comment): looks good to me", 4000));
+    pl_pty_write(p, "\x0b", 1);
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "add a teammate", 14);
+    wait_for("Add a teammate to this server", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("Their name", 2000);
+    pl_pty_write(p, "Ana\r", 4);
+    check("a teammate added from c3 tui: their token shown once, how they connect", wait_for("Ana's token (shown once", 3000) && wait_for("c3 connect http://", 1000));
+    pl_pty_write(p, "\r", 1);
+    pl_pty_write(p, "\x0b", 1);   /* take over (15b): only a desktop's thread; this one runs here, said so */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "take over", 9);
+    wait_for("Take over this thread here", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("The project's folder", 2000);
+    pl_pty_write(p, "/tmp\r", 5);
+    check("take over from c3 tui: the folder asked; a thread that runs here already, refused with why", wait_for("Only a desktop's thread can be taken over", 3000));
+    pl_pty_write(p, "\x1b", 1);
+    { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }   /* a lone Esc: the next key must come after it's read as Esc */
+    char pksrc[300], pkcmd[1200];   /* team packs from c3 tui (16b): a pack in a git repository, added after seeing it; its rules here */
+    snprintf(pksrc, sizeof pksrc, "%s/packsrc", dir);
+    snprintf(pkcmd, sizeof pkcmd, "mkdir -p %s && cd %s && git init -q -b main && git config user.email t@t && git config user.name T && "
+             "printf '{\"name\":\"Acme\",\"version\":\"1.0.0\"}' > pack.json && printf -- '- Write tests first.\\n' > AGENTS.md && git add -A && git commit -qm v1", pksrc, pksrc);
+    int pk_ok = system(pkcmd) == 0;
+    pl_pty_write(p, "\x0b", 1);
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "add a team pack", 15);
+    wait_for("Add a team pack", 2000);
+    pl_pty_write(p, "\r", 1);
+    wait_for("Where it is", 2000);
+    pl_pty_write(p, pksrc, strlen(pksrc));
+    pl_pty_write(p, "\r", 1);
+    int pk_seen = wait_for("Acme 1.0.0 brings: the team's rules", 6000);
+    pl_pty_write(p, "y", 1);
+    check("team packs from c3 tui: fetched, what it brings shown, then added", pk_ok && pk_seen && wait_for("Team pack added: Acme 1.0.0", 3000));
+    pl_pty_write(p, "\x0b", 1);
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "use the team", 12);
+    wait_for("Use the team's rules", 2000);
+    pl_pty_write(p, "\r", 1);
+    check("team packs from c3 tui: its rules in this thread's project", wait_for("rules are in this project's AGENTS.md", 3000));
+    pl_pty_write(p, "\x0b", 1);   /* a handoff from c3 tui (17): who it's for; written on the server; read in the document view */
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "write a handoff", 15);
+    wait_for("Write a handoff of this thread", 2000);
+    pl_pty_write(p, "\r", 1);
+    int ho_asked = wait_for("Who's it for?", 2000);
+    pl_pty_write(p, "Bo\r", 3);
+    check("a handoff from c3 tui: who it's for asked; written, said in the thread", ho_asked && wait_for("Writing the handoff", 3000) && wait_for("wrote a handoff for Bo", 8000));
+    pl_pty_write(p, "\x0b", 1);
+    wait_for("Commands", 2000);
+    pl_pty_write(p, "handoffs", 8);
+    wait_for("Handoffs", 2000);
+    pl_pty_write(p, "\r", 1);
+    int ho_list = wait_for("Read which handoff?", 3000);
+    pl_pty_write(p, "\r", 1);
+    check("handoffs from c3 tui: listed; one read, its parts and links", ho_list && wait_for("Next steps", 3000) && screen_has("Links") && !screen_has("needs you"));   /* (the whole screen: nothing of the thread list left) */
+    pl_pty_write(p, "\x1b", 1);
+    { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }
+    {   /* an agent team from c3 tui (18b): the goal; the planner's plan; started; its graph, finished */
+        char rp[700];
+        snprintf(rp, sizeof rp, "%s/reply.txt", dir);
+        FILE *rf = fopen(rp, "w");
+        if (rf) { fputs("## core: Write the core\nagent: claude\nafter: -\nWrite it.\n\n## docs: Document the core\nagent: claude\nafter: core\nDocument it.\n", rf); fclose(rf); }
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "agent team", 10);
+        wait_for("Agent team: split", 2000);
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("The goal:", 2000);
+        pl_pty_write(p, "Split the work\r", 15);
+        int planned = wait_for("s start it", 10000) && screen_has("core: Write the core");
+        remove(rp);
+        check("an agent team from c3 tui: the goal asked; the planner's plan shown", asked && planned);
+        pl_pty_write(p, "s", 1);
+        check("an agent team from c3 tui: started; its tasks run, land, and it finishes", wait_for("The team: finished", 20000));
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }
+    }
+    {   /* a goal from c3 tui (19b): its objective; it runs in its own worktree; the loops list says where it stands; its report */
+        char rp[700];
+        snprintf(rp, sizeof rp, "%s/reply.txt", dir);
+        FILE *rf = fopen(rp, "w");
+        if (rf) { fputs("Worked on it.\nPROGRESS: wrote the importer\nMILESTONE: it imports\nGOAL DONE\n", rf); fclose(rf); }
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "work toward a goal", 18);
+        wait_for("Work toward a goal", 2000);
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("worktree", 2000) && screen_has("Work toward a goal");
+        pl_pty_write(p, "Make the importer\r", 18);
+        int listed = wait_for("checks 1/1", 15000) && wait_for("1 milestone", 3000) && screen_has("Make the importer");
+        remove(rp);
+        if (!asked || !listed) fprintf(stderr, "    (goal: asked %d, listed %d)\n", asked, listed);
+        check("a goal from c3 tui: asked; it ran and the loops list says where it stands", asked && listed);
+        for (int d = 0; d < 12; d++) pl_pty_write(p, "\x1b[B", 3);
+        pl_pty_write(p, "r", 1);
+        check("a goal's report from c3 tui, in the document view", wait_for("Milestones", 4000) && screen_has("Checkpoints"));
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }
+    }
+    {   /* local models from c3 tui (20b): a stand-in Ollama added on the server; what it offers, picked; the status bar says so */
+        char cmd[1600];
+        int code;
+        snprintf(cmd, sizeof cmd, "cd %s && (python3 -c \"import http.server,json\nclass H(http.server.BaseHTTPRequestHandler):\n def do_GET(self):\n  b=json.dumps({'models':[{'name':'qwen3-coder:30b'}]}).encode(); self.send_response(200); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)\n def log_message(self,*a): pass\nhttp.server.HTTPServer(('127.0.0.1',8794),H).serve_forever()\" > /dev/null 2>&1 & echo $! > ollama.pid) && sleep 0.8 "
+                 "&& curl -s -H 'Authorization: Bearer tk' -d '{\"name\":\"o\",\"kind\":\"ollama\",\"url\":\"http://127.0.0.1:8794\"}' http://127.0.0.1:8783/api/local/add", dir);
+        free(pl_run(cmd, NULL, NULL, 4096, 20000, &code));
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "local models", 12);
+        wait_for("Local models: use one", 2000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Which model?", 4000) && wait_for("o/qwen3-coder:30b", 2000) && screen_has("own models");
+        pl_pty_write(p, "\r", 1);
+        check("local models from c3 tui: what the endpoint offers, picked; the status bar says so", listed && wait_for("On the local model", 3000) && wait_for("qwen3-coder:30b (local)", 6000));
+        snprintf(cmd, sizeof cmd, "kill $(cat %s/ollama.pid) 2>/dev/null", dir);
+        free(pl_run(cmd, NULL, NULL, 1024, 5000, &code));
+    }
+    {   /* traces from c3 tui (21): where they stand (the turns so far recorded, without content), content turned on */
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "traces", 6);
+        wait_for("Traces\xE2\x80\xA6", 2000);
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Traces: recorded, without content", 4000) && screen_has("Include prompts");
+        pl_pty_write(p, "\x1b[B", 3);
+        pl_pty_write(p, "\r", 1);
+        check("traces from c3 tui: where they stand; content turned on", asked && wait_for("Traces include prompts", 3000));
+    }
+    {   /* trace export from c3 tui (22b): a collector for everything, through the form; the test trace arrives (a stand-in receiver) */
+        char cmd[800];
+        int code;
+        snprintf(cmd, sizeof cmd, "cd %s && (python3 %s/tests/fake_otlp.py 8797 %s/otlp.jsonl > /dev/null 2>&1 & echo $! > otlp.pid) && sleep 0.8", dir, here, dir);
+        free(pl_run(cmd, NULL, NULL, 4096, 20000, &code));
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "trace export", 12);
+        wait_for("Trace export: send them to", 2000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Traces: off", 4000) && screen_has("Send a test trace");
+        pl_pty_write(p, "collector", 9);
+        wait_for("An OpenTelemetry collector", 2000);
+        pl_pty_write(p, "\r", 1);
+        int form = wait_for("Its OTLP/HTTP address", 3000);
+        pl_pty_write(p, "http://127.0.0.1:8797\r", 22);
+        wait_for("Collector: headers", 3000);
+        pl_pty_write(p, "x-team: tui\r", 12);
+        wait_for("Collector: secret headers", 3000);
+        pl_pty_write(p, "Authorization: Bearer hush", 26);
+        int masked = wait_for("**************************", 2000) && !screen_has("hush");
+        pl_pty_write(p, "\r", 1);
+        int refused = wait_for("no keyring on this machine", 4000) || wait_for("Traces go to", 100);   /* (a machine with a keyring keeps it) */
+        pl_pty_write(p, "\x0b", 1);   /* again, without the secret one */
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "trace export", 12);
+        wait_for("Trace export: send them to", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("Send a test trace", 4000);
+        pl_pty_write(p, "collector", 9);
+        wait_for("An OpenTelemetry collector", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("Its OTLP/HTTP address", 3000);
+        pl_pty_write(p, "http://127.0.0.1:8797\r", 22);
+        wait_for("Collector: headers", 3000);
+        pl_pty_write(p, "x-team: tui\r", 12);
+        wait_for("Collector: secret headers", 3000);
+        pl_pty_write(p, "\r", 1);
+        int set = masked && refused && wait_for("Traces go to the collector at http://127.0.0.1:8797", 4000);
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "trace export", 12);
+        wait_for("Trace export: send them to", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("Traces: the collector", 4000);
+        pl_pty_write(p, "test", 4);
+        wait_for("Send a test trace", 2000);
+        pl_pty_write(p, "\r", 1);
+        int arrived = wait_for("It arrived", 8000);
+        snprintf(cmd, sizeof cmd, "%s/otlp.jsonl", dir);
+        char *log = pl_read_file(cmd, NULL);
+        check("trace export from c3 tui: a collector set through the form (a key not shown, not kept plain); the test trace arrived", listed && form && set && arrived && log && strstr(log, "invoke_agent c3code")
+              && strstr(log, "\"x-team\": \"tui\""));
+        free(log);
+        snprintf(cmd, sizeof cmd, "kill $(cat %s/otlp.pid) 2>/dev/null", dir);
+        free(pl_run(cmd, NULL, NULL, 1024, 5000, &code));
+    }
+    {   /* the trace viewer from c3 tui (23b): the turns recorded on the server, filtered by agent, a turn's timeline */
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "traces: the viewer", 18);
+        wait_for("Traces: the viewer", 2000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("turns,", 4000) && screen_has("agent: any") && screen_has("claude");
+        pl_pty_write(p, "a", 1);
+        int filtered = 0;   /* the newest turn's agent first */
+        for (int w = 0; w < 150 && !filtered; w++) { pump(); filtered = !screen_has("agent: any") && screen_has("agent: "); if (!filtered) { struct timespec ts = { 0, 20000000L }; nanosleep(&ts, NULL); } }
+        pl_pty_write(p, "\r", 1);
+        int timeline = wait_for("turn  ", 4000) && screen_has("Trace");
+        check("the trace viewer from c3 tui: the turns, filtered by agent, a turn's timeline", listed && filtered && timeline);
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }
+    }
+    {   /* a tracing tool run locally, from c3 tui (24): what Jaeger takes; used at a stand-in's address, said ready */
+        char cmd[800];
+        int code;
+        snprintf(cmd, sizeof cmd, "cd %s && (python3 %s/tests/fake_otlp.py 8799 %s/tl.jsonl > /dev/null 2>&1 & echo $! > tl.pid) && sleep 0.8", dir, here, dir);
+        free(pl_run(cmd, NULL, NULL, 4096, 20000, &code));
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "tracing tool locally", 20);
+        wait_for("run a tracing tool locally", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("Arize Phoenix", 4000);
+        pl_pty_write(p, "jaeger", 6);
+        wait_for("Jaeger", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("What it takes", 3000);
+        pl_pty_write(p, "\r", 1);
+        int guide = wait_for("cr.jaegertracing.io", 4000);
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "tracing tool locally", 20);
+        wait_for("run a tracing tool locally", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("Arize Phoenix", 4000);
+        pl_pty_write(p, "jaeger", 6);
+        wait_for("Jaeger", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("Use it for traces", 3000);
+        pl_pty_write(p, "use", 3);
+        pl_pty_write(p, "\r", 1);
+        wait_for("Where it answers", 3000);
+        pl_pty_write(p, "\x15", 1);   /* Ctrl+U: the default cleared */
+        for (int c = 0; c < 30; c++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "http://127.0.0.1:8799\r", 22);
+        int used = wait_for("Jaeger is running at http://127.0.0.1:8799", 5000);
+        check("a tracing tool run locally, from c3 tui: what it takes; used at its address, said ready", guide && used);
+        snprintf(cmd, sizeof cmd, "kill $(cat %s/tl.pid) 2>/dev/null", dir);
+        free(pl_run(cmd, NULL, NULL, 1024, 5000, &code));
+    }
+    {   /* the plain-language mode from c3 tui (25b): a thread's level; what you typed, tightened back into the box */
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "plain language: for this thread", 31);
+        wait_for("Plain language: for this thread", 2000);
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Plain language for this thread (now: off", 4000) && screen_has("As the project (off)");
+        pl_pty_write(p, "standard", 8);
+        wait_for("Standard: about 80%", 2000);
+        pl_pty_write(p, "\r", 1);
+        int set = wait_for("Plain-language mode for this thread: standard", 4000);
+        pl_pty_write(p, "pls maybe look at the port thing", 32);
+        wait_for("pls maybe look at the port thing", 2000);
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "tighten this", 12);
+        wait_for("Tighten this to plain language", 2000);
+        pl_pty_write(p, "\r", 1);
+        int tightened = wait_for("Tightened to plain language: check it, then send", 15000) && !screen_has("pls maybe look at the port thing") && screen_has("Find where the project sets the port.");
+        check("the plain-language mode from c3 tui: a thread's level; a request tightened back into the box", asked && set && tightened);
+        for (int c = 0; c < 12; c++) pl_pty_write(p, "\x15\x7f", 2);   /* the box emptied again */
+        pl_pty_write(p, "\x15", 1);
+        { struct timespec gap = { 0, 300000000L }; nanosleep(&gap, NULL); }
+    }
+    {   /* the checker from c3 tui (26b): the last reply's marks; handing back switched on, then off */
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "check the last reply", 20);
+        wait_for("Plain language: check the last reply", 2000);
+        pl_pty_write(p, "\r", 1);
+        int checked = wait_for("Plain-language check", 4000) && wait_for("keep", 2000) && screen_has("to the rules");
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec gap = { 0, 400000000L }; nanosleep(&gap, NULL); }
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "hand back the worst", 19);
+        wait_for("hand back the worst sentences", 2000);
+        pl_pty_write(p, "\r", 1);
+        int on = wait_for("the worst sentences go back to the agent", 3000);
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "hand back the worst", 19);
+        wait_for("hand back the worst sentences", 2000);
+        pl_pty_write(p, "\r", 1);
+        int off = wait_for("aren't handed back now", 3000);
+        check("the checker from c3 tui: the last reply's marks; handing back switched", checked && on && off);
+    }
+    {   /* does plain language help? from c3 tui (27b): what you typed, both ways; the report when both have settled */
+        pl_pty_write(p, "please edit the file for the trial", 34);
+        wait_for("edit the file for the trial", 2000);
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "does it help", 12);
+        wait_for("Try what you typed both ways", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("The level for the side with the mode", 3000);
+        pl_pty_write(p, "standard", 8);
+        wait_for("Standard (10 rules)", 2000);
+        pl_pty_write(p, "\r", 1);
+        int started = wait_for("started: the task twice, the mode off and standard", 6000);
+        int reported = 0;
+        for (int tries = 0; tries < 20 && !reported; tries++) {
+            pl_pty_write(p, "\x0b", 1);
+            wait_for("Commands", 2000);
+            pl_pty_write(p, "the trial's report", 18);
+            wait_for("Plain language: the trial's report", 2000);
+            pl_pty_write(p, "\r", 1);
+            reported = wait_for("without the mode", 2500);
+            if (!reported) { struct timespec gap = { 1, 0 }; nanosleep(&gap, NULL); }
+        }
+        reported = reported && screen_has("one run of each");
+        check("does plain language help? from c3 tui: what you typed, both ways; the report", started && reported);
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec gap = { 0, 400000000L }; nanosleep(&gap, NULL); }
+    }
+    {   /* the review gate from c3 tui (28b): on for the project; a commit waits for the review; what now, answered */
+        snprintf(cmd, sizeof cmd, "printf 'CHANGES\\n- app.js:3: the gate test found this\\n' > %s/reply.txt && printf 'gate\\n' >> %s/proj/app.js", dir, dir);
+        if (system(cmd)) {}
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "gate: on or off", 15);
+        wait_for("Review gate: on or off for this project", 2000);
+        pl_pty_write(p, "\r", 1);
+        int on = wait_for("Review gate: on for this project", 3000);
+        pl_pty_write(p, "\x05", 1);   /* the review panel's commit */
+        wait_for("Changes \xC2\xB7", 4000);
+        pl_pty_write(p, "c", 1);
+        if (wait_for("A message for the commit", 3000)) { pl_pty_write(p, "Gated", 5); pl_pty_write(p, "\r", 1); }
+        { struct timespec gap = { 0, 600000000L }; nanosleep(&gap, NULL); }
+        pl_pty_write(p, "\x1b", 1);
+        wait_for("Message", 3000);
+        int waits = wait_for("Review gate: waiting for you", 10000);
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "gate: answer", 12);
+        wait_for("Review gate: answer it", 2000);
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("the review found 1 problem (in the thread). What now?", 3000);
+        pl_pty_write(p, "commit anyway", 13);
+        wait_for("Commit anyway", 2000);
+        pl_pty_write(p, "\r", 1);
+        int chose = wait_for("Committing anyway", 3000);
+        int committed = 0;
+        snprintf(cmd, sizeof cmd, "cd %s/proj && git log -1 --format=%%s | grep -q Gated", dir);
+        for (int t = 0; t < 40 && !committed; t++) { committed = !system(cmd); if (!committed) { struct timespec gap = { 0, 200000000L }; nanosleep(&gap, NULL); pump(); } }
+        check("the review gate from c3 tui: on; the commit waits for the review; what now, answered; committed", on && waits && asked && chose && committed);
+        snprintf(cmd, sizeof cmd, "rm -f %s/reply.txt", dir);
+        if (system(cmd)) {}
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "gate: on or off", 15);
+        wait_for("Review gate: on or off for this project", 2000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("Review gate: off for this project", 3000);
+    }
+    {   /* what a restart keeps (29), from c3 tui: a trial cut off by a restart comes back held; the report as things stand */
+        char srv[1600];
+        snprintf(srv, sizeof srv, "FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt ./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid", dir, dir, dir, dir, dir);
+        snprintf(cmd, sizeof cmd, "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=60 FAKE_STEPS=300 %s", dir, srv);   /* slow turns: cut off mid-way */
+        if (system(cmd)) {}
+        { struct timespec gap = { 1, 0 }; nanosleep(&gap, NULL); }
+        snprintf(cmd, sizeof cmd, "T=$(curl -s -H 'Authorization: Bearer tk' http://127.0.0.1:8783/api/threads | python3 -c \"import json,sys; print([t['id'] for t in json.load(sys.stdin) if t['folder']=='%s/proj'][0])\") && "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"text\\\":\\\"write the notes\\\",\\\"level\\\":\\\"light\\\"}\" http://127.0.0.1:8783/api/plain/trial > /dev/null && sleep 1.5 && "
+                 "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=10 FAKE_STEPS=2 %s", dir, dir, srv);
+        if (system(cmd)) {}
+        { struct timespec gap = { 1, 500000000L }; nanosleep(&gap, NULL); }
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "the trial's report", 18);
+        wait_for("Plain language: the trial's report", 2000);
+        pl_pty_write(p, "\r", 1);
+        int held = wait_for("was cut off by a restart. What now?", 4000);
+        pl_pty_write(p, "report now", 10);
+        wait_for("The report now, as things stand", 2000);
+        pl_pty_write(p, "\r", 1);
+        check("a trial cut off by a restart comes back held; from c3 tui, the report as things stand", held && wait_for("Does plain language help", 4000));
+        pl_pty_write(p, "\x1b", 1);
+        wait_for("Message", 3000);
+    }
+    pl_pty_write(p, "\x1bOP", 3);   /* F1 */
+    check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
+    pl_pty_write(p, " ", 1);
+    pl_pty_write(p, "\x13", 1);   /* Ctrl+S: spending */
+    check("Ctrl+S: spending, with the real turns' costs", wait_for("Spending \xC2\xB7 last 30 days", 3000) && wait_for("Claude $0.0", 2000) && screen_has("By project"));
+    pl_pty_write(p, "\x1b", 1);
+    wait_for("Message", 3000);   /* Esc seen before the next key: an Esc and a key in one read is Alt+key to any terminal program */
+    pl_pty_write(p, "\x03", 1);   /* Ctrl+C */
+    for (int t = 0; t < 3000 && !g_done; t += 20) { struct timespec ts = { 0, 20 * 1000000 }; nanosleep(&ts, NULL); }
+    check("Ctrl+C quits", g_done);
+    pl_pty_finish(p, 2000);
+    snprintf(cmd, sizeof cmd, "kill $(cat %s/pid) 2>/dev/null; rm -rf %s", dir, dir);
+    if (system(cmd)) {}
+    printf("\nTUI: %d of %d checks passed.\n", g_run - g_fails, g_run);
+    return g_fails ? 1 : 0;
+}

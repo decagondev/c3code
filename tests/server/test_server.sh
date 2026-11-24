@@ -1,0 +1,743 @@
+#!/bin/bash
+# The headless server, natively: token, new thread, a turn with the (native) stand-in Claude, persistence across a restart,
+# and resuming the agent's session afterwards. Run with: make server-test
+cd "$(dirname "$0")/../.."
+set -u
+B=build; T=$(mktemp -d); PORT=8791; TOK=servertesttoken
+gcc -O2 -w -o $B/fake_claude_native tests/fake_claude.c -lpthread || exit 2
+gcc -O2 -w -o $B/fake_codex_native tests/fake_codex.c -lpthread || exit 2
+gcc -O2 -w -o $B/fake_acp_native tests/fake_acp.c -lpthread || exit 2
+mkdir -p "$T/proj" "$T/cproj" "$T/gproj" "$T/uproj" "$T/data"
+FAILS=0
+ok() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILS=$((FAILS + 1)); fi; }
+start() { FAKE_INPUT_LOG="$T/in.log" C3_TEST_LF_KEY=sk-lf-9 C3CODE_TRACE_EXPORT_MS=400 FAKE_STREAM_MS=${SLOW_MS:-10} FAKE_STEPS=${SLOW_STEPS:-2} ./$B/c3code-server --port $PORT --token $TOK --data "$T/data" --claude "$PWD/$B/fake_claude_native" --codex "$PWD/$B/fake_codex_native" --grok "$PWD/$B/fake_acp_native" --cursor "$PWD/$B/fake_acp_native" > "$T/out.txt" 2>&1 & SPID=$!; sleep 0.8; }
+api() { curl -s -H "Authorization: Bearer $TOK" ${2:+-d "$2"} "http://127.0.0.1:$PORT$1"; }
+wait_appr() { for i in $(seq 1 60); do api "/api/thread?id=$1" | grep -q '"approval"' && return 0; sleep 0.3; done; return 1; }
+wait_idle() { for i in $(seq 1 60); do api "/api/thread?id=$1" | grep -q '"busy":false' && return 0; sleep 0.3; done; return 1; }
+start
+ok "it prints the link with the token" "grep -q 'http://127.0.0.1:$PORT/?t=$TOK' '$T/out.txt'"
+ok "no token: refused" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/threads)\" = 401 ]"
+ok "the page, with the token" "curl -s 'http://127.0.0.1:$PORT/?t=$TOK' | grep -q '<title>c3code</title>'"
+ok "a folder that doesn't exist: refused" "api /api/new '{\"folder\":\"$T/nope\"}' | grep -q \"doesn't exist\""
+ID=$(api /api/new "{\"folder\":\"$T/proj\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "a new thread" "[ -n '$ID' ]"
+api /api/send "{\"id\":$ID,\"text\":\"hello server\"}" >/dev/null
+ok "the turn finished" "wait_idle $ID"
+api "/api/thread?id=$ID" > "$T/md.json"   # agent text goes to a file and is grepped there: never through the shell
+ok "the conversation has the message, the reply and the tools" "grep -q 'hello server' '$T/md.json' && grep -q 'The port is set' '$T/md.json' && grep -q 'Read' '$T/md.json'"
+ok "the result line, with time and cost" "grep -q 'Done in' '$T/md.json'"
+ok "traces: the turn as an invoke_agent span, its tool steps as children, tokens and cost, and no content" "python3 tests/server/check_traces.py '$T/data' claude $(grep -o '"[0-9.]*"' src/core/version.h | tr -d '"')"
+ok "traces: on, without content, by default" "api /api/traces | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o['record'] and not o['content'] and len(o['days'])==1 else 1)\""
+api /api/traces '{"content":true}' >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
+ok "it stopped cleanly" "grep -q 'stopped' '$T/out.txt'"
+start
+ok "after a restart: the thread is back" "api /api/threads | grep -q 'hello server'"
+ok "with its conversation" "api '/api/thread?id=1' | grep -q 'The port is set'"
+rm -f "$T/proj/fake_claude_args.txt"
+api /api/send '{"id":1,"text":"and again"}' >/dev/null
+wait_idle 1 >/dev/null
+ok "the agent resumed its session" "grep -q -- '--resume sess-fake' '$T/proj/fake_claude_args.txt'"
+ok "and the new turn is in the conversation" "api '/api/thread?id=1' | grep -q 'and again'"
+ok "traces: with content turned on (kept after a restart), the prompt and the reply in the span" "python3 tests/server/check_traces.py '$T/data' content 'and again' && api /api/traces | grep -q '\"content\":true'"
+api /api/traces '{"record":false}' >/dev/null
+NTR=$(python3 tests/server/check_traces.py "$T/data" count)
+# Codex: approvals answered through the API, then resuming its thread after a restart
+ok "an unknown agent: refused" "api /api/new '{\"folder\":\"$T/cproj\",\"agent\":\"no-such-agent\"}' | grep -q 'unknown agent'"
+CXID=$(api /api/new "{\"folder\":\"$T/cproj\",\"agent\":\"codex\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$CXID,\"text\":\"do the task\"}" >/dev/null
+ok "Codex asks to run a command" "wait_appr $CXID && api '/api/thread?id=$CXID' | grep -q 'npm test'"
+api /api/approve "{\"id\":$CXID,\"choice\":0}" >/dev/null
+ok "then to edit a file" "sleep 0.5; wait_appr $CXID && api '/api/thread?id=$CXID' | grep -q '\"file\":true'"
+api /api/approve "{\"id\":$CXID,\"choice\":0}" >/dev/null
+ok "the Codex turn finished" "wait_idle $CXID"
+ok "traces: turned off, nothing more recorded" "[ \"\$(python3 tests/server/check_traces.py '$T/data' count)\" = '$NTR' ]"
+api /api/traces '{"record":true,"content":false}' >/dev/null
+ok "Codex got both decisions" "[ \$(grep -o '\"decision\":\"accept\"' '$T/cproj/fake_codex_log.txt' | wc -l) -eq 2 ]"
+ok "the conversation shows the approvals and the reply" "api '/api/thread?id=$CXID' | grep -q 'Approved' && api /api/threads | grep -q 'Codex'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+CX2=$(api /api/threads | python3 -c "import json,sys; print([t['id'] for t in json.load(sys.stdin) if t['agent']=='Codex'][0])")
+api /api/send "{\"id\":$CX2,\"text\":\"one more thing\"}" >/dev/null
+sleep 2
+ok "after a restart, Codex resumes its thread" "grep -q 'thread/resume' '$T/cproj/fake_codex_log.txt'"
+# ACP agents (Grok, and Cursor with its sign-in): permissions answered through the API
+acp_turn() {   # acp_turn agent folder: a turn, answering every permission request on the way
+    local id; id=$(api /api/new "{\"folder\":\"$2\",\"agent\":\"$1\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+    api /api/send "{\"id\":$id,\"text\":\"hello $1\"}" >/dev/null
+    ASKED=0
+    for i in $(seq 1 80); do
+        R=$(api "/api/thread?id=$id")
+        if echo "$R" | grep -q '"approval"'; then ASKED=$((ASKED + 1)); api /api/approve "{\"id\":$id,\"choice\":0}" >/dev/null; fi
+        echo "$R" | grep -q '"busy":false' && [ $i -gt 2 ] && break
+        sleep 0.3
+    done
+    api "/api/thread?id=$id" > "$T/acp.json"
+}
+acp_turn grok "$T/gproj"
+ok "Grok asked for permission, and got it" "[ $ASKED -ge 1 ] && grep -q 'Approved' '$T/acp.json'"
+ok "the Grok turn finished, with its reply" "grep -q 'Done' '$T/acp.json' && grep -q 'hello grok' '$T/acp.json' && ! grep -q 'Error' '$T/acp.json'"
+ok "traces: an ACP agent's turn too (Grok)" "python3 tests/server/check_traces.py '$T/data' agent grok"
+acp_turn cursor "$T/uproj"
+ok "Cursor (signed in) ran a turn too" "grep -q 'Done' '$T/acp.json' && ! grep -q 'Error' '$T/acp.json'"
+ok "the list names the agents" "api /api/threads | grep -q '\"agent\":\"Grok\"' && api /api/threads | grep -q '\"agent\":\"Cursor\"'"
+# --- review: what changed in a thread's folder ---
+mkdir -p "$T/rv" && (cd "$T/rv" && git init -q && git config user.email t@t && git config user.name T && printf 'one\ntwo\n' > app.js && git add -A && git commit -qm init && printf 'one\nTWO\nthree\n' > app.js && printf 'x\n' > new.txt)
+RID=$(api /api/new "{\"folder\":\"$T/rv\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "review: the changes, with their lines" "api '/api/changes?id=$RID' | python3 -c \"import json,sys; f={x['path']:x for x in json.load(sys.stdin)['files']}; sys.exit(0 if f['app.js']['add']==2 and f['app.js']['del']==1 and f['new.txt']['untracked'] else 1)\""
+ok "review: a file's diff" "api '/api/diff?id=$RID&path=app.js' | grep -q '+TWO'"
+ok "review: a path outside the repository is refused" "curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' 'http://127.0.0.1:$PORT/api/diff?id=$RID&path=../x' | grep -q 400"
+api /api/revert "{\"id\":$RID,\"path\":\"app.js\"}" > /dev/null
+ok "review: put back as committed" "[ \"\$(cat '$T/rv/app.js')\" = \"\$(printf 'one\ntwo')\" ]"
+api /api/commit "{\"id\":$RID,\"message\":\"Add new.txt\"}" > /dev/null
+ok "review: committed: nothing left, and the message kept" "api '/api/changes?id=$RID' | grep -q '\"files\":\\[\\]' && (cd '$T/rv' && git log -1 --format=%s) | grep -q 'Add new.txt'"
+
+# --- explain: the last turn's changes, from git and what the agent said ---
+printf 'TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n' > "$T/rv/.env"
+printf 'y\n' > "$T/rv/b.txt"
+ok "explain: what changed, the riskiest first, nothing invented" "api '/api/explain?id=$RID' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if 'files changed' in m and m.find('### .env') >= 0 and m.find('### .env') < m.find('### b.txt') and 'Created (1 lines)' in m else 1)\""
+
+# --- the definition of done: the repository's .c3code/done.json after a turn ---
+mkdir -p "$T/dd/.c3code" && (cd "$T/dd" && git init -q && git config user.email t@t && git config user.name T && echo a > a.txt && git add -A && git commit -qm init)
+printf '{"checks":[{"name":"tests","run":"echo all good"},{"name":"lint","run":"echo lint broke; exit 3"}],"fix_rounds":1}' > "$T/dd/.c3code/done.json"
+DID=$(api /api/new "{\"folder\":\"$T/dd\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$DID,\"text\":\"tidy up\"}" > /dev/null
+wait_idle $DID; sleep 2; wait_idle $DID; sleep 2; wait_idle $DID
+ok "done: after a turn, every check, the failure with its output" "api '/api/thread?id=$DID' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if 'Not done yet:' in m and '\u2713 tests' in m and '\u2717 lint (exit 3)' in m and 'lint broke' in m else 1)\""
+ok "done: the thread says not done" "api /api/threads | python3 -c \"import json,sys; t=[x for x in json.load(sys.stdin) if x['id']==$DID][0]; sys.exit(0 if t['done']==2 else 1)\""
+ok "done: handed back once; the fix turn changed nothing, so no second run" "api '/api/thread?id=$DID' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if m.count('round 1 of 1')==1 and m.count('Not done yet:')==1 and 'definition of done' in m else 1)\""
+
+# --- rewind: back to before a request: the files then, a new thread from there ---
+mkdir -p "$T/rw" && (cd "$T/rw" && git init -q && git config user.email t@t && git config user.name T && echo 'v0' > app.js && git add -A && git commit -qm init)
+WID=$(api /api/new "{\"folder\":\"$T/rw\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$WID,\"text\":\"first request\"}" > /dev/null; wait_idle $WID
+echo 'version A' > "$T/rw/app.js"
+api /api/send "{\"id\":$WID,\"text\":\"second request\"}" > /dev/null; wait_idle $WID
+echo 'version B' > "$T/rw/app.js"
+ok "rewind: the requests listed, the checkpoints out of sight" "api '/api/thread?id=$WID' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if [q['text'] for q in t['requests']]==['first request','second request'] and 'checkpoint' not in t['markdown'] else 1)\""
+E2=$(api "/api/thread?id=$WID" | python3 -c "import json,sys; print(json.load(sys.stdin)['requests'][1]['entry'])")
+NID=$(api /api/rewind "{\"id\":$WID,\"entry\":$E2}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(r['id'] if r['restored'] and r['request']=='second request' else 'no')")
+ok "rewind: the files back as they were before the second request" "[ \"\$(cat '$T/rw/app.js')\" = 'version A' ] && [ '$NID' != 'no' ]"
+ok "rewind: a new thread with the first request, not the second" "api '/api/thread?id=$NID' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if [q['text'] for q in t['requests']]==['first request'] and 'Rewound to before' in t['markdown'] else 1)\""
+rm -f "$T/rw/fake_claude_msgs.txt"
+api /api/send "{\"id\":$NID,\"text\":\"second request, changed\"}" > /dev/null; wait_idle $NID
+ok "rewind: the agent got the conversation so far with the new request" "grep -q 'Earlier in this conversation' '$T/rw/fake_claude_msgs.txt' && grep -q 'You: first request' '$T/rw/fake_claude_msgs.txt'"
+
+# --- sandbox: the project's policy, through each agent's own sandbox (Linux: Claude's and Codex's are real) ---
+mkdir -p "$T/sb/.c3code" "$T/sbs/.c3code" && printf '{"files":"project","network":false}' > "$T/sb/.c3code/sandbox.json" && printf '{"strict":true}' > "$T/sbs/.c3code/sandbox.json"
+SBC=$(api /api/new "{\"folder\":\"$T/sb\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$SBC,\"text\":\"hi\"}" > /dev/null; wait_idle $SBC
+ok "sandbox: Claude launched in its sandbox, no unsandboxed escape" "grep -q '\"sandbox\":{\"enabled\":true,\"allowUnsandboxedCommands\":false' '$T/sb/fake_claude_args.txt'"
+ok "sandbox: the thread says it's enforced" "api /api/threads | python3 -c \"import json,sys; t=[x for x in json.load(sys.stdin) if x['id']==$SBC][0]; sys.exit(0 if t['sandbox']==2 else 1)\" && api '/api/thread?id=$SBC' | grep -q 'Sandboxed: files in the project only'"
+SBX=$(api /api/new "{\"folder\":\"$T/sb\",\"agent\":\"codex\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$SBX,\"text\":\"hi\"}" > /dev/null; sleep 2
+ok "sandbox: Codex launched in workspace-write, no network" "grep -q 'sandbox_mode=workspace-write -c sandbox_workspace_write.network_access=false' '$T/sb/fake_codex_args.txt'"   # (the shell takes the quotes; Codex reads the plain word)
+api /api/approve "{\"id\":$SBX,\"choice\":2}" > /dev/null 2>&1
+SBG=$(api /api/new "{\"folder\":\"$T/sbs\",\"agent\":\"grok\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$SBG,\"text\":\"hi\"}" > /dev/null; sleep 1
+ok "sandbox: strict, and this agent has none: it doesn't start" "api '/api/thread?id=$SBG' | grep -q \"won't start\""
+
+# --- what's in the context: the agent's instruction files, the conversation, and what c3code can't see ---
+python3 -c "open('$T/rw/CLAUDE.md','w').write('# Rules\\n' + 'Use tabs. ' * 399)"
+ok "context: the instruction file and its size, the conversation, and what can't be seen" "api '/api/context?id=$WID' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if 'CLAUDE.md: about 1.0k tokens' in m and 'Your messages and its replies' in m and 'hasn' in m else 1)\""
+
+# --- the outline: each request, in order ---
+ok "outline: every request, in order" "api '/api/outline?id=$WID' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if '**2 requests**' in m and 0 <= m.find('1. **first request**') < m.find('2. **second request**') else 1)\""
+
+# --- the engine's richer events, end to end: an ACP agent's plan, and Codex's edit with its diff ---
+PID2=$(api /api/new "{\"folder\":\"$T\",\"agent\":\"grok\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$PID2,\"text\":\"show a plan\"}" > /dev/null; wait_idle $PID2
+ok "plans: the agent's plan as a checklist, the step under way marked" "api '/api/thread?id=$PID2' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if '**Plan**' in m and '- [x] Read app.js' in m and '- [ ] Make the port configurable *(now)*' in m and '- [ ] Run the tests' in m else 1)\""
+DID2=$(api /api/new "{\"folder\":\"$T\",\"agent\":\"codex\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$DID2,\"text\":\"edit the file\"}" > /dev/null; wait_idle $DID2
+ok "diffs: Codex's edit, with its diff as a block" "api '/api/thread?id=$DID2' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if chr(96)*3 + 'diff' in m and '+const port = process.env.PORT || 3000;' in m and 'Edited app.js.' in m else 1)\""
+
+# --- the project's MCP servers reach an ACP agent's session (the server reads .mcp.json, as the desktop does) ---
+mkdir -p "$T/mc" && (cd "$T/mc" && git init -q) && printf '{"mcpServers":{"docs":{"command":"docs-mcp","args":["--stdio"]}}}' > "$T/mc/.mcp.json"
+MID=$(api /api/new "{\"folder\":\"$T/mc\",\"agent\":\"grok\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$MID,\"text\":\"hi\"}" > /dev/null; wait_idle $MID
+ok "mcp: the project's MCP servers in the ACP agent's session" "grep -q 'session/new' '$T/mc/fake_acp_log.txt' && grep 'session/new' '$T/mc/fake_acp_log.txt' | grep -q 'docs-mcp'"
+
+# --- a turn's changes, undo and redo (3e): the server, as the desktop ---
+mkdir -p "$T/ud" && (cd "$T/ud" && git init -q && git config user.email t@t && git config user.name T && echo v0 > app.js && printf 'fake_*\n' > .gitignore && git add -A && git commit -qm init)   # (the stand-in's own logs: ignored, as in the desktop's tests)
+UID2=$(api /api/new "{\"folder\":\"$T/ud\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$UID2,\"text\":\"touch a file\"}" > /dev/null; wait_idle $UID2
+ok "changes: the turn's change summary, in the desktop's words" "api '/api/thread?id=$UID2' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if '*1 file changed, +1 \\u22120*' in m else 1)\""
+api /api/undo "{\"id\":$UID2}" > /dev/null
+ok "undo: the turn's new file gone, said so" "[ ! -f '$T/ud/touched.txt' ] && api '/api/thread?id=$UID2' | grep -q 'Undone: files are back to how they were before that turn (1 new file removed).'"
+api /api/redo "{\"id\":$UID2}" > /dev/null
+ok "redo: it's back" "[ -f '$T/ud/touched.txt' ] && api '/api/thread?id=$UID2' | grep -q 'Redone: files are back to how they were before the undo.'"
+ok "redo twice: nothing to redo" "api /api/redo '{\"id\":$UID2}' | grep -q 'nothing to redo'"
+
+# --- loops on the server (work/loop_core): custom with a limit, QA green already, QA failing, stopped ---
+mkdir -p "$T/lp" && (cd "$T/lp" && git init -q && git config user.email t@t && git config user.name T && echo v0 > app.js && printf 'fake_*\n' > .gitignore && git add -A && git commit -qm init)
+loop_state() { api /api/loops | python3 -c "import json,sys; print([l['state'] for l in json.load(sys.stdin)['loops'] if l['id']==$1][0])"; }
+loop_wait() { for i in $(seq 1 80); do s=$(loop_state $1); case "$s" in working|checking|starting) sleep 0.25;; *) echo "$s"; return;; esac; done; echo "timeout"; }
+LT=$(api /api/new "{\"folder\":\"$T/lp\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+L1=$(api /api/loops "{\"id\":$LT,\"kind\":\"custom\",\"goal\":\"tidy the code\",\"max_iterations\":2}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "loops: a custom loop runs its iterations, then stops at its limit" "[ \"\$(loop_wait $L1)\" = limit ] && api '/api/thread?id=$LT' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if 'Loop iteration 1' in m and 'Loop iteration 2' in m and 'Loop stopped after 2 iterations' in m else 1)\""
+LT2=$(api /api/new "{\"folder\":\"$T/lp\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+L2=$(api /api/loops "{\"id\":$LT2,\"kind\":\"qa\",\"check\":\"true\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "loops: QA, green already: done before any turn" "[ \"\$(loop_wait $L2)\" = done ] && api '/api/thread?id=$LT2' | grep -q 'the tests already pass: nothing to fix'"
+LT3=$(api /api/new "{\"folder\":\"$T/lp\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+L3=$(api /api/loops "{\"id\":$LT3,\"kind\":\"qa\",\"check\":\"false\",\"max_iterations\":1}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "loops: QA, failing: the check shown, an iteration, then the limit" "[ \"\$(loop_wait $L3)\" = limit ] && api '/api/thread?id=$LT3' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if 'Check \\\\x60false\\\\x60: failed' in m.replace(chr(96), '\\\\x60') and 'Loop iteration 1' in m else 1)\""
+LT4=$(api /api/new "{\"folder\":\"$T/lp\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+L4=$(api /api/loops "{\"id\":$LT4,\"kind\":\"custom\",\"goal\":\"x\",\"max_iterations\":50}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/loops/stop "{\"loop\":$L4}" > /dev/null
+ok "loops: stopped by you" "[ \"\$(loop_state $L4)\" = stopped ] && api '/api/thread?id=$LT4' | grep -q 'stopped by you'"
+
+# --- worktree threads on the server (git/git_core, as the desktop's): made, merge refused while dirty, merged, discarded ---
+mkdir -p "$T/wt/app" && (cd "$T/wt/app" && git init -q -b main && git config user.email t@t && git config user.name T && echo v0 > a.txt && printf 'fake_*\n' > .gitignore && git add -A && git commit -qm init)
+WR=$(api /api/new "{\"folder\":\"$T/wt/app\",\"worktree\":\"fix it\"}")
+WTID=$(echo "$WR" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "worktree: a thread on its own branch, beside the repository" "echo '$WR' | grep -q '\"branch\":\"c3/fix-it\"' && [ -d '$T/wt/app.worktrees/fix-it' ]"
+api /api/send "{\"id\":$WTID,\"text\":\"touch a file\"}" > /dev/null; wait_idle $WTID
+ok "worktree: merge refused while there are uncommitted changes" "api /api/worktree/merge '{\"id\":$WTID}' | grep -q 'Commit them first'"
+(cd "$T/wt/app.worktrees/fix-it" && git add -A && git -c user.name=t -c user.email=t@t commit -qm touched)
+api /api/worktree/merge "{\"id\":$WTID}" > /dev/null
+ok "worktree: merged back, in the desktop's words; the worktree gone" "[ -f '$T/wt/app/touched.txt' ] && [ ! -d '$T/wt/app.worktrees/fix-it' ] && api '/api/thread?id=$WTID' | grep -q 'Merged c3/fix-it into main.'"
+WD=$(api /api/new "{\"folder\":\"$T/wt/app\",\"worktree\":\"try this\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/worktree/discard "{\"id\":$WD}" > /dev/null
+ok "worktree: discarded, folder and branch deleted" "[ ! -d '$T/wt/app.worktrees/try-this' ] && ! (cd '$T/wt/app' && git branch --list 'c3/try-this' | grep -q try)"
+
+# --- live events: /api/events ---
+curl -s -N -H "Authorization: Bearer $TOK" "http://127.0.0.1:$PORT/api/events" > "$T/events.txt" 2>/dev/null & EPID=$!
+sleep 0.5
+EID=$(api /api/new "{\"folder\":\"$T/proj\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$EID,\"text\":\"hello events\"}" > /dev/null
+wait_idle $EID; sleep 0.5
+XEV=$(api /api/new "{\"folder\":\"$T/cproj\",\"agent\":\"codex\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$XEV,\"text\":\"do the task\"}" > /dev/null
+wait_appr $XEV; sleep 0.5
+kill $EPID 2>/dev/null; wait $EPID 2>/dev/null
+ok "events: ready, then the thread working and idle again" "python3 - '$T/events.txt' $EID <<'PY'
+import json, sys
+ev = [json.loads(l[6:]) for l in open(sys.argv[1]) if l.startswith('data: ')]
+me = [e for e in ev if e.get('id') == int(sys.argv[2]) and e['type'] == 'thread']
+sys.exit(0 if ev and ev[0]['type'] == 'ready' and any(e['busy'] for e in me) and not me[-1]['busy'] else 1)
+PY"
+ok "events: the conversation's entries, as they come" "python3 - '$T/events.txt' $EID <<'PY'
+import json, sys
+ev = [json.loads(l[6:]) for l in open(sys.argv[1]) if l.startswith('data: ')]
+txt = ' '.join(e.get('text', '') for e in ev if e['type'] == 'entry' and e['id'] == int(sys.argv[2]))
+sys.exit(0 if 'hello events' in txt and 'The port is set' in txt else 1)
+PY"
+ok "events: an approval, with what it asks" "python3 - '$T/events.txt' $XEV <<'PY'
+import json, sys
+ev = [json.loads(l[6:]) for l in open(sys.argv[1]) if l.startswith('data: ')]
+sys.exit(0 if any(e['type'] == 'approval' and e['id'] == int(sys.argv[2]) and e['text'] for e in ev) else 1)
+PY"
+api /api/approve "{\"id\":$XEV,\"choice\":2}" > /dev/null
+
+# --- spending: each finished turn recorded, 30 days by agent and project ---
+ok "spending: the turns' costs, by day, agent and project" "api /api/spending | python3 -c \"import json,sys,datetime; s=json.load(sys.stdin); d=s['days']; sys.exit(0 if s['total']>0 and s['agents'].get('Claude',0)>0 and len(d)==30 and d[-1]['date']==datetime.date.today().isoformat() and d[-1]['agents'].get('Claude',0)>0 and 'proj' in s['projects'] else 1)\""
+
+# --- the terminal client, c3, against the same server ---
+C3="./$B/c3"; export C3_SERVER="http://127.0.0.1:$PORT/?t=$TOK"
+ok "c3 list names the agents" "$C3 list | grep -q Grok"
+CID=$($C3 new "$T/proj")
+ok "c3 new: a thread" "[ -n '$CID' ]"
+$C3 send "$CID" "hello from the terminal" < /dev/null > "$T/c3send.txt"; RC=$?
+ok "c3 send: the reply streamed, and it ended" "[ $RC = 0 ] && grep -q 'The port is set' '$T/c3send.txt'"
+ok "c3 show: the conversation" "$C3 show $CID | grep -q 'hello from the terminal'"
+XID=$($C3 new "$T/cproj" --agent codex)
+$C3 send "$XID" "do the task" < /dev/null > "$T/c3x.txt"; RC=$?
+ok "an approval, with no one at a terminal: c3 stops with 3 and says what" "[ $RC = 3 ] && grep -q 'needs approval' '$T/c3x.txt'"
+$C3 approve "$XID" yes
+$C3 watch "$XID" < /dev/null > /dev/null; RC2=$?
+[ $RC2 = 3 ] && $C3 approve "$XID" yes   # the stand-in Codex asks twice
+$C3 watch "$XID" < /dev/null > "$T/c3w.txt"; RC3=$?
+ok "c3 approve, c3 watch: the turn finished" "[ $RC3 = 0 ]"
+HOME="$T" $C3 connect "$C3_SERVER" > /dev/null
+ok "c3 connect saved the link, private, and it's used" "[ \"\$(stat -c %a '$T/.config/c3code/client.json')\" = 600 ] && C3_SERVER= HOME='$T' $C3 list | grep -q Grok"
+unset C3_SERVER
+
+# --- races on the server (work/race_core, worktrees from git/git_core): two attempts, the judge's pick, the winner merged ---
+kill -TERM $SPID; wait $SPID 2>/dev/null
+printf 'WINNER: 2\nIt adds the file cleanly; attempt 1 is the same but slower.' > "$T/judge_reply.txt"
+mkdir -p "$T/bin" && printf '#!/bin/sh\n# a stand-in GitHub CLI: "pr create" prints the new pull request\necho "https://github.com/o/r/pull/7"\n' > "$T/bin/gh" && chmod +x "$T/bin/gh"
+export PATH="$T/bin:$PATH"   # the server finds it (pl_find_program)
+export FAKE_REPLY_FILE="$T/judge_reply.txt"; start; unset FAKE_REPLY_FILE
+mkdir -p "$T/race/app" && (cd "$T/race/app" && git init -q -b main && git config user.email t@t && git config user.name T && echo v0 > a.txt && printf 'fake_*\n' > .gitignore && git add -A && git commit -qm init)
+RB=$(api /api/new "{\"folder\":\"$T/race/app\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "races: one agent isn't a race" "api /api/races '{\"id\":$RB,\"task\":\"touch a file\",\"agents\":[\"claude\"]}' | grep -q 'two agents or more'"
+RID=$(api /api/races "{\"id\":$RB,\"task\":\"touch a file\",\"agents\":[\"claude\",\"claude\"]}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+# race 'EXPR': EXPR evaluated on this race's JSON (r), printed
+race() { api /api/races > "$T/races.json"; python3 -c "import json,sys; r=[x for x in json.load(open(sys.argv[1]))['races'] if x['id']==$RID][0]; print(eval(sys.argv[2]))" "$T/races.json" "$1"; }
+wait_race() { for i in $(seq 1 80); do [ "$(race "$1")" = True ] && return 0; sleep 0.25; done; return 1; }
+wait_race "all(a['state']=='done' for a in r['attempts'])"; NA=$(race "len(r['attempts'])"); FILES=$(race "[a['files'] for a in r['attempts']]")
+ok "races: two attempts, each in its own worktree, both done" "[ '$NA' = 2 ] && [ -d '$T/race/app.worktrees/race-$RID-claude' ] && [ -d '$T/race/app.worktrees/race-$RID-claude-2' ]"
+ok "races: each attempt's change counted (new files too)" "[ '$FILES' = '[1, 1]' ]"
+ok "races: the attempts are threads, named as the desktop names them" "api /api/threads | grep -q 'Race $RID (Claude): touch a file'"
+api /api/races/judge "{\"race\":$RID}" > /dev/null
+wait_race "r['winner'] == 1"; A0=$(race "r['attempts'][0]['thread']")
+ok "races: the judge picks #2, and says so in each attempt" "[ \"\$(race \"r['winner']\")\" = 1 ] && api '/api/thread?id=$A0' | grep -q 'Race judge picks #2 (Claude)'"
+ok "races: the judge is a helper, not one of your threads" "! api /api/threads | grep -q 'judge'"
+api /api/races/pick "{\"race\":$RID,\"attempt\":1,\"discard_others\":true}" > "$T/pick.json"; STATES=$(race "[a['state'] for a in r['attempts']]")
+ok "races: the winner committed and merged into main; the others discarded" "grep -q 'Merged c3/race-$RID-claude-2 into main' '$T/pick.json' && [ -f '$T/race/app/touched.txt' ] && [ ! -d '$T/race/app.worktrees/race-$RID-claude' ] && [ ! -d '$T/race/app.worktrees/race-$RID-claude-2' ] && (cd '$T/race/app' && git log -2 --format=%s | grep -q 'Claude: touch a file')"
+ok "races: merged and discarded, as the list says" "[ \"$STATES\" = \"['discarded', 'merged']\" ]"
+
+# --- the board on the server (work/board_core, roadmap 3g-2): the backlog, moving cards, a task batch ---
+mkdir -p "$T/board/app" "$T/board/plain" && (cd "$T/board/app" && git init -q -b main && git config user.email t@t && git config user.name T && echo v0 > a.txt && printf 'fake_*\n' > .gitignore && git add -A && git commit -qm init)
+BP="$T/board/app"
+# board 'EXPR' [project]: EXPR on the board's JSON (j; cards c), printed
+board() { api "/api/board?project=${2:-$BP}" > "$T/board.json"; python3 -c "import json,sys; j=json.load(open(sys.argv[1])); c=j['cards']; print(eval(sys.argv[2]))" "$T/board.json" "$1"; }
+api /api/backlog "{\"text\":\"touch a file\",\"folder\":\"$BP\"}" > /dev/null
+api /api/backlog "{\"text\":\"spare\",\"folder\":\"$BP\"}" > /dev/null
+api /api/backlog/edit '{"index":1,"text":"spare, better"}' > /dev/null
+ok "board: backlog cards added and edited, in their project" "[ \"\$(board \"[(x['kind'], x['col'], x['text']) for x in c]\")\" = \"[('backlog', 0, 'touch a file'), ('backlog', 0, 'spare, better')]\" ] && [ \"\$(board 'len(c)' '$T/board/plain')\" = 0 ]"
+api /api/backlog/remove '{"index":1}' > /dev/null
+ok "board: a backlog card removed" "[ \"\$(board 'len(c)')\" = 1 ]"
+ok "board: a backlog card can't go to Done (the desktop's words)" "api /api/board/move '{\"kind\":\"backlog\",\"index\":0,\"col\":\"Done\"}' | grep -q 'Drag a backlog card to Queued or Working to start it'"
+BT=$(api /api/board/move '{"kind":"backlog","index":0,"col":"Working","agent":"claude"}' | python3 -c "import json,sys; print(json.load(sys.stdin).get('thread', 0))")
+wait_idle "$BT"
+ok "board: started, it's a thread in its own worktree; off the backlog" "[ '$BT' -gt 0 ] && [ \"\$(board \"[(x['kind'], x.get('branch','')) for x in c]\")\" = \"[('thread', 'c3/touch-a-file')]\" ] && [ -f '$T/board/app.worktrees/touch-a-file/touched.txt' ]"
+ok "board: its work done, it waits in Review" "[ \"\$(board \"[x['col'] for x in c if x['kind']=='thread']\")\" = '[4]' ]"
+ok "board: Working follows the thread (the desktop's words)" "api /api/board/move '{\"kind\":\"thread\",\"id\":$BT,\"col\":\"working\"}' | grep -q 'Working and Needs you follow the threads themselves'"
+api /api/board/move "{\"kind\":\"thread\",\"id\":$BT,\"col\":\"Done\"}" > /dev/null
+ok "board: moved to Done" "[ \"\$(board \"[x['col'] for x in c if x['kind']=='thread']\")\" = '[5]' ]"
+api /api/batch "{\"folder\":\"$T/board/plain\",\"tasks\":\"- say one\\n- say two\\n- say three\",\"parallel\":1,\"agent\":\"claude\"}" > "$T/batch.json"
+ok "batch: started, one at a time; the rest queued on the board" "python3 -c \"import json; j=json.load(open('$T/batch.json')); b=j['batch']; assert b['running']==1 and b['queued']==2 and b['parallel']==1, b\""
+batch_over() { for i in $(seq 1 80); do [ "$(board "j['batch']['state']" "$T/board/plain")" = none ] && return 0; sleep 0.25; done; return 1; }
+ok "batch: each task ran as its own thread, then it finished" "batch_over && [ \"\$(board \"j['batch']['done']\" '$T/board/plain')\" = 3 ] && [ \"\$(board \"sorted(x['text'] for x in c)\" '$T/board/plain')\" = \"['say one', 'say three', 'say two']\" ]"
+ok "batch: no tasks, no batch" "api /api/batch '{\"folder\":\"$T/board/plain\",\"tasks\":\"\"}' | grep -q 'one per line'"
+
+# --- the spec and memory on the server (work/spec_parse, work/memory_rank, roadmap 3h) ---
+SP=$(api /api/new "{\"folder\":\"$BP\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+spec() { api "/api/spec?id=$SP" | python3 -c "import json,sys; j=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+ok "spec: none yet" "[ \"\$(spec 'j[\"exists\"]')\" = False ]"
+api /api/spec/create "{\"id\":$SP}" > /dev/null
+ok "spec: created from the template, at the repository's top, and said so" "[ -f '$BP/SPEC.md' ] && api '/api/thread?id=$SP' | grep -q 'Created SPEC.md: write the goal'"
+printf '# Spec\n\n- [x] one\n- [ ] add the notes\n' > "$BP/SPEC.md"
+ok "spec: how far, and the next item" "[ \"\$(spec '(j[\"total\"], j[\"done\"], j[\"next\"])')\" = \"(2, 1, 'add the notes')\" ]"
+api /api/spec/next "{\"id\":$SP}" > /dev/null; wait_idle "$SP"
+ok "spec: the next item sent, as the desktop asks it" "api '/api/thread?id=$SP' | grep -q 'Work on the next item of the project spec (SPEC.md at the repository' && api '/api/thread?id=$SP' | grep -q 'add the notes'"
+SL=$(api /api/new "{\"folder\":\"$BP\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/loops "{\"id\":$SL,\"spec\":true}" > /dev/null
+printf '# Spec\n\n- [x] one\n- [x] add the notes\n' > "$BP/SPEC.md"
+spec_loop_done() { for i in $(seq 1 80); do api "/api/thread?id=$SL" | grep -q 'every spec item is done' && return 0; sleep 0.25; done; return 1; }
+ok "spec loop: one item per iteration; done when every item is ticked" "spec_loop_done && api '/api/thread?id=$SL' | grep -q 'Working through the spec: one item per iteration'"
+ok "spec loop: nothing left, no loop" "api /api/loops '{\"id\":$SL,\"spec\":true}' | grep -q 'Every spec item is done already'"
+MQ=$(api /api/new "{\"folder\":\"$BP\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$MQ,\"text\":\"touch file\"}" > /dev/null; wait_idle "$MQ"
+ok "memory: after the first turn, a related earlier thread in the project is suggested" "api '/api/thread?id=$MQ' | grep -q 'Related earlier thread: ...touch a file' && api '/api/thread?id=$MQ' | grep -q '\"related\"'"
+api /api/memory/search "{\"id\":$SP,\"query\":\"touch file\"}" > "$T/mem.json"
+ok "memory: a search lists the matches, best first, in the thread" "grep -q '\"title\":\"touch a file\"' '$T/mem.json' && api '/api/thread?id=$SP' | grep -q 'Earlier threads in this project about \\\\\"touch file\\\\\":'"
+api /api/memory/give "{\"id\":$SP}" > /dev/null; wait_idle "$SP"
+ok "memory: the agent given what the best match found" "api '/api/thread?id=$SP' | grep -q 'For context: an earlier thread in this project'"
+
+# --- committing, pushing, a pull request on the server (git/git_core's flow, roadmap 3i) ---
+mkdir -p "$T/flow" && git init -q --bare "$T/flow/remote.git" && mkdir "$T/flow/app" && (cd "$T/flow/app" && git init -q -b main && git config user.email t@t && git config user.name T && printf 'fake_*\n' > .gitignore && echo v0 > a.txt && git add -A && git commit -qm init && git remote add origin "$T/flow/remote.git" && git push -q -u origin main 2>/dev/null)
+FT=$(api /api/new "{\"folder\":\"$T/flow/app\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+echo new > "$T/flow/app/b.txt"
+ok "commit: the message's first draft (the files, +/-; new ones)" "api '/api/commit/draft?id=$FT' | python3 -c \"import json,sys; m=json.load(sys.stdin)['message']; assert m.startswith('Update files\\\\n\\\\n') and '- b.txt (new)' in m, m\""
+flow_said() { for i in $(seq 1 80); do api "/api/thread?id=$FT" | grep -q "$1" && return 0; sleep 0.25; done; return 1; }
+api /api/commit "{\"id\":$FT,\"action\":\"commit\",\"before_commit\":\"echo checking; exit 3\"}" > /dev/null
+ok "commit: the project's pre-commit check must pass" "flow_said 'Not committed: the pre-commit check .echo checking; exit 3. failed (exit 3)' && (cd '$T/flow/app' && [ \"\$(git log --format=%s | wc -l)\" = 1 ])"
+api /api/commit "{\"id\":$FT,\"action\":\"push\",\"message\":\"Add b\"}" > /dev/null
+ok "commit and push: committed, pushed to its remote" "flow_said 'Committed ' && flow_said ', pushed' && [ \"\$(git --git-dir='$T/flow/remote.git' log -1 --format=%s main)\" = 'Add b' ]"
+ok "commit: nothing to commit, said so" "api /api/commit '{\"id\":$FT,\"action\":\"commit\"}' | grep -q 'Nothing to commit'"
+api /api/commit "{\"id\":$FT,\"action\":\"pr\"}" > /dev/null
+ok "a pull request: the branch was ready (nothing to commit), pushed, opened with the GitHub CLI" "flow_said 'Branch ready, pushed, pull request opened' && flow_said 'The pull request: https://github.com/o/r/pull/7'"
+
+# --- plugins on the server (work/plugins_core, roadmap 3j): <data>/plugins, trust asked once, the output into the thread ---
+mkdir -p "$T/data/plugins/hello" "$T/data/plugins/broken"
+cat > "$T/data/plugins/hello/plugin.json" <<'PJ'
+{"name":"Hello","version":"1.0","commands":[
+ {"title":"Say where","run":"echo \"folder=$C3_THREAD_FOLDER title=$C3_THREAD_TITLE agent=$C3_AGENT\"","when":"thread"},
+ {"title":"Ask the agent","run":"echo \"Please review the work in $C3_THREAD_TITLE\"","output":"send","when":"thread"},
+ {"title":"Fails","run":"echo nope; exit 5","when":"thread"}]}
+PJ
+echo '{"name": "Broken", "commands": [' > "$T/data/plugins/broken/plugin.json"
+api /api/plugins/reload '{}' > "$T/plugins.json"
+ok "plugins: loaded from the data folder; a broken one listed with why, not fatal" "python3 -c \"import json; j=json.load(open('$T/plugins.json')); p={x['name']:x for x in j['plugins']}; assert p['Hello']['ok'] and len(p['Hello']['commands'])==3 and not p['Hello']['trusted'] and not p['broken']['ok'] and p['broken']['error'], p\""
+PT=$(api /api/new "{\"folder\":\"$T/flow/app\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "plugins: the first run asks for trust (what it runs, where)" "api /api/plugins/run '{\"id\":$PT,\"plugin\":\"Hello\",\"command\":0}' | grep -q 'needs_trust' && api /api/plugins/run '{\"id\":$PT,\"plugin\":\"Hello\",\"command\":0}' | grep -q 'It runs this on the computer running c3code-server'"
+api /api/plugins/run "{\"id\":$PT,\"plugin\":\"Hello\",\"command\":0,\"trust\":true}" > /dev/null
+plug_said() { for i in $(seq 1 60); do api "/api/thread?id=$PT" | grep -q "$1" && return 0; sleep 0.25; done; return 1; }
+ok "plugins: trusted, it ran with the thread's details; its output in the thread" "plug_said 'Say where:' && plug_said 'folder=$T/flow/app title=New thread agent=Claude'"
+api /api/plugins/run "{\"id\":$PT,\"plugin\":\"Hello\",\"command\":1}" > "$T/run2.json"
+ok "plugins: the same plugin's next command runs without asking; its output to the agent" "grep -q 'Running' '$T/run2.json' && plug_said 'Please review the work in New thread'"
+api /api/plugins/run "{\"id\":$PT,\"plugin\":\"Hello\",\"command\":2}" > /dev/null
+ok "plugins: a failing command, said with its exit code and output" "plug_said 'Fails..* failed (exit code 5)'"
+ok "plugins: the trust is kept, for this manifest" "python3 -c \"import json; j=json.load(open('$T/data/index.json')); assert len(j.get('plugin_trust',''))==64\""
+echo ' ' >> "$T/data/plugins/hello/plugin.json"; api /api/plugins/reload '{}' > /dev/null
+ok "plugins: a changed plugin asks again" "api /api/plugins/run '{\"id\":$PT,\"plugin\":\"Hello\",\"command\":0}' | grep -q 'needs_trust'"
+
+# --- the team server (work/share_core, roadmap 15a): people, each thread's sharing, comments, who did what ---
+as() { local tk="$1"; shift; curl -s -H "Authorization: Bearer $tk" ${2:+-d "$2"} "http://127.0.0.1:$PORT$1"; }
+TA=$(api /api/people/add '{"name":"Ana"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+ok "traces: only the owner sees them or turns them off" "as $TA /api/traces | grep -q owner && as $TA /api/traces '{\"record\":false}' | grep -q owner && api /api/traces | grep -q '\"record\":true'"
+TB=$(api /api/people/add '{"name":"Bo"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+ok "people: added by the server's owner, a token each; names are unique" "[ \${#TA} = 32 ] && [ \${#TB} = 32 ] && api /api/people/add '{\"name\":\"ana\"}' | grep -q 'has that name' && api /api/people | grep -q '\"Ana\",\"Bo\"'"
+ok "people: who you are here" "as $TA /api/me | grep -q '\"name\":\"Ana\",\"admin\":false' && api /api/me | grep -q '\"admin\":true'"
+SH=$(api /api/new "{\"folder\":\"$T/flow/app\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$SH,\"text\":\"secret plans\"}" > /dev/null; wait_idle "$SH"
+ok "sharing: a thread is private by default: not listed, not there for others" "! as $TA /api/threads | grep -q '\"id\":$SH,' && as $TA '/api/thread?id=$SH' | grep -q 'no such thread' && as $TA /api/send '{\"id\":$SH,\"text\":\"x\"}' | grep -q 'no such thread'"
+ok "sharing: only its owner shares it" "as $TA /api/share '{\"id\":$SH,\"level\":\"control\"}' | grep -q 'no such thread' && api /api/share '{\"id\":$SH,\"level\":\"watch\"}' | grep -q true"
+ok "sharing: shared to watch: listed, readable; comments not allowed, said why" "as $TA /api/threads | grep -q '\"id\":$SH,' && as $TA '/api/thread?id=$SH' | grep -q 'secret plans' && as $TA /api/comment '{\"id\":$SH,\"text\":\"hi\"}' | grep -q 'allowed comments'"
+api /api/share "{\"id\":$SH,\"level\":\"comment\"}" > /dev/null
+as $TA /api/comment "{\"id\":$SH,\"text\":\"Did you check the tests?\"}" > /dev/null
+ok "comments: a teammate's comment, in the thread, with their name" "api '/api/thread?id=$SH' | grep -q 'Ana\*\* (comment): Did you check the tests?' && as $TA '/api/thread?id=$SH' | grep -q 'You\*\* (comment): Did you check'"
+ok "sharing: comment isn't control: sending is refused, said why" "as $TA /api/send '{\"id\":$SH,\"text\":\"x\"}' | grep -q 'given the team control'"
+api /api/comment/send "{\"id\":$SH}" > /dev/null; wait_idle "$SH"
+ok "comments: the owner passes one to the agent, with whose it is" "api '/api/thread?id=$SH' | grep -q 'A comment from Ana on this thread'"
+api /api/share "{\"id\":$SH,\"level\":\"control\"}" > /dev/null
+as $TA /api/send "{\"id\":$SH,\"text\":\"ana takes a turn\"}" > /dev/null; wait_idle "$SH"
+ok "control: a teammate sends; the owner sees who did" "api '/api/thread?id=$SH' | grep -q '\*\*Ana\*\*.n.nana takes a turn' && api /api/share '{\"id\":$SH,\"level\":\"watch\"}' > /dev/null && as $TA /api/share '{\"id\":$SH,\"level\":\"control\"}' | grep -q 'Only the thread.s owner'"
+ok "the server's owner only: the board, people, spending" "as $TA /api/board | grep -q 'Only the server.s owner' && as $TA /api/people/add '{\"name\":\"Cy\"}' | grep -q 'Only the server.s owner' && as $TA /api/spending | grep -q 'Only the server.s owner'"
+AT=$(as $TA /api/new "{\"folder\":\"$T/flow/app\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "a teammate's own thread: theirs (private to Bo), and the server's owner sees it" "as $TA '/api/thread?id=$AT' | grep -q '\"owner\":\"Ana\"' && as $TB '/api/thread?id=$AT' | grep -q 'no such thread' && api /api/threads | grep -q '\"id\":$AT,'"
+CXS=$(api /api/new "{\"folder\":\"$T/cproj\",\"agent\":\"codex\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/share "{\"id\":$CXS,\"level\":\"comment\"}" > /dev/null
+api /api/send "{\"id\":$CXS,\"text\":\"do the task\"}" > /dev/null; wait_appr "$CXS"
+ok "approvals: answering them needs approve sharing, said why" "as $TA /api/approve '{\"id\":$CXS,\"choice\":0}' | grep -q 'answer approvals'"
+api /api/share "{\"id\":$CXS,\"level\":\"approve\"}" > /dev/null
+as $TA /api/approve "{\"id\":$CXS,\"choice\":0}" > /dev/null
+ok "approvals: a teammate answers; the owner sees who did" "api '/api/thread?id=$CXS' | grep -q 'Approved (Ana)'"
+api /api/share "{\"id\":$SH,\"level\":\"private\"}" > /dev/null
+(curl -s -N --max-time 4 -H "Authorization: Bearer $TA" "http://127.0.0.1:$PORT/api/events" > "$T/ana_events.txt" &)
+sleep 0.5; api /api/send "{\"id\":$SH,\"text\":\"more secret words\"}" > /dev/null; as $TA /api/send "{\"id\":$AT,\"text\":\"ana in her own thread\"}" > /dev/null; sleep 3.8
+ok "live events: only what's shared with you (a private thread's words don't reach the team)" "grep -q 'ana in her own thread' '$T/ana_events.txt' && ! grep -q 'more secret words' '$T/ana_events.txt'"
+# --- a desktop's thread on the team server (work/mirror_core, roadmap 15b): pushed, followed, answered, taken over ---
+TC=$(api /api/people/add '{"name":"Cy"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+MID=$(as $TA /api/mirror/new '{"title":"Fix login","folder":"C:\\\\proj","agent":"claude"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+as $TA /api/mirror/push "{\"id\":$MID,\"markdown\":\"**You**\\n\\nfix the login\\n\\nOK, fixing it.\",\"busy\":true,\"approval\":\"Run npm test?\"}" > /dev/null
+ok "a desktop's thread: private until shared, like any" "as $TC '/api/thread?id=$MID' | grep -q 'no such thread'"
+as $TA /api/share "{\"id\":$MID,\"level\":\"approve\"}" > /dev/null
+as $TC "/api/thread?id=$MID" > "$T/mirror.json"
+ok "a desktop's thread: the team follows its conversation, whether it works, the approval it waits for" "python3 -c \"import json; j=json.load(open('$T/mirror.json')); assert 'fix the login' in j['markdown'] and j['busy'] and j['approval']['text']=='Run npm test?' and j['owner']=='Ana' and j['mirror'], j\""
+as $TC /api/comment "{\"id\":$MID,\"text\":\"careful with the tokens\"}" > /dev/null
+as $TC /api/approve "{\"id\":$MID,\"choice\":0}" > /dev/null
+ok "a desktop's thread: a comment and an answer show at once, before the desktop has them" "as $TC '/api/thread?id=$MID' | grep -q 'careful with the tokens' && ! as $TC '/api/thread?id=$MID' | grep -q '\"approval\"'"
+ok "a desktop's thread: only its owner pulls (a teammate can't empty its queue)" "as $TC '/api/mirror/pull?id=$MID' | grep -q 'Only the thread.s owner'"
+as $TA "/api/mirror/pull?id=$MID" > "$T/pull.json"
+ok "the desktop pulls what the team did: the comment, the answer and who; once" "python3 -c \"import json; j=json.load(open('$T/pull.json')); assert j['notes']==[{'kind':'comment','who':'Cy','text':'careful with the tokens'}] and j['answer']=={'choice':0,'who':'Cy'}, j\" && as $TA '/api/mirror/pull?id=$MID' | grep -q '\"notes\":\\[\\]'"
+ok "a desktop's thread: sending needs control" "as $TC /api/send '{\"id\":$MID,\"text\":\"again\"}' | grep -q 'given the team control'"
+as $TA /api/share "{\"id\":$MID,\"level\":\"control\"}" > /dev/null
+as $TC /api/send "{\"id\":$MID,\"text\":\"run the tests again\"}" > /dev/null
+ok "with control: a teammate's message goes to the desktop to send" "as $TA '/api/mirror/pull?id=$MID' | grep -q '\"kind\":\"send\",\"who\":\"Cy\",\"text\":\"run the tests again\"'"
+ok "a desktop's thread: what only an agent here could do is refused, said why" "as $TC /api/loops '{\"id\":$MID,\"goal\":\"x\"}' | grep -q 'a desktop.s thread' && as $TC /api/comment/send '{\"id\":$MID}' | grep -q 'a desktop.s thread'"
+NT=$(as $TC /api/takeover "{\"id\":$MID,\"folder\":\"$T/flow/app\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+wait_idle "$NT"
+ok "take over: a thread of Cy's here, started from the conversation so far" "as $TC '/api/thread?id=$NT' | grep -q 'continuing a thread Ana started on their desktop' && as $TC '/api/thread?id=$NT' | grep -q '\"owner\":\"Cy\"' && as $TC '/api/thread?id=$NT' | grep -q 'fix the login'"
+ok "take over: the desktop is told who, and where it goes on" "as $TA '/api/mirror/pull?id=$MID' | grep -q '\"takeover\":{\"who\":\"Cy\",\"thread\":$NT}'"
+# --- team packs on the server (work/pack_core, roadmap 16b): the owner's; fetched, seen, accepted; in use; updated ---
+mkdir -p "$T/packsrc/plugins/hello" && (cd "$T/packsrc" && git init -q -b main && git config user.email t@t && git config user.name T \
+  && printf '{"name":"Acme","version":"1.0.0","description":"How Acme works"}' > pack.json && printf -- '- Write tests first.\n' > AGENTS.md \
+  && printf '{"name":"Hello","commands":[{"title":"Say hello from the pack","run":"echo pack plugin ran","when":"thread"}]}' > plugins/hello/plugin.json \
+  && printf '{"mcpServers":{"wiki":{"command":"wiki-mcp"}}}' > mcp.json && git add -A && git commit -qm v1)
+ok "packs: the server's owner's" "as $TA /api/packs | grep -q 'Only the server.s owner'"
+api /api/packs/fetch "{\"source\":\"$T/packsrc\"}" > "$T/pk1.json"
+ok "packs: fetched, what it brings shown before it's added" "grep -q \"Acme 1.0.0 brings: the team's rules (AGENTS.md), 1 plugin and 1 MCP server.\" '$T/pk1.json' && grep -q '\"description\":\"How Acme works\"' '$T/pk1.json' && grep -q '\"packs\":\\[\\]' '$T/pk1.json'"
+api /api/packs/reject '{}' > /dev/null
+ok "packs: not added, gone" "! api /api/packs | grep -q pending && [ -z \"\$(ls '$T/data/packs')\" ]"
+api /api/packs/fetch "{\"source\":\"$T/packsrc\"}" > /dev/null
+ok "packs: accepted, kept, said" "api /api/packs/accept '{}' | grep -q 'Team pack added: Acme 1.0.0' && [ -f '$T/data/packs/acme/pack.json' ] && api /api/packs | grep -q '\"name\":\"Acme\",\"version\":\"1.0.0\"'"
+ok "packs: the same one twice, refused" "api /api/packs/fetch '{\"source\":\"$T/packsrc\"}' | grep -q 'added already'"
+ok "packs: not a pack, said why" "api /api/packs/fetch '{\"source\":\"$T/flow/remote.git\"}' | grep -q \"It isn't a team pack\""
+ok "packs: its plugin is in use (from its folder)" "api /api/plugins | grep -q 'Say hello from the pack'"
+PKT=$(api /api/new "{\"folder\":\"$T/flow/app\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/packs/rules "{\"id\":$PKT}" > /dev/null
+ok "packs: its rules in the thread's project (AGENTS.md, CLAUDE.md importing it), said in the thread" "grep -q 'c3code team pack: Acme (1.0.0)' '$T/flow/app/AGENTS.md' && grep -q 'Write tests first' '$T/flow/app/AGENTS.md' && grep -q '@AGENTS.md' '$T/flow/app/CLAUDE.md' && api '/api/thread?id=$PKT' | grep -q 'team pack.s rules are in this project'"
+api /api/send "{\"id\":$PKT,\"text\":\"hello\"}" > /dev/null; wait_idle "$PKT"
+ok "packs: its MCP servers reach the agent (with the project's)" "grep -q -- '--mcp-config' '$T/flow/app/fake_claude_args.txt' && grep -l 'wiki-mcp' $T/data/mcp-*.json > /dev/null"
+(cd "$T/packsrc" && printf '{"name":"Acme","version":"1.1.0"}' > pack.json && printf -- '- Write tests first.\n- Small commits.\n' > AGENTS.md && git commit -qam v1.1)
+api /api/packs/update '{}' > /dev/null
+packs_updated() { for i in $(seq 1 60); do api /api/packs | grep -q 'Acme 1.0.0 \xE2\x86\x92 1.1.0\|Acme 1.0.0 → 1.1.0' && return 0; sleep 0.25; done; return 1; }
+ok "packs: a newer version, fetched and applied (the project's rules too), said" "packs_updated && grep -q 'Small commits' '$T/flow/app/AGENTS.md' && grep -q '(1.1.0)' '$T/flow/app/AGENTS.md'"
+api /api/packs/remove '{"name":"Acme"}' > /dev/null
+ok "packs: removed: its rules out of the project, its folder and plugin gone" "! grep -q 'team pack: Acme' '$T/flow/app/AGENTS.md' && [ ! -d '$T/data/packs/acme' ] && ! api /api/plugins | grep -q 'Say hello from the pack'"
+# --- handoffs (work/handoff_core, roadmap 17): a helper writes the four parts; the thread and its commits linked; who may read ---
+printf '## What was done\nThe login is fixed in auth.c.\n\n## Decisions\nKept the old tokens.\n\n## Open questions\nNone.\n\n## Next steps\n1. Ship it.\n' > "$T/judge_reply.txt"
+HO=$(api /api/new "{\"folder\":\"$T/flow/app\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "handoffs: an empty thread has nothing to hand off, said" "api /api/handoff '{\"id\":$HO}' | grep -q 'Nothing to hand off yet'"
+api /api/send "{\"id\":$HO,\"text\":\"fix the login\"}" > /dev/null; wait_idle "$HO"
+(cd "$T/flow/app" && git -c user.name=t -c user.email=t@t commit --allow-empty -qm 'Fix the login cookie')
+ok "handoffs: asked for, it's being written" "api /api/handoff '{\"id\":$HO,\"for\":\"Bo\"}' | grep -q '\"writing\":true'"
+ho_ready() { for i in $(seq 1 60); do api /api/handoffs | grep -q "\"for\":\"$1\"" && return 0; sleep 0.25; done; return 1; }
+ho_ready Bo
+HID=$(api /api/handoffs | python3 -c "import json,sys; print([h['id'] for h in json.load(sys.stdin)['handoffs'] if h['for']=='Bo'][0])")
+api "/api/handoffs/get?h=$HID" | python3 -c "import json,sys; print(json.load(sys.stdin)['markdown'])" > "$T/handoff.md"
+ok "handoffs: the four parts, from the thread's owner to Bo, the thread linked on this server, its commit" "grep -q '^# Handoff: ' '$T/handoff.md' && grep -q '^\*From owner to Bo' '$T/handoff.md' && grep -q 'Kept the old tokens.' '$T/handoff.md' && grep -q '1. Ship it.' '$T/handoff.md' && grep -q '(http://127.0.0.1:$PORT/?t=$HO) (thread $HO)' '$T/handoff.md' && grep -q 'Fix the login cookie' '$T/handoff.md' && ls '$T/data/handoffs/' | grep -q -- '-for-bo.md'"
+ok "handoffs: said in the thread; the writer is a helper, not one of your threads" "api '/api/thread?id=$HO' | grep -q 'owner wrote a handoff for Bo' && ! api /api/threads | grep -q 'Handoff of thread'"
+ok "handoffs: who may read one: who it's for, yes; someone the thread isn't shared with, no" "as $TB /api/handoffs | grep -q '\"id\":$HID,' && as $TB '/api/handoffs/get?h=$HID' | grep -q 'Kept the old tokens' && ! as $TC /api/handoffs | grep -q '\"id\":$HID,' && as $TC '/api/handoffs/get?h=$HID' | grep -q 'no such handoff'"
+ok "handoffs: writing one of a thread you can't comment on, refused" "as $TC /api/handoff '{\"id\":$HO}' | grep -q 'no such thread'"
+H2=$(as $TA /api/handoffs/add "{\"title\":\"Fix login\",\"for\":\"Cy\",\"markdown\":\"# Handoff: Fix login\\n\\nfrom the desktop\",\"mirror\":$MID}" | python3 -c "import json,sys; print(json.load(sys.stdin)['h'])")
+ok "handoffs: one written on a desktop, sent for the team, said on its mirror" "as $TC '/api/handoffs/get?h=$H2' | grep -q 'from the desktop' && api '/api/thread?id=$MID' | grep -q 'Ana wrote a handoff for Cy'"
+ok "handoffs: only its author (or the server's owner) takes one out" "as $TC /api/handoffs/remove '{\"h\":$H2}' | grep -q 'Only its author' && as $TA /api/handoffs/remove '{\"h\":$H2}' | grep -q true && ! as $TC /api/handoffs | grep -q '\"id\":$H2,'"
+api /api/people/remove '{"name":"Bo"}' > /dev/null
+ok "people: removed, their token stops working" "as $TB /api/me | grep -q 'wrong or missing access token'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+python3 - "$T/data/index.json" <<'PY'
+import json,sys; p=sys.argv[1]; j=json.load(open(p))
+j["batch"]={"folder":"/nowhere","provider":0,"agent":"claude","parallel":1,"worktrees":False,"tasks":[{"text":"later one","state":0,"thread":""},{"text":"was running","state":1,"thread":"x"}]}
+j["backlog"]=[{"text":"kept","folder":sys.argv[1].rsplit('/data/',1)[0]+"/board/app"}]
+json.dump(j,open(p,"w"))
+PY
+start
+ok "board: after a restart the stage, the backlog and a held batch come back" "[ \"\$(board \"(sorted((x['kind'], x['col']) for x in c if x['kind'] == 'backlog'), [x['col'] for x in c if x.get('branch') == 'c3/touch-a-file'])\")\" = \"([('backlog', 0)], [5])\" ] && [ \"\$(board \"j['batch']['state']\" '')\" = held ] && grep -q 'a task batch was interrupted: 1 task still queued' '$T/out.txt'"
+ok "handoffs: kept after a restart" "api /api/handoffs | grep -q '\"for\":\"Bo\"' && api '/api/handoffs/get?h=$HID' | grep -q 'Kept the old tokens'"
+api /api/batch/stop '{}' > /dev/null
+ok "batch: stopped, nothing more starts" "[ \"\$(board \"j['batch']['state']\" '')\" = none ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- agent teams (work/team_core, roadmap 18b): the planner's plan; Claude's core, then Codex's tests from its work; merged ---
+mkdir -p "$T/team"; (cd "$T/team" && git init -q -b main && git config user.name t && git config user.email t@t && printf 'fake_*\n' > .gitignore && echo start > README.md && git add -A && git commit -qm init)
+printf 'The plan:\n\n## core: Write the core\nagent: claude\nafter: -\nWrite it.\n\n## tests: Test the core\nagent: codex\nafter: core\nTest it.\n' > "$T/team_plan.txt"
+export FAKE_WRITE=1 FAKE_REPLY_FILE="$T/team_plan.txt"; start; unset FAKE_WRITE FAKE_REPLY_FILE
+ok "teams: the owner's (a teammate is refused); no git repository, refused with why" "as $TA /api/team | grep -q 'owner' && api /api/team/plan '{\"folder\":\"$T\",\"goal\":\"x\"}' | grep -q 'needs a git repository'"
+api /api/team/plan "{\"folder\":\"$T/team\",\"goal\":\"Split the work\"}" > /dev/null
+for i in $(seq 1 60); do api /api/team | grep -q '"planning":false' && break; sleep 0.25; done
+ok "teams: the planner's plan, the plan alone (its words around it gone)" "api /api/team | python3 -c \"import json,sys; p=json.load(sys.stdin)['plan']; sys.exit(0 if p['text'].startswith('## core: Write the core\\nagent: claude') and 'after: core' in p['text'] and p['goal']=='Split the work' else 1)\""
+ok "teams: a plan that doesn't hold, refused with why" "api /api/team/start '{\"plan\":\"## a: x\\nafter: b\\n\"}' | grep -q 'isn.t in the plan'"
+api /api/team/start '{"parallel":2}' > /dev/null
+for i in $(seq 1 120); do api /api/team | grep -q '"status":"finished"' && break; sleep 0.25; done
+api /api/team > "$T/team.json"
+ok "teams: both landed and merged into the project, each task a commit" "ls '$T/team/' | grep -q '^work_claude_' && ls '$T/team/' | grep -q '^work_codex_' && (cd '$T/team' && git log --format=%s | grep -q 'Write the core' && git log --format=%s | grep -q 'Test the core') && grep -q '2 of 2 tasks landed' '$T/team.json'"
+ok "teams: the graph, each task with its agent and what it waited for" "python3 -c \"import json; g=json.load(open('$T/team.json'))['team']['graph']; import sys; sys.exit(0 if 'core [claude] Write the core: done' in g and 'tests [codex] Test the core (after core): done' in g else 1)\""
+TT=$(python3 -c "import json; print([t['thread'] for t in json.load(open('$T/team.json'))['team']['tasks'] if t['key']=='tests'][0])")
+api "/api/thread?id=$TT" > "$T/team_tests.json"
+ok "teams: tests started from core's work; its thread is Codex's; the worktrees went" "grep -qF 'already in this folder: \\\"core\\\"' '$T/team_tests.json' && grep -q 'Wrote my part.' '$T/team_tests.json' && ! ls '$T/team.worktrees/' 2>/dev/null | grep -q team-"
+ok "teams: discarded, it's gone" "api /api/team/discard '{}' > /dev/null && ! api /api/team | grep -q '\"team\"'"
+printf 'WINNER: 2\nCodex kept it smaller.\n' > "$T/team_plan.txt"   # (the judge's answer, and the tasks')
+api /api/team/plan "{\"folder\":\"$T/team\",\"goal\":\"Fix the bug\",\"plan\":\"## fix: Fix the bug\\nagent: claude, codex\\nFix it.\\n\\n## notes: Note it\\nafter: fix\\n\"}" > /dev/null
+api /api/team/start '{}' > /dev/null
+for i in $(seq 1 160); do api /api/team | grep -q '"status":"finished"' && break; sleep 0.25; done
+api /api/team > "$T/race.json"
+ok "teams: a race step: each agent tried it, the judge picked Codex's, it landed; what waited for it started from it" "python3 -c \"import json,sys; t=json.load(open('$T/race.json'))['team']; f=t['tasks'][0]; sys.exit(0 if f['state']=='done' and f['winner']==1 and 'codex won: Codex kept it smaller.' in f['note'] and [a['agent'] for a in f['attempts']]==['claude','codex'] and t['tasks'][1]['state']=='done' else 1)\""
+ok "teams: the race step's winner merged into the project, the other attempt's work didn't" "test \$(ls '$T/team/' | grep -c '^work_codex_') = 2 && test \$(ls '$T/team/' | grep -c '^work_claude_') = 2 && api /api/threads | grep -q 'fix (codex): Fix the bug'"
+# --- goals (work/goal_core, roadmap 19b): a goal in its own worktree; its journal; the definition of done after each turn; checkpoints; the report; going back; after a restart ---
+mkdir -p "$T/goalp/.c3code"; (cd "$T/goalp" && git init -q -b main && git config user.name t && git config user.email t@t && printf 'fake_*\n' > .gitignore && printf '{"checks":[{"name":"two-turns","run":"test $(ls work_claude_*.txt | wc -l) -ge 2"}]}\n' > .c3code/done.json && git add -A && git commit -qm init)
+printf 'Worked on it.\nPROGRESS: wrote a part of the importer\nMILESTONE: a part works\nGOAL DONE\n' > "$T/team_plan.txt"   # (every turn's reply)
+GB=$(api /api/new "{\"folder\":\"$T/goalp\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+GL=$(api /api/loops "{\"id\":$GB,\"kind\":\"goal\",\"name\":\"Importer\",\"goal\":\"Make the importer handle every format\",\"done_when\":\"every sample imports\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+for i in $(seq 1 120); do api /api/loops | python3 -c "import json,sys; sys.exit(0 if [l for l in json.load(sys.stdin)['loops'] if l['id']==$GL and l['state']=='done'] else 1)" && break; sleep 0.25; done
+api /api/loops > "$T/goal.json"
+GT=$(python3 -c "import json; print([l['thread'] for l in json.load(open('$T/goal.json'))['loops'] if l['id']==$GL][0])")
+api "/api/thread?id=$GT" > "$T/goal_thread.json"
+ok "goals: in its own worktree's thread; done after 2 turns (it said GOAL DONE after the first, but the checks failed)" "python3 -c \"import json,sys; l=[l for l in json.load(open('$T/goal.json'))['loops'] if l['id']==$GL][0]; g=l['goal']; sys.exit(0 if l['kind']=='goal' and l['iteration']==2 and l['thread']!=$GB and g['passed']==1 and g['total']==1 and g['milestones']==2 and g['checkpoints']==2 and g['name']=='Importer' else 1)\" && grep -q 'Definition of done: 0 of 1 pass' '$T/goal_thread.json' && grep -q 'Definition of done: 1 of 1 pass' '$T/goal_thread.json' && ls -d '$T/goalp.worktrees/'goal-importer* > /dev/null"
+ok "goals: the second turn, a fresh session, carried the journal and what failed" "grep -q 'this is turn 2, in a fresh session' '$T/goal_thread.json' && grep -q '1: wrote a part of the importer' '$T/goal_thread.json' && grep -q 'Checkpoint 2:' '$T/goal_thread.json' && grep -q 'Milestone: a part works' '$T/goal_thread.json'"
+ok "goals: the report: done, its milestones and checkpoints" "api '/api/loops/report?loop=$GL' | grep -q '\*\*done\*\* after 2 turns' && api '/api/loops/report?loop=$GL' | grep -q 'a part works (turn 2'"
+GW=$(ls -d "$T/goalp.worktrees/"goal-importer* | head -1)
+ok "goals: back to checkpoint 1: the second turn's work is gone; said in its thread" "api /api/loops/back '{\"loop\":$GL,\"checkpoint\":1}' | grep -q '\"checkpoints\":1' && test \$(ls '$GW' | grep -c '^work_claude_') = 1 && api '/api/thread?id=$GT' | grep -q 'Back at checkpoint 1'"
+mkdir -p "$T/goalr/.c3code"; (cd "$T/goalr" && git init -q -b main && git config user.name t && git config user.email t@t && printf 'fake_*\n' > .gitignore && printf '{"checks":[{"name":"never","run":"false"}]}\n' > .c3code/done.json && git add -A && git commit -qm init)
+GB2=$(api /api/new "{\"folder\":\"$T/goalr\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/loops "{\"id\":$GB2,\"kind\":\"goal\",\"name\":\"Long one\",\"goal\":\"Keep chipping away\",\"max_iterations\":40}" > /dev/null
+for i in $(seq 1 80); do api /api/loops | grep -q '"name":"Long one"' && api /api/loops | python3 -c "import json,sys; sys.exit(0 if [l for l in json.load(sys.stdin)['loops'] if l.get('goal',{}).get('name')=='Long one' and l['iteration']>=2] else 1)" && break; sleep 0.25; done
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_WRITE=1 FAKE_REPLY_FILE="$T/team_plan.txt"; start; unset FAKE_WRITE FAKE_REPLY_FILE
+sleep 4
+ok "goals: after a restart a running goal goes on by itself, in a fresh session, from its journal" "api /api/loops | python3 -c \"import json,sys; l=[l for l in json.load(sys.stdin)['loops'] if l.get('goal',{}).get('name')=='Long one']; sys.exit(0 if l and l[0]['iteration']>=3 and l[0]['state'] in ('working','checking') else 1)\" && api /api/threads | grep -q 'Goal: Long one'"
+LID=$(api /api/loops | python3 -c "import json,sys; print([l['id'] for l in json.load(sys.stdin)['loops'] if l.get('goal',{}).get('name')=='Long one'][0])")
+LT=$(api /api/loops | python3 -c "import json,sys; print([l['thread'] for l in json.load(sys.stdin)['loops'] if l.get('goal',{}).get('name')=='Long one'][0])")
+ok "goals: said in its thread; stopped when asked" "api '/api/thread?id=$LT' | grep -q 'goes on after the restart, in a fresh session' && api /api/loops/stop '{\"loop\":$LID}' | grep -q '\"state\":\"stopped\"'"
+# --- local models and the privacy policy (work/local_models, roadmap 20b) ---
+OPORT=$((PORT + 37))
+python3 -c "
+import http.server, json
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = json.dumps({'models': [{'name': 'qwen3-coder:30b'}, {'name': 'gpt-oss:20b'}]}).encode() if self.path == '/api/tags' else b'{}'
+        self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', $OPORT), H).serve_forever()" > /dev/null 2>&1 &
+OLPID=$!
+sleep 0.8
+mkdir -p "$T/lmp/.c3code" "$T/lmu/.c3code"; (cd "$T/lmp" && git init -q) ; (cd "$T/lmu" && git init -q)
+printf '{"models":"local-only"}\n' > "$T/lmp/.c3code/privacy.json"
+printf '{"models":"local-only","use":"o/gpt-oss:20b"}\n' > "$T/lmu/.c3code/privacy.json"
+ok "local: a teammate can't add an endpoint; the owner can (a bad URL refused, with why)" "as $TA /api/local/add '{\"name\":\"o\",\"kind\":\"ollama\",\"url\":\"http://127.0.0.1:$OPORT\"}' | grep -q 'owner' && api /api/local/add '{\"name\":\"x\",\"url\":\"ftp://x\"}' | grep -q \"isn't a URL\" && api /api/local/add '{\"name\":\"o\",\"kind\":\"ollama\",\"url\":\"http://127.0.0.1:$OPORT/\"}' | grep -q true"
+ok "local: the endpoints and what each offers, asked now (a default that isn't running says so)" "api /api/local | python3 -c \"import json,sys; e={x['name']:x for x in json.load(sys.stdin)['endpoints']}; sys.exit(0 if e['o']['models']==['qwen3-coder:30b','gpt-oss:20b'] and e['o']['running'] and e['o']['local'] and 'ollama' in e and 'lmstudio' in e else 1)\""
+LP=$(api /api/new "{\"folder\":\"$T/lmp\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$LP,\"text\":\"hello\"}" > /dev/null; sleep 1
+ok "local: a local-only project refuses a cloud model, with what to do; and where you pick one" "api '/api/thread?id=$LP' | grep -q 'keeps it on local models, so claude' && api /api/thread/model '{\"id\":$LP,\"model\":\"opus\"}' | grep -q 'keeps it on local models'"
+ok "local: a thread put on one of its models" "api /api/thread/model '{\"id\":$LP,\"local\":\"o\",\"model\":\"qwen3-coder:30b\"}' | grep -q true && api '/api/thread?id=$LP' | grep -q 'now uses qwen3-coder:30b on o'"
+api /api/send "{\"id\":$LP,\"text\":\"hello again\"}" > /dev/null; wait_idle "$LP"
+ok "local: Claude on it: its Anthropic-compatible endpoint, the model, nothing else sent home" "grep -q 'ANTHROPIC_BASE_URL=http://127.0.0.1:$OPORT' '$T/lmp/fake_env.txt' && grep -q 'ANTHROPIC_MODEL=qwen3-coder:30b' '$T/lmp/fake_env.txt' && grep -q 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1' '$T/lmp/fake_env.txt' && grep -q -- '--model qwen3-coder:30b' '$T/lmp/fake_claude_args.txt' && api '/api/thread?id=$LP' | grep -q 'On a local model: qwen3-coder:30b on o'"
+LU=$(api /api/new "{\"folder\":\"$T/lmu\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$LU,\"text\":\"hi\"}" > /dev/null; wait_idle "$LU"
+ok "local: a policy that names its model puts a thread on it by itself" "api '/api/thread?id=$LU' | grep -q 'keeps it on local models: gpt-oss:20b on o' && grep -q 'ANTHROPIC_MODEL=gpt-oss:20b' '$T/lmu/fake_env.txt'"
+LC=$(api /api/new "{\"folder\":\"$T/lmu\",\"agent\":\"codex\",\"local\":\"o\",\"model\":\"gpt-oss:20b\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$LC,\"text\":\"hi codex\"}" > /dev/null; sleep 2
+ok "local: Codex on one: a provider of its own" "grep -q \"model_provider='c3local'\" '$T/lmu/fake_codex_args.txt' && grep -q \"base_url='http://127.0.0.1:$OPORT/v1'\" '$T/lmu/fake_codex_args.txt' && grep -q 'C3_LOCAL_API_KEY=ollama' '$T/lmu/fake_env.txt'"
+LG=$(api /api/new "{\"folder\":\"$T/lmp\",\"agent\":\"gemini\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+ok "local: Gemini can't use one, said where you pick" "api /api/thread/model '{\"id\":$LG,\"local\":\"o\"}' | grep -q \"Gemini CLI can't use a local model\""
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+ok "local: the endpoints and a thread's local model, kept after a restart" "api /api/local | grep -q '\"name\":\"o\"' && api /api/threads | grep -q '\"local\":\"o\",\"model\":\"qwen3-coder:30b\"'"
+kill $OLPID 2>/dev/null
+# --- trace export (work/trace_export, roadmap 22b): a stand-in OTLP receiver decoding what it gets as protobuf ---
+OTL="$T/otlp.jsonl"
+python3 tests/fake_otlp.py 8796 "$OTL" > /dev/null 2>&1 & OTPID=$!
+mkdir -p "$T/txp"
+sleep 0.8
+TXQ() { python3 -c "import json,sys; R=[json.loads(l) for l in open('$OTL')] if __import__('os').path.exists('$OTL') else []; sys.exit(0 if ($1) else 1)"; }
+ok "trace export: only the owner sets it" "as $TA /api/trace_export '{\"kind\":\"off\"}' | grep -q owner && as $TA /api/trace_export | grep -q owner"
+ok "trace export: a collector for everything (its headers)" "api /api/trace_export '{\"kind\":\"collector\",\"url\":\"http://127.0.0.1:8796/\",\"headers\":\"x-team: s\"}' | grep -q true && api /api/trace_export | grep -q '\"where\":\"the collector at http://127.0.0.1:8796\"'"
+ok "trace export: what's missing, said" "api /api/trace_export '{\"kind\":\"langfuse\",\"region\":\"eu\"}' | grep -q 'public key' && api /api/trace_export '{\"kind\":\"langsmith\",\"key_env\":\"NOT_SET_HERE\"}' | grep -q \"isn't set where c3code-server runs\""
+if ! command -v secret-tool >/dev/null && ! command -v security >/dev/null; then
+ok "trace export: no keyring here: the key isn't kept plain, and what to do is said" "api /api/trace_export '{\"kind\":\"langsmith\",\"key\":\"lsv2_x\"}' | grep -q 'no keyring on this machine' && api /api/trace_export | grep -q 'the collector at'"
+fi
+ok "trace export: a project of its own on Langfuse, its key from the environment" "api /api/trace_export '{\"folder\":\"$T/txp\",\"kind\":\"langfuse\",\"region\":\"own\",\"url\":\"http://127.0.0.1:8796\",\"public_key\":\"pk-lf-9\",\"key_env\":\"C3_TEST_LF_KEY\"}' | grep -q true && api '/api/trace_export?folder=$T/txp' | grep -q '\"own\":true' && api '/api/trace_export?folder=$T/txp/sub' | grep -q 'Langfuse (your own: http://127.0.0.1:8796)'"
+api /api/trace_export/test '{}' > "$T/txt.json"
+ok "trace export: the test trace arrived, said plainly" "grep -q '\"ok\":true' '$T/txt.json' && grep -q 'It arrived: the collector at http://127.0.0.1:8796 took the test trace' '$T/txt.json' && TXQ 'any(r[\"spans\"] and r[\"spans\"][0][\"name\"]==\"invoke_agent c3code\" and r[\"headers\"].get(\"x-team\")==\"s\" for r in R)'"
+api /api/send '{"id":1,"text":"exported from the server"}' >/dev/null; wait_idle 1 >/dev/null
+TXID=$(api /api/new "{\"folder\":\"$T/txp\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+api /api/send "{\"id\":$TXID,\"text\":\"its own place\"}" >/dev/null; wait_idle $TXID >/dev/null
+sleep 2.5
+ok "trace export: a turn sent on its own, as OTLP protobuf, with its tool step" "TXQ 'any(s[\"name\"]==\"invoke_agent claude\" and s[\"attrs\"].get(\"gen_ai.provider.name\")==\"anthropic\" and r[\"path\"]==\"/v1/traces\" and not r[\"bad\"] and any(x[\"name\"]==\"execute_tool Read\" and x[\"parent\"]==s[\"span_id\"] for x in r[\"spans\"]) for r in R for s in r[\"spans\"])'"
+ok "trace export: the project's to Langfuse, Basic auth from the key in the environment, its session" "TXQ 'any(r[\"path\"]==\"/api/public/otel/v1/traces\" and r[\"headers\"].get(\"authorization\")==\"Basic \"+__import__(\"base64\").b64encode(b\"pk-lf-9:sk-lf-9\").decode() and r[\"spans\"][0][\"attrs\"].get(\"session.id\") for r in R)'"
+kill $OTPID 2>/dev/null; wait $OTPID 2>/dev/null
+api /api/send '{"id":1,"text":"while it was down"}' >/dev/null; wait_idle 1 >/dev/null
+sleep 1.5
+ok "trace export: offline, the turn waits, and why is said" "api /api/trace_export | grep -q \"Couldn't reach the collector\" && api /api/trace_export | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin)['pending']>=1 else 1)\""
+python3 tests/fake_otlp.py 8796 "$OTL" > /dev/null 2>&1 & OTPID=$!
+sleep 9
+ok "trace export: ...and goes when the receiver is back" "TXQ 'sum(1 for r in R for s in r[\"spans\"] if s[\"name\"]==\"invoke_agent claude\" and r[\"path\"]==\"/v1/traces\")==2'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+ok "trace export: kept after a restart, its key only as where it is (never plain)" "api '/api/trace_export?folder=$T/txp' | grep -q '\"key\":\"env:C3_TEST_LF_KEY\"' && api /api/trace_export | grep -q 'the collector at' && ! grep -q 'sk-lf-9' '$T/data/trace_export.json'"
+ok "trace export: a project back on the setting for everything" "api /api/trace_export '{\"folder\":\"$T/txp\",\"inherit\":true}' | grep -q true && api '/api/trace_export?folder=$T/txp' | grep -q '\"own\":false'"
+# --- the trace viewer (work/trace_view, roadmap 23b): the recorded turns, served to the owner, and the page's Traces view ---
+ok "trace viewer: only the owner sees the turns" "as $TA /api/trace_view | grep -q owner"
+api /api/trace_view > "$T/tv.json"; cp "$T/tv.json" /tmp/c3_tv.json
+ok "trace viewer: the turns, newest first, the totals, and what the filters can be" "python3 -c \"import json; o=json.load(open('$T/tv.json')); T=o['turns']; f=o['facets']; import sys; sys.exit(0 if len(T)>=4 and o['totals']['turns']==len(T) and all(T[i]['start_ms']>=T[i+1]['start_ms'] for i in range(len(T)-1)) and 'claude' in f['agents'] and 'grok' in f['agents'] and len(f['days'])>=1 and any(p.endswith('/proj') for p in f['projects']) and 'steps' not in T[0] else 1)\""
+ok "trace viewer: filtered by agent, and by project (it, or inside it)" "api '/api/trace_view?agent=grok' | python3 -c \"import json,sys; T=json.load(sys.stdin)['turns']; sys.exit(0 if T and all(t['agent']=='grok' for t in T) else 1)\" && api '/api/trace_view?project=$T/txp' | python3 -c \"import json,sys; T=json.load(sys.stdin)['turns']; sys.exit(0 if T and all(t['project'].endswith('/txp') for t in T) else 1)\""
+TVID=$(python3 -c "import json; T=[t for t in json.load(open('$T/tv.json'))['turns'] if t['agent']=='claude' and t['nsteps']>0]; print(T[0]['trace_id']+' '+T[0]['day'])")
+ok "trace viewer: a turn with its steps and its timeline" "api '/api/trace_view/turn?trace=${TVID% *}&day=${TVID#* }' | python3 -c \"import json,sys; x=json.load(sys.stdin); sys.exit(0 if x['steps'][0]['name']=='Read' and 'turn  ' in x['timeline'] and x['dur_ms']>0 else 1)\" && api '/api/trace_view/turn?trace=00ff' | grep -q 'no such turn'"
+cat > "$T/tvpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#tr:not(.hide)", timeout=8000); pg.click("#tr")
+    pg.wait_for_selector(".tv", timeout=8000); n = pg.locator(".tv").count(); tot = pg.inner_text("#tvt")
+    pg.locator(".tv").filter(has_text="claude").first.click(); pg.wait_for_selector(".tl .tr", timeout=8000); rows = pg.locator(".tl .tr").count(); first = pg.inner_text(".tl .tr >> nth=0")
+    pg.select_option("#fa", "grok"); pg.wait_for_timeout(1500); only = pg.locator(".tv").count(); grok = all("grok" in pg.inner_text(e) for e in [".tv >> nth=%d" % i for i in range(only)])
+    pg.screenshot(path="$T/tvpage.png", full_page=True); b.close()
+    print("PAGE", n, rows, only, grok, "turns" in tot, first.startswith("turn"))
+PY
+python3 "$T/tvpage.py" > "$T/tvpage.txt" 2>&1; cp "$T/tvpage.png" /tmp/c3_tvpage.png 2>/dev/null
+ok "trace viewer on the remote page: the Traces view, a turn's timeline, filtered by agent" "grep -q 'PAGE' '$T/tvpage.txt' && python3 -c \"import sys; w=open('$T/tvpage.txt').read().split('PAGE')[1].split(); sys.exit(0 if int(w[0])>=4 and int(w[1])>=2 and 1<=int(w[2])<int(w[0]) and w[3]=='True' and w[4]=='True' and w[5]=='True' else 1)\""
+# --- a tracing tool on the server's machine (work/trace_local, roadmap 24): a stand-in Phoenix (its health check, OTLP) ---
+TLL="$T/tl.jsonl"
+python3 tests/fake_otlp.py 8798 "$TLL" --get /healthz > /dev/null 2>&1 & TLPID=$!
+sleep 0.8
+ok "local tool: only the owner" "as $TA /api/trace_local | grep -q owner"
+ok "local tool: what each takes (Langfuse, Jaeger, Phoenix), with the commands" "api /api/trace_local | python3 -c \"import json,sys; t={x['id']:x for x in json.load(sys.stdin)['tools']}; sys.exit(0 if set(t)=={'langfuse','jaeger','phoenix'} and 'docker compose up' in t['langfuse']['guide'] and t['langfuse']['keys'] and '4318:4318' in t['jaeger']['guide'] else 1)\""
+ok "local tool: not running, said, with how you'd know it's up" "api /api/trace_local/check '{\"tool\":\"jaeger\",\"url\":\"http://127.0.0.1:8799\"}' | grep -q 'Nothing answers at http://127.0.0.1:8799: is Jaeger started?'"
+ok "local tool: running, said" "api /api/trace_local/check '{\"tool\":\"phoenix\",\"url\":\"http://127.0.0.1:8798\"}' | grep -q 'Arize Phoenix is running at http://127.0.0.1:8798'"
+ok "local tool: used for traces: the preset set, and it's ready" "api /api/trace_local/use '{\"tool\":\"phoenix\",\"url\":\"http://127.0.0.1:8798\"}' | grep -q 'Traces go to Arize Phoenix on the server.s machine from now on. Arize Phoenix is running' && api /api/trace_export | grep -q 'the collector at http://127.0.0.1:8798/v1/traces'"
+ok "local tool: Langfuse needs its keys" "api /api/trace_local/use '{\"tool\":\"langfuse\",\"url\":\"http://127.0.0.1:8798\"}' | grep -q 'public key'"
+api /api/send '{"id":1,"text":"to the local tool"}' >/dev/null; wait_idle 1 >/dev/null; sleep 2.5
+ok "local tool: a turn's spans arrive there" "grep -q 'invoke_agent claude' '$TLL'"
+kill $TLPID 2>/dev/null
+api /api/trace_export '{"kind":"off"}' >/dev/null
+# --- the plain-language mode (work/plain_lang, roadmap 25b): a project's level, a thread's own, the rules then a reminder, tightening ---
+mkdir -p "$T/pl"
+PLID=$(api /api/new "{\"folder\":\"$T/pl\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+INL() { python3 -c "import json,sys; L=[l for l in open('$T/in.log') if '\"type\":\"user\"' in l and sys.argv[1] in l]; sys.exit(0 if L and eval(sys.argv[2]) else 1)" "$1" "$2"; }
+ok "plain language: off to begin with, the thread as its project" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"project\",\"project\":\"off\",\"level\":\"off\"'"
+ok "plain language: a level that isn't one, refused" "api /api/plain '{\"id\":$PLID,\"level\":\"loud\"}' | grep -q 'off, light, standard or strict'"
+ok "plain language: standard for the project, in .c3code/language.json" "api /api/plain '{\"id\":$PLID,\"level\":\"standard\",\"scope\":\"project\"}' | grep -q '\"level\":\"standard\"' && grep -q '\"plain\": \"standard\"' '$T/pl/.c3code/language.json'"
+api /api/send "{\"id\":$PLID,\"text\":\"plain first message\"}" >/dev/null; wait_idle $PLID >/dev/null
+api /api/send "{\"id\":$PLID,\"text\":\"plain second message\"}" >/dev/null; wait_idle $PLID >/dev/null
+ok "plain language: the rules go with the first message, a reminder with the next" "INL 'plain first message' '\"Plain-language mode (standard)\" in L[-1] and \"10. Use simple\" in L[-1]' && INL 'plain second message' '\"(Plain-language mode, standard: keep to its rules\" in L[-1] and \"1. Keep sentences short\" not in L[-1]'"
+ok "plain language: the thread shows what you typed" "api '/api/thread?id=$PLID' | python3 -c \"import json,sys; E=[e['text'] for e in json.load(sys.stdin)['requests']]; sys.exit(0 if E[-2:]==['plain first message','plain second message'] else 1)\""
+ok "plain language: strict for the thread, over the project; kept" "api /api/plain '{\"id\":$PLID,\"level\":\"strict\"}' | grep -q '\"thread\":\"strict\",\"project\":\"standard\",\"level\":\"strict\"'"
+api /api/send "{\"id\":$PLID,\"text\":\"plain third message\"}" >/dev/null; wait_idle $PLID >/dev/null
+ok "plain language: the rules again, at the new level" "INL 'plain third message' '\"Plain-language mode (strict)\" in L[-1] and \"14. Give numbers\" in L[-1]'"
+api /api/plain/tighten "{\"id\":$PLID,\"text\":\"pls maybe look at the port thing\"}" > "$T/tg.json"
+for i in $(seq 1 40); do api "/api/plain/tighten?id=$PLID" | grep -q '"state":"done"' && break; sleep 0.3; done
+ok "plain language: a request tightened by a helper (the rewrite request, not the mode's block before it), for you to check" "grep -q working '$T/tg.json' && api '/api/plain/tighten?id=$PLID' | grep -q '\"state\":\"done\",\"text\":\"' && INL 'pls maybe look at the port thing' 'L[-1].find(\"Rewrite the request below\") < L[-1].find(\"Plain-language mode (strict)\") and L[-1].find(\"Rewrite the request below\") >= 0'"
+# --- the checker (work/ste_check, roadmap 26b) ---
+ok "checker: text checked at a level (the passive, two instructions; a score)" "api /api/plain/check '{\"text\":\"The file was changed. Run it and push it. It works.\",\"level\":\"standard\"}' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o['score']==33 and o['marked']==2 and o['counts']['passive']==1 and o['counts']['more than one instruction']==1 and '**was changed**' in o['report'] else 1)\""
+ok "checker: the last reply's marks" "api '/api/plain/check?id=$PLID' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o['total']>0 and 'sentences keep' in o['report'] and o['level']=='strict' else 1)\""
+ok "checker: only the owner sets what it does" "as $TA /api/plain/settings '{\"handback\":true}' | grep -q owner && api /api/plain/settings | grep -q '\"handback\":false'"
+ok "checker: a dictionary that isn't there, said" "api /api/plain/settings '{\"dictionary\":\"$T/nope.txt\"}' | grep -q \"couldn't read\""
+printf 'the\nport\nset\nin\nsee\nalso\nand\nwhich\ndo\nnot\nexist\nbe\n' > "$T/dict.txt"
+ok "checker: your dictionary" "api /api/plain/settings '{\"dictionary\":\"$T/dict.txt\",\"handback\":true}' | grep -q '\"words\":12' && api /api/plain/check '{\"text\":\"The port utilizes it.\",\"level\":\"light\"}' | grep -q 'utilizes'"
+api /api/plain/settings '{"dictionary":""}' >/dev/null
+NHB0=$(grep -c 'Plain-language check (strict)' "$T/in.log")
+api /api/send "{\"id\":$PLID,\"text\":\"plain check me\"}" >/dev/null
+for i in $(seq 1 60); do [ "$(grep -c 'Plain-language check (strict)' "$T/in.log")" -ge $((NHB0+2)) ] && wait_idle $PLID >/dev/null && break; sleep 0.5; done
+sleep 2; wait_idle $PLID >/dev/null
+ok "checker: the worst sentences handed back to the agent, at most twice a request, said in the thread" "[ \$(grep -c 'Plain-language check (strict)' '$T/in.log') -eq $((NHB0+2)) ] && api '/api/thread?id=$PLID' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if json.dumps(o).count('The checker handed the worst sentences back')==2 else 1)\""
+ok "checker: the last reply's score, with the thread's mode" "api '/api/plain?id=$PLID' | grep -q '\"last_reply\":{\"score\":'"
+api /api/plain/settings '{"handback":false}' >/dev/null
+# --- does plain language help? (work/plain_trial, roadmap 27b) ---
+ok "trial: a level is needed, not off" "api /api/plain/trial '{\"id\":$RB,\"text\":\"x\",\"level\":\"off\"}' | grep -q 'light, standard or strict'"
+ok "trial: not outside a git repository" "api /api/plain/trial '{\"id\":$PLID,\"text\":\"x\",\"level\":\"standard\"}' | grep -q \"isn't in a git repository\""
+TRID=$(api /api/plain/trial "{\"id\":$RB,\"text\":\"make the trial port configurable\",\"level\":\"standard\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['trial'])")
+for i in $(seq 1 80); do api "/api/plain/trial?trial=$TRID" | grep -q '"state":"done"' && break; sleep 0.5; done
+api "/api/plain/trial?trial=$TRID" > "$T/trial.json"
+ok "trial: two sides on the base's agent, in worktrees, the mode off and on; the task to both, the rules to one" "python3 -c \"import json; o=json.load(open('$T/trial.json')); print(o['off'], o['on'])\" > /dev/null && api /api/threads | python3 -c \"import json,sys; T=[t for t in json.load(sys.stdin) if t['title'].startswith('Plain trial $TRID ')]; sys.exit(0 if len(T)==2 and all(t['agent']=='Claude' and '.worktrees' in t.get('folder','') for t in T) else 1)\" && [ \$(grep 'make the trial port configurable' '$T/in.log' | wc -l) -eq 2 ] && [ \$(grep 'make the trial port configurable' '$T/in.log' | grep -c 'Plain-language mode (standard)') -eq 1 ]"
+ok "trial: the report when both have settled, said for what it is; the base thread told" "python3 -c \"import json,sys; o=json.load(open('$T/trial.json')); r=o.get('report',''); sys.exit(0 if o['state']=='done' and '| without the mode | with it (standard) |' in r and 'one run of each' in r else 1)\" && api '/api/thread?id=$RB' | grep -q 'Plain trial $TRID: the report is ready'"
+# --- the review gate (work/review_gate, roadmap 28b): the commit waits for another agent's review ---
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_REPLY_FILE=fake_gate.txt; start; unset FAKE_REPLY_FILE   # (the reviewer's verdict, in the project's folder)
+mkdir -p "$T/gate" && (cd "$T/gate" && git init -q -b main && git config user.email t@t && git config user.name T && printf 'fake_*\n' > .gitignore && echo v0 > a.txt && printf -- '- No debug prints.\n' > AGENTS.md && git add -A && git commit -qm init)
+GT=$(api /api/new "{\"folder\":\"$T/gate\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+gate_said() { for i in $(seq 1 80); do api "/api/thread?id=$GT" | grep -q "$1" && return 0; sleep 0.25; done; return 1; }
+gate_commits() { (cd "$T/gate" && git log --format=%s | wc -l | tr -d ' '); }
+ok "gate: only the server's owner turns it on" "! as $TA /api/review_gate '{\"id\":$GT,\"on\":true}' | grep -q '\"on\":true' && api '/api/review_gate?id=$GT' | grep -q '\"on\":false'"
+ok "gate: on for the project, kept in the data folder" "api /api/review_gate '{\"id\":$GT,\"on\":true}' | grep -q '\"on\":true' && grep -q '$T/gate' '$T/data/review_gate.json'"
+printf 'CHANGES\n- a.txt:1: v1 is not a version\n' > "$T/gate/fake_gate.txt"; echo v1 > "$T/gate/a.txt"
+ok "gate: the commit waits for the review" "api /api/commit '{\"id\":$GT,\"action\":\"commit\",\"message\":\"Bump\"}' | grep -q '\"review\":true'"
+ok "gate: changes asked for: the findings in the thread, and it waits for you (listed as needing you)" "gate_said 'Review gate: waiting for you' && gate_said 'changes requested (1 problem)' && api '/api/thread?id=$GT' | python3 -c \"import json,sys; g=json.load(sys.stdin)['review_gate']; sys.exit(0 if g['state']=='waiting' and g['verdict']=='changes' and 'a.txt:1: v1 is not a version' in g['findings'] and g['choices']==['commit','send','neither'] else 1)\" && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [t for t in json.load(sys.stdin) if t['id']==$GT][0]['waiting'] else 1)\" && [ \$(gate_commits) = 1 ]"
+ok "gate: the reviewer had the rules, the diff and the verdict to give" "grep 'Review these changes before they are committed' '$T/in.log' | grep -q 'No debug prints.' && grep 'Review these changes' '$T/in.log' | grep -q 'Your first line must be exactly APPROVE or CHANGES'"
+ok "gate: a second commit while it waits, refused" "api /api/commit '{\"id\":$GT,\"action\":\"commit\"}' | grep -q 'already under way'"
+ok "gate: an answer that isn't one, refused" "api /api/review_gate/answer '{\"id\":$GT,\"choice\":\"maybe\"}' | grep -q 'commit, send or neither'"
+ok "gate: neither: no commit, nothing sent, said" "api /api/review_gate/answer '{\"id\":$GT,\"choice\":\"neither\"}' | grep -q '\"state\":\"none\"' && gate_said 'the commit didn' && [ \$(gate_commits) = 1 ] && ! grep -q 'A review of your changes found' '$T/in.log'"
+ok "gate: nothing waits now: answering, refused" "api /api/review_gate/answer '{\"id\":$GT,\"choice\":\"commit\"}' | grep -q 'Nothing here waits'"
+api /api/commit "{\"id\":$GT,\"action\":\"commit\",\"message\":\"Bump\"}" > /dev/null; for i in $(seq 1 80); do api "/api/review_gate?id=$GT" | grep -q '"waiting"' && break; sleep 0.25; done
+ok "gate: send: the findings to the agent, no commit" "api /api/review_gate/answer '{\"id\":$GT,\"choice\":\"send\"}' | grep -q '\"state\":\"none\"' && for i in \$(seq 1 40); do grep -q 'A review of your changes found these problems' '$T/in.log' && break; sleep 0.25; done && grep 'A review of your changes found these problems' '$T/in.log' | grep -q 'a.txt:1: v1 is not a version' && [ \$(gate_commits) = 1 ]"
+wait_idle $GT >/dev/null; sleep 0.5
+api /api/commit "{\"id\":$GT,\"action\":\"commit\",\"message\":\"Bump\"}" > /dev/null; for i in $(seq 1 80); do api "/api/review_gate?id=$GT" | grep -q '"waiting"' && break; sleep 0.25; done
+ok "gate: commit anyway: committed, as you chose" "api /api/review_gate/answer '{\"id\":$GT,\"choice\":\"commit\"}' | grep -q '\"state\":\"none\"' && gate_said 'committing anyway' && for i in \$(seq 1 40); do [ \$(gate_commits) = 2 ] && break; sleep 0.25; done && (cd '$T/gate' && git log -1 --format=%s) | grep -q Bump"
+printf 'Read it.\n**APPROVE**\n' > "$T/gate/fake_gate.txt"; echo v2 > "$T/gate/a.txt"; sleep 0.5
+api /api/commit "{\"id\":$GT,\"action\":\"commit\",\"message\":\"Two\"}" > /dev/null
+ok "gate: approved: committed, nothing asked" "gate_said 'Review gate: approved; committing' && for i in \$(seq 1 40); do [ \$(gate_commits) = 3 ] && break; sleep 0.25; done && [ \$(gate_commits) = 3 ] && ! api '/api/thread?id=$GT' | grep -q '\"review_gate\"'"
+echo v3 > "$T/gate/a.txt"; wait_idle $GT >/dev/null
+ok "gate: the review panel's commit (chosen files' message) is reviewed first too" "api /api/commit '{\"id\":$GT,\"message\":\"Three\"}' | grep -q '\"review\":true' && for i in \$(seq 1 60); do [ \$(gate_commits) = 4 ] && break; sleep 0.25; done && (cd '$T/gate' && git log -1 --format=%s) | grep -q Three"
+ok "gate: off again" "api /api/review_gate '{\"id\":$GT,\"on\":false}' | grep -q '\"on\":false' && ! grep -q '$T/gate' '$T/data/review_gate.json'"
+# --- what a restart keeps (roadmap 29): the review gate's question, the other loops, races, plain trials; held, said ---
+tid_by() { api /api/threads | python3 -c "import json,sys; m=[t['id'] for t in json.load(sys.stdin) if t['folder']==sys.argv[1]]; print(m[0] if m else 0)" "$1"; }
+num() { python3 -c "import json,sys; print(json.load(sys.stdin)[sys.argv[1]])" "$1"; }
+api /api/review_gate "{\"id\":$GT,\"on\":true}" >/dev/null
+printf 'CHANGES\n- a.txt:1: v4 is not a version\n' > "$T/gate/fake_gate.txt"; echo v4 > "$T/gate/a.txt"; wait_idle $GT >/dev/null
+api /api/commit "{\"id\":$GT,\"action\":\"commit\",\"message\":\"Four\"}" >/dev/null; for i in $(seq 1 80); do api "/api/review_gate?id=$GT" | grep -q '"waiting"' && break; sleep 0.25; done
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_REPLY_FILE=fake_gate.txt; SLOW_STEPS=300 SLOW_MS=60 start; unset FAKE_REPLY_FILE   # (slow turns: they're mid-way when it stops)
+GT=$(tid_by "$T/gate")
+ok "restart: the review gate's question still waits, with its findings, and says so" "api '/api/review_gate?id=$GT' | grep -q '\"waiting\"' && api '/api/review_gate?id=$GT' | grep -q 'v4 is not a version' && gate_said 'still waiting for you after the restart'"
+ok "restart: answered after it, the commit as it was asked" "api /api/review_gate/answer '{\"id\":$GT,\"choice\":\"commit\"}' | grep -q '\"state\":\"none\"' && for i in \$(seq 1 40); do (cd '$T/gate' && git log -1 --format=%s) | grep -q Four && break; sleep 0.25; done && (cd '$T/gate' && git log -1 --format=%s) | grep -q Four"
+echo v5 > "$T/gate/a.txt"
+api /api/commit "{\"id\":$GT,\"action\":\"commit\",\"message\":\"Five\"}" >/dev/null   # (its review is slow: under way when the server stops)
+mkdir -p "$T/keep" && (cd "$T/keep" && git init -q -b main && git config user.email t@t && git config user.name T && printf 'fake_*\n*.log\n' > .gitignore && echo k > k.txt && git add -A && git commit -qm init)
+KT=$(api /api/new "{\"folder\":\"$T/keep\"}" | num id)
+KL=$(api /api/loops "{\"id\":$KT,\"kind\":\"custom\",\"goal\":\"tidy the code\",\"max_iterations\":3}" | num id)
+KR=$(api /api/races "{\"id\":$KT,\"task\":\"write the readme\",\"agents\":[\"claude\",\"claude\"]}" | num id)
+KP=$(api /api/plain/trial "{\"id\":$KT,\"text\":\"write the notes\",\"level\":\"standard\"}" | num trial)
+sleep 2
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+GT=$(tid_by "$T/gate"); KT=$(tid_by "$T/keep")
+said() { api "/api/thread?id=$1" | grep -q "$2"; }
+ok "restart: a review under way is lost, and said so; no commit, nothing waits" "said $GT 'the review was under way when the server stopped' && ! api '/api/thread?id=$GT' | grep -q '\"review_gate\"' && (cd '$T/gate' && git log -1 --format=%s) | grep -q Four"
+loopf() { api /api/loops | python3 -c "import json,sys; l=[x for x in json.load(sys.stdin)['loops'] if x['id']==$KL]; print(l[0][sys.argv[1]] if l else '')" "$1"; }
+ok "restart: a running loop comes back paused, the same number, on its thread; said" "[ \"\$(loopf state)\" = paused ] && loopf why | grep -q 'server restarted' && [ \"\$(loopf thread)\" = $KT ] && said $KT 'custom loop was running when the server stopped: it.s paused at iteration 1'"
+racef() { api /api/races | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['races'] if x['id']==$KR]; print(eval(sys.argv[1]) if r else '')" "$1"; }
+ok "restart: a race comes back, its attempts cut off as interrupted; said" "[ \"\$(racef \"[a['state'] for a in r[0]['attempts']]\")\" = \"['interrupted', 'interrupted']\" ] && said \$(racef \"r[0]['attempts'][0]['thread']\") 'Race $KR was under way when the server stopped: 2 attempts were cut off'"
+ok "restart: a trial not yet reported comes back held; said" "api '/api/plain/trial?trial=$KP' | grep -q '\"state\":\"held\"' && said $KT 'Plain trial $KP was under way when the server stopped'"
+ok "restart: the race goes on (its interrupted attempts told to carry on), then nothing's left to resume" "api /api/races/resume '{\"race\":$KR}' | grep -q '\"working\"' && grep -q 'The server restarted while you were working' '$T/in.log' && api /api/races/resume '{\"race\":$KR}' | grep -q 'Nothing in this race was interrupted'"
+ok "restart: the trial goes on, then reports when both sides settle" "api /api/plain/trial/resume '{\"trial\":$KP,\"how\":\"go_on\"}' | grep -q '\"state\":\"running\"' && for i in \$(seq 1 60); do api '/api/plain/trial?trial=$KP' | grep -q '\"state\":\"done\"' && break; sleep 0.5; done && api '/api/plain/trial?trial=$KP' | grep -q 'Does plain language help' && api /api/plain/trial/resume '{\"trial\":$KP}' | grep -q 'Its report is made already'"
+ok "restart: the loop resumes where it was (its next iteration), then stops" "api /api/loops/pause '{\"loop\":$KL}' | grep -q '\"iteration\":2' && api /api/loops/stop '{\"loop\":$KL}' | grep -q '\"stopped\"'"
+for x in $(api /api/threads | python3 -c "import json,sys; print(' '.join(str(t['id']) for t in json.load(sys.stdin)))"); do wait_idle $x >/dev/null; done
+kill $OTPID 2>/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+rm -rf "$T"
+echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
