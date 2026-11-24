@@ -730,8 +730,22 @@ ok "restart: a running loop comes back paused, the same number, on its thread; s
 racef() { api /api/races | python3 -c "import json,sys; r=[x for x in json.load(sys.stdin)['races'] if x['id']==$KR]; print(eval(sys.argv[1]) if r else '')" "$1"; }
 ok "restart: a race comes back, its attempts cut off as interrupted; said" "[ \"\$(racef \"[a['state'] for a in r[0]['attempts']]\")\" = \"['interrupted', 'interrupted']\" ] && said \$(racef \"r[0]['attempts'][0]['thread']\") 'Race $KR was under way when the server stopped: 2 attempts were cut off'"
 ok "restart: a trial not yet reported comes back held; said" "api '/api/plain/trial?trial=$KP' | grep -q '\"state\":\"held\"' && said $KT 'Plain trial $KP was under way when the server stopped'"
-ok "restart: the race goes on (its interrupted attempts told to carry on), then nothing's left to resume" "api /api/races/resume '{\"race\":$KR}' | grep -q '\"working\"' && grep -q 'The server restarted while you were working' '$T/in.log' && api /api/races/resume '{\"race\":$KR}' | grep -q 'Nothing in this race was interrupted'"
+ok "restart: /api/held lists what you can go on with: the race (2 of 2 cut off) and the trial" "api /api/held | python3 -c \"import json,sys; h=json.load(sys.stdin); sys.exit(0 if [(r['race'],r['interrupted'],r['attempts']) for r in h['races']]==[($KR,2,2)] and [t['trial'] for t in h['trials']]==[$KP] and h['trials'][0]['task']=='write the notes' else 1)\""
+cat > "$T/heldpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#heldbox", timeout=8000); box = pg.inner_text("#heldbox")
+    pg.screenshot(path="$T/heldpage.png", full_page=True)
+    pg.click("#heldbox button[data-r='$KR']"); pg.wait_for_timeout(1500); after = pg.inner_text("#heldbox") if pg.locator("#heldbox").count() else ""
+    b.close()
+    print("PAGE", "Race $KR: write the readme" in box, "(2 of 2 attempts cut off)" in box, "Plain trial $KP: write the notes" in box, "The report now" in box, "Race $KR" not in after, "Plain trial $KP" in after)
+PY
+python3 "$T/heldpage.py" > "$T/heldpage.txt" 2>&1; cp "$T/heldpage.png" /tmp/c3_heldpage.png 2>/dev/null
+ok "restart: the remote page lists them, and the race goes on from it (then only the trial is left)" "grep -q 'PAGE True True True True True True' '$T/heldpage.txt'"
+ok "restart: the race went on (its interrupted attempts told to carry on), then nothing's left to resume" "for i in \$(seq 1 20); do grep -q 'The server restarted while you were working' '$T/in.log' && break; sleep 0.25; done && grep -q 'The server restarted while you were working' '$T/in.log' && api /api/races/resume '{\"race\":$KR}' | grep -q 'Nothing in this race was interrupted'"
 ok "restart: the trial goes on, then reports when both sides settle" "api /api/plain/trial/resume '{\"trial\":$KP,\"how\":\"go_on\"}' | grep -q '\"state\":\"running\"' && for i in \$(seq 1 60); do api '/api/plain/trial?trial=$KP' | grep -q '\"state\":\"done\"' && break; sleep 0.5; done && api '/api/plain/trial?trial=$KP' | grep -q 'Does plain language help' && api /api/plain/trial/resume '{\"trial\":$KP}' | grep -q 'Its report is made already'"
+ok "restart: nothing's held now" "api /api/held | grep -q '\"races\":\[\],\"trials\":\[\]'"
 ok "restart: the loop resumes where it was (its next iteration), then stops" "api /api/loops/pause '{\"loop\":$KL}' | grep -q '\"iteration\":2' && api /api/loops/stop '{\"loop\":$KL}' | grep -q '\"stopped\"'"
 for x in $(api /api/threads | python3 -c "import json,sys; print(' '.join(str(t['id']) for t in json.load(sys.stdin)))"); do wait_idle $x >/dev/null; done
 kill $OTPID 2>/dev/null
@@ -743,6 +757,14 @@ kill -TERM $SPID; wait $SPID 2>/dev/null
 EXP=$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=5)).strftime('%Y-%m-%dT%H:%M:%S.000Z'))")
 export FAKE_AUTH_JSON="{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"loginExpiresAt\": \"$EXP\"}" FAKE_DIE_MID_TURN="write failed: ENOSPC: no space left on device, write"; start; unset FAKE_DIE_MID_TURN
 ok "sign-in: ends within a week: said by /api/agent_health and /api/me, and on the server's output" "for i in \$(seq 1 40); do api /api/agent_health | grep -q '\"soon\"' && break; sleep 0.25; done && api /api/agent_health | grep -q 'claude auth login' && api /api/me | grep -q '\"notice\":\"Sign in to Claude Code again soon: claude auth login' && api /api/me | grep -q 'Its sign-in ends between' && grep -q 'c3code-server: Sign in to Claude Code again soon' '$T/out.txt'"
+cat > "$T/notepage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#notice", timeout=8000); print("NOTE", pg.inner_text("#notice")); b.close()
+PY
+python3 "$T/notepage.py" > "$T/notepage.txt" 2>&1
+ok "sign-in: the remote page says it too (roadmap 33)" "grep -q 'NOTE Sign in to Claude Code again soon: claude auth login' '$T/notepage.txt'"
 FT=$(api /api/new "{\"folder\":\"$T/keep\"}" | num id)
 api /api/send "{\"id\":$FT,\"text\":\"tidy up\"}" >/dev/null; wait_idle $FT >/dev/null
 ok "an agent that stops mid-turn: its exit code and its error in the thread, and what fixes it" "said $FT 'Claude stopped (exit code 1): write failed: ENOSPC: no space left on device' && said $FT 'The disk is full'"

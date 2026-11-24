@@ -3773,6 +3773,31 @@ static void api_main(void *arg)
             cJSON_AddNumberToObject(o, "words", g_ste_dict.n);
             j->resp = reply(200, o, &j->resp_len);
         }
+    } else if (!strcmp(r->path, "/api/held")) {   /* what a restart held that you can go on with (roadmap 33): races (the owner's), trials (threads you can send in) */
+        cJSON *o = cJSON_CreateObject(), *ra = cJSON_AddArrayToObject(o, "races"), *ta = cJSON_AddArrayToObject(o, "trials");
+        for (int k = g_race_seq; k > 0 && g_admin; k--) {
+            SRace *R = srace_by_id(k);
+            int cut = 0;
+            for (int i = 0; R && i < R->n; i++) if (!R->e[i].gone && R->e[i].interrupted) cut++;
+            if (!cut) continue;
+            cJSON *x = cJSON_CreateObject();
+            cJSON_AddNumberToObject(x, "race", R->id);
+            cJSON_AddStringToObject(x, "task", R->task ? R->task : "");
+            cJSON_AddNumberToObject(x, "interrupted", cut);
+            cJSON_AddNumberToObject(x, "attempts", R->n);
+            cJSON_AddItemToArray(ra, x);
+        }
+        for (int i = 0; i < STRIALS; i++) {
+            STrial *T = &g_strials[i];
+            HThread *bt = T->used && T->held ? by_id(T->base_tid) : NULL;
+            if (!T->used || !T->held || (bt && !share_allows(bt->share, is_owner(bt), g_admin, SA_SEND, NULL))) continue;
+            cJSON *x = cJSON_CreateObject();
+            cJSON_AddNumberToObject(x, "trial", T->id);
+            cJSON_AddStringToObject(x, "task", T->task ? T->task : "");
+            cJSON_AddStringToObject(x, "level", plain_level_name(T->level));
+            cJSON_AddItemToArray(ta, x);
+        }
+        j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/plain/trial/resume")) {   /* a held trial: go on ("go_on"), or the report as things stand ("report") */
         STrial *T = NULL;
         int want = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "trial")) : 0;

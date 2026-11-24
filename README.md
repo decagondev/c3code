@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.52: the remote page goes on with what a restart held (round 5, feature 33; plan of record step 29).
+- c3code-server's remote page lists what a restart held, above the
+  threads: races whose attempts were cut off ("Go on"), for the
+  server's owner, and plain trials ("Go on" or "The report now"), in
+  threads you can send in. Until now only the API and c3 tui could.
+- GET /api/held: the same list, for any client (the API had no list of
+  trials, only one by its number).
+- The page shows the agent's sign-in notice too (feature 32), from a
+  week before it ends.
+
 v1.51: when an agent fails, say why (round 5, feature 32; plan of record step 28). Round 5 is written in ROADMAP.
 - A turn whose agent stops by itself now says how: "Claude stopped (exit
   code 1): write failed: ENOSPC: no space left on device", the error
