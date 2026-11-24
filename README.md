@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.50: the rewind check, settled (round 4, feature 31; plan of record step 27). Round 4 is complete.
+- The TUI test's rewind check, which failed now and then before v1.11,
+  was run 100 times in a row: all 78 checks passed every time. It's
+  closed as not reproducible. The evidence trap stays in the test: on a
+  failure it keeps the raw bytes, where each process waits, and what was
+  written and received.
+- No change to the programs.
+
 v1.49: screen readers, part two: c3code's other windows (round 4, feature 30 slice 30b; plan of record step 26b). Feature 30 is done, but for the terminal.
 - The board: a list named Board: the project filter, "Add a card" and
   "Import issues", then the cards, each saying its column ("Working,
