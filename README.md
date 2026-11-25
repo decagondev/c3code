@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.71: MCP servers that didn't start, part one (round 9, feature 45 slice 45a; plan of record step 41a).
+- When an MCP server you gave an agent didn't start, the thread says so
+  once a session, with its error: "The MCP server db didn't start, so
+  Claude can't use its tools: spawn psql-mcp ENOENT." Before, its tools
+  were simply missing.
+- When one needs signing in, the thread says what to run: "run claude
+  mcp login github" (or codex mcp login, for Codex).
+- Either way the thread is in everything that needs you ("an MCP server
+  didn't start") until a new session starts, or Codex says it's ready.
+- Read from Claude Code's `init` message (each server's status) and
+  Codex's `mcpServer/startupStatus/updated` by one portable module
+  (work/mcp_status).
+- c3code-server, the remote page and c3 tui get this in the next
+  release (45b).
+
 v1.70: Work that outlives the turn, part two (round 8, feature 44 slice 44b; plan of record step 40b).
 - c3code-server follows Claude's background tasks across turns: the
   thread's `tasks` (each one still running: its description, kind and

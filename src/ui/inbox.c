@@ -29,7 +29,7 @@ static void inbox_refresh(void)
         if (t->scratch_for || t->archived) continue;
         ft[nf++] = (FocusThread){ t->id, t->title, t->session.approval_id && !t->session.q_kind, (t->session.approval_id && t->session.q_kind) || t->tn.ask.id,   /* (a question: Cursor's, an MCP server's, Claude's) */
                                   strstr(t->test_summary, "\xE2\x9C\x97") || strstr(t->test_summary, "failing"), strstr(t->ci_summary, "failing") != NULL,
-                                  t->offer == 1 && !t->session.busy, t->unread && !t->session.busy, t->updated, t->session_lost, t->bg_failed };
+                                  t->offer == 1 && !t->session.busy, t->unread && !t->session.busy, t->updated, t->session_lost, t->bg_failed, t->mcp_trouble > 0 };
     }
     int n = focus_items(ft, nf, fi, MAX_THREADS - 1), top = 0;
     wchar_t notice[400];

@@ -14,6 +14,7 @@
 #include "work/agent_limits.h"
 #include "work/agent_say.h"
 #include "work/agent_tasks.h"
+#include "work/mcp_status.h"
 
 typedef enum { TK_CLAUDE, TK_CODEX, TK_ACP } TurnKind;
 
@@ -98,6 +99,8 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*retry)(void *ctx, const char *line);                 /* it retries an API error: the working line ("Retrying, 2 of 10, in 8s: ..."); NULL: no longer */
     void (*said)(void *ctx, int kind, const char *text);        /* what it says that isn't the reply (roadmap 43): AS_REFUSED, AS_SWITCHED, AS_NOTICE,
                                    * AS_WARNING or AS_LOST (work/agent_say), and the words */
+    void (*mcp)(void *ctx, const McpSt *s, const char *words);  /* an MCP server that failed or needs signing in (roadmap 45: work/mcp_status), once each
+                                   * per session, with what to say; words "" for one that's fine again (MS_OK: it no longer needs you) */
     void (*tasks)(void *ctx, const AtList *l, int ended);       /* its tasks changed (roadmap 44b: work/agent_tasks); ended: the one that just ended, or -1 */
 } TurnSink;
 
@@ -125,6 +128,7 @@ typedef struct {
     char tr_agent[32], tr_model[96], tr_thread[64], tr_project[200], tr_version[24], tr_host[64]; int tr_capture;
     AlMemo al_memo;            /* the limits said (roadmap 42) */
     int retrying;              /* the working line says it retries: cleared by what the agent sends next */
+    char mcp_said[8][88];      /* the MCP servers said this session ("name|state"), so each is said once (roadmap 45) */
     AtList tasks;              /* Claude's tasks: background ones go on across turns (roadmap 44b) */
 } Turn;
 

@@ -289,6 +289,10 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         CxEvent *e = NEW(CX_LIMIT);
         e->body = cJSON_PrintUnformatted(obj(params, "rateLimits"));
         n++;
+    } else if (method && !strcmp(method, "mcpServer/startupStatus/updated") && params && max > 0) {   /* an MCP server, starting or not (roadmap 45) */
+        CxEvent *e = NEW(CX_MCP);
+        e->body = cJSON_PrintUnformatted(params);
+        n++;
     } else if (method && (!strcmp(method, "model/rerouted") || !strcmp(method, "warning") || !strcmp(method, "deprecationNotice")) && max > 0) {   /* roadmap 43 */
         CxEvent *e = NEW(CX_NOTE);
         cJSON *b = cJSON_CreateObject();

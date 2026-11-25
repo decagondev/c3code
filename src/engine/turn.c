@@ -345,14 +345,34 @@ static void limit_out(Turn *t, const AgentLimit *l) { if (t->sink.limit) t->sink
 static void retry_out(Turn *t, char *line) { if (!line) return; t->retrying = 1; if (t->sink.retry) t->sink.retry(t->sink.ctx, line); free(line); }
 static void retry_over(Turn *t) { if (!t->retrying) return; t->retrying = 0; if (t->sink.retry) t->sink.retry(t->sink.ctx, NULL); }
 
+/* ---- MCP servers that didn't start (roadmap 45) ---- */
+static void mcp_out(Turn *t, const McpSt *s)
+{
+    if (!t->sink.mcp || s->state == MS_STARTING || s->state == MS_OFF) return;
+    char key[88];
+    snprintf(key, sizeof key, "%.80s|%d", s->name, s->state);
+    int k = 0, had = 0;
+    for (; k < 8 && t->mcp_said[k][0]; k++) {
+        if (!strcmp(t->mcp_said[k], key)) return;   /* said already */
+        if (!strncmp(t->mcp_said[k], s->name, strlen(s->name)) && t->mcp_said[k][strlen(s->name)] == '|') had = 1;
+    }
+    if (s->state == MS_OK && !had) return;   /* fine, and never wasn't */
+    if (k < 8) snprintf(t->mcp_said[k], sizeof t->mcp_said[k], "%s", key);
+    char w[600];
+    const char *agent = t->kind == TK_CODEX ? "Codex" : "Claude";
+    ms_words(s, agent, t->kind == TK_CODEX ? "codex" : "claude", w, sizeof w);
+    t->sink.mcp(t->sink.ctx, s, w);
+}
+
 static void codex_line(Turn *t, const char *line)
 {
     CxEvent ev[8];
     int n = cx_parse(&t->cx, line, ev, 8);
     for (int i = 0; i < n; i++) {
         CxEvent *e = &ev[i];
-        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE) retry_over(t);   /* it's moving again */
+        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP) retry_over(t);   /* it's moving again */
         switch (e->kind) {
+        case CX_MCP: { cJSON *j = cJSON_Parse(e->body); McpSt ms; if (ms_from_codex(j, &ms)) mcp_out(t, &ms); cJSON_Delete(j); break; }
         case CX_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
             cJSON *j = cJSON_Parse(e->body);
             char w[700];
@@ -428,8 +448,16 @@ static void claude_line(Turn *t, const char *line)
     CsEvent ev[16];
     int n = cs_parse(line, ev, 16);
     for (int i = 0; i < n; i++) {
-        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE && ev[i].kind != CS_NOTE && ev[i].kind != CS_TASK) retry_over(t);   /* it's moving again */
+        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE && ev[i].kind != CS_NOTE && ev[i].kind != CS_TASK && ev[i].kind != CS_MCP) retry_over(t);   /* it's moving again */
         switch (ev[i].kind) {
+        case CS_MCP: {
+            cJSON *j = cJSON_Parse(ev[i].input);
+            McpSt ms[16];
+            int k = ms_from_claude_init(j, ms, 16);
+            for (int q = 0; q < k; q++) mcp_out(t, &ms[q]);
+            cJSON_Delete(j);
+            break;
+        }
         case CS_TASK: {   /* its background work (roadmap 44b) */
             cJSON *j = cJSON_Parse(ev[i].input);
             int which = -1, r = at_apply(&t->tasks, j, &which);

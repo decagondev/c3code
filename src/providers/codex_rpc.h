@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK, CX_LIMIT, CX_RETRY, CX_NOTE } CxKind;   /* CX_LIMIT: body is `account/rateLimits/updated`'s rateLimits (JSON); CX_RETRY: body is an `error` notification's params, when it will retry (roadmap 42); CX_NOTE: body is {"method","params"} for `model/rerouted`, `warning` or `deprecationNotice` (roadmap 43) */
+typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK, CX_LIMIT, CX_RETRY, CX_NOTE, CX_MCP } CxKind;   /* CX_LIMIT: body is `account/rateLimits/updated`'s rateLimits (JSON); CX_RETRY: body is an `error` notification's params, when it will retry (roadmap 42); CX_NOTE: body is {"method","params"} for `model/rerouted`, `warning` or `deprecationNotice` (roadmap 43); CX_MCP: body is `mcpServer/startupStatus/updated`'s params (roadmap 45) */
 
 typedef struct {
     CxKind kind;

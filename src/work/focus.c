@@ -25,6 +25,7 @@ int focus_items(const FocusThread *t, int n, FocusItem *out, int max)
         else if (t[i].ci_failing) { it.kind = FI_CI_FAILING; it.priority = 2; snprintf(it.reason, sizeof it.reason, "CI is failing"); }
         else if (t[i].lost) { it.kind = FI_LOST; it.priority = 2; snprintf(it.reason, sizeof it.reason, "can't be resumed: its session couldn't be saved"); }
         else if (t[i].task_failed) { it.kind = FI_TASK_FAILED; it.priority = 2; snprintf(it.reason, sizeof it.reason, "a background task failed"); }
+        else if (t[i].mcp) { it.kind = FI_MCP; it.priority = 2; snprintf(it.reason, sizeof it.reason, "an MCP server didn't start"); }
         else if (t[i].error) { it.kind = FI_ERROR; it.priority = 3; snprintf(it.reason, sizeof it.reason, "stopped with an error"); }
         else if (t[i].unread) { it.kind = FI_UNREAD; it.priority = 4; snprintf(it.reason, sizeof it.reason, "finished: a reply you haven't read"); }
         else continue;

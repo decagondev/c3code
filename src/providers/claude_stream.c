@@ -184,6 +184,12 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         snprintf(ev[n].session, sizeof ev[n].session, "%s", str(j, "session_id") ? str(j, "session_id") : "");
         snprintf(ev[n].model, sizeof ev[n].model, "%s", str(j, "model") ? str(j, "model") : "");
         n++;
+        if (cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(j, "mcp_servers")) && n < max) {   /* its MCP servers, and how each started (roadmap 45) */
+            memset(&ev[n], 0, sizeof ev[n]);
+            ev[n].kind = CS_MCP;
+            ev[n].input = cJSON_PrintUnformatted(j);
+            n++;
+        }
     } else if (type && !strcmp(type, "system") && str(j, "subtype") && !strcmp(str(j, "subtype"), "status") && str(j, "permissionMode") && n < max) {   /* its mode now (roadmap 40) */
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_MODE;

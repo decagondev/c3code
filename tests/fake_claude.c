@@ -94,6 +94,9 @@ int main(void) {
     }
     have_msg = CreateEventW(NULL, FALSE, FALSE, NULL);
     have_answer = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (getenv("FAKE_MCP"))   /* its MCP servers, one needing signing in and one that didn't start (roadmap 45) */
+        wr("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-fake\",\"model\":\"claude-opus-5-5\",\"mcp_servers\":[{\"name\":\"github\",\"status\":\"needs-auth\"},{\"name\":\"db\",\"status\":\"failed\",\"error\":\"spawn psql-mcp ENOENT\"},{\"name\":\"docs\",\"status\":\"connected\"}]}");
+    else
     wr("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-fake\",\"model\":\"claude-opus-5-5\"}");
     CreateThread(NULL, 0, reader, NULL, 0, NULL);
     int n = 0;

@@ -441,6 +441,7 @@ BOOL agent_start(Thread *t)
              uf ? uf : "?", um ? um : "?", choice);
     free(uf); free(um);
     log_c3(t, "info", msg);
+    t->mcp_trouble = 0;   /* a new session: its MCP servers start again, and say how (roadmap 45a) */
     if (provider_ops(t->provider)->begin) provider_ops(t->provider)->begin(t);   /* the protocol's handshake */
     update_controls();
     invalidate_chrome();
