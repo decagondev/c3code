@@ -107,12 +107,13 @@ const char *k_prov_signin[PROV_COUNT] = {   /* when it says it isn't signed in *
     "Sign in first: run  copilot  in a terminal and use /login, then try again." };
 
 /* Permission modes. Claude: --permission-mode values. Codex: approval policy + sandbox. */
-static const wchar_t *k_modes_claude[] = { L"default", L"acceptEdits", L"plan", L"bypassPermissions" };
+static const wchar_t *k_modes_claude[] = { L"default", L"acceptEdits", L"plan", L"bypassPermissions", L"auto" };   /* (auto last: the saved numbers stay) */
 static const wchar_t *k_mode_desc_claude[] = {
-    L"default \x2014 tools needing approval are denied",
+    L"default \x2014 asks you before edits and commands",
     L"acceptEdits \x2014 Claude may edit files",
     L"plan \x2014 read-only planning",
     L"bypassPermissions \x2014 allow everything (trusted folders only)",
+    L"auto \x2014 a classifier reviews each action; asks you when it should",   /* roadmap 37 */
 };
 static const wchar_t *k_modes_codex[] = { L"ask", L"auto", L"read-only", L"full-access" };
 static const wchar_t *k_mode_desc_codex[] = {
@@ -181,7 +182,7 @@ const CxModel *cx_default(void)
     return g_ncx ? &g_cx[0] : NULL;
 }
 
-int mode_count(int prov) { return IS_ACP(prov) ? 1 : 4; }   /* ACP modes come from the agent (acp_mode) */
+int mode_count(int prov) { return IS_ACP(prov) ? 1 : prov == PROV_CLAUDE ? 5 : 4; }   /* ACP modes come from the agent (acp_mode) */
 const wchar_t *mode_name(int prov, int m)
 {
     if (m < 0 || m >= mode_count(prov)) m = 0;

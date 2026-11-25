@@ -418,9 +418,11 @@ static void claude_line(Turn *t, const char *line)
         case CS_PERMISSION: {   /* it asks to use a tool (roadmap 36): an approval, as the other agents' */
             clear_appr(t);
             t->appr.id = dup(ev[i].id);
-            size_t L = strlen(ev[i].text ? ev[i].text : "") + strlen(ev[i].reason) + 16;
+            int cls = !strcmp(ev[i].reason_type, "classifier");   /* auto mode's classifier sends it to you (roadmap 37) */
+            size_t L = strlen(ev[i].text ? ev[i].text : "") + strlen(ev[i].reason) + 64;
             t->appr.text = malloc(L);
-            if (t->appr.text) snprintf(t->appr.text, L, "%s%s%s", ev[i].text ? ev[i].text : "", ev[i].reason[0] ? "  \xC2\xB7  " : "", ev[i].reason);   /* "what  ·  why" */
+            if (t->appr.text) snprintf(t->appr.text, L, "%s%s%s%s", ev[i].text ? ev[i].text : "", ev[i].reason[0] || cls ? "  \xC2\xB7  " : "", cls ? "auto mode's classifier asks you" : "", cls && ev[i].reason[0] ? ": " : "");
+            if (t->appr.text && ev[i].reason[0]) { size_t k = strlen(t->appr.text); snprintf(t->appr.text + k, L - k, "%s", ev[i].reason); }   /* "what  ·  why" */
             t->appr.file = ev[i].file;
             t->appr.command = !strcmp(ev[i].tool, "Bash") || !strcmp(ev[i].tool, "PowerShell");
             t->appr.no_always = ev[i].no_always;

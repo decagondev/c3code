@@ -762,6 +762,11 @@ wait_idle $AT >/dev/null
 api /api/send "{\"id\":$AT,\"text\":\"again\"}" >/dev/null; wait_appr $AT
 ok "Deny: denied, said" "api /api/approve '{\"id\":$AT,\"choice\":2}' | grep -q ok && for i in \$(seq 1 40); do said $AT 'Permission for npm test: denied' && break; sleep 0.25; done && said $AT 'Permission for npm test: denied' && grep -q '\"behavior\":\"deny\"' '$T/in.log'"
 wait_idle $AT >/dev/null
+mkdir -p "$T/auto" && (cd "$T/auto" && git init -q -b main)
+UT=$(api /api/new "{\"folder\":\"$T/auto\",\"mode\":\"auto\"}" | num id)
+api /api/send "{\"id\":$UT,\"text\":\"go\"}" >/dev/null; wait_appr $UT
+ok "auto mode (roadmap 37): a thread in it starts Claude Code with --permission-mode auto" "grep -q -- '--permission-prompt-tool stdio --permission-mode auto' '$T/auto/fake_claude_args.txt'"
+api /api/approve "{\"id\":$UT,\"choice\":0}" >/dev/null; wait_idle $UT >/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
 export FAKE_ASK="rm -rf build" FAKE_ASK_WITHDRAW=1500; start; unset FAKE_ASK FAKE_ASK_WITHDRAW
 AT=$(tid_by "$T/ask")

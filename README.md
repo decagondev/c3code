@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.57: auto mode for Claude (round 6, feature 37; plan of record step 33).
+- The mode picker offers auto: Claude Code's classifier reviews each
+  action, and asks you only when it should. When it does, the request
+  says "auto mode's classifier asks you", with its reason.
+- c3code-server takes "mode": "auto" for a new thread.
+- The default mode's description now says what it does since v1.55:
+  Claude asks you before edits and commands.
+
 v1.56: Claude asks you, part two (round 6, feature 36 slice 36b; plan of record step 32b). Feature 36 is done.
 - On c3code-server, Claude's requests are approvals like any agent's:
   listed as needing you, answered over the API and on the remote page

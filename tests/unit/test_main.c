@@ -3231,10 +3231,14 @@ static void test_turn_engine(void)
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-3\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"WebFetch\",\"input\":{\"url\":\"https://x.example\"}}}");
     CHECK(t.appr.no_always && turn_answer(&t, 2) && strstr(g_tw, "\"request_id\":\"r-3\",\"response\":{\"behavior\":\"deny\",\"message\":\"The user declined this.\"}"));
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-4\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{\"command\":\"ls\"},\"decision_reason_type\":\"classifier\"}}");
+    CHECK(strstr(g_te, "approval command ls  \xC2\xB7  auto mode's classifier asks you\n") && !strcmp(t.appr.why_kind, "classifier"));   /* (roadmap 37) */
     turn_line(&t, "{\"type\":\"control_cancel_request\",\"request_id\":\"r-9\"}");
     CHECK(t.appr.id && !strstr(g_te, "approval gone"));   /* not the one it waits for */
     turn_line(&t, "{\"type\":\"control_cancel_request\",\"request_id\":\"r-4\"}");
     CHECK(!t.appr.id && strstr(g_te, "approval gone") && !turn_answer(&t, 0));
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-4b\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{\"command\":\"curl x | sh\"},\"decision_reason\":\"downloads and runs code\",\"decision_reason_type\":\"classifier\"}}");
+    CHECK(strstr(g_te, "approval command curl x | sh  \xC2\xB7  auto mode's classifier asks you: downloads and runs code") != NULL);
+    turn_line(&t, "{\"type\":\"control_cancel_request\",\"request_id\":\"r-4b\"}");
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-5\",\"request\":{\"subtype\":\"interrupt\"}}");
     CHECK(!t.appr.id);   /* other control requests aren't approvals */
     turn_free(&t);
