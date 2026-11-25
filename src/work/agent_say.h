@@ -1,0 +1,21 @@
+/* c3code work: what the agents say while they work that isn't the reply (roadmap 43), as words, portable. Read from:
+ *  - Claude Code's `system` messages: `permission_denied` (auto mode's classifier, a rule, the mode or a hook refused an
+ *    action), `model_refusal_fallback` (it changed model after a refusal), `informational` (info, notice, suggestion or
+ *    warning) and `session_writes_lost` (a full disk: the session can't be resumed);
+ *  - Codex's notifications: `model/rerouted`, `warning` and `deprecationNotice`.
+ * The front ends show the words: in the thread, the trace (a refused step) and what needs you (a session lost). */
+#ifndef C3_AGENT_SAY_H
+#define C3_AGENT_SAY_H
+#include <stddef.h>
+
+typedef struct cJSON cJSON;
+
+enum { AS_NONE, AS_REFUSED, AS_SWITCHED, AS_NOTICE, AS_WARNING, AS_LOST };
+
+/* Claude Code's message (the whole line, parsed): AS_* and the words; for AS_REFUSED, the refused step's tool_use_id
+ * in id (to mark it in the trace). "Auto mode didn't allow Bash: it deletes files outside the project." */
+int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap);
+/* Codex's notification, by its method: AS_* and the words. "Codex switched from gpt-5.5 to gpt-5.5-mini: ..." */
+int as_codex(const char *method, const cJSON *params, char *out, size_t cap);
+
+#endif

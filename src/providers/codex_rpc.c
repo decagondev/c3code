@@ -289,6 +289,14 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         CxEvent *e = NEW(CX_LIMIT);
         e->body = cJSON_PrintUnformatted(obj(params, "rateLimits"));
         n++;
+    } else if (method && (!strcmp(method, "model/rerouted") || !strcmp(method, "warning") || !strcmp(method, "deprecationNotice")) && max > 0) {   /* roadmap 43 */
+        CxEvent *e = NEW(CX_NOTE);
+        cJSON *b = cJSON_CreateObject();
+        cJSON_AddStringToObject(b, "method", method);
+        cJSON_AddItemToObject(b, "params", params ? cJSON_Duplicate(params, 1) : cJSON_CreateObject());
+        e->body = cJSON_PrintUnformatted(b);
+        cJSON_Delete(b);
+        n++;
     } else if (method && !strcmp(method, "error") && cJSON_IsTrue(obj(params, "willRetry")) && max > 0) {   /* it retries */
         CxEvent *e = NEW(CX_RETRY);
         e->body = cJSON_PrintUnformatted(params);

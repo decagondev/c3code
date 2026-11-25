@@ -62,6 +62,7 @@
 #include "work/review_gate.h"
 #include "work/agent_health.h"
 #include "work/agent_limits.h"
+#include "work/agent_say.h"
 #include "work/mcp_ask.h"
 #include "work/pack_core.h"
 #include "core/fuzzy.h"
@@ -3862,6 +3863,72 @@ static void test_agent_limits(void)
     unsetenv("TZ"); tzset();
 }
 
+/* ---- what was refused or switched (roadmap 43) ---- */
+static char g_as_text[800]; static int g_as_kind, g_as_n;
+static void as_sink(void *c, int kind, const char *text) { (void)c; g_as_n++; g_as_kind = kind; snprintf(g_as_text, sizeof g_as_text, "%s", text); }
+static char g_as_trace[20000];
+static void as_trace(void *c, const char *j) { (void)c; snprintf(g_as_trace, sizeof g_as_trace, "%s", j); }
+static void test_agent_say(void)
+{
+    char w[700], id[96];
+    cJSON *j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"permission_denied\",\"tool_name\":\"Bash\",\"tool_use_id\":\"tu_9\",\"decision_reason_type\":\"classifier\",\"decision_reason\":\"\\u001b[1mIt deletes files\\u001b[0m outside the project\",\"message\":\"Permission denied\"}");
+    CHECK(as_claude(j, w, sizeof w, id, sizeof id) == AS_REFUSED && !strcmp(w, "Auto mode didn't allow Bash: It deletes files outside the project.") && !strcmp(id, "tu_9"));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"permission_denied\",\"tool_name\":\"Edit\",\"tool_use_id\":\"t\",\"decision_reason_type\":\"rule\",\"message\":\"Denied by rule Edit(.env)\"}");
+    CHECK(as_claude(j, w, sizeof w, id, sizeof id) == AS_REFUSED && !strcmp(w, "A permission rule didn't allow Edit: Denied by rule Edit(.env)."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_refusal_fallback\",\"trigger\":\"refusal\",\"direction\":\"retry\",\"original_model\":\"claude-opus-5-5\",\"fallback_model\":\"claude-sonnet-5-5\",\"request_id\":null,\"api_refusal_explanation\":\"The request touched a restricted topic\",\"content\":\"x\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_SWITCHED && !strcmp(w, "Claude switched from claude-opus-5-5 to claude-sonnet-5-5 after the model declined a request: The request touched a restricted topic."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_refusal_fallback\",\"direction\":\"revert\",\"original_model\":\"a\",\"fallback_model\":\"claude-opus-5-5\",\"content\":\"x\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_SWITCHED && !strcmp(w, "Claude switched back to claude-opus-5-5."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Effort lowered to high: your admin caps it\",\"level\":\"warning\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_WARNING && !strcmp(w, "Effort lowered to high: your admin caps it."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Tip.\",\"level\":\"suggestion\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_NOTICE && !strcmp(w, "Tip."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"session_writes_lost\",\"error_code\":\"ENOSPC\",\"lost\":[\"transcript\"]}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_LOST && strstr(w, "couldn't save this session (the disk is full), so it can't be resumed later"));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"init\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_NONE);
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"fromModel\":\"gpt-5.5\",\"toModel\":\"gpt-5.5-safe\",\"reason\":\"highRiskCyberActivity\",\"threadId\":\"t\",\"turnId\":\"u\"}");
+    CHECK(as_codex("model/rerouted", j, w, sizeof w) == AS_SWITCHED && !strcmp(w, "Codex switched from gpt-5.5 to gpt-5.5-safe: its safety checks saw the request as high-risk cyber activity."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"summary\":\"The chat completions wire API\",\"details\":\"Use responses instead.\"}");
+    CHECK(as_codex("deprecationNotice", j, w, sizeof w) == AS_NOTICE && !strcmp(w, "Codex says this is going away: The chat completions wire API Use responses instead."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"message\":\"Sandbox is off\"}");
+    CHECK(as_codex("warning", j, w, sizeof w) == AS_WARNING && !strcmp(w, "Sandbox is off."));
+    cJSON_Delete(j);
+    /* what needs you: a session that can't be resumed */
+    FocusThread ft[1] = { { 1, "A", 0, 0, 0, 0, 0, 0, 10, 1 } };
+    FocusItem fi[2];
+    CHECK(focus_items(ft, 1, fi, 2) == 1 && fi[0].kind == FI_LOST && strstr(fi[0].reason, "can't be resumed"));
+    /* from the engine: the words, and the refused step failed in the trace */
+    Turn tn; TurnSink sk = ts_sink(); sk.said = as_sink; sk.trace = as_trace;
+    g_as_n = 0; g_as_trace[0] = 0;
+    turn_init(&tn, TK_CLAUDE, "/w", NULL, NULL, NULL, sk);
+    turn_trace_on(&tn, 1, 0, "claude", "s1", "/w", "1.67", "box");
+    turn_opened(&tn);
+    turn_send(&tn, "clean up");
+    turn_line(&tn, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_r\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -rf /\"}}]}}");
+    turn_line(&tn, "{\"type\":\"system\",\"subtype\":\"permission_denied\",\"tool_name\":\"Bash\",\"tool_use_id\":\"tu_r\",\"decision_reason_type\":\"classifier\",\"decision_reason\":\"It deletes everything\",\"message\":\"m\"}");
+    CHECK(g_as_n == 1 && g_as_kind == AS_REFUSED && !strcmp(g_as_text, "Auto mode didn't allow Bash: It deletes everything."));
+    turn_line(&tn, "{\"type\":\"result\",\"subtype\":\"success\",\"total_cost_usd\":0.1}");
+    CHECK(strstr(g_as_trace, "execute_tool Bash") && strstr(g_as_trace, "\"code\":2"));
+    turn_free(&tn);
+    g_as_n = 0;
+    turn_init(&tn, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&tn);
+    turn_line(&tn, "{\"method\":\"model/rerouted\",\"params\":{\"fromModel\":\"a\",\"toModel\":\"b\",\"reason\":\"highRiskCyberActivity\",\"threadId\":\"t\",\"turnId\":\"u\"}}");
+    CHECK(g_as_n == 1 && g_as_kind == AS_SWITCHED && !strncmp(g_as_text, "Codex switched from a to b", 26));
+    turn_free(&tn);
+}
+
 static void test_agent_health(void)
 {
     char *m = agent_exit_message("Claude Code", 0, 1, "Error: Invalid API key \xC2\xB7 Please run /login\n    at foo (x.js:1)\n    at bar (y.js:2)\nNode.js v22.1.0\n");
@@ -4008,7 +4075,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_limits", test_agent_limits }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

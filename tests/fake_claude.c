@@ -170,6 +170,14 @@ int main(void) {
                          strstr(g_answer, "\"plan\":\"## Add a notes table") ? " with the plan" : "", msg[0] ? ": " : "", msg);
                 wr(said);
             }
+            if (getenv("FAKE_REFUSED")) {   /* what was refused or switched (roadmap 43): auto mode refuses a step; a model switch; a warning; FAKE_REFUSED=lost: its writes lost too */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_rm\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -rf ../shared\"}}]}}");
+                wr("{\"type\":\"system\",\"subtype\":\"permission_denied\",\"tool_name\":\"Bash\",\"tool_use_id\":\"tu_rm\",\"decision_reason_type\":\"classifier\",\"decision_reason\":\"It deletes a folder outside the project\",\"message\":\"Permission denied\"}");
+                wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_rm\",\"content\":\"Permission denied\",\"is_error\":true}]}}");
+                wr("{\"type\":\"system\",\"subtype\":\"model_refusal_fallback\",\"trigger\":\"refusal\",\"direction\":\"retry\",\"original_model\":\"claude-opus-5-5\",\"fallback_model\":\"claude-sonnet-5-5\",\"request_id\":null,\"content\":\"x\"}");
+                wr("{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Effort lowered to high: your admin caps it\",\"level\":\"warning\"}");
+                if (!strcmp(getenv("FAKE_REFUSED"), "lost")) wr("{\"type\":\"system\",\"subtype\":\"session_writes_lost\",\"error_code\":\"ENOSPC\",\"lost\":[\"transcript\"]}");
+            }
             if (getenv("FAKE_RETRY")) {   /* it retries an API error (roadmap 42), for FAKE_RETRY ms, before going on */
                 wr("{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":2,\"max_retries\":10,\"retry_delay_ms\":8000,\"error_status\":529,\"error\":\"overloaded\",\"uuid\":\"r\",\"session_id\":\"s\"}");
                 Sleep((DWORD)atoi(getenv("FAKE_RETRY")));

@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE, CS_LIMIT, CS_RETRY } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
+typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE, CS_LIMIT, CS_RETRY, CS_NOTE } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
 
 typedef struct {
     CsKind kind;
@@ -34,7 +34,8 @@ typedef struct {
     int plan;
     char plan_mode[24], mode[24];
     /* CS_LIMIT (`rate_limit_event`, roadmap 42): input is its `rate_limit_info` (JSON). CS_RETRY (`system` `api_retry`): input is
-     * the whole message (JSON); work/agent_limits reads both. */
+     * the whole message (JSON); work/agent_limits reads both. CS_NOTE (roadmap 43: `permission_denied`, `model_refusal_fallback`,
+     * `informational`, `session_writes_lost`): input is the whole message (JSON), for work/agent_say. */
 } CsEvent;
 
 /* One line from claude's stdout: the events in it (an assistant message may hold several blocks). Partial-message deltas

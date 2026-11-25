@@ -12,6 +12,7 @@
 #include "providers/acp_rpc.h"
 #include "providers/claude_stream.h"
 #include "work/agent_limits.h"
+#include "work/agent_say.h"
 
 typedef enum { TK_CLAUDE, TK_CODEX, TK_ACP } TurnKind;
 
@@ -94,6 +95,8 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*limit)(void *ctx, const AgentLimit *l, int say);     /* a usage limit as the agent says it (roadmap 42); say: it's time to say it
                                    * (a warning once per limit and window; reached once), else only its state (a limit no longer reached: AL_FINE) */
     void (*retry)(void *ctx, const char *line);                 /* it retries an API error: the working line ("Retrying, 2 of 10, in 8s: ..."); NULL: no longer */
+    void (*said)(void *ctx, int kind, const char *text);        /* what it says that isn't the reply (roadmap 43): AS_REFUSED, AS_SWITCHED, AS_NOTICE,
+                                   * AS_WARNING or AS_LOST (work/agent_say), and the words */
 } TurnSink;
 
 typedef struct {

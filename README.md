@@ -2,6 +2,25 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.67: What was refused or switched, said, part one (round 8, feature 43 slice 43a; plan of record step 39a).
+- When auto mode, a permission rule, the thread's mode or a hook stops
+  one of Claude's steps, the thread says so, with why: "Auto mode
+  didn't allow Bash: It deletes a folder outside the project." The
+  step is marked failed in the turn's trace.
+- When an agent changes model (Claude after a model declined a request;
+  Codex when its safety checks reroute a request), the thread says
+  which, and why.
+- Claude Code's and Codex's warnings and notices are said in the
+  thread ("Claude warns: ..."; "Codex says this is going away: ...").
+- When Claude Code can't save the session (a full disk), the thread
+  says it can't be resumed, and it's in everything that needs you.
+- Read from Claude Code's `permission_denied`, `model_refusal_fallback`,
+  `informational` and `session_writes_lost`, and Codex's
+  `model/rerouted`, `warning` and `deprecationNotice`, by one portable
+  module (work/agent_say).
+- c3code-server, the remote page and c3 tui get this in the next
+  release (43b).
+
 v1.66: Limits and retries, said, part two (round 8, feature 42 slice 42b; plan of record step 38b).
 - c3code-server says an agent's usage limits in the thread they came
   in, as the desktop does: a warning once per limit and window, a limit

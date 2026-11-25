@@ -401,7 +401,9 @@ int agent_limits_notice(wchar_t *out, size_t cap, int *prov);   /* features/agen
 extern void (*g_limit_show)(void *thread, const AgentLimit *l, int say);   /* providers/claude_engine.c's hooks, set by features/agent_limits_ui.c (roadmap 42a) */
 extern void (*g_retry_show)(void *thread, const char *line);
 void engine_limit(void *c, const AgentLimit *l, int say);   /* the sinks' calls to them (providers/claude_engine.c) */
-void engine_retry(void *c, const char *line);   /* features/agent_health_ui.c (roadmap 32): the sign-in's AH_* state; from AH_SOON, what to say */
+void engine_retry(void *c, const char *line);
+extern void (*g_said_show)(void *thread, int kind, const char *text);   /* (roadmap 43a: set by features/agent_say_ui.c) */
+void engine_said(void *c, int kind, const char *text);   /* features/agent_health_ui.c (roadmap 32): the sign-in's AH_* state; from AH_SOON, what to say */
 void agent_health_check(void);
 void agent_health_tick(void);
 void agent_health_doctor(char **md, size_t *l, size_t *c);

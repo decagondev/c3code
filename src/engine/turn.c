@@ -351,8 +351,16 @@ static void codex_line(Turn *t, const char *line)
     int n = cx_parse(&t->cx, line, ev, 8);
     for (int i = 0; i < n; i++) {
         CxEvent *e = &ev[i];
-        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE) retry_over(t);   /* it's moving again */
+        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE) retry_over(t);   /* it's moving again */
         switch (e->kind) {
+        case CX_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
+            cJSON *j = cJSON_Parse(e->body);
+            char w[700];
+            int k = as_codex(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "method")), cJSON_GetObjectItemCaseSensitive(j, "params"), w, sizeof w);
+            if (k && t->sink.said) t->sink.said(t->sink.ctx, k, w);
+            cJSON_Delete(j);
+            break;
+        }
         case CX_LIMIT: { cJSON *j = cJSON_Parse(e->body); AgentLimit l[2]; int k = al_from_codex(j, l); for (int q = 0; q < k; q++) limit_out(t, &l[q]); cJSON_Delete(j); break; }
         case CX_RETRY: { cJSON *j = cJSON_Parse(e->body); retry_out(t, al_retry_codex(j)); cJSON_Delete(j); break; }
         case CX_READY: {
@@ -420,8 +428,17 @@ static void claude_line(Turn *t, const char *line)
     CsEvent ev[16];
     int n = cs_parse(line, ev, 16);
     for (int i = 0; i < n; i++) {
-        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE) retry_over(t);   /* it's moving again */
+        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE && ev[i].kind != CS_NOTE) retry_over(t);   /* it's moving again */
         switch (ev[i].kind) {
+        case CS_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
+            cJSON *j = cJSON_Parse(ev[i].input);
+            char w[700], id[96];
+            int k = as_claude(j, w, sizeof w, id, sizeof id);
+            if (k == AS_REFUSED && id[0]) tr_tool_end(t, id, 1, w);   /* the refused step, in the trace: failed, with why */
+            if (k && t->sink.said) t->sink.said(t->sink.ctx, k, w);
+            cJSON_Delete(j);
+            break;
+        }
         case CS_LIMIT: { cJSON *j = cJSON_Parse(ev[i].input); AgentLimit l; if (al_from_claude(j, &l)) limit_out(t, &l); cJSON_Delete(j); break; }
         case CS_RETRY: { cJSON *j = cJSON_Parse(ev[i].input); retry_out(t, al_retry_claude(j)); cJSON_Delete(j); break; }
         case CS_INIT: set_session(t, ev[i].session); if (ev[i].model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", ev[i].model); if (t->trace) trace_model(t->trace, ev[i].model); } break;
