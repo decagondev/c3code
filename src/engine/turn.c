@@ -1,5 +1,6 @@
 /* c3code engine: one turn engine for every front end (see turn.h). */
 #include "engine/turn.h"
+#include "work/mcp_ask.h"
 #include "providers/claude_stream.h"
 #include "work/trace.h"
 #include "platform/platform.h"
@@ -11,7 +12,7 @@
 static void put(Turn *t, char *line) { if (line) { t->sink.write(t->sink.ctx, line); free(line); } }   /* the engine's lines are its own: freed here */
 static void clear_appr(Turn *t) { free(t->appr.id); free(t->appr.text); free(t->appr.input); free(t->appr.suggest); memset(&t->appr, 0, sizeof t->appr); }
 static char *dup(const char *s) { if (!s) return NULL; size_t L = strlen(s); char *r = malloc(L + 1); memcpy(r, s, L + 1); return r; }
-static void clear_ask(Turn *t) { free(t->ask.id); free(t->ask.message); free(t->ask.url); free(t->ask.schema); free(t->ask.order); memset(&t->ask, 0, sizeof t->ask); }
+static void clear_ask(Turn *t) { free(t->ask.id); free(t->ask.input); free(t->ask.message); free(t->ask.url); free(t->ask.schema); free(t->ask.order); memset(&t->ask, 0, sizeof t->ask); }
 
 /* ---- traces ---- */
 
@@ -417,6 +418,26 @@ static void claude_line(Turn *t, const char *line)
         case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); break;
         case CS_TOOL_RESULT: tr_tool_end(t, ev[i].id, ev[i].is_error, ev[i].text); if (ev[i].is_error && t->sink.tool_error) t->sink.tool_error(t->sink.ctx, ev[i].text); break;
         case CS_PERMISSION: {   /* it asks to use a tool (roadmap 36): an approval, as the other agents' */
+            if (!strcmp(ev[i].tool, "AskUserQuestion")) {   /* Claude's own question (roadmap 39): a question, as an MCP server's is */
+                char first[600];
+                int nq = mcp_ask_claude_count(ev[i].input, first, sizeof first);
+                char *order = NULL, *schema = mcp_ask_claude_schema(ev[i].input, &order);
+                if (!schema) { put(t, cs_permission_deny(ev[i].id, "There were no questions to answer.")); free(order); break; }
+                clear_ask(t);
+                t->ask.id = dup(ev[i].id);
+                t->ask.claude = 1;
+                snprintf(t->ask.server, sizeof t->ask.server, "Claude");
+                t->ask.input = ev[i].input;
+                ev[i].input = NULL;
+                t->ask.schema = schema;
+                t->ask.order = order;
+                size_t L = strlen(first) + 64;
+                t->ask.message = malloc(L);
+                if (t->ask.message) { if (nq > 1) snprintf(t->ask.message, L, "Claude has %d questions for you. First: %s", nq, first); else snprintf(t->ask.message, L, "%s", first); }
+                if (t->sink.ask) t->sink.ask(t->sink.ctx, &t->ask);
+                else put(t, cs_permission_deny(t->ask.id, "Nobody here can answer questions: decide yourself, and say what you decided.")), clear_ask(t);   /* (not left hanging) */
+                break;
+            }
             clear_appr(t);
             t->appr.id = dup(ev[i].id);
             int cls = !strcmp(ev[i].reason_type, "classifier");   /* auto mode's classifier sends it to you (roadmap 37) */
@@ -556,7 +577,13 @@ int turn_answer(Turn *t, int choice)
 int turn_ask_answer(Turn *t, const char *action, const char *content_json)
 {
     if (!t->ask.id) return 0;
-    put(t, cs_elicit_answer(t->ask.id, action, content_json));
+    if (t->ask.claude) {   /* Claude's question: an allow carrying the answers, or a deny that says you didn't answer */
+        if (action && !strcmp(action, "accept")) {
+            char *in = mcp_ask_claude_answer(t->ask.input, content_json);
+            put(t, cs_permission_answer(t->ask.id, 0, in, NULL));
+            free(in);
+        } else put(t, cs_permission_deny(t->ask.id, action && !strcmp(action, "decline") ? "The user chose not to answer these questions. Go on without the answers, or ask in your reply." : "The user dismissed the questions without answering."));
+    } else put(t, cs_elicit_answer(t->ask.id, action, content_json));
     clear_ask(t);
     return 1;
 }

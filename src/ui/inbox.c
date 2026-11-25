@@ -27,7 +27,7 @@ static void inbox_refresh(void)
     for (int i = 0; i < g_nthreads && nf < MAX_THREADS; i++) {
         Thread *t = g_threads[i];
         if (t->scratch_for || t->archived) continue;
-        ft[nf++] = (FocusThread){ t->id, t->title, t->session.approval_id && !t->session.q_kind, t->session.approval_id && t->session.q_kind,
+        ft[nf++] = (FocusThread){ t->id, t->title, t->session.approval_id && !t->session.q_kind, (t->session.approval_id && t->session.q_kind) || t->tn.ask.id,   /* (a question: Cursor's, an MCP server's, Claude's) */
                                   strstr(t->test_summary, "\xE2\x9C\x97") || strstr(t->test_summary, "failing"), strstr(t->ci_summary, "failing") != NULL,
                                   t->offer == 1 && !t->session.busy, t->unread && !t->session.busy, t->updated };
     }
@@ -64,7 +64,7 @@ static void inbox_act(int which)   /* 0 allow, 1 always, 2 deny, 3 open, 4 allow
     Thread *t = i >= 0 && i < g_inbox_n ? thread_by_id(g_inbox_ids[i]) : NULL;
     if (!t) return;
     if (which == 3 || !t->session.approval_id) {   /* open it (not an approval: allow and deny don't apply) */
-        if (which == 3 || which == 0) { tab_open(t); thread_select(t); SetForegroundWindow(g_hwnd); }
+        if (which == 3 || which == 0) { tab_open(t); thread_select(t); SetForegroundWindow(g_hwnd); if (!t->session.approval_id) mcp_ask_front(t); }   /* (a question: its window, in front: roadmap 39a) */
         return;
     }
     if (which == 4) {
@@ -92,6 +92,19 @@ static void inbox_act(int which)   /* 0 allow, 1 always, 2 deny, 3 open, 4 allow
     SetFocus(g_inbox_list);
 }
 
+static BOOL ask_row(const Thread *t, wchar_t *head, size_t hcap, wchar_t *detail, size_t dcap)   /* a question's row (roadmap 39a): who asks, and what */
+{
+    if (t->session.approval_id || !t->tn.ask.id) return FALSE;
+    if (t->tn.ask.claude) _snwprintf(head, hcap - 1, L"%ls  \x00B7  %ls  \x00B7  Claude asks you", k_prov_names[t->provider], WT(t->title));
+    else _snwprintf(head, hcap - 1, L"%ls  \x00B7  %ls  \x00B7  an MCP server (%hs) asks you", k_prov_names[t->provider], WT(t->title), t->tn.ask.server);
+    head[hcap - 1] = 0;
+    char l1[400];
+    first_line(t->tn.ask.message ? t->tn.ask.message : "", l1, sizeof l1, 300);
+    _snwprintf(detail, dcap - 1, L"%ls", WT(l1));
+    detail[dcap - 1] = 0;
+    return TRUE;
+}
+
 static BOOL inbox_acc_item(HWND h, int i, AccItem *o)   /* for screen readers (ui/accessible.c): who needs you, and for what */
 {
     (void)h;
@@ -103,7 +116,11 @@ static BOOL inbox_acc_item(HWND h, int i, AccItem *o)   /* for screen readers (u
     Thread *t = i >= 0 && i < g_inbox_n ? thread_by_id(g_inbox_ids[i]) : NULL;
     if (!t) return FALSE;
     int kind = g_inbox_kind[i];
-    if ((kind == FI_APPROVAL || kind == FI_QUESTION) && t->session.approval_id) {
+    wchar_t ah[300], ad[400];
+    if (kind == FI_QUESTION && ask_row(t, ah, 300, ad, 400)) {
+        _snwprintf(o->name, 399, L"%ls", ah);
+        _snwprintf(o->desc, 399, L"%ls; Enter opens it; in %ls", ad, WT(t->folder));
+    } else if ((kind == FI_APPROVAL || kind == FI_QUESTION) && t->session.approval_id) {
         _snwprintf(o->name, 399, L"%ls: %ls %ls", WT(t->title), k_prov_names[t->provider],
                    t->session.q_kind ? L"asks a question" : t->session.approval_file ? L"wants to edit a file" : L"wants to run a command");
         char l1[400];
@@ -177,6 +194,19 @@ static LRESULT CALLBACK inbox_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             wchar_t sub[MAX_PATH + 40];
             _snwprintf(sub, MAX_PATH + 39, L"in %ls", WT(t->folder));
             sub[MAX_PATH + 39] = 0;
+            RECT sr = { d->rcItem.left + S(14), d->rcItem.top + S(50), d->rcItem.right - S(12), d->rcItem.bottom - S(4) };
+            draw_text(d->hDC, sub, &sr, g_small_font, C_DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
+            return TRUE;
+        }
+        wchar_t ah[300], ad[400];
+        if (ask_row(t, ah, 300, ad, 400)) {   /* a question: who asks, what, where */
+            RECT hr = { d->rcItem.left + S(14), d->rcItem.top + S(6), d->rcItem.right - S(12), d->rcItem.top + S(28) };
+            draw_text(d->hDC, ah, &hr, g_ui_bold, C_ATTENTION, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            RECT br = { d->rcItem.left + S(14), d->rcItem.top + S(30), d->rcItem.right - S(12), d->rcItem.top + S(50) };
+            draw_text(d->hDC, ad, &br, g_ui_font, C_TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            wchar_t sub[MAX_PATH + 60];
+            _snwprintf(sub, MAX_PATH + 59, L"Enter opens it  \x00B7  in %ls", WT(t->folder));
+            sub[MAX_PATH + 59] = 0;
             RECT sr = { d->rcItem.left + S(14), d->rcItem.top + S(50), d->rcItem.right - S(12), d->rcItem.bottom - S(4) };
             draw_text(d->hDC, sub, &sr, g_small_font, C_DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
             return TRUE;

@@ -3904,7 +3904,7 @@ static void api_main(void *arg)
             MaForm mf;
             mcp_ask_parse(t->tn.ask.url_mode ? NULL : t->tn.ask.schema, t->tn.ask.order, &mf);
             cJSON *fs = cJSON_AddArrayToObject(aq, "fields");
-            static const char *k_types[] = { "text", "number", "integer", "boolean", "choice", "unsupported" };
+            static const char *k_types[] = { "text", "number", "integer", "boolean", "choice", "unsupported", "choices" };   /* (by MA_*) */
             for (int i = 0; i < mf.n; i++) {   /* (the fields, read: for a page that doesn't read schemas) */
                 const MaField *x = &mf.f[i];
                 char lab[400];

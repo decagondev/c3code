@@ -130,6 +130,27 @@ int main(void) {
                 snprintf(said, sizeof said, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"The MCP server got: %s env=%s port=%s notify=%s.\"}]}}", g_answer[0] ? act : "nothing", env, port, note);
                 wr(said);
             }
+            if (getenv("FAKE_QUESTION") && strstr(GetCommandLineA(), "--permission-prompt-tool stdio")) {   /* Claude's own questions (AskUserQuestion, roadmap 39); FAKE_QUESTION_WITHDRAW: it stops waiting */
+                char rq[1500], said[1500], ans[700] = "none";
+                snprintf(rq, sizeof rq, "{\"type\":\"control_request\",\"request_id\":\"q-%d\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"input\":{\"questions\":["
+                         "{\"question\":\"Which database should the app use?\",\"header\":\"Database\",\"options\":[{\"label\":\"Postgres\",\"description\":\"A server, for many users\"},{\"label\":\"SQLite\",\"description\":\"One file, for one user\"}],\"multiSelect\":false},"
+                         "{\"question\":\"Which checks should run before each commit?\",\"header\":\"Checks\",\"options\":[{\"label\":\"Tests\",\"description\":\"The unit tests\"},{\"label\":\"Lint\",\"description\":\"Style\"},{\"label\":\"Types\",\"description\":\"The type checker\"}],\"multiSelect\":true}]},"
+                         "\"permission_suggestions\":[],\"tool_use_id\":\"tu_q%d\"}}", n, n);
+                ResetEvent(have_answer);
+                g_answer[0] = 0;
+                wr(rq);
+                if (getenv("FAKE_QUESTION_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_QUESTION_WITHDRAW"))); snprintf(rq, sizeof rq, "{\"type\":\"control_cancel_request\",\"request_id\":\"q-%d\"}", n); wr(rq); }
+                else WaitForSingleObject(have_answer, 60000);
+                const char *k = strstr(g_answer, "\"answers\":{"), *m = strstr(g_answer, "\"message\":\"");
+                if (k) { const char *e = strchr(k, '}'); size_t L = e ? (size_t)(e - k - 11) : 0; if (L >= sizeof ans) L = sizeof ans - 1; memcpy(ans, k + 11, L); ans[L] = 0; }
+                for (char *c = ans; *c; c++) if (*c == '"') *c = '\'';
+                char msg[300] = "";
+                if (m) { sscanf(m + 11, "%299[^\"]", msg); }
+                snprintf(said, sizeof said, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Claude's question: %s%s answers=%s%s%s.\"}]}}",
+                         !g_answer[0] ? "withdrawn" : strstr(g_answer, "\"behavior\":\"deny\"") ? "denied" : strstr(g_answer, "\"behavior\":\"allow\"") ? "allowed" : "a broken answer",
+                         strstr(g_answer, "\"questions\":[{") ? " with its questions," : "", ans, msg[0] ? " message=" : "", msg);
+                wr(said);
+            }
             if (getenv("FAKE_DIE_MID_TURN")) { fprintf(stderr, "%s\n", getenv("FAKE_DIE_MID_TURN")); fflush(stderr); fflush(stdout); _exit(1); }   /* (not exit: the reader holds stdin's lock) its writes lost, say (roadmap 32) */
             int i, stopped = 0, steps = getenv("FAKE_STEPS") ? atoi(getenv("FAKE_STEPS")) : 6;
             for (i = 1; i <= steps && !stopped; i++) {

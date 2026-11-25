@@ -19,7 +19,7 @@ void jump_needs_you(void)
         for (int i = 0; i < g_nthreads; i++) {
             Thread *t = g_threads[i];
             if (t->archived) continue;
-            if ((pass == 0 && t->session.approval_id) || (pass == 1 && !t->session.approval_id && t->unread)) order[n++] = t;
+            if ((pass == 0 && thread_needs_you(t)) || (pass == 1 && !thread_needs_you(t) && t->unread)) order[n++] = t;
         }
     if (!n) { wcscpy(g_flash, L"Nothing needs you right now"); g_flash_tick = GetTickCount(); InvalidateRect(g_hwnd, &g_rc_status, FALSE); return; }
     int at = -1;
@@ -27,6 +27,7 @@ void jump_needs_you(void)
     Thread *next = order[(at + 1) % n];
     if (next->stashed) thread_set_flags(next, 0, 0);
     thread_select(next);
+    if (!next->session.approval_id) mcp_ask_front(next);   /* a question: its window (roadmap 39a) */
 }
 
 void thread_new_like(Thread *t)   /* Ctrl+Shift+N: same folder, agent, model, effort, mode */

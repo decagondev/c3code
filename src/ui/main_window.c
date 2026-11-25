@@ -1539,7 +1539,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     while (GetMessageW(&m, NULL, 0, 0) > 0) {
         HWND root = m.hwnd ? GetAncestor(m.hwnd, GA_ROOT) : NULL;
         wchar_t rc_cls[16];
-        if (root && GetClassNameW(root, rc_cls, 16) && !wcscmp(rc_cls, L"C3McpAsk") && IsDialogMessageW(root, &m)) continue;   /* a form: Tab, Enter sends, Esc cancels (roadmap 38) */
+        if (root && GetClassNameW(root, rc_cls, 16) && !wcscmp(rc_cls, L"C3McpAsk")) {   /* a form: Tab, Enter sends, Esc cancels (roadmap 38) */
+            BOOL ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0, shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            BOOL edit_key = !shift && m.wParam < 128 && strchr("ACVXYZ", (int)m.wParam);   /* (select all, copy, paste, cut, redo, undo: the field's) */
+            if (m.message == WM_KEYDOWN && ctrl && !edit_key && keymap_desktop_dispatch(&m)) continue;   /* c3code's own shortcuts here too: everything that needs you, Ctrl+J (roadmap 39a) */
+            if (IsDialogMessageW(root, &m)) continue;
+        }
         if (!editor_owns(m.hwnd) && handle_shortcut(&m)) continue;   /* the file editor keeps its own keys */
         TranslateMessage(&m);
         DispatchMessageW(&m);

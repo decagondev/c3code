@@ -1,5 +1,7 @@
 #include "app/c3.h"
 
+BOOL thread_needs_you(const Thread *t) { return t && (t->session.approval_id || t->tn.ask.id); }   /* an approval, or a question (an MCP server's or Claude's: roadmap 39a) */
+
 /* this file's own functions */
 static BOOL proj_collapsed(const wchar_t *key);
 static BOOL thread_matches(const Thread *t);
@@ -67,7 +69,7 @@ wchar_t g_filter[128];
 static BOOL thread_matches(const Thread *t)
 {
     if (t->scratch_for) return FALSE;   /* helpers stay out of sight */
-    if (g_qf == 1 && !t->session.approval_id) return FALSE;   /* quick filters */
+    if (g_qf == 1 && !thread_needs_you(t)) return FALSE;   /* quick filters */
     if (g_qf == 2 && !t->session.busy) return FALSE;
     if (g_qf == 3 && !t->unread) return FALSE;
     if (g_lf && t->label != g_lf) return FALSE;
@@ -106,7 +108,7 @@ static int cmp_proj_recent(const void *a, const void *b)
 static int cmp_in_project(const void *a, const void *b)   /* needs-you and working first, then most recent */
 {
     const Thread *x = *(Thread *const *)a, *y = *(Thread *const *)b;
-    int px = x->session.approval_id ? 2 : x->session.busy ? 1 : 0, py = y->session.approval_id ? 2 : y->session.busy ? 1 : 0;
+    int px = thread_needs_you(x) ? 2 : x->session.busy ? 1 : 0, py = thread_needs_you(y) ? 2 : y->session.busy ? 1 : 0;
     if (px != py) return py - px;
     return (y->updated > x->updated) - (y->updated < x->updated);
 }
@@ -124,7 +126,7 @@ static void sb_build(int width)
     {   /* quick filters (Needs you · Working · Unread), when there's something to filter by */
         int needs = 0, working = 0, unread = 0, labels = 0;
         for (int i = 0; i < g_nthreads; i++) {
-            if (g_threads[i]->session.approval_id) needs++;
+            if (thread_needs_you(g_threads[i])) needs++;
             if (g_threads[i]->session.busy) working++;
             if (g_threads[i]->unread) unread++;
             if (g_threads[i]->label && !g_threads[i]->archived) labels |= 1 << g_threads[i]->label;
@@ -157,7 +159,7 @@ static void sb_build(int width)
             if (p < 0) continue;
             g_proj[p].n++;
             if (t->session.busy) g_proj[p].busy++;
-            if (t->session.approval_id) g_proj[p].waiting++;
+            if (thread_needs_you(t)) g_proj[p].waiting++;
             if (t->updated > g_proj[p].updated || !g_proj[p].latest) { g_proj[p].updated = t->updated; g_proj[p].latest = t; }
         }
         qsort(g_proj, (size_t)g_nproj, sizeof g_proj[0], cmp_proj_recent);
@@ -417,13 +419,15 @@ static void sb_paint(HDC dc, RECT *rc)
             when[23] = 0;
         } else if (t->session.approval_id) {
             wcscpy(when, L"approve");
+        } else if (t->tn.ask.id) {   /* a question waiting (roadmap 39a) */
+            wcscpy(when, L"answer");
         } else if (t->session.busy) {
             _snwprintf(when, 23, L"%lus", (unsigned long)((GetTickCount() - t->session.turn_start) / 1000));
             when[23] = 0;
         } else rel_time(t->updated, when, 24);
         RECT wr = { it->rc.right - S(70), it->rc.top + S(6), it->rc.right - S(12), it->rc.top + S(26) };
-        draw_text(dc, when, &wr, t->session.approval_id ? g_small_bold : g_small_font,
-                  t->session.approval_id ? C_ATTENTION : t->session.busy ? C_ACCENT : C_DIM, DT_RIGHT | DT_VCENTER);
+        draw_text(dc, when, &wr, thread_needs_you(t) ? g_small_bold : g_small_font,
+                  thread_needs_you(t) ? C_ATTENTION : t->session.busy ? C_ACCENT : C_DIM, DT_RIGHT | DT_VCENTER);
 
         RECT tr = { x + S(16), it->rc.top + S(6), it->rc.right - S(56), it->rc.top + S(26) };
         draw_text(dc, WT(t->title), &tr, t->unread ? g_ui_bold : g_ui_font, sel || t->unread ? C_TEXT : RGB(196, 199, 205),
@@ -636,7 +640,7 @@ static int sb_acc_count(HWND h) { RECT rc; GetClientRect(h, &rc); sb_build(rc.ri
 
 static const wchar_t *sb_acc_status(const Thread *t)
 {
-    return t->session.approval_id ? L"needs you" : t->session.busy ? L"working" : t->unread ? L"unread" : thread_section(t) == SEC_DONE ? L"done" : L"idle";
+    return thread_needs_you(t) ? L"needs you" : t->session.busy ? L"working" : t->unread ? L"unread" : thread_section(t) == SEC_DONE ? L"done" : L"idle";
 }
 
 static BOOL sb_acc_item(HWND h, int i, AccItem *o)

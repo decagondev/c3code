@@ -399,6 +399,8 @@ void agent_health_check(void);
 void agent_health_tick(void);
 void agent_health_doctor(char **md, size_t *l, size_t *c);
 void inbox_changed(void);
+BOOL mcp_ask_front(Thread *t);   /* features/mcp_ask_ui.c (roadmap 39a): a question's window (an MCP server's, or Claude's), in front; FALSE if none */
+BOOL thread_needs_you(const Thread *t);   /* ui/sidebar.c: an approval, or a question, waiting for you */
 cJSON *loops_to_json(void);
 void loops_from_json(const cJSON *a);
 cJSON *batch_to_json(void);

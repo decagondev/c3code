@@ -126,8 +126,24 @@ char *cs_elicit_answer(const char *request_id, const char *action, const char *c
     return s;
 }
 
+char *cs_permission_deny(const char *request_id, const char *message)
+{
+    cJSON *root = cJSON_CreateObject(), *r, *a;
+    cJSON_AddStringToObject(root, "type", "control_response");
+    r = cJSON_AddObjectToObject(root, "response");
+    cJSON_AddStringToObject(r, "subtype", "success");
+    cJSON_AddStringToObject(r, "request_id", request_id ? request_id : "");
+    a = cJSON_AddObjectToObject(r, "response");
+    cJSON_AddStringToObject(a, "behavior", "deny");
+    cJSON_AddStringToObject(a, "message", message && *message ? message : "The user declined this.");
+    char *s = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return s;
+}
+
 char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json)
 {
+    if (choice == 2) return cs_permission_deny(request_id, NULL);
     cJSON *root = cJSON_CreateObject(), *r, *a;
     cJSON_AddStringToObject(root, "type", "control_response");
     r = cJSON_AddObjectToObject(root, "response");

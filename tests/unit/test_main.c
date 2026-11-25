@@ -3257,6 +3257,24 @@ static void test_turn_engine(void)
     CHECK(!t.ask.id && strstr(g_te, "ask gone"));
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"e-4\",\"request\":{\"subtype\":\"elicitation\",\"mcp_server_name\":\"x\",\"message\":\"?\"}}");
     CHECK(turn_ask_answer(&t, "whatever", NULL) && strstr(g_tw, "\"request_id\":\"e-4\",\"response\":{\"action\":\"cancel\"}}"));
+    /* Claude's own question (AskUserQuestion, roadmap 39): a question, not an approval; answered with its answers, or a deny that says so */
+    g_tw[0] = 0;
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"q-1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"input\":{\"questions\":[{\"question\":\"Which database?\",\"header\":\"DB\",\"options\":[{\"label\":\"Postgres\",\"description\":\"a server\"},{\"label\":\"SQLite\",\"description\":\"a file\"}],\"multiSelect\":false}]},\"permission_suggestions\":[]}}");
+    CHECK(t.ask.id && t.ask.claude && !t.appr.id && !strcmp(t.ask.server, "Claude") && strstr(g_te, "ask Claude: Which database? [form] {") && strstr(g_te, "[\"q1\"]"));
+    CHECK(turn_ask_answer(&t, "accept", "{\"q1\":\"SQLite\"}") && !t.ask.id);
+    CHECK(strstr(g_tw, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"q-1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"questions\":[{\"question\":\"Which database?\"") && strstr(g_tw, "\"answers\":{\"Which database?\":\"SQLite\"}}}}}"));
+    g_tw[0] = 0;
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"q-2\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"input\":{\"questions\":[{\"question\":\"A?\",\"options\":[{\"label\":\"x\"},{\"label\":\"y\"}]},{\"question\":\"B?\",\"options\":[{\"label\":\"x\"},{\"label\":\"y\"}],\"multiSelect\":true}]}}}");
+    CHECK(strstr(g_te, "ask Claude: Claude has 2 questions for you. First: A? [form]") != NULL);
+    CHECK(turn_ask_answer(&t, "decline", NULL) && strstr(g_tw, "\"request_id\":\"q-2\",\"response\":{\"behavior\":\"deny\",\"message\":\"The user chose not to answer these questions."));
+    g_tw[0] = 0;
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"q-3\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"input\":{\"questions\":[{\"question\":\"A?\",\"options\":[{\"label\":\"x\"},{\"label\":\"y\"}]}]}}}");
+    turn_line(&t, "{\"type\":\"control_cancel_request\",\"request_id\":\"q-3\"}");
+    CHECK(!t.ask.id && !turn_ask_answer(&t, "cancel", NULL) && !g_tw[0]);   /* withdrawn: gone, nothing sent */
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"q-4\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"input\":{\"questions\":[]}}}");
+    CHECK(!t.ask.id && strstr(g_tw, "\"request_id\":\"q-4\",\"response\":{\"behavior\":\"deny\",\"message\":\"There were no questions to answer.\"}"));
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"q-5\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"input\":{\"questions\":[{\"question\":\"A?\",\"options\":[{\"label\":\"x\"},{\"label\":\"y\"}]}]}}}");
+    CHECK(turn_ask_answer(&t, "cancel", NULL) && strstr(g_tw, "\"request_id\":\"q-5\",\"response\":{\"behavior\":\"deny\",\"message\":\"The user dismissed the questions without answering.\"}"));
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-5\",\"request\":{\"subtype\":\"interrupt\"}}");
     CHECK(!t.appr.id);   /* other control requests aren't approvals */
     turn_free(&t);
@@ -3818,6 +3836,58 @@ static void test_mcp_ask(void)
     c = mcp_ask_content(&f, NULL);
     CHECK_STR(c, "{}");
     free(c);
+
+    /* several of a list (roadmap 39): items' enum, or anyOf with titles; how many; one per line; an array back */
+    CHECK(mcp_ask_parse("{\"properties\":{\"langs\":{\"type\":\"array\",\"title\":\"Languages\",\"minItems\":1,\"maxItems\":2,\"items\":{\"anyOf\":[{\"const\":\"c\",\"title\":\"C\"},{\"const\":\"py\",\"title\":\"Python\"},{\"const\":\"go\",\"title\":\"Go\"}]},\"default\":[\"c\"]},"
+                        "\"days\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"mon\",\"tue\"]}}},\"required\":[\"langs\"]}", NULL, &f) && f.n == 2 && f.can_accept);
+    CHECK(f.f[0].type == MA_MULTI && f.f[0].nopts == 3 && f.f[0].min_len == 1 && f.f[0].max_len == 2 && !strcmp(f.f[0].def, "c") && !f.f[0].other);
+    CHECK(f.f[1].type == MA_MULTI && f.f[1].nopts == 2 && !strcmp(f.f[1].opt_label[1], "tue"));
+    const char *m1[2] = { "", "" };
+    CHECK(mcp_ask_check(&f, m1, why, sizeof why) == 0 && !strcmp(why, "Languages: choose one or more."));
+    const char *m2[2] = { "c\nPython\ngo", "" };
+    CHECK(mcp_ask_check(&f, m2, why, sizeof why) == 0 && !strcmp(why, "Languages: choose at most 2."));
+    const char *m3[2] = { "c\nRust", "" };
+    CHECK(mcp_ask_check(&f, m3, why, sizeof why) == 0 && !strcmp(why, "Languages: \"Rust\" isn't one of the choices."));
+    const char *m4[2] = { " Python \n\nc", "tue" };
+    CHECK(mcp_ask_check(&f, m4, why, sizeof why) == -1);
+    c = mcp_ask_content(&f, m4);
+    CHECK_STR(c, "{\"langs\":[\"py\",\"c\"],\"days\":[\"tue\"]}");
+    free(c);
+    mcp_ask_label(&f.f[0], lab, sizeof lab);
+    CHECK_STR(lab, "Languages (any of 3 choices; required)");
+
+    /* Claude's questions (AskUserQuestion, roadmap 39): a form of choices that take your own words; the answer as Claude Code takes it */
+    const char *aq = "{\"questions\":[{\"question\":\"How should I format the output?\",\"header\":\"Format\",\"options\":[{\"label\":\"Summary\",\"description\":\"Brief overview\"},{\"label\":\"Detailed\",\"description\":\"Full explanation\"}],\"multiSelect\":false},"
+                     "{\"question\":\"Which sections should I include?\",\"header\":\"\",\"options\":[{\"label\":\"Introduction\"},{\"label\":\"Conclusion\",\"description\":\"Final summary\"}],\"multiSelect\":true}]}";
+    char first[200], *ord = NULL, *sch = mcp_ask_claude_schema(aq, &ord);
+    CHECK(mcp_ask_claude_count(aq, first, sizeof first) == 2 && !strcmp(first, "How should I format the output?"));
+    CHECK(sch && ord && !strcmp(ord, "[\"q1\",\"q2\"]"));
+    CHECK(mcp_ask_parse(sch, ord, &f) && f.n == 2 && f.can_accept);
+    CHECK(f.f[0].type == MA_CHOICE && f.f[0].other && f.f[0].required && !strcmp(f.f[0].title, "Format") && !strcmp(f.f[0].desc, "How should I format the output?"));
+    CHECK(!strcmp(f.f[0].opt[0], "Summary") && !strcmp(f.f[0].opt_label[0], "Summary \xE2\x80\x94 Brief overview"));   /* what each means, shown with it */
+    CHECK(f.f[1].type == MA_MULTI && f.f[1].other && !strcmp(f.f[1].title, "Question 2") && !strcmp(f.f[1].opt_label[0], "Introduction") && !strcmp(f.f[1].opt_label[1], "Conclusion \xE2\x80\x94 Final summary"));
+    mcp_ask_label(&f.f[0], lab, sizeof lab);
+    CHECK_STR(lab, "Format (one of 2 choices, or your own words; required)");
+    const char *q1[2] = { "", "" };
+    CHECK(mcp_ask_check(&f, q1, why, sizeof why) == 0 && !strcmp(why, "Format: choose one, or answer in your own words."));
+    const char *q2[2] = { "Summary \xE2\x80\x94 Brief overview", "Conclusion\nAn appendix too" };   /* (as the list shows it; and your own words with a choice) */
+    CHECK(mcp_ask_check(&f, q2, why, sizeof why) == -1);
+    c = mcp_ask_content(&f, q2);
+    CHECK_STR(c, "{\"q1\":\"Summary\",\"q2\":[\"Conclusion\",\"An appendix too\"]}");
+    char *ans = mcp_ask_claude_answer(aq, c);
+    CHECK(ans && strstr(ans, "{\"questions\":[{\"question\":\"How should I format the output?\"") && strstr(ans, "\"answers\":{\"How should I format the output?\":\"Summary\",\"Which sections should I include?\":\"Conclusion, An appendix too\"}}"));
+    free(ans);
+    free(c);
+    const char *q3[2] = { "Plain text, please", "Introduction" };   /* your own words in place of a choice */
+    CHECK(mcp_ask_check(&f, q3, why, sizeof why) == -1);
+    c = mcp_ask_content(&f, q3);
+    ans = mcp_ask_claude_answer(aq, c);
+    CHECK(ans && strstr(ans, "\"How should I format the output?\":\"Plain text, please\"") && strstr(ans, "\"Which sections should I include?\":\"Introduction\""));
+    free(ans);
+    free(c);
+    free(sch);
+    free(ord);
+    CHECK(!mcp_ask_claude_schema("{\"questions\":[]}", &ord) && !ord && mcp_ask_claude_count("{}", first, sizeof first) == 0);
 }
 
 int main(void)

@@ -24,9 +24,11 @@ typedef struct {   /* an approval the agent is waiting for */
     char why_kind[24];         /* Claude: why it asks ("classifier", "rule", "mode"...), when it says */
 } TurnApproval;
 
-typedef struct {   /* an MCP server's question, waiting for you (Claude: `elicitation`, roadmap 38) */
+typedef struct {   /* a question waiting for you: an MCP server's (Claude: `elicitation`, roadmap 38), or Claude's own (AskUserQuestion, 39) */
     char *id;                  /* the request's id */
-    char server[64];           /* which MCP server asks */
+    int claude;                /* Claude's own question, not an MCP server's: answered as an approval of AskUserQuestion */
+    char *input;               /* Claude's: the questions as they came (JSON), sent back with the answers */
+    char server[64];           /* which MCP server asks ("Claude": Claude itself) */
     char *message;             /* its question */
     int url_mode;              /* a link to open (url), not a form */
     char *url;
@@ -125,7 +127,7 @@ int  turn_request(Turn *t, const char *method, const char *params_json);   /* a 
 int  turn_respond(Turn *t, const char *id_json, const char *result_json);   /* ACP: the front end's answer to the agent's request */
 int  turn_respond_error(Turn *t, const char *id_json, int code, const char *message);   /* ACP: ...or its error */
 int  turn_answer(Turn *t, int choice);
-int  turn_ask_answer(Turn *t, const char *action, const char *content_json);   /* the waiting question: "accept" (content: JSON), "decline", "cancel"; 1 if there was one */       /* the waiting approval: 0 allow, 1 always (if offered), 2 deny. 1 if there was one */
+int  turn_ask_answer(Turn *t, const char *action, const char *content_json);   /* the waiting question: "accept" (content: JSON, its fields' values), "decline", "cancel"; 1 if there was one */       /* the waiting approval: 0 allow, 1 always (if offered), 2 deny. 1 if there was one */
 void turn_closed(Turn *t);
 void turn_closed_why(Turn *t, const char *how);   /* the same, with how it ended (roadmap 32: "Claude Code stopped (exit code 1): ..."), for the trace */
 /* traces (roadmap 21): each turn from here on becomes a span, given to sink.trace as it ends (after turn_init).

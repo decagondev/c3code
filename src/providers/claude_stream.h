@@ -46,6 +46,8 @@ char *cs_user_message_images(const char *text, const char *session, const CsImag
 char *cs_interrupt(const char *request_id);
 /* the answer to a CS_PERMISSION (roadmap 36): choice 0 allow, 1 always (with its suggested rules), 2 deny (a new string) */
 char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json);
+/* a deny that says why, in your words or c3code's (Claude reads it) */
+char *cs_permission_deny(const char *request_id, const char *message);
 /* the answer to a CS_ELICIT: action "accept" (with content, a JSON object), "decline" or "cancel" (a new string) */
 char *cs_elicit_answer(const char *request_id, const char *action, const char *content_json);
 

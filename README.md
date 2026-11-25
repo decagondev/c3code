@@ -2,6 +2,26 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.60: Claude's questions, part one (round 7, feature 39 slice 39a; plan of record step 35a). Round 7 is written into ROADMAP.
+- When Claude asks you to choose (AskUserQuestion, most often in plan
+  mode), c3code shows it as a question, not as an approval you couldn't
+  answer: a window with each question (up to four), its choices and
+  what each one means, and room for your own words. Some questions
+  take several choices: Space chooses them in the list.
+- Your answers go back as Claude Code takes them. Decline or Esc tells
+  Claude you didn't answer; a question Claude withdraws goes away.
+- Everything that needs you (Ctrl+Shift+A) now lists questions, Claude's
+  and an MCP server's (the open item from v1.58); Enter, or Ctrl+J,
+  brings the question's window back with the keyboard where it was.
+  The sidebar marks the thread "answer" and counts it as needing you.
+- c3code's own shortcuts work in a question's window too, apart from
+  the editing keys.
+- MCP servers' forms can now ask for several choices from a list
+  (an array of choices, as the MCP specification allows).
+- On c3code-server, the remote page and c3 tui, Claude's questions
+  arrive for now as if an MCP server asked, without the choosing of
+  several; the next release (39b) does them properly there.
+
 v1.59: when an MCP server asks you, part two (round 6, feature 38 slice 38b; plan of record step 34b). Round 6 is complete.
 - On c3code-server, an MCP server's question waits as something that
   needs you, with its form (each field labelled, in the server's
