@@ -125,6 +125,7 @@ static void load_list(MainScreen *m)
         const EngThread *t = &m->list[i];
         if (t->waiting) snprintf(m->right[i], sizeof m->right[i], "needs you");
         else if (t->lost) snprintf(m->right[i], sizeof m->right[i], "can't resume");   /* (roadmap 43b) */
+        else if (t->task_failed) snprintf(m->right[i], sizeof m->right[i], "task failed");   /* (roadmap 44b) */
         else if (t->busy) snprintf(m->right[i], sizeof m->right[i], "working");
         else if (t->done == 2) snprintf(m->right[i], sizeof m->right[i], "\xE2\x9C\x97 not done");   /* its checks failed */
         else if (t->done == 1) snprintf(m->right[i], sizeof m->right[i], "\xE2\x9C\x93 %s", t->agent);
@@ -448,7 +449,7 @@ static void next_waiting(MainScreen *m)
 {
     for (int k = 1; k <= m->n; k++) {
         int i = (m->lv.sel + k) % m->n;
-        if (m->list[i].waiting || m->list[i].lost) { open_thread(m, m->list[i].id); return; }   /* (a session that can't be resumed needs you too: roadmap 43b) */
+        if (m->list[i].waiting || m->list[i].lost || m->list[i].task_failed) { open_thread(m, m->list[i].id); return; }   /* (a session that can't be resumed needs you too: roadmap 43b) */
     }
     char n[400];
     say(m, m->e->notice && m->e->notice(m->e, n, sizeof n) ? n : "Nothing needs you right now.");   /* (no thread does, but the sign-in might) */
@@ -1903,7 +1904,8 @@ void ms_draw(MainScreen *m, Screen *s)
     textview_draw(&m->view, s, ci, th);
     char rtitle[260];   /* while it retries an API error, that's what it says (roadmap 42b) */
     snprintf(rtitle, sizeof rtitle, "Message \xC2\xB7 %s", t && t->busy && t->retrying[0] ? t->retrying : "the agent is working");
-    box_draw(s, m->r_comp, t && t->busy ? rtitle : "Message", th, m->focus == F_COMPOSER);
+    if (t && !t->busy && t->background) snprintf(rtitle, sizeof rtitle, "Message \xC2\xB7 %d task%s in the background", t->background, t->background == 1 ? "" : "s");   /* (roadmap 44b) */
+    box_draw(s, m->r_comp, t && (t->busy || t->background) ? rtitle : "Message", th, m->focus == F_COMPOSER);
     Rect pi = box_inner(m->r_comp);
     pi.x += 1; pi.w -= 2;
     input_draw(&m->in, s, pi, th, m->focus == F_COMPOSER && !m->pal.open && !m->asking_folder, t ? "Type a message, Enter to send" : "Ctrl+N starts a thread");

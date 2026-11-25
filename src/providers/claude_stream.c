@@ -194,6 +194,11 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].kind = CS_LIMIT;
         ev[n].input = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(j, "rate_limit_info"));
         n++;
+    } else if (type && !strcmp(type, "system") && str(j, "subtype") && (!strncmp(str(j, "subtype"), "task_", 5) || !strcmp(str(j, "subtype"), "background_tasks_changed")) && n < max) {   /* its background work (roadmap 44) */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_TASK;
+        ev[n].input = cJSON_PrintUnformatted(j);
+        n++;
     } else if (type && !strcmp(type, "system") && str(j, "subtype") && (!strcmp(str(j, "subtype"), "permission_denied") || !strcmp(str(j, "subtype"), "model_refusal_fallback")
                || !strcmp(str(j, "subtype"), "informational") || !strcmp(str(j, "subtype"), "session_writes_lost")) && n < max) {   /* what it says that isn't the reply (roadmap 43) */
         memset(&ev[n], 0, sizeof ev[n]);

@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.70: Work that outlives the turn, part two (round 8, feature 44 slice 44b; plan of record step 40b).
+- c3code-server follows Claude's background tasks across turns: the
+  thread's `tasks` (each one still running: its description, kind and
+  steps), the list's `background` count, each end said in the thread
+  as on the desktop, and `task_failed` (it needs you until your next
+  message).
+- The remote page lists a thread's background tasks above the
+  conversation, the count in the thread list, and a failed one as
+  needing you.
+- c3 tui's message box says how many tasks run in the background; its
+  list says "task failed", and Alt+N goes to it.
+- The turn engine keeps the tasks (engine/turn's `tasks`), so every
+  front end reads them the same way.
+- That finishes feature 44, and round 8. Round 9, what the agents set up
+  and what they plan (MCP servers that didn't start; Codex's plan; hooks
+  that failed or blocked), is written in ROADMAP.
+
 v1.69: Work that outlives the turn, part one (round 8, feature 44 slice 44a; plan of record step 40a).
 - When Claude sends a subagent or a long command to the background, the
   sidebar lists it under the thread while it runs ("Run the full test

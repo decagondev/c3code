@@ -917,6 +917,32 @@ PY
 python3 "$T/rfpage.py" > "$T/rfpage.txt" 2>&1; cp "$T/rfpage.txt" /tmp/c3_rfpage.txt 2>/dev/null
 ok "the remote page: the thread needs you, as it can't be resumed" "grep -q 'needs you: it can.*t be resumed' '$T/rfpage.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- work that outlives the turn (roadmap 44b): the thread's background tasks while they run; each end said; a failed one needs you ---
+export FAKE_BG=5000; start; unset FAKE_BG
+BT=$(api /api/new "{\"folder\":\"$T/ask\"}" | num id)
+api /api/send "{\"id\":$BT,\"text\":\"run the tests in the background\"}" >/dev/null; wait_idle $BT >/dev/null
+ok "while it runs: the thread's tasks (not Claude Code's own housekeeping), and the list's count" "api '/api/thread?id=$BT' | grep -q '\"tasks\":\[{\"id\":\"bg1\",\"description\":\"Run the full test suite\",\"kind\":\"local_bash\"' && ! api '/api/thread?id=$BT' | grep -q housekeeping && api /api/threads | grep -q '\"background\":1'"
+cat > "$T/bgpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t >> nth=0", timeout=8000)
+    lst = pg.inner_text("#list")
+    pg.evaluate("open_($BT)"); pg.wait_for_function("document.getElementById('bg').textContent.length > 0", timeout=4000)
+    print("PAGE", "1 in the background" in lst, pg.inner_text("#bg"))
+    b.close()
+PY
+python3 "$T/bgpage.py" > "$T/bgpage.txt" 2>&1; cp "$T/bgpage.txt" /tmp/c3_bgpage.txt 2>/dev/null
+ok "the remote page: the task under the thread, and the count in the list" "grep -q 'PAGE True .*Run the full test suite .* local_bash .* in the background' '$T/bgpage.txt'"
+for i in $(seq 1 40); do said $BT 'A background task finished' && break; sleep 0.25; done
+ok "its end, after the turn: said in the thread, with the summary and the output file; gone from the tasks" "said $BT 'A background task finished: Run the full test suite. 212 tests passed. Its output: /tmp/claude/tasks/bg1.output' && api '/api/thread?id=$BT' | grep -q '\"tasks\":\[\]'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_BG=1500 FAKE_BG_FAIL=1; start; unset FAKE_BG FAKE_BG_FAIL
+api /api/send "{\"id\":$BT,\"text\":\"again\"}" >/dev/null; wait_idle $BT >/dev/null
+for i in $(seq 1 40); do said $BT 'A background task failed' && break; sleep 0.25; done
+ok "one that failed: said, and the thread needs you until your next message" "said $BT 'A background task failed: Run the full test suite. Exited with code 1' && api /api/threads | grep -q '\"task_failed\":true' && api /api/send '{\"id\":$BT,\"text\":\"seen\"}' | grep -q ok && ! api /api/threads | grep -q '\"task_failed\":true'"
+wait_idle $BT >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null

@@ -96,6 +96,7 @@ typedef struct {
     int ask_claude;   /* the last question was Claude's own (roadmap 39b), for what's said when it goes */
     char *retry_line;            /* the agent retries an API error: what to say while it does (roadmap 42b), or NULL */
     int session_lost;            /* Claude Code couldn't save its session (a full disk): it can't be resumed (roadmap 43b) */
+    int task_failed;             /* a background task failed: it needs you until your next message (roadmap 44b) */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
@@ -450,6 +451,32 @@ static void sk_said(void *c, int kind, const char *text)   /* what was refused o
     if (kind == AS_WARNING) { char m[800]; snprintf(m, sizeof m, "%s warns: %s", is_codex(t) ? "Codex" : "Claude", text); add_entry(t, "info", m, 1); return; }
     add_entry(t, kind == AS_REFUSED || kind == AS_LOST ? "error" : "info", text, 1);
     if (kind == AS_LOST) { t->session_lost = 1; t->ev_known = 0; }
+}
+static void sk_tasks(void *c, const AtList *l, int ended)   /* its background work (roadmap 44b): as the desktop says it */
+{
+    HThread *t = c;
+    if (ended >= 0 && ended < l->n && l->t[ended].background) {
+        char m[1300];
+        at_end_words(&l->t[ended], m, sizeof m);
+        add_entry(t, l->t[ended].state == AT_FAILED ? "error" : "info", m, 1);
+        if (l->t[ended].state == AT_FAILED) t->task_failed = 1;
+    }
+    t->ev_known = 0;   /* (the thread's event says what's running) */
+}
+static cJSON *tasks_json(const HThread *t)   /* its background tasks still running */
+{
+    cJSON *a = cJSON_CreateArray();
+    for (int k = 0; k < t->tn.tasks.n; k++) {
+        const AtTask *x = &t->tn.tasks.t[k];
+        if (x->state != AT_RUNNING || !x->background) continue;
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", x->id);
+        cJSON_AddStringToObject(o, "description", x->desc);
+        if (x->kind[0]) cJSON_AddStringToObject(o, "kind", x->kind);
+        cJSON_AddNumberToObject(o, "steps", x->tool_uses);
+        cJSON_AddItemToArray(a, o);
+    }
+    return a;
 }
 static const AgentLimit *slim_reached(void)   /* a limit reached, not yet reset: Claude's first */
 {
@@ -2477,7 +2504,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
     turn_free(&t->tn);
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
@@ -3294,6 +3321,8 @@ static void api_main(void *arg)
             cJSON_AddBoolToObject(o, "busy", x->tn.busy);
             if (x->retry_line && x->tn.busy) cJSON_AddStringToObject(o, "retrying", x->retry_line);   /* (roadmap 42b) */
             if (x->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* (roadmap 43b) */
+            { int nb = 0; for (int k = 0; k < x->tn.tasks.n; k++) nb += x->tn.tasks.t[k].state == AT_RUNNING && x->tn.tasks.t[k].background; if (nb) cJSON_AddNumberToObject(o, "background", nb); }   /* (roadmap 44b) */
+            if (x->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
             cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
             cJSON_AddNumberToObject(o, "sandbox", x->sandbox);   /* -1 no policy; 0 none, 1 partial, 2 enforced */
@@ -3956,6 +3985,8 @@ static void api_main(void *arg)
         cJSON_AddBoolToObject(o, "busy", t->tn.busy);
         if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);   /* it retries an API error (roadmap 42b) */
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
+        cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
+        if (t->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
         cJSON_AddStringToObject(o, "owner", t->owner);   /* whose, how it's shared, and what you may do (work/share_core) */
         cJSON_AddStringToObject(o, "share", share_level_name(t->share));
         cJSON_AddStringToObject(o, "share_words", share_level_words(t->share));
@@ -4369,7 +4400,7 @@ static void api_main(void *arg)
         const char *text = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")) : NULL;
         if (!text || !*text) j->resp = err_reply(400, "no text", &j->resp_len);
         else if (t->tn.busy) j->resp = err_reply(409, "the agent is still working: wait, or stop it", &j->resp_len);
-        else { t->done_rounds = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
+        else { t->done_rounds = 0; t->task_failed = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop")) { thread_stop(t); j->resp = ok_reply(&j->resp_len); }
     else if (!strcmp(r->path, "/api/actions")) { cJSON *o = cJSON_CreateObject(); cJSON_AddArrayToObject(o, "actions"); j->resp = reply(200, o, &j->resp_len); }   /* none here yet */
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ask/answer")) {   /* a question, an MCP server's or Claude's: {action: accept|decline|cancel, content: {name: value; several: [values]}} (roadmap 38b, 39b) */
@@ -4860,6 +4891,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
             cJSON_AddNumberToObject(o, "done", t->done_state);
             if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);
             if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);
+            if (t->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
             char *s = cJSON_PrintUnformatted(o);
             sse_publish(g_hub, s);
             free(s);

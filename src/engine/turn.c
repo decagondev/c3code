@@ -428,8 +428,15 @@ static void claude_line(Turn *t, const char *line)
     CsEvent ev[16];
     int n = cs_parse(line, ev, 16);
     for (int i = 0; i < n; i++) {
-        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE && ev[i].kind != CS_NOTE) retry_over(t);   /* it's moving again */
+        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE && ev[i].kind != CS_NOTE && ev[i].kind != CS_TASK) retry_over(t);   /* it's moving again */
         switch (ev[i].kind) {
+        case CS_TASK: {   /* its background work (roadmap 44b) */
+            cJSON *j = cJSON_Parse(ev[i].input);
+            int which = -1, r = at_apply(&t->tasks, j, &which);
+            if (r != AT_NONE && t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, r == AT_ENDED ? which : -1);
+            cJSON_Delete(j);
+            break;
+        }
         case CS_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
             cJSON *j = cJSON_Parse(ev[i].input);
             char w[700], id[96];
@@ -525,6 +532,7 @@ void turn_line(Turn *t, const char *line)
 int turn_send(Turn *t, const char *text)
 {
     t->last_error[0] = 0;
+    at_forget_ended(&t->tasks);   /* a new turn: ended tasks go, running ones stay (roadmap 44b) */
     if (!text) return 0;
     tr_begin(t, text);
     if (t->kind != TK_CLAUDE && !t->ready) { free(t->pending); t->pending = dup(text); t->busy = 1; return 1; }   /* waits for the session */
@@ -537,6 +545,7 @@ int turn_send(Turn *t, const char *text)
 
 int turn_send_with(Turn *t, const char *text, const TurnSendOpts *o)
 {
+    at_forget_ended(&t->tasks);
     if (t->kind == TK_ACP && o && o->nacp_images && t->ready) {   /* images, as data */
         t->last_error[0] = 0;
         tr_begin(t, text);

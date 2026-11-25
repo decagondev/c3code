@@ -3933,6 +3933,8 @@ static void test_agent_say(void)
 }
 
 /* ---- work that outlives the turn (roadmap 44) ---- */
+static int g_at_n, g_at_ended;
+static void at_sink(void *c, const AtList *l, int ended) { (void)c; (void)l; g_at_n++; g_at_ended = ended; }
 static void test_agent_tasks(void)
 {
     AtList l; memset(&l, 0, sizeof l);
@@ -3974,6 +3976,20 @@ static void test_agent_tasks(void)
     j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"init\"}");
     CHECK(at_apply(&l, j, &w) == AT_NONE);
     cJSON_Delete(j);
+    /* from the engine: each change, and which ended; ended ones go at the next turn */
+    Turn tn; TurnSink sk = ts_sink(); sk.tasks = at_sink;
+    g_at_n = 0; g_at_ended = -2;
+    turn_init(&tn, TK_CLAUDE, "/w", NULL, NULL, NULL, sk);
+    turn_opened(&tn);
+    turn_send(&tn, "go");
+    turn_line(&tn, "{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"b1\",\"description\":\"Run the tests\",\"is_backgrounded\":true}");
+    CHECK(g_at_n == 1 && g_at_ended == -1 && tn.tasks.n == 1);
+    turn_line(&tn, "{\"type\":\"result\",\"subtype\":\"success\",\"total_cost_usd\":0}");
+    turn_line(&tn, "{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"b1\",\"status\":\"completed\",\"output_file\":\"\",\"summary\":\"ok\"}");
+    CHECK(g_at_n == 2 && g_at_ended == 0 && tn.tasks.t[0].state == AT_DONE);   /* between turns too */
+    turn_send(&tn, "next");
+    CHECK(tn.tasks.n == 0);
+    turn_free(&tn);
 }
 
 static void test_agent_health(void)

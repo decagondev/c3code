@@ -100,6 +100,9 @@ static void refresh_list(Http *h)
         s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "retrying"));
         snprintf(e->retrying, sizeof e->retrying, "%s", s ? s : "");
         e->lost = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "lost"));
+        e->background = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(t, "background"));
+        if (e->background < 0) e->background = 0;
+        e->task_failed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "task_failed"));
         e->waiting = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "waiting"));
         e->done = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(t, "done"));
         if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "kind")))) snprintf(e->kind, sizeof e->kind, "%s", s);
