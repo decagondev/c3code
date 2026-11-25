@@ -919,6 +919,22 @@ int main(void)
         int said = wait_for("claude mcp login github", 8000), listed = wait_for("MCP failed", 4000);
         check("MCP servers in c3 tui: one that didn't start said; the thread listed as needing you", said && listed);
     }
+    {   /* Codex's plan (46b): the checklist, in the conversation */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_CODEX_PLAN=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d '{\"folder\":\"%s\",\"agent\":\"codex\"}' http://127.0.0.1:8783/api/new | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"id\"])' > %s/cpid; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/cpid),\\\"text\\\":\\\"fix the port test\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; "
+                 "for k in 1 2; do sleep 1.5; curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/cpid),\\\"choice\\\":0}\" http://127.0.0.1:8783/api/approve > /dev/null; done; sleep 2", dir, dir, dir, dir, dir, dir, dir, dir, dir, dir);   /* (its first command and edit ask: allowed) */
+        if (system(srv)) {}
+        pump();
+        int shown = 0;
+        for (int tries = 0; tries < 40 && !shown; tries++) {   /* the new thread: Alt+Up, then Alt+Down, through the list to it */
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3A" : "\x1b[1;3B", 6);
+            shown = wait_for("Fix the port parsing", 500);
+        }
+        check("Codex's plan in c3 tui: the checklist in the conversation", shown && screen_has("Why Codex changed its plan"));
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

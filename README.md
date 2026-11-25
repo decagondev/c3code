@@ -2,6 +2,13 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.74: Codex's plan, part two (round 9, feature 46 slice 46b; plan of record step 42b).
+- c3code-server shows Codex's plan in the thread as the checklist (done,
+  now, to do) the other agents' plans use, once as the turn ends, and
+  why it last changed; the remote page and c3 tui show it with the
+  conversation.
+- That finishes feature 46 on every front end.
+
 v1.73: Codex's plan, part one (round 9, feature 46 slice 46a; plan of record step 42a).
 - Codex's plan is shown in the thread as the checklist the other agents'
   plans use (done, now, to do), as it stands when the turn ends, and

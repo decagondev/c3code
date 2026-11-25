@@ -961,6 +961,14 @@ PY
 python3 "$T/mcpage.py" > "$T/mcpage.txt" 2>&1; cp "$T/mcpage.txt" /tmp/c3_mcpage.txt 2>/dev/null
 ok "the remote page: the thread needs you, as an MCP server didn't start" "grep -q 'needs you: an MCP server didn.*t start' '$T/mcpage.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Codex's plan (roadmap 46b): the checklist as the turn ends, once; why it changed ---
+export FAKE_CODEX_PLAN=1; start; unset FAKE_CODEX_PLAN
+CP=$(api /api/new "{\"folder\":\"$T/cproj\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$CP,\"text\":\"fix the port test\"}" >/dev/null
+for k in 1 2; do for i in $(seq 1 40); do api "/api/thread?id=$CP" | grep -q '"approval"' && break; sleep 0.25; done; api /api/approve "{\"id\":$CP,\"choice\":0}" >/dev/null; sleep 0.5; done   # (its first command and edit ask)
+wait_idle $CP >/dev/null
+ok "Codex's plan: the checklist (done, now, to do), once; why it changed" "api '/api/thread?id=$CP' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if '- [x] Read the failing test' in m and '- [ ] Fix the port parsing *(now)*' in m and '- [ ] Run the tests' in m and m.count('**Plan**') == 1 and 'Why Codex changed its plan: The test reads PORT as a string' in m else 1)\""
+kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
