@@ -21,6 +21,8 @@ static unsigned long my_pid(void) { return (unsigned long)getpid(); }
 static CRITICAL_SECTION out_lock;
 static HANDLE have_msg;
 static volatile LONG interrupted, pending_msgs;
+static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
+static char g_answer[4096];
 static void wr(const char *s) { EnterCriticalSection(&out_lock); fputs(s, stdout); fputc('\n', stdout); fflush(stdout); LeaveCriticalSection(&out_lock); }
 static DWORD WINAPI reader(LPVOID p) {
     (void)p;
@@ -36,6 +38,9 @@ static DWORD WINAPI reader(LPVOID p) {
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
             wr(buf);
             InterlockedExchange(&interrupted, 1);
+        } else if (strstr(line, "\"type\":\"control_response\"")) {   /* an answer to what it asked (FAKE_ASK) */
+            snprintf(g_answer, sizeof g_answer, "%s", line);
+            SetEvent(have_answer);
         } else if (strstr(line, "\"type\":\"user\"")) {
             if (strstr(line, "touch a file")) { FILE *tf = fopen("touched.txt", "w"); if (tf) { fputs("touched\n", tf); fclose(tf); } }   /* a real change in the turn (undo, the change summary) */
             { FILE *lf = fopen("fake_claude_msgs.txt", "a");
@@ -76,6 +81,7 @@ int main(void) {
         if (ef) fclose(ef);
     }
     have_msg = CreateEventW(NULL, FALSE, FALSE, NULL);
+    have_answer = CreateEventW(NULL, FALSE, FALSE, NULL);
     wr("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-fake\",\"model\":\"claude-opus-5-5\"}");
     CreateThread(NULL, 0, reader, NULL, 0, NULL);
     int n = 0;
@@ -85,6 +91,24 @@ int main(void) {
             InterlockedDecrement(&pending_msgs);
             n++;
             InterlockedExchange(&interrupted, 0);
+            if (getenv("FAKE_ASK") && strstr(GetCommandLineA(), "--permission-prompt-tool stdio")) {   /* it asks c3code to run a command (roadmap 36), as Claude Code does */
+                char rq[1024];
+                snprintf(rq, sizeof rq, "{\"type\":\"control_request\",\"request_id\":\"perm-%d\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{\"command\":\"%s\",\"description\":\"runs it\"},"
+                         "\"decision_reason\":\"Command not in allowlist\",\"decision_reason_type\":\"%s\",\"permission_suggestions\":[{\"type\":\"addRules\",\"rules\":[{\"toolName\":\"Bash\",\"ruleContent\":\"%s\"}],\"behavior\":\"allow\",\"destination\":\"localSettings\"}],\"tool_use_id\":\"tu_p%d\"}}",
+                         n, getenv("FAKE_ASK"), getenv("FAKE_ASK_KIND") ? getenv("FAKE_ASK_KIND") : "rule", getenv("FAKE_ASK"), n);
+                ResetEvent(have_answer);
+                g_answer[0] = 0;
+                wr(rq);
+                if (getenv("FAKE_ASK_WITHDRAW")) {   /* it stops waiting (as after an interrupt) */
+                    Sleep((DWORD)atoi(getenv("FAKE_ASK_WITHDRAW")));
+                    snprintf(rq, sizeof rq, "{\"type\":\"control_cancel_request\",\"request_id\":\"perm-%d\"}", n);
+                    wr(rq);
+                } else WaitForSingleObject(have_answer, 60000);
+                char said[300];
+                snprintf(said, sizeof said, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Permission for %s: %s.\"}]}}", getenv("FAKE_ASK"),
+                         !g_answer[0] ? "withdrawn" : strstr(g_answer, "\"behavior\":\"deny\"") ? "denied" : strstr(g_answer, "updatedPermissions") ? "allowed with its rule" : strstr(g_answer, "\"updatedInput\"") ? "allowed" : "a broken answer");
+                wr(said);
+            }
             if (getenv("FAKE_DIE_MID_TURN")) { fprintf(stderr, "%s\n", getenv("FAKE_DIE_MID_TURN")); fflush(stderr); fflush(stdout); _exit(1); }   /* (not exit: the reader holds stdin's lock) its writes lost, say (roadmap 32) */
             int i, stopped = 0, steps = getenv("FAKE_STEPS") ? atoi(getenv("FAKE_STEPS")) : 6;
             for (i = 1; i <= steps && !stopped; i++) {

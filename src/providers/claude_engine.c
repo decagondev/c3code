@@ -7,10 +7,20 @@
 static void cle_write(void *c, const char *line) { agent_write_line(c, line); }
 static void cle_raw(void *c, const char *line) { on_live_line(c, line); }   /* the same code as before, every line */
 
+static void cle_gone(void *c)   /* it withdrew its request (an interrupt, say): nothing waits now */
+{
+    Thread *t = c;
+    if (!t->session.approval_id) return;
+    cJSON_Delete(t->session.approval_id);
+    t->session.approval_id = NULL;
+    log_c3(t, "info", "Claude no longer needs that approval.");
+    ev_publish(EV_APPROVAL, t->id, NULL, NULL);
+}
+
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw };
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
@@ -64,4 +74,6 @@ static void cle_compact(Thread *t) { snprintf(t->tn.session, sizeof t->tn.sessio
 static int cle_apply_model(Thread *t) { return t->session.agent.running ? MODEL_RESTART : MODEL_NEXT_MESSAGE; }   /* launch flags: a relaunch */
 static void cle_reset(Thread *t) { turn_free(&t->tn); memset(&t->tn, 0, sizeof t->tn); }
 
-const ProviderOps k_claude_engine_ops = { "Claude", cle_begin, cle_on_line, cle_send, cle_interrupt, NULL, NULL, cle_can_compact, cle_compact, cle_apply_model, cle_reset };
+static void cle_answer(Thread *t, int choice) { turn_answer(&t->tn, choice); }
+
+const ProviderOps k_claude_engine_ops = { "Claude", cle_begin, cle_on_line, cle_send, cle_interrupt, NULL, cle_answer, cle_can_compact, cle_compact, cle_apply_model, cle_reset };

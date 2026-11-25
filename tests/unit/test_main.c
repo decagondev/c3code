@@ -2540,6 +2540,7 @@ static void ts_write(void *c, const char *l) { (void)c; tw_add(g_tw, l); }
 static void ts_session(void *c, const char *id) { (void)c; char m[200]; snprintf(m, sizeof m, "session %s", id); tw_add(g_te, m); }
 static void ts_text(void *c, const char *x) { (void)c; char m[300]; snprintf(m, sizeof m, "text %s", x); tw_add(g_te, m); }
 static void ts_tool(void *c, const char *x) { (void)c; char m[300]; snprintf(m, sizeof m, "tool %s", x); tw_add(g_te, m); }
+static void ts_gone(void *c) { (void)c; tw_add(g_te, "approval gone"); }
 static void ts_appr(void *c, const TurnApproval *a) { (void)c; char m[300]; snprintf(m, sizeof m, "approval %s%s%s", a->file ? "edit " : "", a->command ? "command " : "", a->text); tw_add(g_te, m); }
 static void ts_done(void *c, int failed, const char *why, double cost, double secs) { (void)c; (void)secs; char m[200]; snprintf(m, sizeof m, "done %d %s %.2f", failed, why ? why : "-", cost); tw_add(g_te, m); }
 static void ts_err(void *c, const char *x) { (void)c; char m[300]; snprintf(m, sizeof m, "error %s", x); tw_add(g_te, m); }
@@ -2557,7 +2558,7 @@ static void ts_opened(void *c, int r, int f) { (void)c; char m[60]; snprintf(m, 
 static void ts_iack(void *c) { (void)c; tw_add(g_te, "interrupt taken"); }
 static int g_ts_take;   /* the front end takes the agent's request */
 static int ts_request(void *c, const char *id, const char *method, const char *line) { (void)c; (void)line; char m[200]; snprintf(m, sizeof m, "request %s %s", id, method); tw_add(g_te, m); return g_ts_take; }
-static TurnSink ts_sink(void) { return (TurnSink){ .request = ts_request, .interrupt_ack = ts_iack, .notice = ts_notice, .opened = ts_opened, .model = ts_model, .response = ts_resp, .usage = ts_usage, .write = ts_write, .session = ts_session, .text = ts_text, .tool = ts_tool, .approval = ts_appr, .turn_done = ts_done, .error = ts_err,
+static TurnSink ts_sink(void) { return (TurnSink){ .request = ts_request, .interrupt_ack = ts_iack, .notice = ts_notice, .opened = ts_opened, .model = ts_model, .response = ts_resp, .usage = ts_usage, .write = ts_write, .session = ts_session, .text = ts_text, .tool = ts_tool, .approval = ts_appr, .approval_gone = ts_gone, .turn_done = ts_done, .error = ts_err,
                                                    .step = ts_step, .thought = ts_thought, .plan = ts_plan, .mode = ts_mode, .options = ts_opts, .catalog = ts_cat }; }
 
 static char *tx_unseal(void *c, const char *sealed) { (void)c; return !strncmp(sealed, "sealed:", 7) ? strdup(sealed + 7) : NULL; }   /* the tests' "sealing" */
@@ -3214,6 +3215,30 @@ static void test_turn_engine(void)
     CHECK(strstr(g_te, "done 1 interrupted") != NULL);
     turn_free(&t);
 
+    /* Claude asks c3code (roadmap 36): can_use_tool, answered allow (its input back), always (its rules), deny; withdrawn */
+    g_tw[0] = g_te[0] = 0;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, ts_sink());
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{\"command\":\"npm test\",\"description\":\"tests\"},"
+                  "\"decision_reason\":\"\x1b[1mCommand\x1b[0m not in\\nallowlist\",\"decision_reason_type\":\"rule\",\"permission_suggestions\":[{\"type\":\"addRules\",\"rules\":[{\"toolName\":\"Bash\",\"ruleContent\":\"npm test\"}],\"behavior\":\"allow\",\"destination\":\"localSettings\"}],\"tool_use_id\":\"tu_1\"}}");
+    CHECK(strstr(g_te, "approval command npm test  \xC2\xB7  Command not in allowlist") && t.appr.id && !t.appr.no_always && !strcmp(t.appr.why_kind, "rule"));
+    CHECK(turn_answer(&t, 1) && !t.appr.id);
+    CHECK(strstr(g_tw, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"r-1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"npm test\",\"description\":\"tests\"},\"updatedPermissions\":[{\"type\":\"addRules\"") != NULL);
+    g_tw[0] = 0;
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-2\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Write\",\"input\":{\"file_path\":\"/w/a.txt\",\"content\":\"x\"},\"suppress_always_allow_rule\":true,\"permission_suggestions\":[{\"type\":\"setMode\",\"mode\":\"acceptEdits\",\"destination\":\"session\"}]}}");
+    CHECK(strstr(g_te, "approval edit Write /w/a.txt") && t.appr.no_always);
+    CHECK(turn_answer(&t, 1) && strstr(g_tw, "\"behavior\":\"allow\",\"updatedInput\":{\"file_path\":\"/w/a.txt\",\"content\":\"x\"}}") && !strstr(g_tw, "updatedPermissions"));   /* always not offered: an allow */
+    g_tw[0] = 0;
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-3\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"WebFetch\",\"input\":{\"url\":\"https://x.example\"}}}");
+    CHECK(t.appr.no_always && turn_answer(&t, 2) && strstr(g_tw, "\"request_id\":\"r-3\",\"response\":{\"behavior\":\"deny\",\"message\":\"The user declined this.\"}"));
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-4\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{\"command\":\"ls\"},\"decision_reason_type\":\"classifier\"}}");
+    turn_line(&t, "{\"type\":\"control_cancel_request\",\"request_id\":\"r-9\"}");
+    CHECK(t.appr.id && !strstr(g_te, "approval gone"));   /* not the one it waits for */
+    turn_line(&t, "{\"type\":\"control_cancel_request\",\"request_id\":\"r-4\"}");
+    CHECK(!t.appr.id && strstr(g_te, "approval gone") && !turn_answer(&t, 0));
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-5\",\"request\":{\"subtype\":\"interrupt\"}}");
+    CHECK(!t.appr.id);   /* other control requests aren't approvals */
+    turn_free(&t);
+
     /* ACP: the handshake, text in pieces as one message, a permission with the agent's own options, the end */
     g_tw[0] = g_te[0] = 0;
     turn_init(&t, TK_ACP, "/w", NULL, NULL, NULL, ts_sink());
@@ -3470,7 +3495,7 @@ static void test_agent_cmd(void)
     char out[2048];
     AgentCmd c = { .mode = "plan", .session = "s-1", .model = "opus", .effort = "high", .add_dirs = "C:\\api\nC:\\web", .mcp_path = "C:\\proj\\.mcp.json", .sandbox_args = "--settings '{}'" };
     CHECK(agent_cmd_claude(&c, out, sizeof out));
-    CHECK(!strcmp(out, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-mode plan --resume s-1 --model opus --effort high"
+    CHECK(!strcmp(out, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --permission-mode plan --resume s-1 --model opus --effort high"
                        " --add-dir \"C:\\api\" --add-dir \"C:\\web\" --mcp-config \"C:\\proj\\.mcp.json\" --settings '{}'"));   /* as the desktop always built it */
     AgentCmd f = { .fork_from = "parent-9" };
     CHECK(agent_cmd_claude(&f, out, sizeof out) && strstr(out, "--permission-mode default --resume parent-9 --fork-session") && !strstr(out, "--model"));

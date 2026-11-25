@@ -22,6 +22,7 @@ typedef pthread_mutex_t CRITICAL_SECTION;
 typedef struct { pthread_mutex_t m; pthread_cond_t c; int set; } FakeEvent, *HANDLE;
 static HANDLE CreateEventW(void *a, int manual, int initial, void *n)
 { (void)a; (void)manual; (void)n; HANDLE e = calloc(1, sizeof *e); pthread_mutex_init(&e->m, NULL); pthread_cond_init(&e->c, NULL); e->set = initial; return e; }
+static void ResetEvent(HANDLE e) { pthread_mutex_lock(&e->m); e->set = 0; pthread_mutex_unlock(&e->m); }
 static void SetEvent(HANDLE e) { pthread_mutex_lock(&e->m); e->set = 1; pthread_cond_signal(&e->c); pthread_mutex_unlock(&e->m); }
 static int WaitForSingleObject(HANDLE e, unsigned ms)
 {

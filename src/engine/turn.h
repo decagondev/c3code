@@ -19,6 +19,9 @@ typedef struct {   /* an approval the agent is waiting for */
     int file;                  /* an edit, not a command */
     int command;               /* ACP: it runs a command (an allow list applies to those) */
     char opt_allow[64], opt_always[64], opt_deny[64];   /* ACP: the agent's own option ids for each answer */
+    int no_always;             /* Claude: don't offer "always" (it has no rule to suggest, or says not to) */
+    char *input, *suggest;     /* Claude: the tool's input and its suggested rules (JSON), sent back with the answer */
+    char why_kind[24];         /* Claude: why it asks ("classifier", "rule", "mode"...), when it says */
 } TurnApproval;
 
 enum { TS_START, TS_UPDATE, TS_DONE, TS_FAILED };
@@ -54,6 +57,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*tool)(void *ctx, const char *summary);               /* a tool step ("Edit src/app.js") */
     void (*tool_error)(void *ctx, const char *text);            /* a tool that failed */
     void (*approval)(void *ctx, const TurnApproval *a);         /* waiting for you */
+    void (*approval_gone)(void *ctx);                           /* the agent withdrew what it was waiting for (Claude: control_cancel_request) */
     void (*turn_done)(void *ctx, int failed, const char *why, double cost, double secs);   /* why: "interrupted", "cancelled"... */
     void (*error)(void *ctx, const char *text);                 /* from the agent (the turn may go on) */
     void (*step)(void *ctx, const TurnToolStep *s);                 /* a tool step, structured: started, updated, done, failed */

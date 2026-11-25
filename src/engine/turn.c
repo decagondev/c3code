@@ -9,7 +9,7 @@
 #include <string.h>
 
 static void put(Turn *t, char *line) { if (line) { t->sink.write(t->sink.ctx, line); free(line); } }   /* the engine's lines are its own: freed here */
-static void clear_appr(Turn *t) { free(t->appr.id); free(t->appr.text); memset(&t->appr, 0, sizeof t->appr); }
+static void clear_appr(Turn *t) { free(t->appr.id); free(t->appr.text); free(t->appr.input); free(t->appr.suggest); memset(&t->appr, 0, sizeof t->appr); }
 static char *dup(const char *s) { if (!s) return NULL; size_t L = strlen(s); char *r = malloc(L + 1); memcpy(r, s, L + 1); return r; }
 
 /* ---- traces ---- */
@@ -415,6 +415,25 @@ static void claude_line(Turn *t, const char *line)
         case CS_TEXT: tr_text(t, ev[i].text); if (t->sink.text) t->sink.text(t->sink.ctx, ev[i].text); break;
         case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); break;
         case CS_TOOL_RESULT: tr_tool_end(t, ev[i].id, ev[i].is_error, ev[i].text); if (ev[i].is_error && t->sink.tool_error) t->sink.tool_error(t->sink.ctx, ev[i].text); break;
+        case CS_PERMISSION: {   /* it asks to use a tool (roadmap 36): an approval, as the other agents' */
+            clear_appr(t);
+            t->appr.id = dup(ev[i].id);
+            size_t L = strlen(ev[i].text ? ev[i].text : "") + strlen(ev[i].reason) + 16;
+            t->appr.text = malloc(L);
+            if (t->appr.text) snprintf(t->appr.text, L, "%s%s%s", ev[i].text ? ev[i].text : "", ev[i].reason[0] ? "  \xC2\xB7  " : "", ev[i].reason);   /* "what  ·  why" */
+            t->appr.file = ev[i].file;
+            t->appr.command = !strcmp(ev[i].tool, "Bash") || !strcmp(ev[i].tool, "PowerShell");
+            t->appr.no_always = ev[i].no_always;
+            t->appr.input = ev[i].input;
+            t->appr.suggest = ev[i].suggest;
+            ev[i].input = ev[i].suggest = NULL;   /* (the approval's now) */
+            snprintf(t->appr.why_kind, sizeof t->appr.why_kind, "%s", ev[i].reason_type);
+            if (t->sink.approval) t->sink.approval(t->sink.ctx, &t->appr);
+            break;
+        }
+        case CS_WITHDRAWN:   /* it stopped waiting (the turn was interrupted, or it was answered elsewhere) */
+            if (t->appr.id && !strcmp(t->appr.id, ev[i].id)) { clear_appr(t); if (t->sink.approval_gone) t->sink.approval_gone(t->sink.ctx); }
+            break;
         case CS_RESULT:
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
             end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0); break;
@@ -511,7 +530,8 @@ int turn_answer(Turn *t, int choice)
         const char *opt = choice == 2 ? t->appr.opt_deny : choice == 1 && t->appr.opt_always[0] ? t->appr.opt_always
                         : t->appr.opt_allow[0] ? t->appr.opt_allow : t->appr.opt_always;   /* no "allow once": "always" is an allow */
         put(t, ac_permission_answer(t->appr.id, opt[0] ? opt : NULL));
-    } else put(t, cx_approval_answer(t->appr.id, choice));
+    } else if (t->kind == TK_CLAUDE) put(t, cs_permission_answer(t->appr.id, choice == 1 && t->appr.no_always ? 0 : choice, t->appr.input, t->appr.suggest));
+    else put(t, cx_approval_answer(t->appr.id, choice));
     clear_appr(t);
     return 1;
 }

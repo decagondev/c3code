@@ -74,6 +74,7 @@ void update_approval_ui(void)
     const wchar_t *la = L"Allow", *lb = L"Always allow", *lc = L"Deny";
     static wchar_t b1[64], b2[64];
     if (show && g_cur->session.q_kind) q_labels(g_cur, &la, &lb, &lc, b1, b2);   /* Cursor question / plan */
+    else if (show && g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.no_always) lb = NULL;   /* Claude offers no rule for it */
     SetWindowTextW(g_appr_allow, la);
     if (lb) SetWindowTextW(g_appr_always, lb);
     SetWindowTextW(g_appr_deny, lc);
@@ -1362,6 +1363,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g_taskbar) { g_taskbar->lpVtbl->Release(g_taskbar); g_taskbar = NULL; }
         for (int i = 0; i < g_nthreads; i++) {
             Thread *t = g_threads[i];
+            t->session.stopping = TRUE;   /* (c3code stops it: not an agent that failed, roadmap 32) */
             pl_proc_kill(t->session.agent.proc);   /* the whole tree */
             if (t->log) { fclose(t->log); t->log = NULL; }
         }

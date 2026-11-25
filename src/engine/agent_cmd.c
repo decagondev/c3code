@@ -66,7 +66,7 @@ int agent_cmd_claude(const AgentCmd *c, char *out, size_t cap)
 {
     Out o = { out, cap, 0, 0 };
     out[0] = 0;
-    addf(&o, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-mode %s", c->mode && *c->mode ? c->mode : "default");
+    addf(&o, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --permission-mode %s", c->mode && *c->mode ? c->mode : "default");   /* (stdio: it asks c3code, roadmap 36) */
     if (c->session && *c->session) addf(&o, " --resume %s", c->session);
     else if (c->fork_from && *c->fork_from) addf(&o, " --resume %s --fork-session", c->fork_from);   /* the parent's conversation, a new id */
     if (c->model && *c->model) addf(&o, " --model %s", c->model);

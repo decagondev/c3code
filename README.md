@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.55: Claude asks you, part one (round 6, feature 36 slice 36a; plan of record step 32a). Round 6 is written in ROADMAP.
+- Claude Code in its default mode now asks before running a command or
+  editing a file it isn't allowed to, the way Codex does, instead of
+  being refused without a word (as `claude -p` does since Claude Code
+  2.1.302 when nobody is there to ask). c3code starts it with
+  `--permission-prompt-tool stdio` and answers.
+- On the desktop: the approval bar shows what Claude wants and why it
+  asks; Allow (Alt+A), Always (Alt+Y: Claude Code's own suggested rule,
+  shown only when it suggests one) and Deny (Alt+D); in everything that
+  needs you, and to a screen reader. A request Claude withdraws goes.
+- Fixed: quitting c3code reported the agents it stopped as having
+  failed (since v1.51).
+
 v1.54: screen readers, on Windows (round 5, feature 35; plan of record step 31). Round 5 is complete.
 - What c3code gives Narrator, NVDA and JAWS, checked on Windows 11, not
   only Wine: the terminal read through UI Automation from another

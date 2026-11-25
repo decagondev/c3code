@@ -17,6 +17,7 @@ static char *dupcut(const char *s, size_t max)
     return r;
 }
 static const char *str(const cJSON *o, const char *k) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k); return cJSON_IsString(v) ? v->valuestring : NULL; }
+static char *strdup_s(const char *s) { size_t n = strlen(s); char *r = malloc(n + 1); if (r) memcpy(r, s, n + 1); return r; }
 
 static char *tool_summary(const char *name, const cJSON *in)   /* "Read src/app.js", "Bash npm test" */
 {
@@ -51,6 +52,62 @@ void cs_result_from(const cJSON *j, CsEvent *e)
     e->in_tokens = tokens_of(u, "input_tokens");
     e->out_tokens = tokens_of(u, "output_tokens");
     e->cache_read_tokens = tokens_of(u, "cache_read_input_tokens");
+}
+
+static void no_ansi(const char *s, char *o, size_t cap)   /* a reason to show: ANSI escapes and line breaks out */
+{
+    size_t k = 0;
+    for (; s && *s && k + 1 < cap; s++) {
+        if (*s == 27) { if (s[1] == '[') { s += 2; while (*s && !(*s >= '@' && *s <= '~')) s++; if (!*s) break; } continue; }
+        o[k++] = *s == '\n' || *s == '\r' || *s == '\t' ? ' ' : *s;
+    }
+    o[k] = 0;
+}
+
+static int cs_permission_from(const cJSON *j, CsEvent *e)   /* a control_request asking to use a tool: 1 if it is one */
+{
+    const cJSON *rq = cJSON_GetObjectItemCaseSensitive(j, "request");
+    const char *sub = str(rq, "subtype"), *id = str(j, "request_id");
+    if (!sub || strcmp(sub, "can_use_tool") || !id) return 0;
+    memset(e, 0, sizeof *e);
+    e->kind = CS_PERMISSION;
+    snprintf(e->id, sizeof e->id, "%s", id);
+    const char *tool = str(rq, "tool_name");
+    snprintf(e->tool, sizeof e->tool, "%s", tool ? tool : "tool");
+    const cJSON *in = cJSON_GetObjectItemCaseSensitive(rq, "input");
+    e->text = tool && (!strcmp(tool, "Bash") || !strcmp(tool, "PowerShell")) && str(in, "command") ? dupcut(str(in, "command"), 2000) : tool_summary(tool, in);   /* a command: itself (allow lists match it) */
+    e->input = cJSON_IsObject(in) ? cJSON_PrintUnformatted(in) : strdup_s("{}");
+    const cJSON *sg = cJSON_GetObjectItemCaseSensitive(rq, "permission_suggestions");
+    e->suggest = cJSON_IsArray(sg) && cJSON_GetArraySize(sg) ? cJSON_PrintUnformatted(sg) : NULL;
+    no_ansi(str(rq, "decision_reason"), e->reason, sizeof e->reason);
+    snprintf(e->reason_type, sizeof e->reason_type, "%s", str(rq, "decision_reason_type") ? str(rq, "decision_reason_type") : "");
+    e->no_always = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rq, "suppress_always_allow_rule")) || !e->suggest;
+    static const char *edits[] = { "Edit", "Write", "MultiEdit", "NotebookEdit", NULL };
+    for (int i = 0; edits[i]; i++) if (!strcmp(e->tool, edits[i])) e->file = 1;
+    return 1;
+}
+
+char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json)
+{
+    cJSON *root = cJSON_CreateObject(), *r, *a;
+    cJSON_AddStringToObject(root, "type", "control_response");
+    r = cJSON_AddObjectToObject(root, "response");
+    cJSON_AddStringToObject(r, "subtype", "success");
+    cJSON_AddStringToObject(r, "request_id", request_id ? request_id : "");
+    a = cJSON_AddObjectToObject(r, "response");
+    if (choice == 2) {
+        cJSON_AddStringToObject(a, "behavior", "deny");
+        cJSON_AddStringToObject(a, "message", "The user declined this.");
+    } else {
+        cJSON_AddStringToObject(a, "behavior", "allow");
+        cJSON *in = input_json ? cJSON_Parse(input_json) : NULL;   /* the input as it asked (Claude Code 2.1 requires it) */
+        cJSON_AddItemToObject(a, "updatedInput", in ? in : cJSON_CreateObject());
+        cJSON *sg = choice == 1 && suggest_json ? cJSON_Parse(suggest_json) : NULL;   /* always: its own suggested rules */
+        if (sg) cJSON_AddItemToObject(a, "updatedPermissions", sg);
+    }
+    char *s = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return s;
 }
 
 int cs_parse(const char *line, CsEvent *ev, int max)
@@ -93,6 +150,13 @@ int cs_parse(const char *line, CsEvent *ev, int max)
     } else if (type && !strcmp(type, "result") && n < max) {
         cs_result_from(j, &ev[n]);
         n++;
+    } else if (type && !strcmp(type, "control_request") && n < max && cs_permission_from(j, &ev[n])) {
+        n++;
+    } else if (type && !strcmp(type, "control_cancel_request") && n < max) {   /* it no longer waits for an answer */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_WITHDRAWN;
+        snprintf(ev[n].id, sizeof ev[n].id, "%s", str(j, "request_id") ? str(j, "request_id") : "");
+        n++;
     } else if (type && (!strcmp(type, "control_response") || !strcmp(type, "control_request")) && n < max) {
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_CONTROL;
@@ -102,7 +166,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
     return n;
 }
 
-void cs_free(CsEvent *ev, int n) { for (int i = 0; i < n; i++) { free(ev[i].text); ev[i].text = NULL; } }
+void cs_free(CsEvent *ev, int n) { for (int i = 0; i < n; i++) { free(ev[i].text); free(ev[i].input); free(ev[i].suggest); ev[i].text = ev[i].input = ev[i].suggest = NULL; } }
 
 char *cs_user_message(const char *text, const char *session)
 {

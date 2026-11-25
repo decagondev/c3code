@@ -287,6 +287,8 @@ void approval_answer(Thread *t, int choice)   /* 0 allow, 1 allow for session, 2
     if (!t || !t->session.approval_id) return;
     if (t->session.q_kind) { q_button(t, choice); return; }   /* a Cursor question or plan */
     static const char *labels[] = { "Approved", "Approved for the rest of this session", "Declined" };
+    if (t->provider == PROV_CLAUDE && choice == 1) labels[1] = "Approved, and Claude Code's own rule for it added";   /* (Claude's "always": the rule it suggested) */
+    else labels[1] = "Approved for the rest of this session";
     const ProviderOps *ops = provider_ops(t->provider);
     if (ops->answer) ops->answer(t, choice);   /* providers/provider_ops.c */
     cJSON_Delete(t->session.approval_id);

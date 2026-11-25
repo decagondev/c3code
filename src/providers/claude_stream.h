@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL } CsKind;
+typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
 
 typedef struct {
     CsKind kind;
@@ -18,6 +18,13 @@ typedef struct {
     double cost, duration_ms;     /* CS_RESULT */
     int is_error;                 /* CS_RESULT / CS_TOOL_RESULT */
     int max_turns;                /* CS_RESULT: it stopped at the turn limit (offer to continue, not retry) */
+    /* CS_PERMISSION (`can_use_tool`, with --permission-prompt-tool stdio): id is the request's id, tool the tool's name, text
+     * what it wants ("Bash npm test"); input and suggest the tool's input and its suggested rules for "always" (JSON, new
+     * strings, sent back with the answer); reason why it asks (ANSI escapes taken out) and reason_type ("classifier"...);
+     * no_always: don't offer "always"; file: an edit. CS_WITHDRAWN: id is the request it withdrew. */
+    char *input, *suggest;
+    char reason[400], reason_type[24];
+    int no_always, file;
 } CsEvent;
 
 /* One line from claude's stdout: the events in it (an assistant message may hold several blocks). Partial-message deltas
@@ -33,6 +40,8 @@ char *cs_user_message(const char *text, const char *session);
 typedef struct { const char *media, *data; } CsImage;   /* "image/png", base64 */
 char *cs_user_message_images(const char *text, const char *session, const CsImage *im, int n);   /* images first, then the text */
 char *cs_interrupt(const char *request_id);
+/* the answer to a CS_PERMISSION (roadmap 36): choice 0 allow, 1 always (with its suggested rules), 2 deny (a new string) */
+char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json);
 
 /* The command-line arguments after the program name, for a permission mode and an optional session to resume. */
 void cs_args(char *dst, unsigned cap, const char *mode, const char *resume_session);
