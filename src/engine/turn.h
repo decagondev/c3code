@@ -120,6 +120,7 @@ typedef struct {
     char *pending;             /* a message waiting for the session */
     char *chunk; size_t chunk_len;   /* ACP: the message so far */
     char *thinking; size_t thinking_len;   /* ACP: the thought so far */
+    char *cx_plan, *cx_plan_why;   /* Codex's plan as it stands, and why it last changed: passed on as the turn ends (roadmap 46) */
     TurnApproval appr;         /* appr.id != NULL: waiting */
     TurnAsk ask;               /* ask.id != NULL: an MCP server's question waits */
     CxConn cx;

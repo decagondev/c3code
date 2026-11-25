@@ -289,6 +289,23 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         CxEvent *e = NEW(CX_LIMIT);
         e->body = cJSON_PrintUnformatted(obj(params, "rateLimits"));
         n++;
+    } else if (method && !strcmp(method, "turn/plan/updated") && cJSON_IsArray(obj(params, "plan")) && max > 0) {   /* its plan (roadmap 46) */
+        CxEvent *e = NEW(CX_PLAN);
+        size_t cap = 64, L = 0;
+        const cJSON *x;
+        cJSON_ArrayForEach(x, obj(params, "plan")) cap += (str(x, "step") ? strlen(str(x, "step")) : 0) + 4;
+        char *b = malloc(cap);
+        if (b) {
+            b[0] = 0;
+            cJSON_ArrayForEach(x, obj(params, "plan")) {
+                const char *st = str(x, "status"), *step = str(x, "step");
+                if (!step) continue;
+                L += (size_t)snprintf(b + L, cap - L, "%s%s%s", L ? "\n" : "", st && !strcmp(st, "completed") ? "x " : st && !strcmp(st, "inProgress") ? "> " : "  ", step);
+            }
+        }
+        e->text = b;
+        if (str(params, "explanation") && *str(params, "explanation")) e->reason = dupstr(str(params, "explanation"));
+        n++;
     } else if (method && !strcmp(method, "mcpServer/startupStatus/updated") && params && max > 0) {   /* an MCP server, starting or not (roadmap 45) */
         CxEvent *e = NEW(CX_MCP);
         e->body = cJSON_PrintUnformatted(params);

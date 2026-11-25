@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.73: Codex's plan, part one (round 9, feature 46 slice 46a; plan of record step 42a).
+- Codex's plan is shown in the thread as the checklist the other agents'
+  plans use (done, now, to do), as it stands when the turn ends, and
+  why it last changed ("Why Codex changed its plan: ..."). Before, it
+  wasn't read at all.
+- Read from Codex's `turn/plan/updated`; the turn engine keeps the
+  latest and passes it on once, so a plan that changes often isn't a
+  new checklist each time.
+- c3code-server, the remote page and c3 tui get this in the next
+  release (46b).
+
 v1.72: MCP servers that didn't start, part two (round 9, feature 45 slice 45b; plan of record step 41b).
 - c3code-server says an MCP server that didn't start, or needs signing
   in, in the thread as the desktop does, and the thread has

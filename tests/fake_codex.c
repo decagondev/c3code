@@ -83,6 +83,10 @@ int main(int argc, char **argv) {
             static int turn = 0; turn++;
             sprintf(buf, "{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\",\"items\":[]}}}", get_id(), turn); wr(buf);
             sprintf(buf, "{\"method\":\"turn/started\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\"}}}", turn); wr(buf);
+            if (getenv("FAKE_CODEX_PLAN")) {   /* its plan as it goes (roadmap 46): three steps, then the first done */
+                wr("{\"method\":\"turn/plan/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"explanation\":null,\"plan\":[{\"step\":\"Read the failing test\",\"status\":\"inProgress\"},{\"step\":\"Fix the port parsing\",\"status\":\"pending\"},{\"step\":\"Run the tests\",\"status\":\"pending\"}]}}");
+                wr("{\"method\":\"turn/plan/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"explanation\":\"The test reads PORT as a string\",\"plan\":[{\"step\":\"Read the failing test\",\"status\":\"completed\"},{\"step\":\"Fix the port parsing\",\"status\":\"inProgress\"},{\"step\":\"Run the tests\",\"status\":\"pending\"}]}}");
+            }
             if (getenv("FAKE_WRITE") && in_worktree()) {   /* agent teams: a file of its own in its folder, then done */
                 char fn[64];
                 snprintf(fn, sizeof fn, "work_codex_%lu.txt", my_pid());

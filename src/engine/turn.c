@@ -370,7 +370,7 @@ static void codex_line(Turn *t, const char *line)
     int n = cx_parse(&t->cx, line, ev, 8);
     for (int i = 0; i < n; i++) {
         CxEvent *e = &ev[i];
-        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP) retry_over(t);   /* it's moving again */
+        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP && e->kind != CX_PLAN) retry_over(t);   /* it's moving again */
         switch (e->kind) {
         case CX_MCP: { cJSON *j = cJSON_Parse(e->body); McpSt ms; if (ms_from_codex(j, &ms)) mcp_out(t, &ms); cJSON_Delete(j); break; }
         case CX_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
@@ -427,7 +427,16 @@ static void codex_line(Turn *t, const char *line)
             if (t->sink.approval) t->sink.approval(t->sink.ctx, &t->appr);
             break;
         }
+        case CX_PLAN:   /* Codex's plan (roadmap 46): kept; passed on as the turn ends, so its every change isn't a new checklist */
+            free(t->cx_plan); t->cx_plan = e->text; e->text = NULL;
+            if (e->reason) { free(t->cx_plan_why); t->cx_plan_why = e->reason; e->reason = NULL; }
+            break;
         case CX_TURN_DONE:
+            if (t->cx_plan) {
+                if (t->sink.plan) t->sink.plan(t->sink.ctx, t->cx_plan);
+                if (t->cx_plan_why && t->sink.notice) { char m[700]; snprintf(m, sizeof m, "Why Codex changed its plan: %.600s", t->cx_plan_why); t->sink.notice(t->sink.ctx, m); }
+                free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL;
+            }
             if (e->body && t->sink.error) { char m[600]; snprintf(m, sizeof m, "Turn failed: %.560s", e->body); t->sink.error(t->sink.ctx, m); }   /* why, first */
             if (e->tokens > 0 && t->trace) trace_usage(t->trace, -1, -1, -1, (long long)e->tokens);
             if (e->tokens > 0 && t->sink.usage) t->sink.usage(t->sink.ctx, e->tokens);
@@ -682,4 +691,4 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
 
 void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
-void turn_free(Turn *t) { if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); t->pending = t->chunk = t->thinking = t->mcp_json = NULL; }
+void turn_free(Turn *t) { free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); t->pending = t->chunk = t->thinking = t->mcp_json = NULL; }
