@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.54: screen readers, on Windows (round 5, feature 35; plan of record step 31). Round 5 is complete.
+- What c3code gives Narrator, NVDA and JAWS, checked on Windows 11, not
+  only Wine: the terminal read through UI Automation from another
+  process (its lines, from the cursor, by word), and the main window's
+  UI Automation tree (the threads, the tabs, every control named).
+- Fixed from that check: Narrator would have called the conversation
+  "RichEdit Control"; it's "Conversation" now.
+- C3CODE_DATA_DIR: run c3code with a data folder of its own (the check
+  uses it, beside your own c3code).
+- tests/sr_check.c: the check, one double-click on a Windows machine;
+  its results are kept in tests/windows/. It also runs in the suite.
+
 v1.53: screen readers, the terminal (round 5, feature 34; plan of record step 30).
 - The terminal's full-screen grid is now a document to Narrator, NVDA
   and JAWS, through UI Automation's text pattern: its history and screen

@@ -1,0 +1,17 @@
+{
+  "found": true,
+  "client": "00000000",
+  "element": "00000000",
+  "name": "Terminal",
+  "control_type": 50030,
+  "text_pattern": "00000000",
+  "document": "Microsoft Windows [Version 10.0]\u000a\u000aC:\\proj>git status\u000aOn branch main\u000anothing to commit, working tree clean\u000aC:\\proj>",
+  "visible": "Microsoft Windows [Version 10.0]\u000a\u000aC:\\proj>git status\u000aOn branch main\u000anothing to commit, working tree clean\u000aC:\\proj>",
+  "caret": "",
+  "caret_line": "C:\\proj>",
+  "line_before": "nothing to commit, working tree clean\u000a",
+  "moved": -1,
+  "its_first_word": "nothing ",
+  "its_second_word": "to ",
+  "line_rects": 4
+}

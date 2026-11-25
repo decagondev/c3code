@@ -139,7 +139,7 @@ static BOOL CALLBACK each_top(HWND h, LPARAM lp)   /* c3code's other windows: th
 
 static int do_action(const wchar_t *cls, const wchar_t *name)
 {
-    HWND h = !wcscmp(cls, L"C3Palette") ? FindWindowW(L"C3Palette", NULL) : FindWindowExW(g_main, NULL, cls, NULL);
+    HWND h = !wcscmp(cls, L"C3Palette") ? FindWindowW(L"C3Palette", NULL) : FindWindowExW(g_main, NULL, cls, NULL);   /* (the palette: the one on screen) */
     IAccessible *a = NULL;
     if (!h || AccessibleObjectFromWindow(h, (DWORD)OBJID_CLIENT, &kIA, (void **)&a) != S_OK || !a) return 0;
     long n = 0;
@@ -161,11 +161,25 @@ static int do_action(const wchar_t *cls, const wchar_t *name)
     return 0;
 }
 
+static DWORD g_only;   /* C3_PROBE_PID: that c3code's windows only (on a computer with its own c3code running too) */
+static BOOL CALLBACK find_main(HWND h, LPARAM lp)
+{
+    wchar_t c[40];
+    DWORD pid = 0;
+    GetClassNameW(h, c, 40);
+    GetWindowThreadProcessId(h, &pid);
+    if (!wcscmp(c, L"C3CodeMain") && (!g_only || pid == g_only)) { *(HWND *)lp = h; return FALSE; }
+    return TRUE;
+}
+static HWND main_window(void) { HWND h = NULL; EnumWindows(find_main, (LPARAM)&h); return h; }
+
 int wmain(int argc, wchar_t **argv)
 {
+    wchar_t pe[24];
+    if (GetEnvironmentVariableW(L"C3_PROBE_PID", pe, 24)) g_only = (DWORD)_wtoi(pe);
     if (argc < 2) return 2;
     CoInitialize(NULL);
-    for (int i = 0; i < 40 && !g_main; i++) { g_main = FindWindowW(L"C3CodeMain", NULL); if (!g_main) Sleep(250); }
+    for (int i = 0; i < 40 && !g_main; i++) { g_main = main_window(); if (!g_main) Sleep(250); }
     if (!g_main) return 3;
     int did = -1;
     if (argc >= 5 && !wcscmp(argv[2], L"do")) { did = do_action(argv[3], argv[4]); Sleep(1200); }

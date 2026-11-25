@@ -1,7 +1,10 @@
 /* c3code tests: what a screen reader reads of the terminal (roadmap 34), through UI Automation, from another process,
  * as Narrator does. It finds c3code's terminal grid and writes, as JSON: its name and control type, and through the
  * text pattern the whole document, what's on screen, and from the caret its line, the line before, its word.
- *   uia_probe OUT.json */
+ *   uia_probe OUT.json          the terminal (c3code's open terminal window)
+ *   uia_probe OUT.json tree     the main window, as UI Automation's control view has it: each element's name, control
+ *                               type, class and (for a list's items) whether selected, to depth 6
+ * C3_PROBE_PID: that c3code's windows only (on a computer with its own c3code running too). */
 #define COBJMACROS
 #include <windows.h>
 #include <ole2.h>
@@ -35,23 +38,79 @@ static void range_text(const char *k, IUIAutomationTextRange *r)
     SysFreeString(b);
 }
 
-static HWND g_grid;
+static HWND g_grid, g_main;
+static DWORD g_only;
 static BOOL CALLBACK each_top(HWND h, LPARAM lp)
 {
     (void)lp;
     wchar_t c[64];
+    DWORD pid = 0;
     GetClassNameW(h, c, 64);
-    if (!wcscmp(c, L"C3Terminal")) g_grid = FindWindowExW(h, NULL, L"C3TermGrid", NULL);
-    return !g_grid;
+    GetWindowThreadProcessId(h, &pid);
+    if (g_only && pid != g_only) return TRUE;
+    if (!wcscmp(c, L"C3Terminal") && IsWindowVisible(h)) g_grid = FindWindowExW(h, NULL, L"C3TermGrid", NULL);
+    if (!wcscmp(c, L"C3CodeMain")) g_main = h;
+    return TRUE;
+}
+
+static int g_nodes;
+static void tree(IUIAutomation *ua, IUIAutomationTreeWalker *w, IUIAutomationElement *e, int depth)   /* (an element, then its children) */
+{
+    BSTR n = NULL, cls = NULL;
+    CONTROLTYPEID ct = 0;
+    IUIAutomationElement_get_CurrentName(e, &n);
+    IUIAutomationElement_get_CurrentClassName(e, &cls);
+    IUIAutomationElement_get_CurrentControlType(e, &ct);
+    VARIANT sel;
+    VariantInit(&sel);
+    IUIAutomationElement_GetCurrentPropertyValue(e, 30079, &sel);   /* SelectionItem's IsSelected (when it has one) */
+    fprintf(g_out, "%s\n    {\"depth\": %d, \"type\": %d, \"name\": ", g_nodes ? "," : "", depth, (int)ct);
+    js(n);
+    fprintf(g_out, ", \"class\": ");
+    js(cls);
+    if (sel.vt == VT_BOOL) fprintf(g_out, ", \"selected\": %s", sel.boolVal ? "true" : "false");
+    fputs("}", g_out);
+    SysFreeString(n);
+    SysFreeString(cls);
+    VariantClear(&sel);
+    g_nodes++;
+    if (depth >= 6 || g_nodes > 400) return;
+    IUIAutomationElement *c = NULL;
+    IUIAutomationTreeWalker_GetFirstChildElement(w, e, &c);
+    while (c && g_nodes <= 400) {
+        tree(ua, w, c, depth + 1);
+        IUIAutomationElement *next = NULL;
+        IUIAutomationTreeWalker_GetNextSiblingElement(w, c, &next);
+        IUIAutomationElement_Release(c);
+        c = next;
+    }
+    if (c) IUIAutomationElement_Release(c);
 }
 
 int wmain(int argc, wchar_t **argv)
 {
     if (argc < 2) return 2;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    for (int i = 0; i < 40 && !g_grid; i++) { EnumWindows(each_top, 0); if (!g_grid) Sleep(250); }
+    wchar_t pe[24];
+    if (GetEnvironmentVariableW(L"C3_PROBE_PID", pe, 24)) g_only = (DWORD)_wtoi(pe);
+    int want_tree = argc >= 3 && !wcscmp(argv[2], L"tree");
+    for (int i = 0; i < 40 && !(want_tree ? g_main : g_grid); i++) { EnumWindows(each_top, 0); if (!(want_tree ? g_main : g_grid)) Sleep(250); }
     g_out = _wfopen(argv[1], L"wb");
     if (!g_out) return 4;
+    if (want_tree) {   /* the main window, as a screen reader is given it */
+        IUIAutomation *ua = NULL;
+        IUIAutomationElement *root = NULL;
+        IUIAutomationTreeWalker *w = NULL;
+        HRESULT hr = CoCreateInstance(&kCLSID_CUIAutomation, NULL, CLSCTX_INPROC_SERVER, &kIID_IUIAutomation, (void **)&ua);
+        fprintf(g_out, "{\"found\": %s, \"client\": \"%08lx\", \"tree\": [", g_main ? "true" : "false", (unsigned long)hr);
+        if (ua && g_main && IUIAutomation_ElementFromHandle(ua, g_main, &root) == S_OK && IUIAutomation_get_ControlViewWalker(ua, &w) == S_OK) tree(ua, w, root, 0);
+        fputs("\n]}\n", g_out);
+        if (w) IUIAutomationTreeWalker_Release(w);
+        if (root) IUIAutomationElement_Release(root);
+        if (ua) IUIAutomation_Release(ua);
+        fclose(g_out);
+        return 0;
+    }
     fputs("{", g_out);
     key("found", 1);
     fputs(g_grid ? "true" : "false", g_out);

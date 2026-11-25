@@ -11,6 +11,7 @@ static const GUID k_iid_idispatch = { 0x00020400, 0x0000, 0x0000, { 0xc0, 0x00, 
 static const GUID k_iid_iunknown = { 0x00000000, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 static const GUID k_clsid_accprop = { 0xb5f8350b, 0x0548, 0x48b1, { 0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7 } };
 static const GUID k_iid_accprop = { 0x6e26e776, 0x04f0, 0x495d, { 0x80, 0xe4, 0x33, 0x30, 0x35, 0x2e, 0x31, 0x69 } };
+static const GUID k_uia_name = { 0xc3a6921b, 0x4a99, 0x44f1, { 0xbc, 0xa6, 0x61, 0x18, 0x70, 0x52, 0xc4, 0x31 } };   /* UI Automation's Name property */
 static const GUID k_live_setting = { 0xc12bcd8e, 0x2a8e, 0x4950, { 0x8a, 0xe7, 0x36, 0x25, 0x11, 0x1d, 0x58, 0xeb } };
 #ifndef EVENT_OBJECT_LIVEREGIONCHANGED
 #define EVENT_OBJECT_LIVEREGIONCHANGED 0x8019
@@ -24,6 +25,7 @@ typedef struct {
     IAccessible *std;       /* a standard control's own object, all but the name */
     wchar_t prefix[64], fixed[120];
     BOOL (*names)(HWND h, int i, AccItem *o);   /* an owner-drawn list box: what its items show (acc_list; answered by k_lb_acc) */
+    int rich, rich_named;   /* a rich edit: named for UI Automation too (and again when it's first asked) */
 } AccObj;
 
 #define ME ((AccObj *)self)
@@ -322,6 +324,10 @@ static LRESULT CALLBACK label_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_
         if (!o->std) CreateStdAccessibleObject(h, OBJID_CLIENT, &k_iid_iaccessible, (void **)&o->std);
         if (o->std) return LresultFromObject(&k_iid_iaccessible, wp, (IUnknown *)o);
     }
+    if (msg == WM_GETOBJECT && (LONG)lp == -25 /* UiaRootObjectId */ && o && o->rich && !o->rich_named) {   /* (its provider may come only now: the name again) */
+        o->rich_named = 1;
+        SendMessageW(h, 0x0540 /* EM_SETUIANAME */, 0, (LPARAM)o->fixed);
+    }
     if (msg == WM_NCDESTROY) RemoveWindowSubclass(h, label_proc, 0xACC1);
     return DefSubclassProc(h, msg, wp, lp);
 }
@@ -345,6 +351,17 @@ void acc_label(HWND h, const wchar_t *prefix, const wchar_t *fixed)
     _snwprintf(o->fixed, 119, L"%ls", fixed ? fixed : L"");
     o->fixed[119] = 0;
     SetWindowSubclass(h, label_proc, 0xACC1, (DWORD_PTR)o);
+    wchar_t cls[32];
+    GetClassNameW(h, cls, 32);
+    if (fixed && *fixed && !_wcsicmp(cls, L"RICHEDIT50W")) {   /* a rich edit answers UI Automation itself (roadmap 35: Windows read "RichEdit Control"): its name there too */
+        SendMessageW(h, 0x0540 /* EM_SETUIANAME */, 0, (LPARAM)fixed);
+        o->rich = 1;
+        IAccPropServices *ps = NULL;   /* and as an annotation, which UI Automation puts over a control's own provider */
+        if (CoCreateInstance(&k_clsid_accprop, NULL, CLSCTX_INPROC_SERVER, &k_iid_accprop, (void **)&ps) == S_OK && ps) {
+            IAccPropServices_SetHwndPropStr(ps, h, (DWORD)OBJID_CLIENT, CHILDID_SELF, k_uia_name, fixed);
+            IAccPropServices_Release(ps);
+        }
+    }
 }
 
 /* ---- the announcer: a live region a screen reader reads where it is ---- */

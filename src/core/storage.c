@@ -7,8 +7,14 @@
 void storage_init(void)
 {
     wchar_t base[MAX_PATH], sub[MAX_PATH];
-    if (FAILED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, 0, base))) GetCurrentDirectoryW(MAX_PATH, base);
-    _snwprintf(g_data_dir, MAX_PATH - 1, L"%ls\\c3code", base);
+    DWORD own = GetEnvironmentVariableW(L"C3CODE_DATA_DIR", g_data_dir, MAX_PATH);   /* a data folder of its own for this run (roadmap 35: a check beside your own c3code) */
+    if (own && own < MAX_PATH) {
+        size_t n = wcslen(g_data_dir);
+        while (n > 3 && (g_data_dir[n - 1] == L'\\' || g_data_dir[n - 1] == L'/')) g_data_dir[--n] = 0;
+    } else {
+        if (FAILED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, 0, base))) GetCurrentDirectoryW(MAX_PATH, base);
+        _snwprintf(g_data_dir, MAX_PATH - 1, L"%ls\\c3code", base);
+    }
     CreateDirectoryW(g_data_dir, NULL);
     _snwprintf(sub, MAX_PATH - 1, L"%ls\\threads", g_data_dir);
     CreateDirectoryW(sub, NULL);
