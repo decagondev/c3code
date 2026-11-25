@@ -31,6 +31,21 @@ static int g_labels_used;
 
 static SbItem g_sb[MAX_THREADS + 16];
 static int g_sb_n, g_sb_scroll, g_sb_content, g_sb_hot = -1;
+
+static int sb_bg_rows(Thread *t, int y, int width, int max_items)   /* its background tasks still running (features/subagents.c, roadmap 44a) */
+{
+    for (int k = 0; k < t->bg.n && g_sb_n < max_items; k++) {
+        if (t->bg.t[k].state != AT_RUNNING || !t->bg.t[k].background) continue;
+        SbItem *u = &g_sb[g_sb_n++];
+        u->kind = SB_BG;
+        u->sec = k;
+        u->t = t;
+        SetRect(&u->rc, S(8), y - S(2), width - S(8), y + S(22));
+        y += S(24);
+    }
+    return y;
+}
+
 static BOOL g_sb_collapsed[SEC_COUNT] = { FALSE, FALSE, FALSE, FALSE, TRUE, TRUE };
 /* group by project: one section per folder (pinned first; stashed / archived stay at the bottom) */
 
@@ -199,6 +214,7 @@ static void sb_build(int width)
                         SetRect(&u->rc, S(8), y - S(2), width - S(8), y + S(22));
                         y += S(24);
                     }
+                    y = sb_bg_rows(list[i], y, width, max_items);
                 }
                 y += S(4);
             }
@@ -232,6 +248,7 @@ static void sb_build(int width)
                 SetRect(&u->rc, S(8), y - S(2), width - S(8), y + S(22));
                 y += S(24);
             }
+            y = sb_bg_rows(list[i], y, width, (int)(sizeof g_sb / sizeof g_sb[0]));
         }
         y += S(6);
     }
@@ -321,6 +338,28 @@ static void sb_paint(HDC dc, RECT *rc)
                 draw_dot(dc, (g_lf_rc[k].left + g_lf_rc[k].right) / 2, (it->rc.top + it->rc.bottom) / 2, S(5), k_label_colors[k], FALSE);
                 x += S(24);
             }
+            continue;
+        }
+        if (it->kind == SB_BG) {   /* "  ↳ Run the full test suite · in the background, 3 steps" (roadmap 44a) */
+            const Thread *st = it->t;
+            if (it->sec >= st->bg.n) continue;
+            const AtTask *bt = &st->bg.t[it->sec];
+            wchar_t line[260], stat[60], *wd = utf8_to_wide(bt->desc), *wk = utf8_to_wide(bt->kind);
+            _snwprintf(line, 259, L"\x21B3  %ls%ls%ls", wd ? wd : L"", wk && *wk ? L"  \x00B7  " : L"", wk ? wk : L"");
+            line[259] = 0;
+            if (bt->tool_uses) _snwprintf(stat, 59, L"in the background, %d step%ls", bt->tool_uses, bt->tool_uses == 1 ? L"" : L"s");
+            else wcscpy(stat, L"in the background");
+            free(wd); free(wk);
+            RECT sr = it->rc, tr = it->rc;
+            sr.right -= S(10);
+            SIZE sz = { 0, 0 };
+            HGDIOBJ of = SelectObject(dc, g_ui_font);
+            GetTextExtentPoint32W(dc, stat, (int)wcslen(stat), &sz);
+            SelectObject(dc, of);
+            tr.left += S(24); tr.right = sr.right - sz.cx - S(10);
+            draw_dot(dc, it->rc.left + S(14), (it->rc.top + it->rc.bottom) / 2, S(3), C_ACCENT, FALSE);
+            draw_text(dc, line, &tr, g_ui_font, C_TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            draw_text(dc, stat, &sr, g_ui_font, C_ACCENT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             continue;
         }
         if (it->kind == SB_SUB) {   /* "  ↳ Find the auth code · Explore · 4 steps" */
@@ -683,6 +722,18 @@ static BOOL sb_acc_item(HWND h, int i, AccItem *o)
         o->state = shut ? STATE_SYSTEM_COLLAPSED : STATE_SYSTEM_EXPANDED;
         wcscpy(o->value, L"1");
         wcscpy(o->action, shut ? L"Expand" : L"Collapse");
+        break;
+    }
+    case SB_BG: {   /* roadmap 44a */
+        const Thread *st = it->t;
+        if (it->sec >= st->bg.n) return FALSE;
+        const AtTask *bt = &st->bg.t[it->sec];
+        wchar_t *wd = utf8_to_wide(bt->desc), *wk = utf8_to_wide(bt->kind);
+        _snwprintf(o->name, 399, L"Background task: %ls%ls%ls", wd ? wd : L"", wk && *wk ? L", " : L"", wk ? wk : L"");
+        _snwprintf(o->desc, 399, L"running, %d step%ls", bt->tool_uses, bt->tool_uses == 1 ? L"" : L"s");
+        free(wd); free(wk);
+        o->role = ROLE_SYSTEM_OUTLINEITEM;
+        wcscpy(o->value, L"3");
         break;
     }
     case SB_SUB: {

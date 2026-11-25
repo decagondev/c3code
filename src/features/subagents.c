@@ -2,7 +2,7 @@
  * ended, tracked live from the stream so the sidebar can show them under the thread; a click replays one's steps. */
 #include "app/c3.h"
 
-static void subagents_turn_start(Thread *t) { if (t) t->nsubs = 0; }   /* a new turn: last turn's subagents go */
+static void subagents_turn_start(Thread *t) { if (t) { t->nsubs = 0; at_forget_ended(&t->bg); if (t->bg_failed) { t->bg_failed = 0; inbox_changed(); } } }   /* a new turn: last turn's subagents go (background tasks still running stay); a failed one has been seen */
 
 static int sub_find(Thread *t, const char *id) { for (int i = 0; i < t->nsubs; i++) if (!strcmp(t->subs[i].id, id)) return i; return -1; }
 
@@ -43,6 +43,26 @@ static void subagents_on_line(Thread *t, const cJSON *j)   /* one stream-json me
     if (changed) ev_publish(EV_CHANGED, t->id, NULL, NULL);   /* the sidebar redraws */
 }
 
+/* Its background work (roadmap 44a: work/agent_tasks): listed under the thread while it runs, its end said in the thread
+ * (with its summary and output file), and a failed one in everything that needs you until your next message. */
+static void on_task(const Event *e, void *ctx)
+{
+    (void)ctx;
+    Thread *t = thread_by_id(e->thread);
+    if (!t || !e->data) return;
+    int which = -1, r = at_apply(&t->bg, (const cJSON *)e->data, &which);
+    if (r == AT_NONE) return;
+    if (r == AT_ENDED && which >= 0 && t->bg.t[which].background) {
+        AtTask *bt = &t->bg.t[which];
+        char m[1300];
+        at_end_words(bt, m, sizeof m);
+        log_c3(t, bt->state == AT_FAILED ? "error" : "info", m);
+        if (bt->state == AT_FAILED) { t->bg_failed = 1; inbox_changed(); }
+        if (!t->session.busy) acc_announce_a(m);   /* (between turns, nothing else says it) */
+    }
+    ev_publish(EV_CHANGED, t->id, NULL, NULL);   /* the sidebar redraws */
+}
+
 /* ---- wired to the event bus: the providers and the session layer don't know this feature exists ---- */
 
 static void on_recorded(const Event *e, void *ctx)   /* each message Claude's stream put in the log */
@@ -57,4 +77,5 @@ __attribute__((constructor)) static void subagents_listen(void)
 {
     ev_subscribe(EV_RECORDED, on_recorded, NULL);
     ev_subscribe(EV_SENT, on_sent, NULL);
+    ev_subscribe(EV_TASK, on_task, NULL);
 }

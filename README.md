@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.69: Work that outlives the turn, part one (round 8, feature 44 slice 44a; plan of record step 40a).
+- When Claude sends a subagent or a long command to the background, the
+  sidebar lists it under the thread while it runs ("Run the full test
+  suite · in the background"), across turns. Claude Code's own
+  housekeeping isn't listed.
+- When it ends, even after the turn is over, the thread says so, with
+  Claude Code's summary and where its output is: "A background task
+  finished: Run the full test suite. 212 tests passed. Its output: ..."
+  Between turns, a screen reader is told too.
+- One that failed is said as an error, and is in everything that needs
+  you ("a background task failed") until your next message.
+- Read from Claude Code's `task_started`, `task_progress`,
+  `task_updated`, `task_notification` and `background_tasks_changed` by
+  one portable module (work/agent_tasks). Checked against Claude Code
+  2.1.332 first: these arrive as they happen, between turns too.
+- c3code-server, the remote page and c3 tui get this in the next
+  release (44b).
+
 v1.68: What was refused or switched, said, part two (round 8, feature 43 slice 43b; plan of record step 39b).
 - c3code-server says what was refused or switched in the thread, as
   the desktop does: a step auto mode, a rule, the mode or a hook

@@ -56,6 +56,8 @@ void on_live_line(Thread *t, const char *line)
             log_c3(t, "info", "Conversation compacted: earlier turns are now a summary, so there's room to continue.");
             t->ctx_used = 0;
         }
+        if (subtype && (!strncmp(subtype, "task_", 5) || !strcmp(subtype, "background_tasks_changed")))   /* its background work (roadmap 44a) */
+            ev_publish(EV_TASK, t->id, NULL, j);
         if (subtype && !strcmp(subtype, "init")) {
             const cJSON *sc;
             t->session.cl.can_compact = FALSE;

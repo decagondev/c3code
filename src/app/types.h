@@ -2,6 +2,7 @@
 #ifndef C3_TYPES_H
 #define C3_TYPES_H
 #include "engine/turn.h"   /* each thread's agent session (3d) */
+#include "work/agent_tasks.h"   /* a thread's background tasks (roadmap 44a) */
 
 #include "core/version.h"   /* C3_VERSION: shown in Windows' "Installed apps" (ui/install.c) */
 
@@ -166,6 +167,8 @@ typedef struct Thread {
     BOOL named;                   /* a feature named it: the first message doesn't rename it */
     char *extra_dirs;             /* other repositories this thread works in, one per line (features/multi_repo.c) */
     struct { char id[64], desc[120], type[40]; int steps, state; } subs[8];   /* the turn's subagents (features/subagents.c) */
+    AtList bg;                    /* Claude's tasks, background ones going on across turns (work/agent_tasks, roadmap 44a) */
+    int bg_failed;                /* a background task failed: it needs you until your next message */
     int session_lost;             /* Claude Code couldn't save its session (a full disk): it can't be resumed (roadmap 43a) */
     char *retry_line;             /* the agent retries an API error: what to say on the working line (roadmap 42a), or NULL */
     int nsubs;                    /* state: 0 running, 1 done, 2 failed */
@@ -277,7 +280,7 @@ typedef struct { int tid; char line[]; } LinePost;
 
 typedef struct { int tid; wchar_t folder[MAX_PATH]; char *cmd; char *output; DWORD code; DWORD ms; } ShellJob;
 
-enum { SB_NEW, SB_HEADER, SB_ROW, SB_PROJECT, SB_CHIPS, SB_SUB };   /* SB_SUB: a running thread's subagent (sec = which) */
+enum { SB_NEW, SB_HEADER, SB_ROW, SB_PROJECT, SB_CHIPS, SB_SUB, SB_BG };   /* SB_SUB: a running thread's subagent (sec = which); SB_BG: its background task (sec = which, in bg; roadmap 44a) */
 
 typedef struct { int kind, sec; Thread *t; RECT rc; } SbItem;
 

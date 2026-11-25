@@ -63,6 +63,7 @@
 #include "work/agent_health.h"
 #include "work/agent_limits.h"
 #include "work/agent_say.h"
+#include "work/agent_tasks.h"
 #include "work/mcp_ask.h"
 #include "work/pack_core.h"
 #include "core/fuzzy.h"
@@ -3908,6 +3909,8 @@ static void test_agent_say(void)
     FocusThread ft[1] = { { 1, "A", 0, 0, 0, 0, 0, 0, 10, 1 } };
     FocusItem fi[2];
     CHECK(focus_items(ft, 1, fi, 2) == 1 && fi[0].kind == FI_LOST && strstr(fi[0].reason, "can't be resumed"));
+    FocusThread ft2[1] = { { 2, "B", 0, 0, 0, 0, 0, 0, 10, 0, 1 } };
+    CHECK(focus_items(ft2, 1, fi, 2) == 1 && fi[0].kind == FI_TASK_FAILED && !strcmp(fi[0].reason, "a background task failed"));
     /* from the engine: the words, and the refused step failed in the trace */
     Turn tn; TurnSink sk = ts_sink(); sk.said = as_sink; sk.trace = as_trace;
     g_as_n = 0; g_as_trace[0] = 0;
@@ -3927,6 +3930,50 @@ static void test_agent_say(void)
     turn_line(&tn, "{\"method\":\"model/rerouted\",\"params\":{\"fromModel\":\"a\",\"toModel\":\"b\",\"reason\":\"highRiskCyberActivity\",\"threadId\":\"t\",\"turnId\":\"u\"}}");
     CHECK(g_as_n == 1 && g_as_kind == AS_SWITCHED && !strncmp(g_as_text, "Codex switched from a to b", 26));
     turn_free(&tn);
+}
+
+/* ---- work that outlives the turn (roadmap 44) ---- */
+static void test_agent_tasks(void)
+{
+    AtList l; memset(&l, 0, sizeof l);
+    int w = -1;
+    cJSON *j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"b1\",\"tool_use_id\":\"tu_1\",\"description\":\"Run the full\\ntest suite\",\"task_type\":\"local_bash\",\"is_backgrounded\":true}");
+    CHECK(at_apply(&l, j, &w) == AT_CHANGED && l.n == 1 && !strcmp(l.t[0].desc, "Run the full test suite") && !strcmp(l.t[0].kind, "local_bash") && l.t[0].background && at_running(&l) == 1);
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"amb\",\"description\":\"housekeeping\",\"ambient\":true}");
+    CHECK(at_apply(&l, j, &w) == AT_NONE && l.n == 1);   /* Claude Code's own: left out */
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"s1\",\"description\":\"Find the auth code\",\"subagent_type\":\"Explore\"}");
+    CHECK(at_apply(&l, j, &w) == AT_CHANGED && l.n == 2 && !l.t[1].background && !strcmp(l.t[1].kind, "Explore"));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"task_progress\",\"task_id\":\"b1\",\"description\":\"x\",\"usage\":{\"total_tokens\":900,\"tool_uses\":3,\"duration_ms\":4000},\"last_tool_name\":\"Bash\"}");
+    CHECK(at_apply(&l, j, &w) == AT_CHANGED && l.t[0].tool_uses == 3 && l.t[0].tokens == 900 && !strcmp(l.t[0].last_tool, "Bash"));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[{\"task_id\":\"s1\",\"task_type\":\"local_agent\",\"description\":\"Find the auth code\"},{\"task_id\":\"b1\",\"task_type\":\"local_bash\",\"description\":\"x\"}]}");
+    CHECK(at_apply(&l, j, &w) == AT_CHANGED && l.t[1].background);   /* moved to the background */
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"b1\",\"status\":\"completed\",\"output_file\":\"/tmp/b1.out\",\"summary\":\"212 passed\",\"usage\":{\"total_tokens\":1000,\"tool_uses\":4,\"duration_ms\":9000}}");
+    CHECK(at_apply(&l, j, &w) == AT_ENDED && w == 0 && l.t[0].state == AT_DONE && l.t[0].tool_uses == 4 && at_running(&l) == 1);
+    cJSON_Delete(j);
+    char m[800];
+    at_end_words(&l.t[0], m, sizeof m);
+    CHECK(!strcmp(m, "A background task finished: Run the full test suite. 212 passed. Its output: /tmp/b1.out"));
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"s1\",\"status\":\"failed\",\"output_file\":\"\",\"summary\":\"It couldn't read the folder.\"}");
+    CHECK(at_apply(&l, j, &w) == AT_ENDED && w == 1 && l.t[1].state == AT_FAILED);
+    cJSON_Delete(j);
+    at_end_words(&l.t[1], m, sizeof m);
+    CHECK(!strcmp(m, "A background task failed: Find the auth code. It couldn't read the folder."));
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"b2\",\"description\":\"Watch the build\",\"is_backgrounded\":true}");
+    at_apply(&l, j, &w);
+    cJSON_Delete(j);
+    at_forget_ended(&l);
+    CHECK(l.n == 1 && !strcmp(l.t[0].id, "b2"));   /* a new turn: what's still running stays */
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"early\",\"description\":\"Before c3code\",\"status\":\"stopped\",\"output_file\":\"\",\"summary\":\"\"}");
+    CHECK(at_apply(&l, j, &w) == AT_ENDED && l.t[w].state == AT_STOPPED && !strcmp(l.t[w].desc, "Before c3code"));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"init\"}");
+    CHECK(at_apply(&l, j, &w) == AT_NONE);
+    cJSON_Delete(j);
 }
 
 static void test_agent_health(void)
@@ -4075,7 +4122,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

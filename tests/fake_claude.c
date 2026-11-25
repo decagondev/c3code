@@ -25,6 +25,17 @@ static volatile LONG interrupted, pending_msgs;
 static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
 static char g_answer[4096];
 static void wr(const char *s) { EnterCriticalSection(&out_lock); fputs(s, stdout); fputc('\n', stdout); fflush(stdout); LeaveCriticalSection(&out_lock); }
+static DWORD WINAPI bg_task(LPVOID p) {   /* FAKE_BG (roadmap 44): the background task ends after the turn, FAKE_BG ms on */
+    (void)p;
+    Sleep((DWORD)atoi(getenv("FAKE_BG")));
+    int fail = getenv("FAKE_BG_FAIL") != NULL;
+    char m[600];
+    snprintf(m, sizeof m, "{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"bg1\",\"tool_use_id\":\"tu_bg\",\"status\":\"%s\",\"output_file\":\"/tmp/claude/tasks/bg1.output\",\"summary\":\"%s\",\"usage\":{\"total_tokens\":0,\"tool_uses\":1,\"duration_ms\":%s}}",
+             fail ? "failed" : "completed", fail ? "Exited with code 1: 3 tests failed" : "212 tests passed", getenv("FAKE_BG"));
+    wr(m);
+    wr("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[]}");
+    return 0;
+}
 static DWORD WINAPI reader(LPVOID p) {
     (void)p;
     char line[1 << 16];
@@ -169,6 +180,14 @@ int main(void) {
                          !g_answer[0] ? "no answer" : strstr(g_answer, "\"behavior\":\"deny\"") ? "sent back" : with_mode ? "approved, then acceptEdits" : strstr(g_answer, "\"behavior\":\"allow\"") ? "approved" : "a broken answer",
                          strstr(g_answer, "\"plan\":\"## Add a notes table") ? " with the plan" : "", msg[0] ? ": " : "", msg);
                 wr(said);
+            }
+            if (getenv("FAKE_BG")) {   /* a long command, sent to the background (roadmap 44); it ends after the turn */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_bg\",\"name\":\"Bash\",\"input\":{\"command\":\"npm test\",\"run_in_background\":true}}]}}");
+                wr("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"bg1\",\"tool_use_id\":\"tu_bg\",\"description\":\"Run the full test suite\",\"task_type\":\"local_bash\",\"is_backgrounded\":true}");
+                wr("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"amb\",\"description\":\"Claude Code's own housekeeping\",\"ambient\":true}");
+                wr("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[{\"task_id\":\"bg1\",\"task_type\":\"local_bash\",\"description\":\"Run the full test suite\"}]}");
+                wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_bg\",\"content\":\"Command running in background with ID: bg1.\"}]}}");
+                CreateThread(NULL, 0, bg_task, NULL, 0, NULL);
             }
             if (getenv("FAKE_REFUSED")) {   /* what was refused or switched (roadmap 43): auto mode refuses a step; a model switch; a warning; FAKE_REFUSED=lost: its writes lost too */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_rm\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -rf ../shared\"}}]}}");

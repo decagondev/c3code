@@ -14,6 +14,7 @@ typedef enum {
     EV_SENT,        /* you sent a message; text: what you typed, data: nonzero if it was the thread's first */
     EV_PUSHED,      /* a thread's branch was pushed (git/commit.c) */
     EV_DONE_FAILED, /* the definition of done still fails and its fix rounds are used up; text: the report for the agent */
+    EV_TASK,        /* an agent's background task started, went on or ended (roadmap 44a); data: its message (a cJSON object, valid during the call) */
     EV_COUNT
 } EvKind;
 

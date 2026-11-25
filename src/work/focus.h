@@ -3,9 +3,9 @@
 #ifndef C3_FOCUS_H
 #define C3_FOCUS_H
 
-enum { FI_APPROVAL, FI_QUESTION, FI_NOT_DONE, FI_CI_FAILING, FI_ERROR, FI_UNREAD, FI_LOST };
+enum { FI_APPROVAL, FI_QUESTION, FI_NOT_DONE, FI_CI_FAILING, FI_ERROR, FI_UNREAD, FI_LOST, FI_TASK_FAILED };
 typedef struct { int id; const char *title; int approval, question, not_done, ci_failing, error, unread; long long since;
-                 int lost; } FocusThread;   /* lost: its session couldn't be saved, so it can't be resumed (roadmap 43) */
+                 int lost, task_failed; } FocusThread;   /* lost: its session couldn't be saved, so it can't be resumed (roadmap 43); task_failed: a background task failed (44) */
 typedef struct { int id, kind, priority; long long since; char reason[120]; } FocusItem;
 
 /* The items for these threads (one per thread: its most pressing), most pressing first. Returns how many. */
