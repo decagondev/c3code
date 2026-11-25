@@ -611,8 +611,10 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
     clear_ask(t);
     free(t->pending);
     t->pending = NULL;
-    if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0);
+    turn_trace_closed(t, how);
     if (was && t->sink.turn_done) t->sink.turn_done(t->sink.ctx, 1, "the agent stopped", 0, 0);
 }
+
+void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
 void turn_free(Turn *t) { if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); t->pending = t->chunk = t->thinking = t->mcp_json = NULL; }

@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.64: The desktop's traces say how an agent ended (round 7, feature 41; plan of record step 37).
+- When an agent's process ends in the middle of a turn, the desktop now
+  writes that turn's trace. Before, such a turn wasn't recorded at all.
+  The span is marked failed, and its error is how the agent ended, as
+  the thread says it ("Claude stopped (exit code 1): write failed:
+  ENOSPC: ..."), or "the agent stopped" when there's no error to say.
+  c3code-server's traces have done this since v1.51. What fixes it
+  stays in the thread.
+- Tests: t30 (watching CI) waits for its fix to be pushed instead of a
+  fixed 22 seconds, since Wine's git can be slow in a full run.
+- That finishes round 7 (features 39, 40 and 41). Round 8, what the
+  agents say while they work (their limits and retries; what was
+  refused or switched; work that outlives the turn), is written in
+  ROADMAP.
+
 v1.63: Claude's plan, to approve, part two (round 7, feature 40 slice 40b; plan of record step 36b).
 - c3code-server shows Claude's plan in the thread in full ("Claude's
   plan, for you to approve"), as its own entry (role `plan_review`) so

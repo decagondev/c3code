@@ -15,7 +15,8 @@ launch FAKE_GH_CI=fail_then_pass FAKE_STREAM_MS=400
 sleep 3; palette "watch ci"
 for i in $(seq 1 40); do grep -q "fix attempt 1" "$APP/threads/r1.jsonl" 2>/dev/null && break; sleep 0.5; done
 printf 'const port = Number(process.env.PORT) || 3000;\nmodule.exports = port;\n' > "$W/rtest/app.js"   # the agent's fix
-sleep 22
+for i in $(seq 1 60); do (cd "$W/rorigin.git" && wine "$G" -c safe.directory=* log --oneline main 2>/dev/null) | grep -q "Fix failing CI checks (attempt 1" && break; sleep 1; done   # its fix, pushed (Wine's git can be slow: wait for it, not a fixed time)
+sleep 10                   # the next check (every 6s) passes
 click 460 670; sleep 6     # "Merge the pull request"
 finish
 ORIGIN_LOG=$(cd "$W/rorigin.git" && wine "$G" -c safe.directory=* log --oneline main 2>/dev/null)

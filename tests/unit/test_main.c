@@ -3160,6 +3160,18 @@ static void test_trace(void)
     a = cJSON_GetArrayItem(tr_spans(root), 0);
     CHECK(root && !strcmp(tr_s(a, "error.type"), "the agent stopped"));
     cJSON_Delete(root);
+    /* only the trace (roadmap 41: the desktop, which ends the turn itself): failed, with how; the turn left as it is; once */
+    g_trace_out[0] = 0;
+    turn_send(&tn, "and again");
+    turn_trace_closed(&tn, "Claude stopped (exit code 1): write failed: ENOSPC");
+    root = cJSON_Parse(g_trace_out);
+    a = cJSON_GetArrayItem(tr_spans(root), 0);
+    cJSON *st = a ? cJSON_GetObjectItemCaseSensitive(a, "status") : NULL;
+    CHECK(root && !strcmp(tr_s(a, "error.type"), "Claude stopped (exit code 1): write failed: ENOSPC") && st && cJSON_GetObjectItemCaseSensitive(st, "code")->valueint == 2 && tn.busy);
+    cJSON_Delete(root);
+    g_trace_out[0] = 0;
+    turn_trace_closed(&tn, "again");
+    CHECK(!g_trace_out[0]);   /* nothing open: nothing written */
     turn_free(&tn);
     CHECK(!tn.trace);
 

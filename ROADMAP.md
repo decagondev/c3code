@@ -310,7 +310,14 @@ stages M and N.
 | 35b | v1.61 | *Done.* 39b. The same on c3code-server (`ask` in the thread, now with its kind; answered over POST /api/ask/answer and on the remote page) and in c3 tui | 35a |
 | 36a | v1.62 | *Done.* 40a. Claude's plan, to approve, the core and the desktop: ExitPlanMode read as a plan (providers/claude_stream: its `plan`; the suggested mode from its `setMode`), an approval that is a plan (engine/turn), a deny that carries your words (`turn_answer_why`), and Claude Code's mode as it says it (`system` `status`'s `permissionMode`); on the desktop, the plan in the thread in full, Approve, Approve then the suggested mode, and Keep planning (what you've typed in the message box goes with it); the mode picker follows | 35b |
 | 36b | v1.63 | *Done.* 40b. The same on c3code-server (the approval's `plan` and its suggested mode; POST /api/approve takes your words with a deny; the thread's mode), the remote page and c3 tui | 36a |
-| 37 | v1.64 | 41. The desktop's traces say how an agent ended (32's open item): a turn whose agent exits early carries the exit message and its fix in the trace, as c3code-server's do | - |
+| 37 | v1.64 | *Done.* 41. The desktop's traces say how an agent ended (32's open item): a turn whose agent exits early is written as a trace, with the exit message as its error, as c3code-server's are (at v1.63: the fix stays in the thread, as the server's does) | - |
+| | | *Round 8, what the agents say while they work (written at v1.64, before its work; see "Round 8" below)* | |
+| 38a | v1.65 | 42a. Limits and retries, the core and the desktop: Claude's `rate_limit_event` and `api_retry`, Codex's `account/rateLimits/updated` and `error` with `willRetry`, read by work/agent_limits (portable) and engine/turn; on the desktop, a warning said once, a limit reached as something that needs you with when it resets, retries on the thread's working line | 37 |
+| 38b | v1.66 | 42b. The same on c3code-server (limits in the API, as something that needs you), the remote page and c3 tui | 38a |
+| 39a | v1.67 | 43a. What was refused or switched, the core and the desktop: Claude's `permission_denied`, `model_refusal_fallback`, `informational` and `session_writes_lost`; Codex's `model/rerouted`, `warning` and `deprecationNotice`; in the thread, the trace and what needs you | 38b |
+| 39b | v1.68 | 43b. The same on c3code-server, the remote page and c3 tui | 39a |
+| 40a | v1.69 | 44a. Work that outlives the turn, the core and the desktop: Claude's `task_started`, `task_progress` and `task_notification` followed across turns; listed under the thread, their end said | 39b |
+| 40b | v1.70 | 44b. The same on c3code-server, the remote page and c3 tui | 40a |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -369,7 +376,10 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 38. When an MCP server asks you | Done (v1.58-v1.59): work/mcp_ask (portable): the form from the schema's top level (text with its length, numbers and whole numbers with their range, yes or no, a choice from enum or oneOf with its labels; defaults; what's required; in the server's order), checked, its answer's content typed; providers/claude_stream reads `elicitation` (a form or a link); engine/turn's question, answered accept, decline or cancel, withdrawn ones taken away. The desktop: a window per thread that asks (Tab, Enter sends, Esc cancels); a wrong value said there and to a screen reader; a link shown and copied, never opened. c3code-server: the question as something that needs you (`ask` in the thread: its fields read), answered over POST /api/ask/answer (checked again there; a choice by its label too); its remote page, a form that keeps what you type while it refreshes; c3 tui, the question, then its form field by field (a choice by its number, yes or no by y and n). Not done: on the desktop the question isn't in everything that needs you (its window is in front). Round 6 is done. |
 | 39. Claude's questions | Done (v1.60-v1.61): work/mcp_ask reads several of a list (an array of choices: items' enum, or anyOf with titles; how many) and a choice that takes your own words, and shows what each choice means; Claude's AskUserQuestion made into that form (each question a choice, of one or several, that takes your own words) and its answer as Claude Code takes it (allow: the questions and `answers`, several joined with ", "); engine/turn's question has its kind (an MCP server's or Claude's); declined or dismissed, a deny that says so. The desktop: the question's window (several: a list where Space chooses, and a box for your own words; read to a screen reader as a list of choices); everything that needs you lists questions, Claude's and an MCP server's (38's open item), and Enter or Ctrl+J brings the window back, the keyboard where it was; the sidebar says "answer"; c3code's shortcuts work in the window. c3code-server (v1.61): the question's kind in `ask` ("claude" or "mcp"), each field's `other` and several's type "choices" (with min and max); POST /api/ask/answer takes several as a list and your own words, checked there; said as Claude's in the thread. The remote page: a choice that takes your own words as a box to type in or choose from, several as boxes to tick and one for your own words; each field with its question. c3 tui: said as Claude's; several by their numbers with commas between, your own words after them. |
 | 40. Claude's plan, to approve | Done (v1.62-v1.63): providers/claude_stream reads ExitPlanMode as a plan (its `plan`, which Claude Code adds to the input; the mode its `setMode` suggests) and `system` `status`'s `permissionMode`; engine/turn's approval knows it's a plan, and `turn_answer_why` sends a deny with your words. The desktop: the plan in the thread in full ("Claude's plan, for you to approve"); the approval bar's Approve, Approve then the suggested mode (as Claude Code's own suggestion), and Keep planning (what's in the message box goes with it, and the box is emptied); the mode picker, and the saved mode, follow Claude Code's; everything that needs you says it's a plan. c3code-server (v1.63, 40b): the plan in the thread as its own entry (`plan_review`), the approval's `plan` and `plan_mode`, POST /api/approve's `message` with Keep planning, the thread's mode as Claude Code says it (in /api/threads too); the remote page's plan box (Approve, Approve then the suggested mode, Keep planning with what you'd change, kept as the page refreshes); c3 tui's plan with the same answers, Keep planning sending what's in the message box |
-| 41. The desktop's traces say how an agent ended | Not started |
+| 41. The desktop's traces say how an agent ended | Done (v1.64): engine/turn's `turn_trace_closed` writes a turn's trace that is still open, failed, with how it ended, without touching the turn; the desktop calls it when the agent's process ends (core/agent_process), with the exit message it says in the thread, or "the agent stopped" |
+| 42. Limits and retries, said | Not started |
+| 43. What was refused or switched, said | Not started |
+| 44. Work that outlives the turn | Not started |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -519,10 +529,66 @@ with a suggestion of the form `{"type":"setMode","mode":...,"destination":"sessi
 c3code reads the plan from `plan`, and offers the suggested mode as Approve's second form ("Approve, then accept
 edits"), the way Always is offered for other approvals.
 
-**41. The desktop's traces say how an agent ended (S).** As c3code-server's do since v1.51.
+**41. The desktop's traces say how an agent ended (S).** As c3code-server's do since v1.51. *Checked at v1.63, before the work:* the
+desktop says how an agent ended in the thread (its exit code, its error, and what fixes it) but never closes the turn
+in the engine, so a turn whose agent exits early is never written as a trace at all, not only without its reason. So
+41 closes the turn's trace when the process ends with the turn still open, and as c3code-server's does, the span's
+error is the exit message ("Claude stopped (exit code 1): ..."), or "the agent stopped" when there's no error to say;
+the fix stays in the thread (the span's status message is one short line). The plan row's "and its fix" is corrected
+to match.
 
 Why this order: 39 and 40 are things c3code shows today that can't be answered, 39 first since 40's plan often follows
 its questions; 41 is small and closes 32.
+
+## Round 8: what the agents say while they work (written at v1.64, before its work)
+
+Research in November 2026, against the agents themselves: the Agent SDK's own types (`@anthropic-ai/claude-agent-sdk`
+0.3.332, for Claude Code 2.1.332) and Codex's protocol as its binary writes it (`codex app-server generate-json-schema`,
+Codex 0.172.0). Claude Code's stream now carries about 40 kinds of message; c3code reads ten and drops the rest
+without a word. Codex's app-server sends 87 kinds of notification; c3code reads eight. Most of what's dropped is
+bookkeeping, but some of it is the agent telling you something you'd want to know, and c3code keeps it from you:
+
+- **Limits.** Claude Code sends `rate_limit_event` (`rate_limit_info`: `allowed`, `allowed_warning` or `rejected`;
+  which limit: five_hour, seven_day...; how much is used; when it resets; whether extra usage is on). Codex sends
+  `account/rateLimits/updated` (a primary and a secondary window, each with `usedPercent`, its length and `resetsAt`;
+  credits). Today a turn stopped by a limit just ends, and nothing warns you before.
+- **Retries.** Claude Code sends `system` `api_retry` (attempt, of how many, the wait, the error) while it retries
+  an API error; Codex sends `error` with `willRetry`. Today the thread sits silent, sometimes for minutes.
+- **What was refused or switched.** Claude Code sends `system` `permission_denied` when auto mode's classifier or a
+  rule refuses an action (the tool, why, and the message Claude gets); `model_refusal_fallback` when it changes model
+  after a refusal; `informational` (info, notice, suggestion or warning); and `session_writes_lost` when a full disk
+  means the session can't be resumed. Codex sends `model/rerouted`, `warning` and `deprecationNotice`. Today none of it
+  shows; in auto mode, an action refused is invisible unless Claude mentions it.
+- **Work that outlives the turn.** Claude Code runs subagents and long commands in the background; it says when one
+  starts (`task_started`), how it goes (`task_progress`), and how it ended (`task_notification`: completed, failed or
+  stopped, with a summary and its output file), often after the turn that started it is over. c3code's subagents list
+  (features/subagents) follows only the Agent tool calls of the turn in progress, and forgets them when the next one
+  starts.
+
+Considered, not in this round: Claude Code's `prompt_suggestion` (a next prompt it suggests) and Codex's thread
+goals; c3code has its own next steps and goals. `tool_progress` and `hook_started` are for a progress line c3code
+already has in its own terms.
+
+**42. Limits and retries, said (M).** One portable reading of both agents' limits (work/agent_limits: which limit, how
+much is used, when it resets, whether it stopped you), and of their retries. A warning (Claude's `allowed_warning`,
+or Codex at 80% used or more) is said once per limit and window; a limit reached is something that needs you, with
+when it resets; while an agent retries, the thread's working line says so ("Retrying, 2 of 10, in 8s: the API is
+overloaded"). The desktop first (42a); c3code-server (the thread's and the agent's limits in the API), its page and
+c3 tui next (42b).
+
+**43. What was refused or switched, said (M).** An action auto mode or a rule refused, in the thread as a step that was
+refused, with why (and in the trace as a failed tool step); a change of model, Claude's or Codex's, with why; the
+agents' warnings and notices as notices; a session that can't be resumed (its writes lost), as something that needs
+you. The desktop first (43a); c3code-server, its page and c3 tui next (43b).
+
+**44. Work that outlives the turn (M).** Claude's background tasks, followed from `task_started` to
+`task_notification` across turns: listed under the thread while they run, their end said in the thread (with the
+summary, and the output file to open), and something that needs you if one failed. *To check at the start of the
+work:* which of these messages `claude -p` with stream-json input sends between turns, against Claude Code itself; the
+fake is changed to match. The desktop first (44a); c3code-server, its page and c3 tui next (44b).
+
+Why this order: 42 first, since a limit stops work outright and today nothing says so; 43 is what auto mode, now the
+default for most plans, does without asking; 44 is the largest and needs checking against Claude Code first.
 
 ## Rules against drift
 

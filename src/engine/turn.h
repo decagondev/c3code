@@ -132,7 +132,8 @@ int  turn_answer(Turn *t, int choice);
 int  turn_answer_why(Turn *t, int choice, const char *why);   /* the same; a deny carries why, in your words (Claude reads it; a plan's "keep planning") */
 int  turn_ask_answer(Turn *t, const char *action, const char *content_json);   /* the waiting question: "accept" (content: JSON, its fields' values), "decline", "cancel"; 1 if there was one */       /* the waiting approval: 0 allow, 1 always (if offered), 2 deny. 1 if there was one */
 void turn_closed(Turn *t);
-void turn_closed_why(Turn *t, const char *how);   /* the same, with how it ended (roadmap 32: "Claude Code stopped (exit code 1): ..."), for the trace */
+void turn_closed_why(Turn *t, const char *how);
+void turn_trace_closed(Turn *t, const char *how);   /* only the trace: a turn still open when its process ended is written, failed, with how (roadmap 41) */   /* the same, with how it ended (roadmap 32: "Claude Code stopped (exit code 1): ..."), for the trace */
 /* traces (roadmap 21): each turn from here on becomes a span, given to sink.trace as it ends (after turn_init).
  * agent: its slug ("claude", "codex", "gemini"...); capture: prompts, outputs and tool arguments too (they can hold code
  * and secrets: off unless you turn it on). on 0: off */

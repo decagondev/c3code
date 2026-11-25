@@ -16,7 +16,7 @@ static BOOL cursor_command(wchar_t *cmd, size_t cap, const wchar_t *args);
 static BOOL find_known_install(int provider, wchar_t *out);
 static BOOL find_codex_native(wchar_t *out);
 static void agent_on_exited(Thread *t);
-static void report_startup_error(Thread *t, int code, const char *err, const wchar_t *log_path);
+static char *report_startup_error(Thread *t, int code, const char *err, const wchar_t *log_path);
 static DWORD WINAPI tray_remove_worker(LPVOID arg);
 
 /* c3code: core/agent_process.c. Part of the single translation unit built from src/main.c (see ARCHITECTURE.md). */
@@ -475,6 +475,7 @@ static void agent_on_exited(Thread *t)
     BOOL quiet = t->session.quiet_stop;
     t->session.quiet_stop = FALSE;
     if (quiet) turn_finished(t);
+    char *how = NULL;   /* how it ended, for a turn's trace still open (roadmap 41) */
     if (!quiet && !t->session.stopping && code != 0) {   /* it ended by itself, with an error: how, from its stderr (roadmap 32) */
         wchar_t path[MAX_PATH];
         thread_log_path(t, path);
@@ -482,12 +483,14 @@ static void agent_on_exited(Thread *t)
         size_t len = 0;
         char *err = read_file(path, &len);
         if (err && len > 16384) memmove(err, err + len - 16384, 16385);   /* its last 16 KB */
-        report_startup_error(t, (int)code, err, path);
+        how = report_startup_error(t, (int)code, err, path);
         free(err);
     } else if (!quiet) {
         snprintf(msg, sizeof msg, "Session ended (exit code %lu)", (unsigned long)code);
         log_c3(t, "info", msg);
     }
+    if (!quiet) turn_trace_closed(&t->tn, how);   /* the turn's trace, if it's still open: written, with how it ended, as c3code-server's */
+    free(how);
     clear_codex_state(t);
     if (!t->session.got_init && t->session.id[0] && !t->session.stopping) {
         log_c3(t, "info", "Couldn't resume the previous session. Your next message starts a new one.");
@@ -521,10 +524,10 @@ void clear_codex_state(Thread *t)
 
 /* How an agent's process ended, as one clear message (work/agent_health: the error line(s), not the stack; roadmap 32),
  * and what fixes it: the Windows causes c3code knows first, then the ones every front end knows. */
-static void report_startup_error(Thread *t, int code, const char *err, const wchar_t *log_path)
+static char *report_startup_error(Thread *t, int code, const char *err, const wchar_t *log_path)   /* (the message, for the trace: the caller frees it) */
 {
     char *full = agent_exit_message(k_prov_names_a[t->provider], t->session.got_init, code, err);
-    if (!full) return;
+    if (!full) return NULL;
     log_c3(t, "error", full);
     const char *msg = strchr(full, ':') ? strchr(full, ':') + 1 : "";
     const char *hint = NULL;
@@ -553,7 +556,7 @@ static void report_startup_error(Thread *t, int code, const char *err, const wch
         log_c3(t, "info", note);
         free(up);
     }
-    free(full);
+    return full;
 }
 
 BOOL agent_write_line(Thread *t, const char *json)
