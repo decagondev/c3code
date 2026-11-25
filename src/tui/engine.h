@@ -17,6 +17,7 @@ typedef struct {
     char owner[40], share[12];  /* whose it is, how it's shared (work/share_core, on a team server) */
     int mine;
     char local[40];             /* on a local model (work/local_models): its endpoint ("" not); model: the one it uses there */
+    char retrying[200];         /* it retries an API error: what to say ("" not; roadmap 42b) */
 } EngThread;
 
 typedef struct { char where[300], status[900]; int own, sent, pending, keys_refused; } EngTraceExport;

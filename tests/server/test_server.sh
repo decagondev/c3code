@@ -862,6 +862,43 @@ python3 "$T/plpage.py" > "$T/plpage.txt" 2>&1; cp "$T/plpage.png" /tmp/c3_plpage
 ok "the remote page: the plan, its answers; what you'd change kept as it refreshes, and sent with Keep planning" "grep -q 'PAGE True True True True True' '$T/plpage.txt' && for i in \$(seq 1 40); do said $PT 'sent back: Add an index too' && break; sleep 0.25; done && said $PT 'sent back: Add an index too'"
 wait_idle $PT >/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- limits and retries (roadmap 42b): a retry in the thread's state while it lasts; a limit's warning said once; one reached said, in /api/me and /api/agent_health ---
+export FAKE_RETRY=4000 FAKE_LIMIT=warning; start; unset FAKE_RETRY FAKE_LIMIT
+LT=$(api /api/new "{\"folder\":\"$T/ask\"}" | num id)
+api /api/send "{\"id\":$LT,\"text\":\"go\"}" >/dev/null
+for i in $(seq 1 30); do api "/api/thread?id=$LT" | grep -q '"retrying"' && break; sleep 0.2; done
+ok "a retry: in the thread's state while it lasts, with why; and in the list" "api '/api/thread?id=$LT' | grep -q '\"retrying\":\"Retrying, 2 of 10, in 8s: the API is overloaded (529).\"' && api /api/threads | grep -q '\"retrying\"'"
+cat > "$T/lmpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t >> nth=0", timeout=8000)
+    pg.evaluate("open_($LT)"); pg.wait_for_function("document.getElementById('retry').textContent.length > 0", timeout=4000)
+    print("PAGE", pg.inner_text("#retry"))
+    b.close()
+PY
+python3 "$T/lmpage.py" > "$T/lmpage.txt" 2>&1
+ok "the remote page: the retry, while it lasts" "grep -q 'PAGE Retrying, 2 of 10' '$T/lmpage.txt'"
+wait_idle $LT >/dev/null
+ok "the retry over: gone from the thread's state" "! api '/api/thread?id=$LT' | grep -q '\"retrying\"'"
+api /api/send "{\"id\":$LT,\"text\":\"again\"}" >/dev/null; wait_idle $LT >/dev/null
+ok "a limit's warning: said in the thread, once" "[ \$(api '/api/thread?id=$LT' | grep -o 'Claude has used 86% of its 5-hour limit. It resets at' | wc -l) = 1 ] && api /api/agent_health | grep -q '\"state\":\"warning\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_LIMIT=reached; start; unset FAKE_LIMIT
+api /api/send "{\"id\":$LT,\"text\":\"more\"}" >/dev/null; wait_idle $LT >/dev/null
+ok "a limit reached: said in the thread, with when it resets; in /api/me and /api/agent_health" "said $LT 'weekly limit is reached, so it can.t go on until then. It resets at' && api /api/me | grep -q '\"limit\":\"Claude.s weekly limit is reached' && api /api/agent_health | grep -q '\"state\":\"reached\"'"
+cat > "$T/lmpage2.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#limit", timeout=8000)
+    print("PAGE", pg.inner_text("#limit"))
+    pg.screenshot(path="$T/lmpage.png")
+    b.close()
+PY
+python3 "$T/lmpage2.py" > "$T/lmpage2.txt" 2>&1; cp "$T/lmpage.png" /tmp/c3_lmpage.png 2>/dev/null
+ok "the remote page: a limit reached, with the threads" "grep -q \"PAGE Claude's weekly limit is reached\" '$T/lmpage2.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null

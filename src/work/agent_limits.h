@@ -28,10 +28,16 @@ int al_from_claude(const cJSON *info, AgentLimit *out);
  * A window at 80% used or more is a warning; at 100%, or when the snapshot says a limit was reached, reached. */
 int al_from_codex(const cJSON *snap, AgentLimit out[2]);
 
-/* What to say: "Claude's 5-hour limit is reached. It resets at 14:00 (in 2 h 10 min)." / "Claude has used 85% of its
+/* What to say: "Claude's 5-hour limit is reached, so it can't go on until then. It resets at 14:00 (in 2 h 10 min)." /
+ * "Claude has used 85% of its
  * weekly limit. It resets on Thu 3 Dec at 09:00." / "Claude's 5-hour limit is reached; it goes on with extra usage,
  * which costs." now: seconds since 1970; local times use the C library's localtime. Empty for AL_FINE. */
 void al_words(const AgentLimit *l, long long now, char *out, size_t cap);
+
+/* An agent's limits as it last said them (up to max): l replaces the one of the same name, or goes if it's fine again */
+void al_keep(AgentLimit *all, int *n, int max, const AgentLimit *l);
+/* The first one reached that hasn't reset by now (NULL if none) */
+const AgentLimit *al_reached(const AgentLimit *all, int n, long long now);
 
 /* Whether to say this one now: once per limit, state and window; memo is the front end's, per agent (zeroed to start) */
 typedef struct { char key[8][64]; int n; } AlMemo;

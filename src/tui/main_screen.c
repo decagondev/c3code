@@ -1900,7 +1900,9 @@ void ms_draw(MainScreen *m, Screen *s)
         m->lines_w = ci.w;
     }
     textview_draw(&m->view, s, ci, th);
-    box_draw(s, m->r_comp, t && t->busy ? "Message \xC2\xB7 the agent is working" : "Message", th, m->focus == F_COMPOSER);
+    char rtitle[260];   /* while it retries an API error, that's what it says (roadmap 42b) */
+    snprintf(rtitle, sizeof rtitle, "Message \xC2\xB7 %s", t && t->busy && t->retrying[0] ? t->retrying : "the agent is working");
+    box_draw(s, m->r_comp, t && t->busy ? rtitle : "Message", th, m->focus == F_COMPOSER);
     Rect pi = box_inner(m->r_comp);
     pi.x += 1; pi.w -= 2;
     input_draw(&m->in, s, pi, th, m->focus == F_COMPOSER && !m->pal.open && !m->asking_folder, t ? "Type a message, Enter to send" : "Ctrl+N starts a thread");

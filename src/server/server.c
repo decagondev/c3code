@@ -94,6 +94,7 @@ typedef struct {
     int gate_of;                 /* the review gate's reviewer (work/review_gate): the thread whose commit it reviews; a helper */
     int lines_seen; char *exit_msg; const char *exit_hint;   /* (roadmap 32) whether the agent said anything; how its process ended, and what fixes it */
     int ask_claude;   /* the last question was Claude's own (roadmap 39b), for what's said when it goes */
+    char *retry_line;            /* the agent retries an API error: what to say while it does (roadmap 42b), or NULL */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
@@ -419,6 +420,55 @@ static void sk_mode(void *c, const char *id)   /* Claude Code says its mode chan
     snprintf(m, sizeof m, "Claude Code is now in %s mode.", id);
     add_entry(t, "info", m, 1);
     save_index();
+}
+/* ---- limits and retries (roadmap 42b): work/agent_limits reads them, as on the desktop. The agents' limits are the
+ * server's (its owner's accounts): said in the thread they came in, and a limit reached in /api/me until it resets ---- */
+#define SLIM_MAX 6
+static AgentLimit g_slim[2][SLIM_MAX];   /* Claude's, Codex's: as each last said them */
+static int g_nslim[2];
+static void sk_limit(void *c, const AgentLimit *l, int say)
+{
+    HThread *t = c;
+    int a = is_codex(t) ? 1 : 0;
+    al_keep(g_slim[a], &g_nslim[a], SLIM_MAX, l);
+    if (!say) return;
+    char m[400];
+    al_words(l, (long long)time(NULL), m, sizeof m);
+    add_entry(t, l->state == AL_REACHED ? "error" : "info", m, 1);
+}
+static void sk_retry(void *c, const char *line)
+{
+    HThread *t = c;
+    free(t->retry_line);
+    t->retry_line = line ? strdup(line) : NULL;
+    t->ev_known = 0;   /* (the thread's event says it) */
+}
+static const AgentLimit *slim_reached(void)   /* a limit reached, not yet reset: Claude's first */
+{
+    const AgentLimit *l = al_reached(g_slim[0], g_nslim[0], (long long)time(NULL));
+    return l ? l : al_reached(g_slim[1], g_nslim[1], (long long)time(NULL));
+}
+static cJSON *slim_json(void)   /* every limit an agent has warned of or reached, as it last said them */
+{
+    cJSON *a = cJSON_CreateArray();
+    long long now = (long long)time(NULL);
+    for (int g = 0; g < 2; g++)
+        for (int k = 0; k < g_nslim[g]; k++) {
+            const AgentLimit *l = &g_slim[g][k];
+            if (l->state == AL_REACHED && l->resets && l->resets <= now) continue;   /* reset since */
+            cJSON *o = cJSON_CreateObject();
+            char m[400];
+            al_words(l, now, m, sizeof m);
+            cJSON_AddStringToObject(o, "agent", l->agent);
+            cJSON_AddStringToObject(o, "limit", l->which);
+            cJSON_AddStringToObject(o, "state", l->state == AL_REACHED ? "reached" : "warning");
+            if (l->used >= 0) cJSON_AddNumberToObject(o, "used", l->used);
+            if (l->resets) cJSON_AddNumberToObject(o, "resets", (double)l->resets);
+            if (l->extra) cJSON_AddBoolToObject(o, "extra", 1);
+            cJSON_AddStringToObject(o, "text", m);
+            cJSON_AddItemToArray(a, o);
+        }
+    return a;
 }
 static void sk_ask_gone(void *c) { add_entry(c, "info", ((HThread *)c)->ask_claude ? "Claude no longer needs an answer." : "The MCP server no longer needs an answer.", 1); }
 /* ---- the spec and memory (work/spec_parse, work/memory_rank, roadmap 3h): SPEC.md at the repository's top (or the folder,
@@ -2419,7 +2469,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
     turn_free(&t->tn);
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
@@ -3072,10 +3122,14 @@ static void api_main(void *arg)
         cJSON_AddBoolToObject(o, "admin", g_admin);
         char nmsg[400];
         if (sauth_notice(nmsg, sizeof nmsg) >= AH_SOON) cJSON_AddStringToObject(o, "notice", nmsg);   /* the sign-in, from a week before it ends (roadmap 32) */
+        const AgentLimit *rl = slim_reached();
+        if (rl) { char lm[400]; al_words(rl, (long long)time(NULL), lm, sizeof lm); cJSON_AddStringToObject(o, "limit", lm); }   /* a usage limit reached (roadmap 42b) */
         j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/agent_health")) {   /* the agents' sign-ins (roadmap 32); POST: check again now */
         if (!strcmp(r->method, "POST")) sauth_check();
-        j->resp = reply(200, sauth_json(), &j->resp_len);
+        cJSON *hj = sauth_json();
+        cJSON_AddItemToObject(hj, "limits", slim_json());   /* the agents' usage limits they've warned of or reached (roadmap 42b) */
+        j->resp = reply(200, hj, &j->resp_len);
     } else if (!strncmp(r->path, "/api/people", 11)) {   /* the server's owner: the team (work/share_core) */
         const char *nm = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name")) : NULL;
         const char *pwhy = NULL;
@@ -3230,6 +3284,7 @@ static void api_main(void *arg)
             cJSON_AddStringToObject(o, "folder", x->folder);
             cJSON_AddStringToObject(o, "mode", x->mode);   /* (it follows the agent's, when it says: roadmap 40b) */
             cJSON_AddBoolToObject(o, "busy", x->tn.busy);
+            if (x->retry_line && x->tn.busy) cJSON_AddStringToObject(o, "retrying", x->retry_line);   /* (roadmap 42b) */
             cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
             cJSON_AddNumberToObject(o, "sandbox", x->sandbox);   /* -1 no policy; 0 none, 1 partial, 2 enforced */
@@ -3890,6 +3945,7 @@ static void api_main(void *arg)
         cJSON_AddNumberToObject(o, "id", t->id);
         cJSON_AddStringToObject(o, "title", t->title[0] ? t->title : "New thread");
         cJSON_AddBoolToObject(o, "busy", t->tn.busy);
+        if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);   /* it retries an API error (roadmap 42b) */
         cJSON_AddStringToObject(o, "owner", t->owner);   /* whose, how it's shared, and what you may do (work/share_core) */
         cJSON_AddStringToObject(o, "share", share_level_name(t->share));
         cJSON_AddStringToObject(o, "share_words", share_level_words(t->share));
@@ -4792,6 +4848,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
             cJSON_AddBoolToObject(o, "busy", t->tn.busy);
             cJSON_AddBoolToObject(o, "waiting", waiting);
             cJSON_AddNumberToObject(o, "done", t->done_state);
+            if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);
             char *s = cJSON_PrintUnformatted(o);
             sse_publish(g_hub, s);
             free(s);

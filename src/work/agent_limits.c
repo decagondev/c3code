@@ -108,6 +108,24 @@ void al_words(const AgentLimit *l, long long now, char *out, size_t cap)
         snprintf(out, cap, "%s is close to its %s.%s", l->agent, l->which, tail);
 }
 
+void al_keep(AgentLimit *all, int *n, int max, const AgentLimit *l)
+{
+    int k = 0;
+    while (k < *n && strcmp(all[k].which, l->which)) k++;
+    if (l->state == AL_FINE) {   /* fine again: it goes */
+        if (k < *n) { memmove(&all[k], &all[k + 1], sizeof all[0] * (size_t)(*n - k - 1)); (*n)--; }
+        return;
+    }
+    if (k == *n) { if (k == max) return; (*n)++; }
+    all[k] = *l;
+}
+
+const AgentLimit *al_reached(const AgentLimit *all, int n, long long now)
+{
+    for (int k = 0; k < n; k++) if (all[k].state == AL_REACHED && (!all[k].resets || all[k].resets > now)) return &all[k];
+    return NULL;
+}
+
 int al_should_say(AlMemo *m, const AgentLimit *l)
 {
     if (!l || l->state == AL_FINE) return 0;

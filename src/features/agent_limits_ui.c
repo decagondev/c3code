@@ -9,35 +9,23 @@
 static AgentLimit g_lim[PROV_COUNT][LIM_MAX];   /* each agent's limits as it last said them */
 static int g_nlim[PROV_COUNT];
 
-static void lim_keep(int prov, const AgentLimit *l)
-{
-    if (prov < 0 || prov >= PROV_COUNT) return;
-    int k = 0;
-    while (k < g_nlim[prov] && strcmp(g_lim[prov][k].which, l->which)) k++;
-    if (l->state == AL_FINE) {   /* fine again: it goes */
-        if (k < g_nlim[prov]) { memmove(&g_lim[prov][k], &g_lim[prov][k + 1], sizeof g_lim[prov][0] * (size_t)(g_nlim[prov] - k - 1)); g_nlim[prov]--; }
-        return;
-    }
-    if (k == g_nlim[prov]) { if (k == LIM_MAX) return; g_nlim[prov]++; }
-    g_lim[prov][k] = *l;
-}
+static void lim_keep(int prov, const AgentLimit *l) { if (prov >= 0 && prov < PROV_COUNT) al_keep(g_lim[prov], &g_nlim[prov], LIM_MAX, l); }
 
 int agent_limits_notice(wchar_t *out, size_t cap, int *prov)   /* a limit reached that hasn't reset yet: 1, with what to say */
 {
     long long now = (long long)time(NULL);
     if (cap) out[0] = 0;
-    for (int p = 0; p < PROV_COUNT; p++)
-        for (int k = 0; k < g_nlim[p]; k++) {
-            AgentLimit *l = &g_lim[p][k];
-            if (l->state != AL_REACHED || (l->resets && l->resets <= now)) continue;
-            char m[400];
-            al_words(l, now, m, sizeof m);
-            wchar_t *w = utf8_to_wide(m);
-            if (w && cap) { wcsncpy(out, w, cap - 1); out[cap - 1] = 0; }
-            free(w);
-            if (prov) *prov = p;
-            return 1;
-        }
+    for (int p = 0; p < PROV_COUNT; p++) {
+        const AgentLimit *l = al_reached(g_lim[p], g_nlim[p], now);
+        if (!l) continue;
+        char m[400];
+        al_words(l, now, m, sizeof m);
+        wchar_t *w = utf8_to_wide(m);
+        if (w && cap) { wcsncpy(out, w, cap - 1); out[cap - 1] = 0; }
+        free(w);
+        if (prov) *prov = p;
+        return 1;
+    }
     return 0;
 }
 

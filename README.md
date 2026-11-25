@@ -2,6 +2,26 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.66: Limits and retries, said, part two (round 8, feature 42 slice 42b; plan of record step 38b).
+- c3code-server says an agent's usage limits in the thread they came
+  in, as the desktop does: a warning once per limit and window, a limit
+  reached as an error with when it resets.
+- GET /api/me gives `limit`, what to say about a limit reached that
+  hasn't reset yet; GET /api/agent_health gives `limits`, each one an
+  agent has warned of or reached (which, how much used, when it resets,
+  and the words).
+- While an agent retries an API error, the thread's `retrying` says so,
+  in /api/thread, /api/threads and the thread's events.
+- The remote page shows a limit reached above the threads, and the
+  retry above the conversation while it lasts ("retrying" in the list).
+- c3 tui's message box says the retry while it lasts, and Alt+N says a
+  limit reached when nothing else needs you.
+- The desktop and the server keep each agent's limits the same way
+  (work/agent_limits' `al_keep` and `al_reached`).
+- c3 tui reconnects to a restarted server within a second again: the
+  pause between tries grew with each drop and never came back down.
+- That finishes feature 42 on every front end.
+
 v1.65: Limits and retries, said, part one (round 8, feature 42 slice 42a; plan of record step 38a).
 - When Claude Code or Codex says you're close to a usage limit (Claude's
   5-hour or weekly limits; Codex's windows, from 80% used), the thread

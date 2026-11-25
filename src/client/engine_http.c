@@ -75,6 +75,7 @@ static void events_thread(void *arg)   /* the stream, kept open */
         if (!h->running) break;
         if (r == -1 && st == 404) { flag(h, ENG_LOST, 0); break; }   /* an old server: no live updates */
         flag(h, ENG_CHANGED_LIST | ENG_CHANGED_THREAD | ENG_LOST, 0);
+        if (st == 200) pause = 1000;   /* it was connected (a server restarting): try again soon, not after the pause a long outage grew */
         for (unsigned t = 0; t < pause && h->running; t += 100) { struct timespec ts = { 0, 100000000L }; nanosleep(&ts, NULL); }
         if (pause < 10000) pause *= 2;
     }
@@ -96,6 +97,8 @@ static void refresh_list(Http *h)
         if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "model")))) snprintf(e->model, sizeof e->model, "%s", s);
         if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "folder")))) snprintf(e->folder, sizeof e->folder, "%s", s);
         e->busy = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "busy"));
+        s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "retrying"));
+        snprintf(e->retrying, sizeof e->retrying, "%s", s ? s : "");
         e->waiting = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "waiting"));
         e->done = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(t, "done"));
         if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "kind")))) snprintf(e->kind, sizeof e->kind, "%s", s);
@@ -1173,9 +1176,9 @@ static int h_ask_answer(Engine *e, int id, const char *action, const char *conte
 static int h_notice(Engine *e, char *out, unsigned cap)
 {
     cJSON *r = get(e->self, "GET", "/api/me", NULL, NULL, NULL, 0);
-    const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "notice"));
-    if (cap) out[0] = 0;
-    if (n && cap) snprintf(out, cap, "%s", n);
+    const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "notice")), *l = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "limit"));
+    if (cap) out[0] = 0;   /* the sign-in, and a usage limit reached (roadmap 42b) */
+    if (cap) snprintf(out, cap, "%s%s%s", n ? n : "", n && l ? "  " : "", l ? l : "");
     cJSON_Delete(r);
     return out[0] != 0;
 }
