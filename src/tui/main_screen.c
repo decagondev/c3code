@@ -4,6 +4,7 @@
 #include "tui/keymap.h"
 #include "work/onboarding.h"
 #include "work/intent.h"
+#include "work/mcp_ask.h"
 #include "text/wcwidth.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,6 +72,7 @@ struct MainScreen {
     EngTool tl[8]; int ntl, tl_i; PalItem tl_items[8];
     int pl_project, pl_tightening, pl_tick, pl_for, pl_trial_n; char pl_title[200];   /* the plain-language mode: which one's level is being chosen; a request being tightened (for thread pl_for) */   /* tracing tools to run locally; the one chosen */
     int tv_view, tv_sel, tv_top, tv_failed; EngTvList tv; char tv_agent[32], tv_project[400], tv_day[11];   /* the trace viewer: the turns, what they're filtered by */
+    int ask_for, ask_hidden, ask_filling, ask_fi; EngAsk ask; MaForm askf; char ask_val[MA_MAX_FIELDS][256]; Modal ask_modal; TextInput askin;   /* an MCP server's question (roadmap 38b) */
     int asking_tx, tx_nf, tx_fi; const char *tx_label[6], *tx_hint[6]; int tx_secret[6]; char tx_val[6][700]; TextInput txin;   /* ...what it needs, asked in turn */
     EngHandoff *hos; int nhos; PalItem ho_items[64]; char ho_labels[64][120];   /* the handoffs you may read, newest first */
     int rewind_entry, rewinding, rewind_pending; Modal rw_modal; char rw_body[600];
@@ -144,9 +146,52 @@ static void load_thread(MainScreen *m)   /* the conversation and any approval, f
     if (t && t->waiting && m->e->approval(m->e, m->cur, &m->appr)) {
         if (!had) m->appr_hidden = 0;   /* a new question: show it */
         m->appr_for = m->cur;
+        m->ask_for = 0;
         m->modal = m->appr.no_always ? (Modal){ "Needs your approval", m->appr.text, { "Yes", "No" }, 2, 0 }   /* (no "always" offered) */
                                      : (Modal){ "Needs your approval", m->appr.text, { "Yes", "Always", "No" }, 3, 0 };
-    } else m->appr_for = 0;
+    } else {
+        m->appr_for = 0;
+        int had_ask = m->ask_for == m->cur;
+        if (t && t->waiting && m->e->ask && m->e->ask(m->e, m->cur, &m->ask)) {   /* an MCP server's question */
+            if (!had_ask) { m->ask_hidden = m->ask_filling = 0; mcp_ask_parse(m->ask.url_mode ? NULL : m->ask.schema, m->ask.order[0] ? m->ask.order : NULL, &m->askf); }
+            m->ask_for = m->cur;
+            static char title[120], body[3200];
+            snprintf(title, sizeof title, "%s asks you", m->ask.server);
+            if (m->ask.url_mode) snprintf(body, sizeof body, "%s\n\nOpen this link yourself (c3 doesn't open it):\n%s", m->ask.message, m->ask.url);
+            else snprintf(body, sizeof body, "%s%s", m->ask.message, m->askf.can_accept ? "" : "\n\nIt asks for something c3 can't show: decline or cancel.");
+            m->ask_modal = m->ask.url_mode ? (Modal){ title, body, { "I've done it", "Decline", "Cancel" }, 3, 0 }
+                         : m->askf.can_accept ? (Modal){ title, body, { "Fill it in", "Decline", "Cancel" }, 3, 0 } : (Modal){ title, body, { "Decline", "Cancel" }, 2, 0 };
+        } else m->ask_for = 0;
+    }
+}
+
+static void ask_field_start(MainScreen *m)   /* the next field, with what it had (or its default) */
+{
+    const MaField *x = &m->askf.f[m->ask_fi];
+    input_set(&m->askin, m->ask_val[m->ask_fi][0] ? m->ask_val[m->ask_fi] : x->type == MA_CHOICE ? "" : x->def);
+}
+
+static void ask_send(MainScreen *m, const char *action)
+{
+    char err[300] = "", *content = NULL;
+    if (!strcmp(action, "accept") && !m->ask.url_mode) {
+        const char *vals[MA_MAX_FIELDS];
+        for (int i = 0; i < m->askf.n; i++) {   /* a choice by its number, or yes or no by y and n */
+            const MaField *x = &m->askf.f[i];
+            int k = atoi(m->ask_val[i]);
+            if (x->type == MA_CHOICE && k >= 1 && k <= x->nopts && strspn(m->ask_val[i], "0123456789") == strlen(m->ask_val[i])) snprintf(m->ask_val[i], sizeof m->ask_val[i], "%s", x->opt[k - 1]);
+            vals[i] = m->ask_val[i];
+        }
+        int bad = mcp_ask_check(&m->askf, vals, err, sizeof err);
+        if (bad >= 0) { say(m, err); m->ask_filling = 1; m->ask_fi = bad; ask_field_start(m); return; }   /* back to it */
+        content = mcp_ask_content(&m->askf, vals);
+    }
+    if (m->e->ask_answer(m->e, m->cur, action, content, err, sizeof err)) say(m, !strcmp(action, "accept") ? "Sent to the MCP server." : !strcmp(action, "decline") ? "Declined." : "Dismissed.");
+    else say(m, err[0] ? err : "Couldn't answer.");
+    free(content);
+    m->ask_for = 0;
+    m->ask_filling = 0;
+    memset(m->ask_val, 0, sizeof m->ask_val);
 }
 
 static void diff_load(MainScreen *m)   /* the selected file's diff, coloured line by line */
@@ -884,6 +929,25 @@ int ms_key(MainScreen *m, const TermKey *k)
     int act = keymap_action(&m->km, k);
     if (act == A_QUIT) return 0;   /* always: even over a question */
     if (m->help) { m->help = 0; return 1; }   /* any key closes the list of keys */
+    if (m->ask_for == m->cur && m->cur && m->ask_filling) {   /* an MCP server's form: one field after another */
+        if (k->key == K_ESC) { m->ask_filling = 0; return 1; }   /* back to the question */
+        if (input_key(&m->askin, k) == 2) {
+            snprintf(m->ask_val[m->ask_fi], sizeof m->ask_val[0], "%s", m->askin.buf ? m->askin.buf : "");
+            if (++m->ask_fi >= m->askf.n) ask_send(m, "accept");
+            else ask_field_start(m);
+        }
+        return 1;
+    }
+    if (m->ask_for == m->cur && m->cur && !m->ask_hidden && !m->appr_for) {   /* an MCP server's question comes first */
+        int r = modal_key(&m->ask_modal, k);
+        if (r == -2) { m->ask_hidden = 1; say(m, "Question hidden: Alt+N to come back to it."); }
+        else if (r >= 0) {
+            const char *a = m->ask_modal.nb == 2 ? (r == 0 ? "decline" : "cancel") : r == 1 ? "decline" : r == 2 ? "cancel" : "accept";
+            if (!strcmp(a, "accept") && !m->ask.url_mode && m->askf.n) { m->ask_filling = 1; m->ask_fi = 0; memset(m->ask_val, 0, sizeof m->ask_val); ask_field_start(m); }
+            else ask_send(m, a);
+        }
+        return 1;
+    }
     if (m->asking_tx) {   /* trace export: one field after another */
         if (k->key == K_ESC) { m->asking_tx = 0; for (int i = 0; i < 6; i++) memset(m->tx_val[i], 0, sizeof m->tx_val[i]); input_set(&m->txin, ""); return 1; }
         if (input_key(&m->txin, k) == 2) {
@@ -1824,6 +1888,22 @@ void ms_draw(MainScreen *m, Screen *s)
             screen_text(s, r.x + 3, r.y + 2 + a, keymap_describe(a), th->text, w - 20);
             screen_text(s, r.x + w - 16, r.y + 2 + a, keymap_label(&m->km, a), th->accent, 14);
         }
+    }
+    if (m->ask_for == m->cur && m->cur && !m->ask_hidden && !m->ask_filling && !m->appr_for && !m->pal.open) modal_draw(&m->ask_modal, s, th);
+    if (m->ask_for == m->cur && m->cur && m->ask_filling && m->ask_fi < m->askf.n) {   /* the form's field: what it is, and its choices */
+        const MaField *x = &m->askf.f[m->ask_fi];
+        static char lab[400], hint[1600];
+        mcp_ask_label(x, lab, sizeof lab);
+        size_t L = (size_t)snprintf(hint, sizeof hint, "%s%s", x->desc, x->desc[0] ? " " : "");
+        if (x->type == MA_CHOICE) for (int k2 = 0; k2 < x->nopts && L < sizeof hint - 100; k2++) L += (size_t)snprintf(hint + L, sizeof hint - L, "%s%d %s", k2 ? ", " : "Type the number: ", k2 + 1, x->opt_label[k2]);
+        else if (x->type == MA_BOOL) snprintf(hint + L, sizeof hint - L, "y or n");
+        snprintf(hint + strlen(hint), sizeof hint - strlen(hint), " (Enter: next; Esc: back)");
+        Modal q = { lab, hint, { m->ask_fi + 1 < m->askf.n ? "Next" : "Send" }, 1, 0 };
+        modal_draw(&q, s, th);
+        int w = W > 70 ? 60 : W - 4;
+        Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
+        input_draw(&m->askin, s, fr, th, 1, NULL);
     }
     if (m->asking_tx && m->tx_fi < m->tx_nf) {   /* trace export's fields: a key isn't shown */
         Modal q = { m->tx_label[m->tx_fi], m->tx_hint[m->tx_fi], { "Next" }, 1, 0 };

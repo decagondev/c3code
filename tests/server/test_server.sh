@@ -773,6 +773,36 @@ AT=$(tid_by "$T/ask")
 api /api/send "{\"id\":$AT,\"text\":\"clean up\"}" >/dev/null; wait_idle $AT >/dev/null
 ok "a request Claude withdraws: gone, said; nothing waits" "said $AT 'Claude no longer needs that approval.' && said $AT 'Permission for rm -rf build: withdrawn' && [ -z \"\$(appr $AT)\" ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- when an MCP server asks you (roadmap 38b): the question here, as needing you; answered over the API and on the page ---
+asked() { api "/api/thread?id=$1" | python3 -c "import json,sys; a=json.load(sys.stdin).get('ask'); print(json.dumps(a) if a else '')"; }
+wait_ask() { for i in $(seq 1 40); do [ -n "$(asked $1)" ] && return 0; sleep 0.25; done; return 1; }
+export FAKE_ELICIT=form; start; unset FAKE_ELICIT
+MT=$(api /api/new "{\"folder\":\"$T/ask\"}" | num id)
+api /api/send "{\"id\":$MT,\"text\":\"deploy it\"}" >/dev/null; wait_ask $MT
+ok "an MCP server's question: here, its form read (in the server's order, labelled), listed as needing you" "asked $MT | python3 -c \"import json,sys; a=json.load(sys.stdin); f=a['fields']; sys.exit(0 if a['server']=='deploy' and a['message']=='Where should it deploy?' and [x['name'] for x in f]==['env','port','notify'] and f[0]['type']=='choice' and f[0]['options'][1]=={'value':'prod','label':'Production'} and f[1]['label']=='Port (a whole number, 1 to 65535; required)' and f[1]['default']=='8080' and a['can_accept'] else 1)\" && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [t for t in json.load(sys.stdin) if t['id']==$MT][0]['waiting'] else 1)\" && said $MT 'An MCP server asks you (deploy): Where should it deploy?'"
+ok "a wrong value refused, said why; nothing sent" "api /api/ask/answer '{\"id\":$MT,\"action\":\"accept\",\"content\":{\"env\":\"prod\",\"port\":70000}}' | grep -q 'Port must be from 1 to 65535.' && [ -n \"\$(asked $MT)\" ]"
+ok "accepted: the values as their types (a choice by its label too), sent; nothing waits" "api /api/ask/answer '{\"id\":$MT,\"action\":\"accept\",\"content\":{\"env\":\"Production\",\"port\":\"443\",\"notify\":true}}' | grep -q ok && for i in \$(seq 1 40); do said $MT 'The MCP server got: accept env=prod port=443 notify=true' && break; sleep 0.25; done && said $MT 'The MCP server got: accept env=prod port=443 notify=true' && [ -z \"\$(asked $MT)\" ] && said $MT 'Sent the answer to the MCP server.'"
+ok "nothing asks now: answering, refused" "api /api/ask/answer '{\"id\":$MT,\"action\":\"cancel\"}' | grep -q 'Nothing asks here.'"
+wait_idle $MT >/dev/null
+api /api/send "{\"id\":$MT,\"text\":\"again\"}" >/dev/null; wait_ask $MT
+cat > "$T/askpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t >> nth=0", timeout=8000)
+    pg.evaluate("open_($MT)"); pg.wait_for_selector("#askbox", timeout=8000); box = pg.inner_text("#askbox")
+    pg.select_option("#af0", "prod"); pg.fill("#af1", "9000"); pg.check("#af2")
+    pg.screenshot(path="$T/askpage.png", full_page=True)
+    pg.click("#asksend"); pg.wait_for_timeout(2500); left = pg.locator("#askbox").count()
+    b.close()
+    print("PAGE", "deploy asks you" in box, "Where should it deploy?" in box, "Port (a whole number, 1 to 65535; required)" in box, left == 0)
+PY
+python3 "$T/askpage.py" > "$T/askpage.txt" 2>&1; cp "$T/askpage.png" /tmp/c3_askpage.png 2>/dev/null; cp "$T/askpage.txt" /tmp/c3_askpage.txt 2>/dev/null
+ok "the remote page: the question and its form; filled in and sent" "grep -q 'PAGE True True True True' '$T/askpage.txt' && for i in \$(seq 1 40); do said $MT 'The MCP server got: accept env=prod port=9000 notify=true' && break; sleep 0.25; done && said $MT 'The MCP server got: accept env=prod port=9000 notify=true'"
+wait_idle $MT >/dev/null
+api /api/send "{\"id\":$MT,\"text\":\"once more\"}" >/dev/null; wait_ask $MT
+ok "declined: said, and the server told" "api /api/ask/answer '{\"id\":$MT,\"action\":\"decline\"}' | grep -q ok && for i in \$(seq 1 40); do said $MT 'The MCP server got: decline' && break; sleep 0.25; done && said $MT 'The MCP server got: decline' && said $MT 'Declined the MCP server'"
+wait_idle $MT >/dev/null
 kill $OTPID 2>/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
 start

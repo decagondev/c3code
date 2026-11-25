@@ -49,6 +49,7 @@
 #include "work/plain_trial.h"
 #include "work/review_gate.h"
 #include "work/agent_health.h"
+#include "work/mcp_ask.h"
 #include "git/risk_rules.h"
 #include "core/version.h"
 #include "work/pack_core.h"
@@ -394,6 +395,13 @@ static void sk_approval(void *c, const TurnApproval *a)
     add_entry(c, "info", m, 1);
 }
 static void sk_approval_gone(void *c) { add_entry(c, "info", "Claude no longer needs that approval.", 1); }   /* it withdrew it (roadmap 36b) */
+static void sk_ask(void *c, const TurnAsk *q)   /* an MCP server asks you (roadmap 38b): it waits, as something that needs you */
+{
+    char m[800];
+    snprintf(m, sizeof m, "An MCP server asks you (%s): %.600s", q->server, q->message ? q->message : "");
+    add_entry(c, "info", m, 1);
+}
+static void sk_ask_gone(void *c) { add_entry(c, "info", "The MCP server no longer needs an answer.", 1); }
 /* ---- the spec and memory (work/spec_parse, work/memory_rank, roadmap 3h): SPEC.md at the repository's top (or the folder,
  * outside git); earlier threads in the same project about the same thing. As the desktop says them. ---- */
 
@@ -2392,7 +2400,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
     turn_free(&t->tn);
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
@@ -3028,7 +3036,7 @@ static void api_main(void *arg)
     if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
     else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
         int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
-                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") ? SA_MANAGE : SA_SEND) : SA_READ;
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") ? SA_MANAGE : SA_SEND) : SA_READ;
         static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
         int fits = !t->mirror;
         for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
@@ -3202,7 +3210,7 @@ static void api_main(void *arg)
             if (x->model[0]) cJSON_AddStringToObject(o, "model", x->model);
             cJSON_AddStringToObject(o, "folder", x->folder);
             cJSON_AddBoolToObject(o, "busy", x->tn.busy);
-            cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->gate_state == 2);   /* an approval, or the review gate */
+            cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
             cJSON_AddNumberToObject(o, "sandbox", x->sandbox);   /* -1 no policy; 0 none, 1 partial, 2 enforced */
             cJSON_AddStringToObject(o, "kind", project_kind(x->folder));   /* Node.js, Python... (work/onboarding): for the welcome */
@@ -3885,6 +3893,35 @@ static void api_main(void *arg)
         }
         free(md);
         if (t->gate_state) cJSON_AddItemToObject(o, "review_gate", sgate_json(t));   /* the review gate: reviewing, or waiting for you */
+        if (t->tn.ask.id) {   /* an MCP server's question (roadmap 38b): what it asks, and the form as its schema (work/mcp_ask reads it), or a link */
+            cJSON *aq = cJSON_AddObjectToObject(o, "ask");
+            cJSON_AddStringToObject(aq, "server", t->tn.ask.server);
+            cJSON_AddStringToObject(aq, "message", t->tn.ask.message ? t->tn.ask.message : "");
+            cJSON_AddBoolToObject(aq, "url_mode", t->tn.ask.url_mode);
+            if (t->tn.ask.url) cJSON_AddStringToObject(aq, "url", t->tn.ask.url);
+            if (t->tn.ask.schema) cJSON_AddStringToObject(aq, "schema", t->tn.ask.schema);
+            if (t->tn.ask.order) cJSON_AddStringToObject(aq, "order", t->tn.ask.order);
+            MaForm mf;
+            mcp_ask_parse(t->tn.ask.url_mode ? NULL : t->tn.ask.schema, t->tn.ask.order, &mf);
+            cJSON *fs = cJSON_AddArrayToObject(aq, "fields");
+            static const char *k_types[] = { "text", "number", "integer", "boolean", "choice", "unsupported" };
+            for (int i = 0; i < mf.n; i++) {   /* (the fields, read: for a page that doesn't read schemas) */
+                const MaField *x = &mf.f[i];
+                char lab[400];
+                cJSON *fo = cJSON_CreateObject(), *opts;
+                mcp_ask_label(x, lab, sizeof lab);
+                cJSON_AddStringToObject(fo, "name", x->name);
+                cJSON_AddStringToObject(fo, "label", lab);
+                cJSON_AddStringToObject(fo, "description", x->desc);
+                cJSON_AddStringToObject(fo, "type", k_types[x->type]);
+                cJSON_AddBoolToObject(fo, "required", x->required);
+                cJSON_AddStringToObject(fo, "default", x->def);
+                opts = cJSON_AddArrayToObject(fo, "options");
+                for (int k = 0; k < x->nopts; k++) { cJSON *op = cJSON_CreateObject(); cJSON_AddStringToObject(op, "value", x->opt[k]); cJSON_AddStringToObject(op, "label", x->opt_label[k]); cJSON_AddItemToArray(opts, op); }
+                cJSON_AddItemToArray(fs, fo);
+            }
+            cJSON_AddBoolToObject(aq, "can_accept", mf.can_accept);
+        }
         if (t->tn.appr.id) {
             cJSON *ap = cJSON_AddObjectToObject(o, "approval");
             cJSON_AddStringToObject(ap, "text", t->tn.appr.text ? t->tn.appr.text : "");
@@ -4239,6 +4276,38 @@ static void api_main(void *arg)
         else { t->done_rounds = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop")) { thread_stop(t); j->resp = ok_reply(&j->resp_len); }
     else if (!strcmp(r->path, "/api/actions")) { cJSON *o = cJSON_CreateObject(); cJSON_AddArrayToObject(o, "actions"); j->resp = reply(200, o, &j->resp_len); }   /* none here yet */
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ask/answer")) {   /* an MCP server's question: {action: accept|decline|cancel, content: {...}} (roadmap 38b) */
+        const char *action = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "action"));
+        const cJSON *content = cJSON_GetObjectItemCaseSensitive(in, "content");
+        if (!t->tn.ask.id) j->resp = err_reply(409, "Nothing asks here.", &j->resp_len);
+        else if (!action || (strcmp(action, "accept") && strcmp(action, "decline") && strcmp(action, "cancel"))) j->resp = err_reply(400, "action: accept, decline or cancel", &j->resp_len);
+        else {
+            char mwhy[300] = "", *norm = NULL;
+            if (!strcmp(action, "accept") && !t->tn.ask.url_mode) {   /* checked here too, and its values as their types */
+                MaForm mf;
+                mcp_ask_parse(t->tn.ask.schema, t->tn.ask.order, &mf);
+                char vb[MA_MAX_FIELDS][256];
+                const char *vals[MA_MAX_FIELDS];
+                for (int i = 0; i < mf.n; i++) {
+                    const cJSON *v = cJSON_GetObjectItemCaseSensitive(content, mf.f[i].name);
+                    if (cJSON_IsString(v)) snprintf(vb[i], sizeof vb[i], "%s", v->valuestring);
+                    else if (cJSON_IsBool(v)) snprintf(vb[i], sizeof vb[i], "%s", cJSON_IsTrue(v) ? "true" : "false");
+                    else if (cJSON_IsNumber(v)) snprintf(vb[i], sizeof vb[i], "%.17g", v->valuedouble);
+                    else vb[i][0] = 0;
+                    vals[i] = vb[i];
+                }
+                if (!mf.can_accept) snprintf(mwhy, sizeof mwhy, "It asks for something c3code can't show: decline or cancel.");
+                else if (mcp_ask_check(&mf, vals, mwhy, sizeof mwhy) < 0) { mwhy[0] = 0; norm = mcp_ask_content(&mf, vals); }
+            }
+            if (mwhy[0]) j->resp = err_reply(400, mwhy, &j->resp_len);
+            else {
+                turn_ask_answer(&t->tn, action, norm);
+                add_entry(t, "info", !strcmp(action, "accept") ? "Sent the answer to the MCP server." : !strcmp(action, "decline") ? "Declined the MCP server's question." : "Dismissed the MCP server's question.", 1);
+                j->resp = ok_reply(&j->resp_len);
+            }
+            free(norm);
+        }
+    }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/approve")) {
         int choice = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "choice")) : -1;
         if (!t->tn.appr.id || choice < 0 || choice > 2) j->resp = err_reply(400, "nothing to approve", &j->resp_len);
@@ -4663,7 +4732,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
 {
     for (int i = 0; i < g_nt; i++) {
         HThread *t = g_t[i];
-        int waiting = t->tn.appr.id != NULL || t->gate_state == 2;   /* an approval, or the review gate's question */
+        int waiting = t->tn.appr.id != NULL || t->tn.ask.id != NULL || t->gate_state == 2;   /* an approval, an MCP server's question, or the review gate's */
         const char *title = t->title[0] ? t->title : "New thread";
         if (t->ev_known && t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); }   /* a turn just ended */
         if (!t->ev_known) t->ev_cost = t->cost;
@@ -4800,7 +4869,7 @@ int main(int argc, char **argv)
     g_hub = sse_hub_new();
     for (int i = 0; i < g_nt; i++) {   /* what's there already isn't news */
         HThread *t = g_t[i];
-        t->ev_known = 1; t->ev_busy = t->tn.busy; t->ev_wait = t->tn.appr.id != NULL; t->ev_ne = t->ne; t->ev_cost = t->cost;
+        t->ev_known = 1; t->ev_busy = t->tn.busy; t->ev_wait = t->tn.appr.id != NULL || t->tn.ask.id != NULL; t->ev_ne = t->ne; t->ev_cost = t->cost;
         snprintf(t->ev_title, sizeof t->ev_title, "%s", t->title[0] ? t->title : "New thread");
     }
     char err[160];

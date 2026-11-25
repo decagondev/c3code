@@ -41,7 +41,7 @@ tui-test: client server
 # A terminal client for c3code-server (Linux, macOS): make client
 client: src/client/c3.c src/core/http.c src/core/http.h $(PLATFORM_POSIX) $(wildcard src/tui/*.c src/tui/*.h) | build
 	$(HOSTCC) -std=c11 -O2 -w -Ivendor -c -o build/md4c_native.o vendor/md4c.c
-	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Wshadow -Isrc -Ivendor -o build/c3 src/client/c3.c src/core/http.c src/tui/app.c src/tui/keys.c src/tui/screen.c src/tui/theme.c src/tui/widgets.c src/tui/md_term.c src/tui/main_screen.c src/tui/keymap.c src/work/onboarding.c src/work/intent.c src/client/engine_http.c src/core/fuzzy.c src/text/lexer.c src/text/wcwidth.c build/md4c_native.o $(PLATFORM_POSIX) vendor/cJSON.c -lpthread -lutil
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Wshadow -Isrc -Ivendor -o build/c3 src/client/c3.c src/core/http.c src/tui/app.c src/tui/keys.c src/tui/screen.c src/tui/theme.c src/tui/widgets.c src/tui/md_term.c src/tui/main_screen.c src/tui/keymap.c src/work/onboarding.c src/work/intent.c src/work/mcp_ask.c src/client/engine_http.c src/core/fuzzy.c src/text/lexer.c src/text/wcwidth.c build/md4c_native.o $(PLATFORM_POSIX) vendor/cJSON.c -lpthread -lutil
 
 server-test: server client
 	./tests/server/test_server.sh

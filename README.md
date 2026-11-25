@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.59: when an MCP server asks you, part two (round 6, feature 38 slice 38b; plan of record step 34b). Round 6 is complete.
+- On c3code-server, an MCP server's question waits as something that
+  needs you, with its form (each field labelled, in the server's
+  order) or its link; answered with POST /api/ask/answer (accept with
+  the values, decline, cancel), checked there before it's sent.
+- The remote page shows it as a form (it keeps what you type while the
+  page refreshes) or a link.
+- c3 tui shows the question, then asks the form's fields one after
+  another: a choice by its number, yes or no by y and n.
+
 v1.58: when an MCP server asks you, part one (round 6, feature 38 slice 38a; plan of record step 34a).
 - An MCP server can ask you something in the middle of a tool call: a
   few values, or a link to open. Claude Code now passes the question to
