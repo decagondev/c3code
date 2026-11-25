@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.72: MCP servers that didn't start, part two (round 9, feature 45 slice 45b; plan of record step 41b).
+- c3code-server says an MCP server that didn't start, or needs signing
+  in, in the thread as the desktop does, and the thread has
+  `mcp_trouble` (in /api/thread, /api/threads and its events) until a
+  new session starts or it's fine again.
+- The remote page lists that thread as needing you ("an MCP server
+  didn't start"); c3 tui's list says "MCP failed", and Alt+N goes to it.
+- That finishes feature 45 on every front end.
+
 v1.71: MCP servers that didn't start, part one (round 9, feature 45 slice 45a; plan of record step 41a).
 - When an MCP server you gave an agent didn't start, the thread says so
   once a session, with its error: "The MCP server db didn't start, so

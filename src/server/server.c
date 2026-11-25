@@ -97,6 +97,7 @@ typedef struct {
     char *retry_line;            /* the agent retries an API error: what to say while it does (roadmap 42b), or NULL */
     int session_lost;            /* Claude Code couldn't save its session (a full disk): it can't be resumed (roadmap 43b) */
     int task_failed;             /* a background task failed: it needs you until your next message (roadmap 44b) */
+    int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
@@ -451,6 +452,13 @@ static void sk_said(void *c, int kind, const char *text)   /* what was refused o
     if (kind == AS_WARNING) { char m[800]; snprintf(m, sizeof m, "%s warns: %s", is_codex(t) ? "Codex" : "Claude", text); add_entry(t, "info", m, 1); return; }
     add_entry(t, kind == AS_REFUSED || kind == AS_LOST ? "error" : "info", text, 1);
     if (kind == AS_LOST) { t->session_lost = 1; t->ev_known = 0; }
+}
+static void sk_mcp(void *c, const McpSt *st, const char *words)   /* an MCP server that didn't start (roadmap 45b): as the desktop says it */
+{
+    HThread *t = c;
+    if (st->state == MS_OK) { if (t->mcp_trouble > 0) t->mcp_trouble--; }
+    else { add_entry(t, "error", words, 1); t->mcp_trouble++; }
+    t->ev_known = 0;
 }
 static void sk_tasks(void *c, const AtList *l, int ended)   /* its background work (roadmap 44b): as the desktop says it */
 {
@@ -2504,8 +2512,9 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
     turn_free(&t->tn);
+    t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
     TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp };
@@ -3323,6 +3332,7 @@ static void api_main(void *arg)
             if (x->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* (roadmap 43b) */
             { int nb = 0; for (int k = 0; k < x->tn.tasks.n; k++) nb += x->tn.tasks.t[k].state == AT_RUNNING && x->tn.tasks.t[k].background; if (nb) cJSON_AddNumberToObject(o, "background", nb); }   /* (roadmap 44b) */
             if (x->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
+            if (x->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);
             cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
             cJSON_AddNumberToObject(o, "sandbox", x->sandbox);   /* -1 no policy; 0 none, 1 partial, 2 enforced */
@@ -3987,6 +3997,7 @@ static void api_main(void *arg)
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
         if (t->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
+        if (t->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);   /* an MCP server didn't start (roadmap 45b) */
         cJSON_AddStringToObject(o, "owner", t->owner);   /* whose, how it's shared, and what you may do (work/share_core) */
         cJSON_AddStringToObject(o, "share", share_level_name(t->share));
         cJSON_AddStringToObject(o, "share_words", share_level_words(t->share));
@@ -4892,6 +4903,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
             if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);
             if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);
             if (t->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
+            if (t->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);
             char *s = cJSON_PrintUnformatted(o);
             sse_publish(g_hub, s);
             free(s);

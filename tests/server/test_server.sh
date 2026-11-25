@@ -943,6 +943,24 @@ for i in $(seq 1 40); do said $BT 'A background task failed' && break; sleep 0.2
 ok "one that failed: said, and the thread needs you until your next message" "said $BT 'A background task failed: Run the full test suite. Exited with code 1' && api /api/threads | grep -q '\"task_failed\":true' && api /api/send '{\"id\":$BT,\"text\":\"seen\"}' | grep -q ok && ! api /api/threads | grep -q '\"task_failed\":true'"
 wait_idle $BT >/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- MCP servers that didn't start (roadmap 45b): each said once, with what fixes it; the thread needs you ---
+export FAKE_MCP=1; start; unset FAKE_MCP
+MT=$(api /api/new "{\"folder\":\"$T/ask\"}" | num id)
+api /api/send "{\"id\":$MT,\"text\":\"look at the issues\"}" >/dev/null; wait_idle $MT >/dev/null
+api /api/send "{\"id\":$MT,\"text\":\"and again\"}" >/dev/null; wait_idle $MT >/dev/null
+ok "an MCP server that needs signing in, and one that didn't start: each said once, with what fixes it" "said $MT 'run claude mcp login github' && said $MT 'The MCP server db didn.t start, so Claude can.t use its tools: spawn psql-mcp ENOENT.' && [ \$(api '/api/thread?id=$MT' | grep -o 'The MCP server' | wc -l) -le 4 ] && ! api '/api/thread?id=$MT' | grep -q 'MCP server docs'"
+ok "the thread needs you: mcp_trouble in the thread and the list" "api '/api/thread?id=$MT' | grep -q '\"mcp_trouble\":true' && api /api/threads | grep -q '\"mcp_trouble\":true'"
+cat > "$T/mcpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t.need", timeout=8000)
+    print("PAGE", pg.inner_text("#list"))
+    b.close()
+PY
+python3 "$T/mcpage.py" > "$T/mcpage.txt" 2>&1; cp "$T/mcpage.txt" /tmp/c3_mcpage.txt 2>/dev/null
+ok "the remote page: the thread needs you, as an MCP server didn't start" "grep -q 'needs you: an MCP server didn.*t start' '$T/mcpage.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null

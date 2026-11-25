@@ -20,6 +20,7 @@ typedef struct {
     char retrying[200];         /* it retries an API error: what to say ("" not; roadmap 42b) */
     int lost;                   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
     int background, task_failed;   /* background tasks running; one failed (roadmap 44b) */
+    int mcp_trouble;            /* an MCP server didn't start (roadmap 45b) */
 } EngThread;
 
 typedef struct { char where[300], status[900]; int own, sent, pending, keys_refused; } EngTraceExport;

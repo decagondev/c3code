@@ -909,6 +909,16 @@ int main(void)
         int running = wait_for("1 task in the background", 6000), ended = wait_for("A background task finished", 9000);
         check("background work in c3 tui: how many run, in the message box's title; its end said", running && ended);
     }
+    {   /* MCP servers that didn't start (45b): said in the conversation; "MCP failed" in the list */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_MCP=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"the issues\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        int said = wait_for("claude mcp login github", 8000), listed = wait_for("MCP failed", 4000);
+        check("MCP servers in c3 tui: one that didn't start said; the thread listed as needing you", said && listed);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
