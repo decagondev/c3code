@@ -889,6 +889,16 @@ int main(void)
         int lim = wait_for("weekly limit is reached", 3000);
         check("limits in c3 tui: a retry in the message box's title while it lasts; a limit reached said", retry && over && lim);
     }
+    {   /* what was refused or switched (43b): in the conversation; a session that can't be resumed, in the list */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_REFUSED=lost FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"tidy\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 2", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        int refused = wait_for("Auto mode didn't allow Bash", 6000), lost = wait_for("can't resume", 3000);
+        check("refused and switched in c3 tui: a refused step said; a session that can't be resumed in the list", refused && lost);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

@@ -124,6 +124,7 @@ static void load_list(MainScreen *m)
     for (int i = 0; i < m->n; i++) {
         const EngThread *t = &m->list[i];
         if (t->waiting) snprintf(m->right[i], sizeof m->right[i], "needs you");
+        else if (t->lost) snprintf(m->right[i], sizeof m->right[i], "can't resume");   /* (roadmap 43b) */
         else if (t->busy) snprintf(m->right[i], sizeof m->right[i], "working");
         else if (t->done == 2) snprintf(m->right[i], sizeof m->right[i], "\xE2\x9C\x97 not done");   /* its checks failed */
         else if (t->done == 1) snprintf(m->right[i], sizeof m->right[i], "\xE2\x9C\x93 %s", t->agent);
@@ -447,7 +448,7 @@ static void next_waiting(MainScreen *m)
 {
     for (int k = 1; k <= m->n; k++) {
         int i = (m->lv.sel + k) % m->n;
-        if (m->list[i].waiting) { open_thread(m, m->list[i].id); return; }
+        if (m->list[i].waiting || m->list[i].lost) { open_thread(m, m->list[i].id); return; }   /* (a session that can't be resumed needs you too: roadmap 43b) */
     }
     char n[400];
     say(m, m->e->notice && m->e->notice(m->e, n, sizeof n) ? n : "Nothing needs you right now.");   /* (no thread does, but the sign-in might) */

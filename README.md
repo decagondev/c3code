@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.68: What was refused or switched, said, part two (round 8, feature 43 slice 43b; plan of record step 39b).
+- c3code-server says what was refused or switched in the thread, as
+  the desktop does: a step auto mode, a rule, the mode or a hook
+  stopped, with why; a change of model; the agents' warnings and
+  notices; and a session that couldn't be saved.
+- A thread whose session can't be resumed has `lost` in /api/thread,
+  /api/threads and its events.
+- The remote page lists that thread as needing you ("it can't be
+  resumed"); c3 tui's list says "can't resume", and Alt+N goes to it.
+- That finishes feature 43 on every front end.
+
 v1.67: What was refused or switched, said, part one (round 8, feature 43 slice 43a; plan of record step 39a).
 - When auto mode, a permission rule, the thread's mode or a hook stops
   one of Claude's steps, the thread says so, with why: "Auto mode

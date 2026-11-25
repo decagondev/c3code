@@ -899,6 +899,24 @@ PY
 python3 "$T/lmpage2.py" > "$T/lmpage2.txt" 2>&1; cp "$T/lmpage.png" /tmp/c3_lmpage.png 2>/dev/null
 ok "the remote page: a limit reached, with the threads" "grep -q \"PAGE Claude's weekly limit is reached\" '$T/lmpage2.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- what was refused or switched (roadmap 43b): in the thread as on the desktop; a session that can't be resumed needs you ---
+export FAKE_REFUSED=lost; start; unset FAKE_REFUSED
+RT=$(api /api/new "{\"folder\":\"$T/ask\",\"mode\":\"auto\"}" | num id)
+api /api/send "{\"id\":$RT,\"text\":\"tidy the shared folder\"}" >/dev/null; wait_idle $RT >/dev/null
+ok "a step auto mode refused: in the thread, with why" "said $RT \"Auto mode didn.t allow Bash: It deletes a folder outside the project.\""
+ok "a change of model, and Claude Code's warning" "said $RT 'Claude switched from claude-opus-5-5 to claude-sonnet-5-5 after the model declined a request.' && said $RT 'Claude warns: Effort lowered to high'"
+ok "a session that can't be saved: said; the thread and the list say it can't be resumed" "said $RT 'so it can.t be resumed later' && api '/api/thread?id=$RT' | grep -q '\"lost\":true' && api /api/threads | grep -q '\"lost\":true'"
+cat > "$T/rfpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t.need", timeout=8000)
+    print("PAGE", pg.inner_text("#list"))
+    b.close()
+PY
+python3 "$T/rfpage.py" > "$T/rfpage.txt" 2>&1; cp "$T/rfpage.txt" /tmp/c3_rfpage.txt 2>/dev/null
+ok "the remote page: the thread needs you, as it can't be resumed" "grep -q 'needs you: it can.*t be resumed' '$T/rfpage.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null

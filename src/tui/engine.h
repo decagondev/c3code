@@ -18,6 +18,7 @@ typedef struct {
     int mine;
     char local[40];             /* on a local model (work/local_models): its endpoint ("" not); model: the one it uses there */
     char retrying[200];         /* it retries an API error: what to say ("" not; roadmap 42b) */
+    int lost;                   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
 } EngThread;
 
 typedef struct { char where[300], status[900]; int own, sent, pending, keys_refused; } EngTraceExport;
