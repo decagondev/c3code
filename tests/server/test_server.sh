@@ -748,6 +748,26 @@ ok "restart: the trial goes on, then reports when both sides settle" "api /api/p
 ok "restart: nothing's held now" "api /api/held | grep -q '\"races\":\[\],\"trials\":\[\]'"
 ok "restart: the loop resumes where it was (its next iteration), then stops" "api /api/loops/pause '{\"loop\":$KL}' | grep -q '\"iteration\":2' && api /api/loops/stop '{\"loop\":$KL}' | grep -q '\"stopped\"'"
 for x in $(api /api/threads | python3 -c "import json,sys; print(' '.join(str(t['id']) for t in json.load(sys.stdin)))"); do wait_idle $x >/dev/null; done
+# --- Claude asks you (roadmap 36b): its can_use_tool requests as approvals here, answered over the API; withdrawn ones go ---
+appr() { api "/api/thread?id=$1" | python3 -c "import json,sys; a=json.load(sys.stdin).get('approval'); print(json.dumps(a) if a else '')"; }
+wait_appr() { for i in $(seq 1 40); do [ -n "$(appr $1)" ] && return 0; sleep 0.25; done; return 1; }
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_ASK="npm test"; start; unset FAKE_ASK
+mkdir -p "$T/ask" && (cd "$T/ask" && git init -q -b main)
+AT=$(api /api/new "{\"folder\":\"$T/ask\"}" | num id)
+api /api/send "{\"id\":$AT,\"text\":\"run the tests\"}" >/dev/null; wait_appr $AT
+ok "Claude's request: an approval here (what, why; always offered: it suggests a rule), listed as needing you" "appr $AT | python3 -c \"import json,sys; a=json.load(sys.stdin); sys.exit(0 if a['text']=='npm test  ·  Command not in allowlist' and a['always'] and a['why']=='rule' else 1)\" && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [t for t in json.load(sys.stdin) if t['id']==$AT][0]['waiting'] else 1)\""
+ok "Always: allowed with Claude Code's own rule, said" "api /api/approve '{\"id\":$AT,\"choice\":1}' | grep -q ok && for i in \$(seq 1 40); do grep -q 'updatedPermissions' '$T/in.log' && break; sleep 0.25; done && grep -q 'perm-1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"command\":\"npm test\"' '$T/in.log' && said $AT 'own rule for it added' && for i in \$(seq 1 40); do said $AT 'Permission for npm test: allowed with its rule' && break; sleep 0.25; done && said $AT 'Permission for npm test: allowed with its rule'"
+wait_idle $AT >/dev/null
+api /api/send "{\"id\":$AT,\"text\":\"again\"}" >/dev/null; wait_appr $AT
+ok "Deny: denied, said" "api /api/approve '{\"id\":$AT,\"choice\":2}' | grep -q ok && for i in \$(seq 1 40); do said $AT 'Permission for npm test: denied' && break; sleep 0.25; done && said $AT 'Permission for npm test: denied' && grep -q '\"behavior\":\"deny\"' '$T/in.log'"
+wait_idle $AT >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_ASK="rm -rf build" FAKE_ASK_WITHDRAW=1500; start; unset FAKE_ASK FAKE_ASK_WITHDRAW
+AT=$(tid_by "$T/ask")
+api /api/send "{\"id\":$AT,\"text\":\"clean up\"}" >/dev/null; wait_idle $AT >/dev/null
+ok "a request Claude withdraws: gone, said; nothing waits" "said $AT 'Claude no longer needs that approval.' && said $AT 'Permission for rm -rf build: withdrawn' && [ -z \"\$(appr $AT)\" ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 kill $OTPID 2>/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
 start

@@ -144,7 +144,8 @@ static void load_thread(MainScreen *m)   /* the conversation and any approval, f
     if (t && t->waiting && m->e->approval(m->e, m->cur, &m->appr)) {
         if (!had) m->appr_hidden = 0;   /* a new question: show it */
         m->appr_for = m->cur;
-        m->modal = (Modal){ "Needs your approval", m->appr.text, { "Yes", "Always", "No" }, 3, 0 };
+        m->modal = m->appr.no_always ? (Modal){ "Needs your approval", m->appr.text, { "Yes", "No" }, 2, 0 }   /* (no "always" offered) */
+                                     : (Modal){ "Needs your approval", m->appr.text, { "Yes", "Always", "No" }, 3, 0 };
     } else m->appr_for = 0;
 }
 
@@ -1325,6 +1326,7 @@ int ms_key(MainScreen *m, const TermKey *k)
         int r = modal_key(&m->modal, k);
         if (r == -2) { m->appr_hidden = 1; say(m, "Approval hidden: Ctrl+Y to answer it."); }
         else if (r >= 0) {
+            if (m->appr.no_always && r == 1) r = 2;   /* "No" is the second of two */
             if (m->e->answer(m->e, m->cur, r, err, sizeof err)) { say(m, r == 2 ? "Declined." : r == 1 ? "Approved, always." : "Approved."); m->appr_for = 0; }
             else say(m, err[0] ? err : "Couldn't answer.");
         }

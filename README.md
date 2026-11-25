@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.56: Claude asks you, part two (round 6, feature 36 slice 36b; plan of record step 32b). Feature 36 is done.
+- On c3code-server, Claude's requests are approvals like any agent's:
+  listed as needing you, answered over the API and on the remote page
+  (Always only when Claude suggests a rule), with why it asks; a
+  request Claude withdraws is said and goes.
+- In c3 tui, the approval box shows Yes and No only when Claude offers
+  no rule for "always".
+
 v1.55: Claude asks you, part one (round 6, feature 36 slice 36a; plan of record step 32a). Round 6 is written in ROADMAP.
 - Claude Code in its default mode now asks before running a command or
   editing a file it isn't allowed to, the way Codex does, instead of

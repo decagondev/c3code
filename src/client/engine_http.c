@@ -135,6 +135,10 @@ static int h_approval(Engine *e, int id, EngApproval *out)
         const char *tx = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "text"));
         snprintf(out->text, sizeof out->text, "%s", tx ? tx : "");
         out->file = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "file"));
+        const cJSON *al = cJSON_GetObjectItemCaseSensitive(a, "always");
+        out->no_always = cJSON_IsBool(al) && !cJSON_IsTrue(al);
+        const char *why = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "why"));
+        snprintf(out->why, sizeof out->why, "%s", why ? why : "");
     }
     cJSON_Delete(t);
     return has;

@@ -780,6 +780,26 @@ int main(void)
         }
         check("the agent's sign-in, ending within a week: Alt+N says it when no thread needs you", said);   /* (nothing to close: an Esc here would join F1's) */
     }
+    {   /* Claude asks you (36b): its request, an approval in c3 tui; Yes allows it */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_ASK='npm test' FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "mkdir -p %s/askp; T=$(curl -s -H 'Authorization: Bearer tk' -d '{\"folder\":\"%s/askp\"}' http://127.0.0.1:8783/api/new | python3 -c \"import json,sys; print(json.load(sys.stdin)['id'])\"); "
+                 "echo $T > %s/askid; curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"text\\\":\\\"run the tests\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir, dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        { struct timespec gap = { 2, 0 }; nanosleep(&gap, NULL); }
+        pump();
+        int asked = 0;
+        for (int tries = 0; tries < 6 && !asked; tries++) {
+            pl_pty_write(p, "\x1bn", 2);   /* to the thread that needs you */
+            asked = wait_for("Needs your approval", 1500) && screen_has("npm test");
+        }
+        int why = asked && screen_has("Command not in allowlist");
+        pl_pty_write(p, "\r", 1);   /* Yes */
+        int ok = wait_for("Approved.", 3000);
+        snprintf(srv, sizeof srv, "for i in $(seq 1 30); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q 'Permission for npm test: allowed.' && exit 0; sleep 0.3; done; exit 1", dir);
+        check("Claude's request: an approval in c3 tui (what it wants, why); Yes allows it", asked && why && ok && system(srv) == 0);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

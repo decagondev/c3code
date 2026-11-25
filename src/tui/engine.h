@@ -29,6 +29,8 @@ typedef struct { char name[40], kind[24], url[300]; int running, local, nmodels;
 typedef struct {
     char text[2000];
     int file;                   /* about a file (Always means "this file, from now on") */
+    int no_always;              /* the agent offers no "always" (Claude, when it suggests no rule: roadmap 36b) */
+    char why[24];               /* why it asks, when it says ("classifier": Claude's auto mode, roadmap 37) */
 } EngApproval;
 
 typedef struct {
