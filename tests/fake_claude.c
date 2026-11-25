@@ -151,6 +151,24 @@ int main(void) {
                          strstr(g_answer, "\"questions\":[{") ? " with its questions," : "", ans, msg[0] ? " message=" : "", msg);
                 wr(said);
             }
+            if (getenv("FAKE_PLAN") && strstr(GetCommandLineA(), "--permission-prompt-tool stdio")) {   /* its plan, to approve (ExitPlanMode, roadmap 40), as Claude Code 2.1.332 asks: the plan added to the input; FAKE_PLAN=1 suggests acceptEdits, "none" no mode */
+                char rq[2000], said[1200], msg[400] = "";
+                int sug = strcmp(getenv("FAKE_PLAN"), "none") != 0;
+                snprintf(rq, sizeof rq, "{\"type\":\"control_request\",\"request_id\":\"pl-%d\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"ExitPlanMode\",\"input\":{\"plan\":\"## Add a notes table\\n\\n1. Create `notes` with an id and the text.\\n2. Add a test that saves one.\\n3. Run the tests.\",\"planFilePath\":\"C:\\\\Users\\\\me\\\\.claude\\\\plans\\\\p%d.md\"},"
+                         "\"permission_suggestions\":%s,\"tool_use_id\":\"tu_pl%d\"}}", n, n, sug ? "[{\"type\":\"setMode\",\"mode\":\"acceptEdits\",\"destination\":\"session\"}]" : "[]", n);
+                ResetEvent(have_answer);
+                g_answer[0] = 0;
+                wr(rq);
+                WaitForSingleObject(have_answer, 60000);
+                const char *m = strstr(g_answer, "\"message\":\"");
+                if (m) sscanf(m + 11, "%399[^\"]", msg);
+                int with_mode = strstr(g_answer, "\"setMode\"") != NULL;
+                if (with_mode) wr("{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"acceptEdits\"}");   /* (its mode now, as Claude Code says it) */
+                snprintf(said, sizeof said, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"The plan: %s%s%s%s.\"}]}}",
+                         !g_answer[0] ? "no answer" : strstr(g_answer, "\"behavior\":\"deny\"") ? "sent back" : with_mode ? "approved, then acceptEdits" : strstr(g_answer, "\"behavior\":\"allow\"") ? "approved" : "a broken answer",
+                         strstr(g_answer, "\"plan\":\"## Add a notes table") ? " with the plan" : "", msg[0] ? ": " : "", msg);
+                wr(said);
+            }
             if (getenv("FAKE_DIE_MID_TURN")) { fprintf(stderr, "%s\n", getenv("FAKE_DIE_MID_TURN")); fflush(stderr); fflush(stdout); _exit(1); }   /* (not exit: the reader holds stdin's lock) its writes lost, say (roadmap 32) */
             int i, stopped = 0, steps = getenv("FAKE_STEPS") ? atoi(getenv("FAKE_STEPS")) : 6;
             for (i = 1; i <= steps && !stopped; i++) {

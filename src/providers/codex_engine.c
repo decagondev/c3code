@@ -69,6 +69,16 @@ void engine_approval_ui(void *c, const TurnApproval *a)   /* the desktop's appro
     Thread *t = c;
     if (t->session.approval_id) cJSON_Delete(t->session.approval_id);
     t->session.approval_id = cJSON_CreateString(a->id);   /* (the UI's mark; the engine answers it) */
+    if (a->plan) {   /* Claude's plan (roadmap 40a): in the thread in full; you approve it, or send it back */
+        t->session.approval_file = 0;
+        free(t->session.approval_text);
+        t->session.approval_text = xstrdup("Claude's plan (in the thread above)");
+        log_c3(t, "plan_review", a->text ? a->text : "");
+        log_c3(t, "info", "Claude has a plan for you to approve. To keep planning instead, write what you'd change in the message box, then press Keep planning.");
+        ev_publish(EV_ATTENTION, t->id, "a plan to approve", "Claude's plan");
+        ev_publish(EV_APPROVAL, t->id, NULL, NULL);
+        return;
+    }
     t->session.approval_file = a->file;
     free(t->session.approval_text);
     const char *sep = strstr(a->text, "  \xC2\xB7  ");   /* "command  ·  reason" */

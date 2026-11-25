@@ -74,6 +74,12 @@ void update_approval_ui(void)
     const wchar_t *la = L"Allow", *lb = L"Always allow", *lc = L"Deny";
     static wchar_t b1[64], b2[64];
     if (show && g_cur->session.q_kind) q_labels(g_cur, &la, &lb, &lc, b1, b2);   /* Cursor question / plan */
+    else if (show && g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.plan) {   /* Claude's plan (roadmap 40a) */
+        la = L"Approve";
+        lc = L"Keep planning";
+        lb = NULL;
+        if (g_cur->tn.appr.plan_mode[0]) { _snwprintf(b2, 63, L"Approve, then %hs", plan_mode_words(g_cur->tn.appr.plan_mode)); b2[63] = 0; lb = b2; }
+    }
     else if (show && g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.no_always) lb = NULL;   /* Claude offers no rule for it */
     SetWindowTextW(g_appr_allow, la);
     if (lb) SetWindowTextW(g_appr_always, lb);
@@ -679,7 +685,8 @@ static void paint_main(HDC dc, RECT *rc)
         fill_round(dc, &g_rc_approval, C_PANEL, C_ATTENTION, S(14));
         RECT t1 = { g_rc_approval.left + S(16), g_rc_approval.top + S(10), g_rc_approval.right - S(340), g_rc_approval.top + S(32) };
         wchar_t at[96];
-        _snwprintf(at, 95, g_cur->session.q_kind == 1 ? L"%ls asks" : g_cur->session.q_kind == 2 ? L"%ls wants you to approve a plan"
+        BOOL cplan = g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.plan;   /* Claude's plan (roadmap 40a) */
+        _snwprintf(at, 95, g_cur->session.q_kind == 1 ? L"%ls asks" : g_cur->session.q_kind == 2 || cplan ? L"%ls wants you to approve a plan"
                          : g_cur->session.approval_file ? L"%ls wants to change files" : IS_ACP(g_cur->provider) ? L"%ls wants permission"
                                                                              : L"%ls wants to run a command", k_prov_names[g_cur->provider]);
         at[95] = 0;
@@ -690,10 +697,11 @@ static void paint_main(HDC dc, RECT *rc)
             GetTextExtentPoint32W(dc, at, (int)wcslen(at), &tsz);
             SelectObject(dc, of);
             RECT kr = { t1.left + tsz.cx + S(14), t1.top, t1.right, t1.bottom };
-            draw_text(dc, g_cur->session.q_kind == 1 ? L"Alt+A  \x00B7  Alt+Y  \x00B7  Alt+S skip" : L"Alt+A allow  \x00B7  Alt+Y always  \x00B7  Alt+D deny",
+            draw_text(dc, g_cur->session.q_kind == 1 ? L"Alt+A  \x00B7  Alt+Y  \x00B7  Alt+S skip" : cplan ? (g_cur->tn.appr.plan_mode[0] ? L"Alt+A  \x00B7  Alt+Y  \x00B7  Alt+D" : L"Alt+A  \x00B7  Alt+D")
+                      : L"Alt+A allow  \x00B7  Alt+Y always  \x00B7  Alt+D deny",
                       &kr, g_small_font, C_DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             SetRectEmpty(&g_rc_allowrule);
-            if (!g_cur->session.approval_file && !g_cur->session.q_kind && g_cur->session.approval_text) {
+            if (!g_cur->session.approval_file && !g_cur->session.q_kind && !cplan && g_cur->session.approval_text) {   /* (a plan: no rule) */
                 char rule[120];
                 allow_rule_for(g_cur->session.approval_text, rule, sizeof rule);
                 if (rule[0]) {
@@ -857,6 +865,7 @@ void layout(void)
         SetRect(&g_rc_approval, x0 + m, bottom_limit - S(10) - ah, W - m, bottom_limit - S(10));
         int bh = S(34), by = g_rc_approval.top + (ah - bh) / 2, bx = g_rc_approval.right - S(12);
         int w_deny = S(84), w_always = S(116), w_allow = S(84), bgap = S(8);
+        if (g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.plan) { w_deny = S(124); w_always = S(220); }   /* Claude's plan: "Keep planning", "Approve, then accept edits" */
         bx -= w_deny;   place(g_appr_deny, bx, by, w_deny, bh);
         bx -= bgap + w_always; place(g_appr_always, bx, by, w_always, bh);
         bx -= bgap + w_allow;  place(g_appr_allow, bx, by, w_allow, bh);

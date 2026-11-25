@@ -3275,6 +3275,20 @@ static void test_turn_engine(void)
     CHECK(!t.ask.id && strstr(g_tw, "\"request_id\":\"q-4\",\"response\":{\"behavior\":\"deny\",\"message\":\"There were no questions to answer.\"}"));
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"q-5\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"AskUserQuestion\",\"input\":{\"questions\":[{\"question\":\"A?\",\"options\":[{\"label\":\"x\"},{\"label\":\"y\"}]}]}}}");
     CHECK(turn_ask_answer(&t, "cancel", NULL) && strstr(g_tw, "\"request_id\":\"q-5\",\"response\":{\"behavior\":\"deny\",\"message\":\"The user dismissed the questions without answering.\"}"));
+    /* Claude's plan (ExitPlanMode, roadmap 40): an approval that is the plan; approve, approve then its mode, or keep planning in your words */
+    g_tw[0] = g_te[0] = 0;
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"p-1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"ExitPlanMode\",\"input\":{\"plan\":\"# Plan\\n1. Add the table\\n2. Test it\",\"planFilePath\":\"/h/.claude/plans/p.md\"},"
+                  "\"permission_suggestions\":[{\"type\":\"setMode\",\"mode\":\"acceptEdits\",\"destination\":\"session\"}]}}");
+    CHECK(t.appr.id && t.appr.plan && !strcmp(t.appr.plan_mode, "acceptEdits") && !t.appr.no_always && !strcmp(t.appr.text, "# Plan\n1. Add the table\n2. Test it"));
+    CHECK(turn_answer(&t, 1) && strstr(g_tw, "\"request_id\":\"p-1\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan") && strstr(g_tw, "\"updatedPermissions\":[{\"type\":\"setMode\",\"mode\":\"acceptEdits\""));
+    g_tw[0] = 0;
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"p-2\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"ExitPlanMode\",\"input\":{}}}");
+    CHECK(t.appr.plan && t.appr.no_always && !t.appr.plan_mode[0] && strstr(t.appr.text, "sent no plan"));
+    CHECK(turn_answer_why(&t, 2, "Use SQLite, not Postgres.") && strstr(g_tw, "\"request_id\":\"p-2\",\"response\":{\"behavior\":\"deny\",\"message\":\"Use SQLite, not Postgres.\"}") && !t.appr.id);
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"status\",\"permissionMode\":\"acceptEdits\"}");
+    CHECK(strstr(g_te, "mode acceptEdits") != NULL);
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":\"compacting\"}");   /* (a status without a mode: nothing) */
+    CHECK(!strstr(g_te, "mode (null)"));
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-5\",\"request\":{\"subtype\":\"interrupt\"}}");
     CHECK(!t.appr.id);   /* other control requests aren't approvals */
     turn_free(&t);

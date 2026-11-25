@@ -183,6 +183,27 @@ const CxModel *cx_default(void)
 }
 
 int mode_count(int prov) { return IS_ACP(prov) ? 1 : prov == PROV_CLAUDE ? 5 : 4; }   /* ACP modes come from the agent (acp_mode) */
+const char *plan_mode_words(const char *mode)   /* a mode Claude Code suggests after a plan (roadmap 40a), as what it'll do */
+{
+    if (!mode || !*mode) return "";
+    if (!strcmp(mode, "acceptEdits")) return "accept edits";
+    if (!strcmp(mode, "default")) return "ask before each action";
+    if (!strcmp(mode, "auto")) return "use auto mode";
+    if (!strcmp(mode, "bypassPermissions")) return "skip the checks";
+    if (!strcmp(mode, "plan")) return "keep planning";
+    return mode;
+}
+
+int claude_mode_index(const char *id)   /* Claude Code's mode by its name: its place in the picker, or -1 */
+{
+    for (int i = 0; i < (int)(sizeof k_modes_claude / sizeof k_modes_claude[0]); i++) {
+        char a[32];
+        snprintf(a, sizeof a, "%ls", k_modes_claude[i]);
+        if (id && !strcmp(id, a)) return i;
+    }
+    return -1;
+}
+
 const wchar_t *mode_name(int prov, int m)
 {
     if (m < 0 || m >= mode_count(prov)) m = 0;

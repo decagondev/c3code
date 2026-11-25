@@ -286,6 +286,31 @@ void approval_answer(Thread *t, int choice)   /* 0 allow, 1 allow for session, 2
 {
     if (!t || !t->session.approval_id) return;
     if (t->session.q_kind) { q_button(t, choice); return; }   /* a Cursor question or plan */
+    if (t->provider == PROV_CLAUDE && t->tn.appr.id && t->tn.appr.plan) {   /* Claude's plan (roadmap 40a) */
+        char said[700], *words = NULL;
+        if (choice == 2) {   /* keep planning: what you've written in the message box goes with it */
+            if (t == g_cur && g_input) {
+                int n = GetWindowTextLengthW(g_input);
+                wchar_t *wb = calloc((size_t)n + 1, sizeof *wb);
+                if (wb) { GetWindowTextW(g_input, wb, n + 1); words = wide_to_utf8(wb); free(wb); }
+                if (words && *words) SetWindowTextW(g_input, L"");
+            }
+            const char *w = words && *words ? words : "The user wants to keep planning before you start. Ask what they'd change.";
+            turn_answer_why(&t->tn, 2, w);
+            if (words && *words) snprintf(said, sizeof said, "Sent the plan back to keep planning: %.600s", words);
+            else snprintf(said, sizeof said, "Sent the plan back to keep planning.");
+        } else {
+            if (choice == 1 && t->tn.appr.plan_mode[0]) snprintf(said, sizeof said, "Plan approved; Claude Code will %s from here.", plan_mode_words(t->tn.appr.plan_mode));
+            else snprintf(said, sizeof said, "Plan approved.");
+            turn_answer(&t->tn, choice == 1 && t->tn.appr.plan_mode[0] ? 1 : 0);
+        }
+        free(words);
+        cJSON_Delete(t->session.approval_id);
+        t->session.approval_id = NULL;
+        log_c3(t, "info", said);
+        ev_publish(EV_APPROVAL, t->id, NULL, NULL);
+        return;
+    }
     static const char *labels[] = { "Approved", "Approved for the rest of this session", "Declined" };
     if (t->provider == PROV_CLAUDE && choice == 1) labels[1] = "Approved, and Claude Code's own rule for it added";   /* (Claude's "always": the rule it suggested) */
     else labels[1] = "Approved for the rest of this session";

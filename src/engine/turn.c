@@ -445,6 +445,9 @@ static void claude_line(Turn *t, const char *line)
             t->appr.text = malloc(L);
             if (t->appr.text) snprintf(t->appr.text, L, "%s%s%s%s", ev[i].text ? ev[i].text : "", ev[i].reason[0] || cls ? "  \xC2\xB7  " : "", cls ? "auto mode's classifier asks you" : "", cls && ev[i].reason[0] ? ": " : "");
             if (t->appr.text && ev[i].reason[0]) { size_t k = strlen(t->appr.text); snprintf(t->appr.text + k, L - k, "%s", ev[i].reason); }   /* "what  ·  why" */
+            if (ev[i].plan) { free(t->appr.text); t->appr.text = ev[i].text; ev[i].text = NULL; }   /* a plan: itself, whole */
+            t->appr.plan = ev[i].plan;
+            snprintf(t->appr.plan_mode, sizeof t->appr.plan_mode, "%s", ev[i].plan_mode);
             t->appr.file = ev[i].file;
             t->appr.command = !strcmp(ev[i].tool, "Bash") || !strcmp(ev[i].tool, "PowerShell");
             t->appr.no_always = ev[i].no_always;
@@ -472,6 +475,7 @@ static void claude_line(Turn *t, const char *line)
             if (t->sink.ask) t->sink.ask(t->sink.ctx, &t->ask);
             else put(t, cs_elicit_answer(t->ask.id, "cancel", NULL)), clear_ask(t);   /* a front end that can't ask: dismissed, not left hanging */
             break;
+        case CS_MODE: if (t->sink.mode) t->sink.mode(t->sink.ctx, ev[i].mode); break;   /* Claude Code's mode, as it says (roadmap 40) */
         case CS_RESULT:
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
             end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0); break;
@@ -561,9 +565,16 @@ void turn_stop(Turn *t)
     put(t, cs_interrupt(t->interrupt_id));
 }
 
-int turn_answer(Turn *t, int choice)
+int turn_answer(Turn *t, int choice) { return turn_answer_why(t, choice, NULL); }
+
+int turn_answer_why(Turn *t, int choice, const char *why)
 {
     if (!t->appr.id || choice < 0 || choice > 2) return 0;
+    if (t->kind == TK_CLAUDE && choice == 2 && why && *why) {   /* a deny in your words */
+        put(t, cs_permission_deny(t->appr.id, why));
+        clear_appr(t);
+        return 1;
+    }
     if (t->kind == TK_ACP) {   /* the agent's own option for the choice ("always": only if it offered one) */
         const char *opt = choice == 2 ? t->appr.opt_deny : choice == 1 && t->appr.opt_always[0] ? t->appr.opt_always
                         : t->appr.opt_allow[0] ? t->appr.opt_allow : t->appr.opt_always;   /* no "allow once": "always" is an allow */

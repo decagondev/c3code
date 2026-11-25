@@ -122,7 +122,7 @@ static BOOL inbox_acc_item(HWND h, int i, AccItem *o)   /* for screen readers (u
         _snwprintf(o->desc, 399, L"%ls; Enter opens it; in %ls", ad, WT(t->folder));
     } else if ((kind == FI_APPROVAL || kind == FI_QUESTION) && t->session.approval_id) {
         _snwprintf(o->name, 399, L"%ls: %ls %ls", WT(t->title), k_prov_names[t->provider],
-                   t->session.q_kind ? L"asks a question" : t->session.approval_file ? L"wants to edit a file" : L"wants to run a command");
+                   t->session.q_kind ? L"asks a question" : t->tn.appr.plan ? L"has a plan for you to approve" : t->session.approval_file ? L"wants to edit a file" : L"wants to run a command");
         char l1[400];
         first_line(t->session.approval_text ? t->session.approval_text : "", l1, sizeof l1, 300);
         _snwprintf(o->desc, 399, L"%ls; in %ls", WT(l1), WT(t->folder));
@@ -214,7 +214,7 @@ static LRESULT CALLBACK inbox_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (!t->session.approval_id) return TRUE;
         wchar_t head[300];
         _snwprintf(head, 299, L"%ls  \x00B7  %ls  \x00B7  %ls", k_prov_names[t->provider], WT(t->title),
-                   t->session.q_kind ? L"asks a question" : t->session.approval_file ? L"wants to edit a file" : L"wants to run a command");
+                   t->session.q_kind ? L"asks a question" : t->tn.appr.plan ? L"has a plan for you to approve" : t->session.approval_file ? L"wants to edit a file" : L"wants to run a command");
         head[299] = 0;
         RECT hr = { d->rcItem.left + S(14), d->rcItem.top + S(6), d->rcItem.right - S(12), d->rcItem.top + S(28) };
         draw_text(d->hDC, head, &hr, g_ui_bold, C_ATTENTION, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);

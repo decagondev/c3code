@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.62: Claude's plan, to approve, part one (round 7, feature 40 slice 40a; plan of record step 36a).
+- In plan mode, when Claude finishes planning, c3code now shows its
+  plan in full in the thread ("Claude's plan, for you to approve")
+  instead of an approval for "ExitPlanMode" with nothing to read.
+- The approval bar says "Claude wants you to approve a plan" and
+  offers Approve; "Approve, then accept edits" (or whichever mode
+  Claude Code suggests working in afterwards); and Keep planning.
+  Keep planning sends Claude what you've written in the message box,
+  so it knows what to change, and empties the box.
+- When Claude Code says its mode has changed (as it does after a plan
+  is approved with a mode), the thread's mode picker follows, and the
+  thread resumes in that mode next time.
+- Everything that needs you says "has a plan for you to approve".
+- c3code-server, the remote page and c3 tui get this in the next
+  release (40b).
+
 v1.61: Claude's questions, part two (round 7, feature 39 slice 39b; plan of record step 35b).
 - c3code-server says Claude's questions as Claude's ("Claude asks you")
   and gives their kind in the thread's `ask` ("claude" or "mcp"). A

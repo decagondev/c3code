@@ -21,11 +21,23 @@ void (*g_mcp_ask_show)(void *thread, const TurnAsk *q);   /* (the feature that s
 void (*g_mcp_ask_gone)(void *thread);
 static void cle_ask(void *c, const TurnAsk *q) { if (g_mcp_ask_show) g_mcp_ask_show(c, q); else turn_ask_answer(&((Thread *)c)->tn, "cancel", NULL); }
 static void cle_ask_gone(void *c) { if (g_mcp_ask_gone) g_mcp_ask_gone(c); }
+static void cle_mode(void *c, const char *id)   /* Claude Code says its mode changed (an approved plan's, roadmap 40a): the thread and its picker follow */
+{
+    Thread *t = c;
+    int m = claude_mode_index(id);
+    if (m < 0 || m == t->mode) return;
+    t->mode = m;
+    char line[160];
+    snprintf(line, sizeof line, "Claude Code is now in %ls mode.", mode_name(PROV_CLAUDE, m));
+    log_c3(t, "info", line);
+    save_index();
+    ev_publish(EV_CHANGED, t->id, NULL, NULL);   /* (the picker shows it) */
+}
 
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);

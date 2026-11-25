@@ -323,9 +323,9 @@ static void render_event(Thread *t, const cJSON *j)
                 out_para(0, TW(60), 0);
             }
             render_markdown(text, 0);
-        } else if (!strcmp(c3, "explain") || !strcmp(c3, "context") || !strcmp(c3, "guide") || !strcmp(c3, "plain_check") || !strcmp(c3, "plain_trial")) {   /* c3code's own accounts (features/explain_turn.c, context_view.c, trace_export_ui.c): not the agent talking */
+        } else if (!strcmp(c3, "explain") || !strcmp(c3, "context") || !strcmp(c3, "guide") || !strcmp(c3, "plain_check") || !strcmp(c3, "plain_trial") || !strcmp(c3, "plan_review")) {   /* c3code's own accounts (features/explain_turn.c, context_view.c, trace_export_ui.c), and a plan to approve (roadmap 40): not the agent talking */
             out_para(0, TW(180), TW(50));
-            out_header(!strcmp(c3, "explain") ? "Explanation" : !strcmp(c3, "guide") ? "Guide" : !strcmp(c3, "plain_check") ? "Plain-language check" : !strcmp(c3, "plain_trial") ? "Does plain language help?" : "Context", &ST_AI_HDR, g_event_ts);
+            out_header(!strcmp(c3, "explain") ? "Explanation" : !strcmp(c3, "guide") ? "Guide" : !strcmp(c3, "plain_check") ? "Plain-language check" : !strcmp(c3, "plain_trial") ? "Does plain language help?" : !strcmp(c3, "plan_review") ? "Claude's plan, for you to approve" : "Context", &ST_AI_HDR, g_event_ts);
             t->need_header = TRUE;
             render_markdown(text, 0);
         } else if (!strcmp(c3, "reasoning")) {

@@ -22,6 +22,8 @@ typedef struct {   /* an approval the agent is waiting for */
     int no_always;             /* Claude: don't offer "always" (it has no rule to suggest, or says not to) */
     char *input, *suggest;     /* Claude: the tool's input and its suggested rules (JSON), sent back with the answer */
     char why_kind[24];         /* Claude: why it asks ("classifier", "rule", "mode"...), when it says */
+    int plan;                  /* Claude: a plan to approve (ExitPlanMode, roadmap 40): text is the plan; "always" is approve, then plan_mode */
+    char plan_mode[24];        /* the mode Claude Code suggests working in once it's approved ("" if none: no second answer) */
 } TurnApproval;
 
 typedef struct {   /* a question waiting for you: an MCP server's (Claude: `elicitation`, roadmap 38), or Claude's own (AskUserQuestion, 39) */
@@ -127,6 +129,7 @@ int  turn_request(Turn *t, const char *method, const char *params_json);   /* a 
 int  turn_respond(Turn *t, const char *id_json, const char *result_json);   /* ACP: the front end's answer to the agent's request */
 int  turn_respond_error(Turn *t, const char *id_json, int code, const char *message);   /* ACP: ...or its error */
 int  turn_answer(Turn *t, int choice);
+int  turn_answer_why(Turn *t, int choice, const char *why);   /* the same; a deny carries why, in your words (Claude reads it; a plan's "keep planning") */
 int  turn_ask_answer(Turn *t, const char *action, const char *content_json);   /* the waiting question: "accept" (content: JSON, its fields' values), "decline", "cancel"; 1 if there was one */       /* the waiting approval: 0 allow, 1 always (if offered), 2 deny. 1 if there was one */
 void turn_closed(Turn *t);
 void turn_closed_why(Turn *t, const char *how);   /* the same, with how it ended (roadmap 32: "Claude Code stopped (exit code 1): ..."), for the trace */

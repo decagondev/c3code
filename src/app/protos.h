@@ -8,6 +8,8 @@ const CxModel *cx_find(const char *model);
 const CxModel *cx_default(void);
 int mode_count(int prov);
 const wchar_t *mode_name(int prov, int m);
+const char *plan_mode_words(const char *mode);
+int claude_mode_index(const char *id);   /* app/prelude.c: Claude Code's mode by name, its place in the picker, or -1 */   /* app/prelude.c (roadmap 40a): "acceptEdits" as "accept edits" */
 const wchar_t *mode_desc(int prov, int m);
 const AcpChoice *acp_find(const AcpChoice *list, int n, const char *id);
 int S(int px);

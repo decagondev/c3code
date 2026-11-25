@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
+typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
 
 typedef struct {
     CsKind kind;
@@ -29,6 +29,10 @@ typedef struct {
      * question; url_mode with url (a link to open); else input its form's schema and suggest the fields' order (JSON) */
     char *url;
     int url_mode;
+    /* CS_PERMISSION for ExitPlanMode (roadmap 40): plan is set, text is the plan itself, plan_mode the mode Claude Code
+     * suggests working in once it's approved ("" if none). CS_MODE: mode is the permission mode it says it's in now. */
+    int plan;
+    char plan_mode[24], mode[24];
 } CsEvent;
 
 /* One line from claude's stdout: the events in it (an assistant message may hold several blocks). Partial-message deltas

@@ -75,13 +75,20 @@ static int cs_permission_from(const cJSON *j, CsEvent *e)   /* a control_request
     const char *tool = str(rq, "tool_name");
     snprintf(e->tool, sizeof e->tool, "%s", tool ? tool : "tool");
     const cJSON *in = cJSON_GetObjectItemCaseSensitive(rq, "input");
-    e->text = tool && (!strcmp(tool, "Bash") || !strcmp(tool, "PowerShell")) && str(in, "command") ? dupcut(str(in, "command"), 2000) : tool_summary(tool, in);   /* a command: itself (allow lists match it) */
+    e->plan = tool && !strcmp(tool, "ExitPlanMode");
+    if (e->plan) e->text = dupcut(str(in, "plan") ? str(in, "plan") : "(Claude has finished planning, but sent no plan to show.)", 60000);   /* (Claude Code adds the plan to the input it asks with) */
+    else e->text = tool && (!strcmp(tool, "Bash") || !strcmp(tool, "PowerShell")) && str(in, "command") ? dupcut(str(in, "command"), 2000) : tool_summary(tool, in);   /* a command: itself (allow lists match it) */
     e->input = cJSON_IsObject(in) ? cJSON_PrintUnformatted(in) : strdup_s("{}");
     const cJSON *sg = cJSON_GetObjectItemCaseSensitive(rq, "permission_suggestions");
     e->suggest = cJSON_IsArray(sg) && cJSON_GetArraySize(sg) ? cJSON_PrintUnformatted(sg) : NULL;
     no_ansi(str(rq, "decision_reason"), e->reason, sizeof e->reason);
     snprintf(e->reason_type, sizeof e->reason_type, "%s", str(rq, "decision_reason_type") ? str(rq, "decision_reason_type") : "");
     e->no_always = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(rq, "suppress_always_allow_rule")) || !e->suggest;
+    if (e->plan) {   /* a plan's second answer: the mode it suggests working in after (setMode), not a rule */
+        const cJSON *x;
+        cJSON_ArrayForEach(x, sg) if (str(x, "type") && !strcmp(str(x, "type"), "setMode") && str(x, "mode")) snprintf(e->plan_mode, sizeof e->plan_mode, "%s", str(x, "mode"));
+        e->no_always = !e->plan_mode[0];
+    }
     static const char *edits[] = { "Edit", "Write", "MultiEdit", "NotebookEdit", NULL };
     for (int i = 0; edits[i]; i++) if (!strcmp(e->tool, edits[i])) e->file = 1;
     return 1;
@@ -176,6 +183,11 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].kind = CS_INIT;
         snprintf(ev[n].session, sizeof ev[n].session, "%s", str(j, "session_id") ? str(j, "session_id") : "");
         snprintf(ev[n].model, sizeof ev[n].model, "%s", str(j, "model") ? str(j, "model") : "");
+        n++;
+    } else if (type && !strcmp(type, "system") && str(j, "subtype") && !strcmp(str(j, "subtype"), "status") && str(j, "permissionMode") && n < max) {   /* its mode now (roadmap 40) */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_MODE;
+        snprintf(ev[n].mode, sizeof ev[n].mode, "%s", str(j, "permissionMode"));
         n++;
     } else if (type && (!strcmp(type, "assistant") || !strcmp(type, "user"))) {
         const cJSON *content = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "message"), "content"), *b;
