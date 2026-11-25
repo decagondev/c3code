@@ -33,9 +33,10 @@ typedef struct {
     char why[24];               /* why it asks, when it says ("classifier": Claude's auto mode, roadmap 37) */
 } EngApproval;
 
-typedef struct {   /* an MCP server's question (roadmap 38b): a form (its schema: work/mcp_ask reads it) or a link */
+typedef struct {   /* a question: an MCP server's (roadmap 38b), a form (its schema: work/mcp_ask reads it) or a link; or Claude's own (39b), a form */
     char server[64], message[2000], url[1000], schema[8000], order[1000];
     int url_mode;
+    int claude;                 /* Claude's own question */
 } EngAsk;
 
 typedef struct {
@@ -177,7 +178,7 @@ struct Engine {
     int (*race_judge)(Engine *e, int race, char *err, unsigned errcap);   /* a judge compares the attempts; 1 if it started */
     int (*race_resume)(Engine *e, int race, char *err, unsigned errcap);
     int (*notice)(Engine *e, char *out, unsigned cap);
-    int (*ask)(Engine *e, int id, EngAsk *out);   /* the thread's MCP question, if one waits (roadmap 38b) */
+    int (*ask)(Engine *e, int id, EngAsk *out);   /* the thread's question (an MCP server's or Claude's), if one waits (roadmap 38b, 39b) */
     int (*ask_answer)(Engine *e, int id, const char *action, const char *content_json, char *err, unsigned errcap);   /* accept (content), decline, cancel */   /* what the server says needs you beyond the threads (roadmap 32: the agent's sign-in); 1 if any */  /* after a restart: the interrupted attempts go on; 1 if any did */
     /* after a restart, a held trial: how "go_on" (both sides carry on) or "report" (as things stand); 1 if done */
     int (*plain_trial_resume)(Engine *e, int trial, const char *how, char *err, unsigned errcap);

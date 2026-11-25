@@ -1143,6 +1143,8 @@ static int h_ask(Engine *e, int id, EngAsk *out)
         AS(server, "server") AS(message, "message") AS(url, "url") AS(schema, "schema") AS(order, "order")
 #undef AS
         out->url_mode = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "url_mode"));
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "kind"));
+        out->claude = kind && !strcmp(kind, "claude");
     }
     cJSON_Delete(t);
     return has;

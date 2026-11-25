@@ -8,6 +8,7 @@
 #include "text/wcwidth.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
 #include <string.h>
 #include <time.h>
 
@@ -152,11 +153,12 @@ static void load_thread(MainScreen *m)   /* the conversation and any approval, f
     } else {
         m->appr_for = 0;
         int had_ask = m->ask_for == m->cur;
-        if (t && t->waiting && m->e->ask && m->e->ask(m->e, m->cur, &m->ask)) {   /* an MCP server's question */
+        if (t && t->waiting && m->e->ask && m->e->ask(m->e, m->cur, &m->ask)) {   /* a question: an MCP server's, or Claude's (roadmap 39b) */
             if (!had_ask) { m->ask_hidden = m->ask_filling = 0; mcp_ask_parse(m->ask.url_mode ? NULL : m->ask.schema, m->ask.order[0] ? m->ask.order : NULL, &m->askf); }
             m->ask_for = m->cur;
             static char title[120], body[3200];
-            snprintf(title, sizeof title, "%s asks you", m->ask.server);
+            if (m->ask.claude) snprintf(title, sizeof title, "Claude asks you");
+            else snprintf(title, sizeof title, "%s asks you", m->ask.server);
             if (m->ask.url_mode) snprintf(body, sizeof body, "%s\n\nOpen this link yourself (c3 doesn't open it):\n%s", m->ask.message, m->ask.url);
             else snprintf(body, sizeof body, "%s%s", m->ask.message, m->askf.can_accept ? "" : "\n\nIt asks for something c3 can't show: decline or cancel.");
             m->ask_modal = m->ask.url_mode ? (Modal){ title, body, { "I've done it", "Decline", "Cancel" }, 3, 0 }
@@ -168,7 +170,32 @@ static void load_thread(MainScreen *m)   /* the conversation and any approval, f
 static void ask_field_start(MainScreen *m)   /* the next field, with what it had (or its default) */
 {
     const MaField *x = &m->askf.f[m->ask_fi];
-    input_set(&m->askin, m->ask_val[m->ask_fi][0] ? m->ask_val[m->ask_fi] : x->type == MA_CHOICE ? "" : x->def);
+    input_set(&m->askin, m->ask_val[m->ask_fi][0] ? m->ask_val[m->ask_fi] : x->type == MA_CHOICE || x->type == MA_MULTI ? "" : x->def);
+}
+
+/* several of a list, as typed: "1, 3" (the choices by number), and any words that aren't numbers, as your own answer;
+ * into one per line, as work/mcp_ask reads them */
+static void multi_from_typed(const MaField *x, char *v, size_t cap)
+{
+    char out[1024] = "", own[512] = "", tok[256];
+    size_t lo = 0, lw = 0;
+    for (const char *p = v; *p; ) {
+        size_t n = strcspn(p, ",");
+        const char *a = p;
+        while (n && isspace((unsigned char)*a)) { a++; n--; }
+        while (n && isspace((unsigned char)a[n - 1])) n--;
+        snprintf(tok, sizeof tok, "%.*s", (int)(n < sizeof tok ? n : sizeof tok - 1), a);
+        p += strcspn(p, ",");
+        if (*p) p++;
+        if (!tok[0]) continue;
+        int k = atoi(tok);
+        if (strspn(tok, "0123456789") == strlen(tok) && k >= 1 && k <= x->nopts) lo += (size_t)snprintf(out + lo, sizeof out - lo, "%s%s", lo ? "\n" : "", x->opt[k - 1]);
+        else lw += (size_t)snprintf(own + lw, sizeof own - lw, "%s%s", lw ? ", " : "", tok);
+        if (lo >= sizeof out) lo = sizeof out - 1;   /* (full: the rest left out) */
+        if (lw >= sizeof own) lw = sizeof own - 1;
+    }
+    if (own[0]) snprintf(out + lo, sizeof out - lo, "%s%s", lo ? "\n" : "", own);
+    snprintf(v, cap, "%s", out);
 }
 
 static void ask_send(MainScreen *m, const char *action)
@@ -180,13 +207,14 @@ static void ask_send(MainScreen *m, const char *action)
             const MaField *x = &m->askf.f[i];
             int k = atoi(m->ask_val[i]);
             if (x->type == MA_CHOICE && k >= 1 && k <= x->nopts && strspn(m->ask_val[i], "0123456789") == strlen(m->ask_val[i])) snprintf(m->ask_val[i], sizeof m->ask_val[i], "%s", x->opt[k - 1]);
+            else if (x->type == MA_MULTI && !strchr(m->ask_val[i], '\n')) multi_from_typed(x, m->ask_val[i], sizeof m->ask_val[i]);   /* (once: a second Send has them already) */
             vals[i] = m->ask_val[i];
         }
         int bad = mcp_ask_check(&m->askf, vals, err, sizeof err);
         if (bad >= 0) { say(m, err); m->ask_filling = 1; m->ask_fi = bad; ask_field_start(m); return; }   /* back to it */
         content = mcp_ask_content(&m->askf, vals);
     }
-    if (m->e->ask_answer(m->e, m->cur, action, content, err, sizeof err)) say(m, !strcmp(action, "accept") ? "Sent to the MCP server." : !strcmp(action, "decline") ? "Declined." : "Dismissed.");
+    if (m->e->ask_answer(m->e, m->cur, action, content, err, sizeof err)) say(m, !strcmp(action, "accept") ? (m->ask.claude ? "Sent to Claude." : "Sent to the MCP server.") : !strcmp(action, "decline") ? "Declined." : "Dismissed.");
     else say(m, err[0] ? err : "Couldn't answer.");
     free(content);
     m->ask_for = 0;
@@ -1895,7 +1923,10 @@ void ms_draw(MainScreen *m, Screen *s)
         static char lab[400], hint[1600];
         mcp_ask_label(x, lab, sizeof lab);
         size_t L = (size_t)snprintf(hint, sizeof hint, "%s%s", x->desc, x->desc[0] ? " " : "");
-        if (x->type == MA_CHOICE) for (int k2 = 0; k2 < x->nopts && L < sizeof hint - 100; k2++) L += (size_t)snprintf(hint + L, sizeof hint - L, "%s%d %s", k2 ? ", " : "Type the number: ", k2 + 1, x->opt_label[k2]);
+        if (x->type == MA_CHOICE || x->type == MA_MULTI) {
+            for (int k2 = 0; k2 < x->nopts && L < sizeof hint - 140; k2++) L += (size_t)snprintf(hint + L, sizeof hint - L, "%s%d %s", k2 ? ", " : x->type == MA_MULTI ? "Type the numbers, with commas between: " : "Type the number: ", k2 + 1, x->opt_label[k2]);
+            if (x->other && L < sizeof hint - 60) L += (size_t)snprintf(hint + L, sizeof hint - L, x->type == MA_MULTI ? ". Your own words too, after them" : ". Or type your own words");
+        }
         else if (x->type == MA_BOOL) snprintf(hint + L, sizeof hint - L, "y or n");
         snprintf(hint + strlen(hint), sizeof hint - strlen(hint), " (Enter: next; Esc: back)");
         Modal q = { lab, hint, { m->ask_fi + 1 < m->askf.n ? "Next" : "Send" }, 1, 0 };

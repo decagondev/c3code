@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.61: Claude's questions, part two (round 7, feature 39 slice 39b; plan of record step 35b).
+- c3code-server says Claude's questions as Claude's ("Claude asks you")
+  and gives their kind in the thread's `ask` ("claude" or "mcp"). A
+  field that takes your own words says so ("other"), and one where you
+  choose several has the type "choices" (with how many, when the form
+  says).
+- POST /api/ask/answer takes several choices as a list, and your own
+  words in place of a choice; it checks them before they're sent.
+- The remote page shows a choice that takes your own words as a box
+  you can type in or choose from, and several choices as boxes to
+  tick, with a box for your own words. What each choice means is shown
+  with it, and each field shows its question.
+- c3 tui shows Claude's questions as Claude's. For several choices you
+  type their numbers with commas between, and your own words after
+  them; for one choice, its number or your own words.
+- MCP servers' forms that ask for several choices from a list work the
+  same way everywhere.
+
 v1.60: Claude's questions, part one (round 7, feature 39 slice 39a; plan of record step 35a). Round 7 is written into ROADMAP.
 - When Claude asks you to choose (AskUserQuestion, most often in plan
   mode), c3code shows it as a question, not as an approval you couldn't

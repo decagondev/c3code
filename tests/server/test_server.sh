@@ -805,6 +805,34 @@ ok "declined: said, and the server told" "api /api/ask/answer '{\"id\":$MT,\"act
 wait_idle $MT >/dev/null
 kill $OTPID 2>/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Claude's own questions (roadmap 39b): here as Claude's; several choices and your own words, over the API and on the page ---
+export FAKE_QUESTION=1; start; unset FAKE_QUESTION
+QT=$(api /api/new "{\"folder\":\"$T/ask\"}" | num id)
+api /api/send "{\"id\":$QT,\"text\":\"set it up\"}" >/dev/null; wait_ask $QT
+ok "Claude's question: here as Claude's, each question a choice that takes your own words (the second, several), listed as needing you" "asked $QT | python3 -c \"import json,sys; a=json.load(sys.stdin); f=a['fields']; sys.exit(0 if a['kind']=='claude' and a['server']=='Claude' and f[0]['type']=='choice' and f[0]['other'] and f[0]['label']=='Database (one of 2 choices, or your own words; required)' and f[0]['description']=='Which database should the app use?' and f[0]['options'][1]=={'value':'SQLite','label':'SQLite \u2014 One file, for one user'} and f[1]['type']=='choices' and f[1]['other'] and len(f[1]['options'])==3 else 1)\" && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [t for t in json.load(sys.stdin) if t['id']==$QT][0]['waiting'] else 1)\" && said $QT 'Claude asks you: Claude has 2 questions for you. First: Which database should the app use?'"
+ok "one left unanswered: refused, said why" "api /api/ask/answer '{\"id\":$QT,\"action\":\"accept\",\"content\":{\"q1\":\"SQLite\"}}' | grep -q 'Checks: choose one or more.' && [ -n \"\$(asked $QT)\" ]"
+ok "answered (a choice in your own words; several, with your own words too): Claude gets them as Claude Code takes them" "api /api/ask/answer '{\"id\":$QT,\"action\":\"accept\",\"content\":{\"q1\":\"MariaDB\",\"q2\":[\"Tests\",\"Lint\",\"Spelling\"]}}' | grep -q ok && for i in \$(seq 1 40); do said $QT 'allowed with its questions, answers=.Which database should the app use?.:.MariaDB.,.Which checks should run before each commit?.:.Tests, Lint, Spelling' && break; sleep 0.25; done && said $QT 'allowed with its questions, answers=.Which database should the app use?.:.MariaDB.,.Which checks should run before each commit?.:.Tests, Lint, Spelling' && said $QT 'Sent your answers to Claude.' && [ -z \"\$(asked $QT)\" ]"
+wait_idle $QT >/dev/null
+api /api/send "{\"id\":$QT,\"text\":\"again\"}" >/dev/null; wait_ask $QT
+cat > "$T/qpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1000})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t >> nth=0", timeout=8000)
+    pg.evaluate("open_($QT)"); pg.wait_for_selector("#askbox", timeout=8000); box = pg.inner_text("#askbox")
+    pg.fill("#af0", "SQLite"); pg.check("#af1_0"); pg.check("#af1_2"); pg.fill("#af1_o", "Spelling")
+    pg.screenshot(path="$T/qpage.png", full_page=True)
+    pg.click("#asksend"); pg.wait_for_timeout(2500); left = pg.locator("#askbox").count()
+    b.close()
+    print("PAGE", "Claude asks you" in box, "Which database should the app use?" in box, "Types \u2014 The type checker" in box, left == 0)
+PY
+python3 "$T/qpage.py" > "$T/qpage.txt" 2>&1; cp "$T/qpage.png" /tmp/c3_qpage.png 2>/dev/null; cp "$T/qpage.txt" /tmp/c3_qpage.txt 2>/dev/null
+ok "the remote page: Claude's questions, a choice you can type, several to tick and your own words; sent" "grep -q 'PAGE True True True True' '$T/qpage.txt' && for i in \$(seq 1 40); do said $QT 'answers=.Which database should the app use?.:.SQLite.,.Which checks should run before each commit?.:.Tests, Types, Spelling' && break; sleep 0.25; done && said $QT 'answers=.Which database should the app use?.:.SQLite.,.Which checks should run before each commit?.:.Tests, Types, Spelling'"
+wait_idle $QT >/dev/null
+api /api/send "{\"id\":$QT,\"text\":\"once more\"}" >/dev/null; wait_ask $QT
+ok "declined: Claude told, in words it reads" "api /api/ask/answer '{\"id\":$QT,\"action\":\"decline\"}' | grep -q ok && for i in \$(seq 1 40); do said $QT 'chose not to answer these questions' && break; sleep 0.25; done && said $QT 'denied answers=none message=The user chose not to answer these questions' && said $QT 'Declined Claude.s questions.'"
+wait_idle $QT >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null

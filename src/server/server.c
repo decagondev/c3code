@@ -93,6 +93,7 @@ typedef struct {
     int committing;              /* a commit / push / pull request is under way (git/git_core's flow), or waits for the review gate */
     int gate_of;                 /* the review gate's reviewer (work/review_gate): the thread whose commit it reviews; a helper */
     int lines_seen; char *exit_msg; const char *exit_hint;   /* (roadmap 32) whether the agent said anything; how its process ended, and what fixes it */
+    int ask_claude;   /* the last question was Claude's own (roadmap 39b), for what's said when it goes */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
@@ -395,13 +396,15 @@ static void sk_approval(void *c, const TurnApproval *a)
     add_entry(c, "info", m, 1);
 }
 static void sk_approval_gone(void *c) { add_entry(c, "info", "Claude no longer needs that approval.", 1); }   /* it withdrew it (roadmap 36b) */
-static void sk_ask(void *c, const TurnAsk *q)   /* an MCP server asks you (roadmap 38b): it waits, as something that needs you */
+static void sk_ask(void *c, const TurnAsk *q)   /* an MCP server asks you (roadmap 38b), or Claude does (39b): it waits, as something that needs you */
 {
     char m[800];
-    snprintf(m, sizeof m, "An MCP server asks you (%s): %.600s", q->server, q->message ? q->message : "");
+    if (q->claude) snprintf(m, sizeof m, "Claude asks you: %.600s", q->message ? q->message : "");
+    else snprintf(m, sizeof m, "An MCP server asks you (%s): %.600s", q->server, q->message ? q->message : "");
+    ((HThread *)c)->ask_claude = q->claude;
     add_entry(c, "info", m, 1);
 }
-static void sk_ask_gone(void *c) { add_entry(c, "info", "The MCP server no longer needs an answer.", 1); }
+static void sk_ask_gone(void *c) { add_entry(c, "info", ((HThread *)c)->ask_claude ? "Claude no longer needs an answer." : "The MCP server no longer needs an answer.", 1); }
 /* ---- the spec and memory (work/spec_parse, work/memory_rank, roadmap 3h): SPEC.md at the repository's top (or the folder,
  * outside git); earlier threads in the same project about the same thing. As the desktop says them. ---- */
 
@@ -3893,8 +3896,9 @@ static void api_main(void *arg)
         }
         free(md);
         if (t->gate_state) cJSON_AddItemToObject(o, "review_gate", sgate_json(t));   /* the review gate: reviewing, or waiting for you */
-        if (t->tn.ask.id) {   /* an MCP server's question (roadmap 38b): what it asks, and the form as its schema (work/mcp_ask reads it), or a link */
+        if (t->tn.ask.id) {   /* a question (roadmap 38b): an MCP server's, or Claude's own (39b); what it asks, and the form as its schema (work/mcp_ask reads it), or a link */
             cJSON *aq = cJSON_AddObjectToObject(o, "ask");
+            cJSON_AddStringToObject(aq, "kind", t->tn.ask.claude ? "claude" : "mcp");
             cJSON_AddStringToObject(aq, "server", t->tn.ask.server);
             cJSON_AddStringToObject(aq, "message", t->tn.ask.message ? t->tn.ask.message : "");
             cJSON_AddBoolToObject(aq, "url_mode", t->tn.ask.url_mode);
@@ -3915,6 +3919,11 @@ static void api_main(void *arg)
                 cJSON_AddStringToObject(fo, "description", x->desc);
                 cJSON_AddStringToObject(fo, "type", k_types[x->type]);
                 cJSON_AddBoolToObject(fo, "required", x->required);
+                cJSON_AddBoolToObject(fo, "other", x->other);   /* (a choice that takes your own words too) */
+                if (x->type == MA_MULTI) {   /* several: how many, and the default as a list */
+                    if (x->min_len >= 0) cJSON_AddNumberToObject(fo, "min", x->min_len);
+                    if (x->max_len >= 0) cJSON_AddNumberToObject(fo, "max", x->max_len);
+                }
                 cJSON_AddStringToObject(fo, "default", x->def);
                 opts = cJSON_AddArrayToObject(fo, "options");
                 for (int k = 0; k < x->nopts; k++) { cJSON *op = cJSON_CreateObject(); cJSON_AddStringToObject(op, "value", x->opt[k]); cJSON_AddStringToObject(op, "label", x->opt_label[k]); cJSON_AddItemToArray(opts, op); }
@@ -4276,7 +4285,7 @@ static void api_main(void *arg)
         else { t->done_rounds = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop")) { thread_stop(t); j->resp = ok_reply(&j->resp_len); }
     else if (!strcmp(r->path, "/api/actions")) { cJSON *o = cJSON_CreateObject(); cJSON_AddArrayToObject(o, "actions"); j->resp = reply(200, o, &j->resp_len); }   /* none here yet */
-    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ask/answer")) {   /* an MCP server's question: {action: accept|decline|cancel, content: {...}} (roadmap 38b) */
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ask/answer")) {   /* a question, an MCP server's or Claude's: {action: accept|decline|cancel, content: {name: value; several: [values]}} (roadmap 38b, 39b) */
         const char *action = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "action"));
         const cJSON *content = cJSON_GetObjectItemCaseSensitive(in, "content");
         if (!t->tn.ask.id) j->resp = err_reply(409, "Nothing asks here.", &j->resp_len);
@@ -4286,11 +4295,15 @@ static void api_main(void *arg)
             if (!strcmp(action, "accept") && !t->tn.ask.url_mode) {   /* checked here too, and its values as their types */
                 MaForm mf;
                 mcp_ask_parse(t->tn.ask.schema, t->tn.ask.order, &mf);
-                char vb[MA_MAX_FIELDS][256];
+                char vb[MA_MAX_FIELDS][1024];
                 const char *vals[MA_MAX_FIELDS];
                 for (int i = 0; i < mf.n; i++) {
-                    const cJSON *v = cJSON_GetObjectItemCaseSensitive(content, mf.f[i].name);
-                    if (cJSON_IsString(v)) snprintf(vb[i], sizeof vb[i], "%s", v->valuestring);
+                    const cJSON *v = cJSON_GetObjectItemCaseSensitive(content, mf.f[i].name), *e;
+                    if (cJSON_IsArray(v)) {   /* several (roadmap 39b): one per line, as work/mcp_ask reads them */
+                        size_t k = 0;
+                        vb[i][0] = 0;
+                        cJSON_ArrayForEach(e, v) if (cJSON_IsString(e) && k + strlen(e->valuestring) + 2 < sizeof vb[i]) k += (size_t)snprintf(vb[i] + k, sizeof vb[i] - k, "%s%s", k ? "\n" : "", e->valuestring);
+                    } else if (cJSON_IsString(v)) snprintf(vb[i], sizeof vb[i], "%s", v->valuestring);
                     else if (cJSON_IsBool(v)) snprintf(vb[i], sizeof vb[i], "%s", cJSON_IsTrue(v) ? "true" : "false");
                     else if (cJSON_IsNumber(v)) snprintf(vb[i], sizeof vb[i], "%.17g", v->valuedouble);
                     else vb[i][0] = 0;
@@ -4301,8 +4314,10 @@ static void api_main(void *arg)
             }
             if (mwhy[0]) j->resp = err_reply(400, mwhy, &j->resp_len);
             else {
+                int cl = t->tn.ask.claude;
                 turn_ask_answer(&t->tn, action, norm);
-                add_entry(t, "info", !strcmp(action, "accept") ? "Sent the answer to the MCP server." : !strcmp(action, "decline") ? "Declined the MCP server's question." : "Dismissed the MCP server's question.", 1);
+                if (cl) add_entry(t, "info", !strcmp(action, "accept") ? "Sent your answers to Claude." : !strcmp(action, "decline") ? "Declined Claude's questions." : "Dismissed Claude's questions.", 1);
+                else add_entry(t, "info", !strcmp(action, "accept") ? "Sent the answer to the MCP server." : !strcmp(action, "decline") ? "Declined the MCP server's question." : "Dismissed the MCP server's question.", 1);
                 j->resp = ok_reply(&j->resp_len);
             }
             free(norm);

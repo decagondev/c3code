@@ -824,6 +824,28 @@ int main(void)
         snprintf(srv, sizeof srv, "for i in $(seq 1 30); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q 'The MCP server got: accept env=prod port=443 notify=true' && exit 0; sleep 0.3; done; exit 1", dir);
         check("an MCP server's question in c3 tui: filled in field by field (a choice by number, yes by y), sent", asked && f1 && f2 && f3 && sent && system(srv) == 0);
     }
+    {   /* Claude's own questions (39b): in c3 tui as Claude's; a choice in your own words, several by their numbers and your own words too */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_QUESTION=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"set it up\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        { struct timespec gap = { 2, 0 }; nanosleep(&gap, NULL); }
+        pump();
+        int asked = 0;
+        for (int tries = 0; tries < 6 && !asked; tries++) {
+            pl_pty_write(p, "\x1bn", 2);
+            asked = wait_for("Claude asks you", 1500) && screen_has("Claude has 2 questions for you");
+        }
+        pl_pty_write(p, "\r", 1);   /* Fill it in */
+        int f1 = wait_for("Database (one of 2", 2000) && wait_for("2 SQLite", 1000);
+        pl_pty_write(p, "MariaDB\r", 8);   /* your own words */
+        int f2 = wait_for("Checks (any of 3", 2000) && wait_for("1 Tests", 1000);
+        pl_pty_write(p, "1, 3, Spelling\r", 15);
+        int sent = wait_for("Sent to Claude.", 3000);
+        snprintf(srv, sizeof srv, "for i in $(seq 1 30); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q \"answers=.Which database should the app use?.:.MariaDB.,.Which checks should run before each commit?.:.Tests, Types, Spelling\" && exit 0; sleep 0.3; done; exit 1", dir);
+        check("Claude's questions in c3 tui: a choice in your own words; several by number, with your own words; sent as Claude Code takes them", asked && f1 && f2 && sent && system(srv) == 0);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
