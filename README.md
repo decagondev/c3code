@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.65: Limits and retries, said, part one (round 8, feature 42 slice 42a; plan of record step 38a).
+- When Claude Code or Codex says you're close to a usage limit (Claude's
+  5-hour or weekly limits; Codex's windows, from 80% used), the thread
+  says so once per limit and window: "Claude has used 86% of its 5-hour
+  limit. It resets at 18:10 (in 2 h 10 min)."
+- When a limit is reached, the thread says so as an error, with when it
+  resets, and it's first in everything that needs you (Ctrl+Shift+A)
+  until then. Past the limit on extra usage, it says that it costs.
+- While an agent retries an API error, the status bar's working line
+  says so ("Retrying, 2 of 10, in 8s: the API is overloaded (529).")
+  instead of sitting silent, and a screen reader is told when it starts.
+  A Codex error it will retry is no longer shown as "Codex error".
+- Read from Claude Code's `rate_limit_event` and `api_retry`, and
+  Codex's `account/rateLimits/updated` and `error` with `willRetry`, by
+  one portable module (work/agent_limits).
+- c3code-server, the remote page and c3 tui get this in the next
+  release (42b).
+
 v1.64: The desktop's traces say how an agent ended (round 7, feature 41; plan of record step 37).
 - When an agent's process ends in the middle of a turn, the desktop now
   writes that turn's trace. Before, such a turn wasn't recorded at all.

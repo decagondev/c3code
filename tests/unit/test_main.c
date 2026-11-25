@@ -61,6 +61,7 @@
 #include "work/plain_trial.h"
 #include "work/review_gate.h"
 #include "work/agent_health.h"
+#include "work/agent_limits.h"
 #include "work/mcp_ask.h"
 #include "work/pack_core.h"
 #include "core/fuzzy.h"
@@ -3775,6 +3776,92 @@ static void test_worktrees(void)   /* a real repository: two from one name, a me
     free(pl_run(cmd, NULL, NULL, 1024, 5000, &code));
 }
 
+/* ---- usage limits and retries (roadmap 42) ---- */
+static char g_al_said[600], g_al_retry[300]; static int g_al_n, g_al_say, g_al_state, g_al_retry_n;
+static void al_sink_limit(void *c, const AgentLimit *l, int say) { (void)c; g_al_n++; g_al_say = say; g_al_state = l->state; if (say) al_words(l, 1764000000LL, g_al_said, sizeof g_al_said); }
+static void al_sink_retry(void *c, const char *line) { (void)c; g_al_retry_n++; snprintf(g_al_retry, sizeof g_al_retry, "%s", line ? line : "(none)"); }
+static void test_agent_limits(void)
+{
+    setenv("TZ", "UTC", 1); tzset();
+    long long now = 1764000000LL;   /* 2025-11-24 16:00 UTC */
+    cJSON *j = cJSON_Parse("{\"status\":\"rejected\",\"rateLimitType\":\"five_hour\",\"resetsAt\":1764007800,\"utilization\":1.0}");
+    AgentLimit l; char w[300];
+    CHECK(al_from_claude(j, &l) && l.state == AL_REACHED && l.used == 100 && l.resets == 1764007800LL && !strcmp(l.which, "5-hour limit"));
+    al_words(&l, now, w, sizeof w);
+    CHECK(!strcmp(w, "Claude's 5-hour limit is reached, so it can't go on until then. It resets at 18:10 (in 2 h 10 min)."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"status\":\"allowed_warning\",\"rateLimitType\":\"seven_day\",\"resetsAt\":1764320400000,\"utilization\":0.85}");   /* (milliseconds) */
+    CHECK(al_from_claude(j, &l) && l.state == AL_WARNING && l.used == 85);
+    al_words(&l, now, w, sizeof w);
+    CHECK(!strcmp(w, "Claude has used 85% of its weekly limit. It resets on Fri 28 Nov at 09:00."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"status\":\"rejected\",\"rateLimitType\":\"five_hour\",\"isUsingOverage\":true}");
+    CHECK(al_from_claude(j, &l) && l.state == AL_WARNING && l.extra);
+    al_words(&l, now, w, sizeof w);
+    CHECK(!strcmp(w, "Claude's 5-hour limit is reached; it goes on with extra usage, which costs."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"status\":\"allowed\"}");
+    CHECK(al_from_claude(j, &l) && l.state == AL_FINE);
+    al_words(&l, now, w, sizeof w);
+    CHECK(!w[0]);
+    cJSON_Delete(j);
+    /* Codex: its windows, by their length; 80% a warning, 100% reached */
+    AgentLimit c[2];
+    j = cJSON_Parse("{\"primary\":{\"usedPercent\":100,\"windowDurationMins\":300,\"resetsAt\":1764003600},\"secondary\":{\"usedPercent\":82,\"windowDurationMins\":10080,\"resetsAt\":1764500000},\"rateLimitReachedType\":\"rate_limit_reached\"}");
+    CHECK(al_from_codex(j, c) == 2 && c[0].state == AL_REACHED && !strcmp(c[0].which, "5-hour limit") && c[1].state == AL_WARNING && !strcmp(c[1].which, "weekly limit"));
+    al_words(&c[0], now, w, sizeof w);
+    CHECK(!strcmp(w, "Codex's 5-hour limit is reached, so it can't go on until then. It resets at 17:00 (in 1 h)."));
+    cJSON_Delete(j);
+    /* said once per limit, state and window */
+    AlMemo m; memset(&m, 0, sizeof m);
+    CHECK(al_should_say(&m, &c[1]) && !al_should_say(&m, &c[1]) && al_should_say(&m, &c[0]));
+    c[1].resets += 7 * 86400;   /* the next window */
+    CHECK(al_should_say(&m, &c[1]));
+    /* retries */
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":2,\"max_retries\":10,\"retry_delay_ms\":8000,\"error_status\":529,\"error\":\"overloaded\"}");
+    char *r = al_retry_claude(j);
+    CHECK(r && !strcmp(r, "Retrying, 2 of 10, in 8s: the API is overloaded (529)."));
+    free(r); cJSON_Delete(j);
+    j = cJSON_Parse("{\"attempt\":1,\"max_retries\":10,\"retry_delay_ms\":500,\"error_status\":null,\"error\":\"unknown\",\"no_response\":{\"waited_ms\":45000,\"retry_wait_ms\":500}}");
+    r = al_retry_claude(j);
+    CHECK(r && !strcmp(r, "Retrying, 1 of 10, in a moment: the API didn't answer for 45s."));
+    free(r); cJSON_Delete(j);
+    j = cJSON_Parse("{\"error\":{\"message\":\"stream disconnected\",\"codexErrorInfo\":\"serverOverloaded\"},\"willRetry\":true,\"threadId\":\"t\",\"turnId\":\"u\"}");
+    r = al_retry_codex(j);
+    CHECK(r && !strcmp(r, "Retrying: the API is overloaded."));
+    free(r); cJSON_Delete(j);
+    j = cJSON_Parse("{\"error\":{\"message\":\"bad\"},\"willRetry\":false}");
+    CHECK(!al_retry_codex(j));
+    cJSON_Delete(j);
+    /* from the engine: Claude's, then Codex's */
+    Turn tn; TurnSink sk = ts_sink(); sk.limit = al_sink_limit; sk.retry = al_sink_retry;
+    g_al_n = g_al_retry_n = 0; g_al_said[0] = g_al_retry[0] = 0;
+    turn_init(&tn, TK_CLAUDE, "/w", NULL, NULL, NULL, sk);
+    turn_opened(&tn);
+    turn_send(&tn, "go");
+    const char *rl = "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed_warning\",\"rateLimitType\":\"five_hour\",\"resetsAt\":1764007800,\"utilization\":0.9},\"uuid\":\"u\",\"session_id\":\"s\"}";
+    turn_line(&tn, rl);
+    CHECK(g_al_n == 1 && g_al_say && g_al_state == AL_WARNING && strstr(g_al_said, "Claude has used 90% of its 5-hour limit."));
+    turn_line(&tn, rl);
+    CHECK(g_al_n == 2 && !g_al_say);   /* told once */
+    turn_line(&tn, "{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":1,\"max_retries\":10,\"retry_delay_ms\":2000,\"error_status\":500,\"error\":\"server_error\"}");
+    CHECK(g_al_retry_n == 1 && !strcmp(g_al_retry, "Retrying, 1 of 10, in 2s: the API had an error (500)."));
+    turn_line(&tn, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Back.\"}]}}");
+    CHECK(g_al_retry_n == 2 && !strcmp(g_al_retry, "(none)"));   /* moving again: the line goes */
+    turn_line(&tn, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"More.\"}]}}");
+    CHECK(g_al_retry_n == 2);
+    turn_free(&tn);
+    g_al_n = g_al_retry_n = 0;
+    turn_init(&tn, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&tn);
+    turn_line(&tn, "{\"method\":\"account/rateLimits/updated\",\"params\":{\"rateLimits\":{\"primary\":{\"usedPercent\":100,\"windowDurationMins\":300,\"resetsAt\":1764003600},\"secondary\":{\"usedPercent\":10,\"windowDurationMins\":10080}}}}");
+    CHECK(g_al_n == 2 && strstr(g_al_said, "Codex's 5-hour limit is reached"));
+    turn_line(&tn, "{\"method\":\"error\",\"params\":{\"error\":{\"message\":\"Reconnecting... 2/5\"},\"willRetry\":true,\"threadId\":\"t\",\"turnId\":\"u\"}}");
+    CHECK(g_al_retry_n == 1 && !strcmp(g_al_retry, "Retrying: Reconnecting... 2/5."));
+    turn_free(&tn);
+    unsetenv("TZ"); tzset();
+}
+
 static void test_agent_health(void)
 {
     char *m = agent_exit_message("Claude Code", 0, 1, "Error: Invalid API key \xC2\xB7 Please run /login\n    at foo (x.js:1)\n    at bar (y.js:2)\nNode.js v22.1.0\n");
@@ -3921,7 +4008,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_limits", test_agent_limits }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -168,6 +169,21 @@ int main(void) {
                          !g_answer[0] ? "no answer" : strstr(g_answer, "\"behavior\":\"deny\"") ? "sent back" : with_mode ? "approved, then acceptEdits" : strstr(g_answer, "\"behavior\":\"allow\"") ? "approved" : "a broken answer",
                          strstr(g_answer, "\"plan\":\"## Add a notes table") ? " with the plan" : "", msg[0] ? ": " : "", msg);
                 wr(said);
+            }
+            if (getenv("FAKE_RETRY")) {   /* it retries an API error (roadmap 42), for FAKE_RETRY ms, before going on */
+                wr("{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":2,\"max_retries\":10,\"retry_delay_ms\":8000,\"error_status\":529,\"error\":\"overloaded\",\"uuid\":\"r\",\"session_id\":\"s\"}");
+                Sleep((DWORD)atoi(getenv("FAKE_RETRY")));
+            }
+            if (getenv("FAKE_LIMIT")) {   /* a usage limit (roadmap 42): "warning" (86% of the 5-hour limit), or "reached" (the weekly one) */
+                char rl[400];
+                int reached = !strcmp(getenv("FAKE_LIMIT"), "reached");
+                snprintf(rl, sizeof rl, "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"%s\",\"rateLimitType\":\"%s\",\"resetsAt\":%lld,\"utilization\":%s},\"uuid\":\"l\",\"session_id\":\"s\"}",
+                         reached ? "rejected" : "allowed_warning", reached ? "seven_day" : "five_hour", (long long)time(NULL) + (reached ? 3 * 3600 : 2 * 3600), reached ? "1.0" : "0.86");
+                wr(rl);
+                if (reached) {   /* and the turn ends there, as Claude Code's does */
+                    wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"You've hit your weekly limit.\",\"total_cost_usd\":0,\"duration_ms\":10,\"session_id\":\"s\"}");
+                    continue;
+                }
             }
             if (getenv("FAKE_DIE_MID_TURN")) { fprintf(stderr, "%s\n", getenv("FAKE_DIE_MID_TURN")); fflush(stderr); fflush(stdout); _exit(1); }   /* (not exit: the reader holds stdin's lock) its writes lost, say (roadmap 32) */
             int i, stopped = 0, steps = getenv("FAKE_STEPS") ? atoi(getenv("FAKE_STEPS")) : 6;

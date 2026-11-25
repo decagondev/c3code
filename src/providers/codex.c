@@ -364,7 +364,7 @@ static void codex_present_j(Thread *t, const char *method, const cJSON *params)
             const char *turn = jstr(jpath(params, "turn"), "id");
             if (turn) { strncpy(t->session.cx.turn_id, turn, sizeof t->session.cx.turn_id - 1); t->session.cx.turn_id[sizeof t->session.cx.turn_id - 1] = 0; }
         } else if (!strcmp(method, "turn/completed")) codex_turn_done(t, params);
-        else if (!strcmp(method, "error")) {
+        else if (!strcmp(method, "error") && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(params, "willRetry"))) {   /* (one it retries is the working line's: roadmap 42a) */
             char buf[400];
             snprintf(buf, sizeof buf, "Codex error: %s", err_message(cJSON_GetObjectItemCaseSensitive(params, "error")));
             emit_c3(t, c3_event("error", buf));

@@ -460,9 +460,11 @@ static void status_text(wchar_t *buf, int n)
             wchar_t q[40] = L"";
             if (t->nqueue) _snwprintf(q, 39, L"   \x00B7   %d queued", t->nqueue);
             q[39] = 0;
-            _snwprintf(buf, n, L"%ls is working\x2026 %lus%ls   \x00B7   Esc to interrupt%ls%ls",
+            wchar_t rt[220] = L"";   /* it retries an API error (roadmap 42a): said, so the wait isn't a mystery */
+            if (t->retry_line) { wchar_t *w = utf8_to_wide(t->retry_line); if (w) { _snwprintf(rt, 219, L"   \x00B7   %ls", w); rt[219] = 0; free(w); } }
+            _snwprintf(buf, n, L"%ls is working\x2026 %lus%ls%ls   \x00B7   Esc to interrupt%ls%ls",
                        k_prov_names[t->provider],
-                       (unsigned long)((GetTickCount() - t->session.turn_start) / 1000), q, sep, m);
+                       (unsigned long)((GetTickCount() - t->session.turn_start) / 1000), rt, q, sep, m);
         }
         else if (!t->session.got_init)
             _snwprintf(buf, n, L"Starting %ls\x2026", k_prov_bin[t->provider]);

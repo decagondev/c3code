@@ -285,6 +285,14 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             if (!b && text && *text) b = dupstr(text);
             if (b) { CxEvent *e = NEW(CX_THOUGHT); e->text = b; n++; }
         }
+    } else if (method && !strcmp(method, "account/rateLimits/updated") && cJSON_IsObject(obj(params, "rateLimits")) && max > 0) {   /* a limit (roadmap 42) */
+        CxEvent *e = NEW(CX_LIMIT);
+        e->body = cJSON_PrintUnformatted(obj(params, "rateLimits"));
+        n++;
+    } else if (method && !strcmp(method, "error") && cJSON_IsTrue(obj(params, "willRetry")) && max > 0) {   /* it retries */
+        CxEvent *e = NEW(CX_RETRY);
+        e->body = cJSON_PrintUnformatted(params);
+        n++;
     } else if (method && !strcmp(method, "turn/completed") && max > 0) {
         const char *st = str(obj(params, "turn"), "status");
         CxEvent *e = NEW(CX_TURN_DONE);

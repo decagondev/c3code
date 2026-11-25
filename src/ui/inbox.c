@@ -34,6 +34,7 @@ static void inbox_refresh(void)
     int n = focus_items(ft, nf, fi, MAX_THREADS - 1), top = 0;
     wchar_t notice[400];
     if (agent_health_notice(notice, 400) >= AH_SOON) { g_inbox_ids[0] = 0; g_inbox_kind[0] = -1; g_inbox_reason[0][0] = 0; top = 1; }   /* the agent's sign-in (roadmap 32): no thread's, first */
+    if (agent_limits_notice(notice, 400, NULL)) { g_inbox_ids[top] = 0; g_inbox_kind[top] = -2; g_inbox_reason[top][0] = 0; top++; }   /* a usage limit reached (roadmap 42a): no thread's, first */
     for (int i = 0; i < n; i++) { g_inbox_ids[top + i] = fi[i].id; g_inbox_kind[top + i] = fi[i].kind; snprintf(g_inbox_reason[top + i], sizeof g_inbox_reason[top + i], "%s", fi[i].reason); }
     n += top;
     g_inbox_n = n;
@@ -61,6 +62,7 @@ static void inbox_act(int which)   /* 0 allow, 1 always, 2 deny, 3 open, 4 allow
         }
         return;
     }
+    if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -2) { MessageBeep(MB_OK); return; }   /* a limit: nothing to do but wait for it */
     Thread *t = i >= 0 && i < g_inbox_n ? thread_by_id(g_inbox_ids[i]) : NULL;
     if (!t) return;
     if (which == 3 || !t->session.approval_id) {   /* open it (not an approval: allow and deny don't apply) */
@@ -111,6 +113,13 @@ static BOOL inbox_acc_item(HWND h, int i, AccItem *o)   /* for screen readers (u
     if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -1) {
         agent_health_notice(o->name, 400);
         wcscpy(o->desc, L"Enter copies claude auth login, to paste in a terminal");
+        return TRUE;
+    }
+    if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -2) {
+        int p = 0;
+        agent_limits_notice(o->name, 400, &p);
+        _snwprintf(o->desc, 399, L"Nothing to answer: %ls's work waits until then", k_prov_names[p]);
+        o->desc[399] = 0;
         return TRUE;
     }
     Thread *t = i >= 0 && i < g_inbox_n ? thread_by_id(g_inbox_ids[i]) : NULL;
@@ -171,6 +180,22 @@ static LRESULT CALLBACK inbox_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             RECT hr = { d->rcItem.left + S(14), d->rcItem.top + S(6), d->rcItem.right - S(12), d->rcItem.top + S(28) };
             draw_text(d->hDC, L"Claude Code  \x00B7  its sign-in", &hr, g_ui_bold, C_ATTENTION, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             wchar_t *when = wcsstr(m, L". It");   /* what to do, then (below) when it ends */
+            if (when) when[1] = 0;
+            RECT br = { d->rcItem.left + S(14), d->rcItem.top + S(30), d->rcItem.right - S(12), d->rcItem.top + S(50) };
+            draw_text(d->hDC, m, &br, g_ui_font, C_TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            RECT sr = { d->rcItem.left + S(14), d->rcItem.top + S(50), d->rcItem.right - S(12), d->rcItem.bottom - S(4) };
+            if (when) draw_text(d->hDC, when + 2, &sr, g_small_font, C_DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            return TRUE;
+        }
+        if ((int)d->itemID >= 0 && (int)d->itemID < g_inbox_n && g_inbox_kind[d->itemID] == -2) {   /* a usage limit reached (roadmap 42a) */
+            wchar_t m[400], head[120];
+            int p = 0;
+            agent_limits_notice(m, 400, &p);
+            _snwprintf(head, 119, L"%ls  \x00B7  its usage limit", k_prov_names[p]);
+            head[119] = 0;
+            RECT hr = { d->rcItem.left + S(14), d->rcItem.top + S(6), d->rcItem.right - S(12), d->rcItem.top + S(28) };
+            draw_text(d->hDC, head, &hr, g_ui_bold, C_ATTENTION, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            wchar_t *when = wcsstr(m, L". It");   /* what happened, then (below) when it resets */
             if (when) when[1] = 0;
             RECT br = { d->rcItem.left + S(14), d->rcItem.top + S(30), d->rcItem.right - S(12), d->rcItem.top + S(50) };
             draw_text(d->hDC, m, &br, g_ui_font, C_TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);

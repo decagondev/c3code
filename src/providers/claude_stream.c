@@ -189,6 +189,16 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].kind = CS_MODE;
         snprintf(ev[n].mode, sizeof ev[n].mode, "%s", str(j, "permissionMode"));
         n++;
+    } else if (type && !strcmp(type, "rate_limit_event") && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(j, "rate_limit_info")) && n < max) {   /* a limit (roadmap 42) */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_LIMIT;
+        ev[n].input = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(j, "rate_limit_info"));
+        n++;
+    } else if (type && !strcmp(type, "system") && str(j, "subtype") && !strcmp(str(j, "subtype"), "api_retry") && n < max) {   /* it retries an API error */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_RETRY;
+        ev[n].input = cJSON_PrintUnformatted(j);
+        n++;
     } else if (type && (!strcmp(type, "assistant") || !strcmp(type, "user"))) {
         const cJSON *content = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "message"), "content"), *b;
         cJSON_ArrayForEach(b, content) {

@@ -11,6 +11,7 @@
 #include "providers/codex_rpc.h"
 #include "providers/acp_rpc.h"
 #include "providers/claude_stream.h"
+#include "work/agent_limits.h"
 
 typedef enum { TK_CLAUDE, TK_CODEX, TK_ACP } TurnKind;
 
@@ -90,6 +91,9 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     int  (*request)(void *ctx, const char *id_json, const char *method, const char *line);   /* ACP: the agent asks something the engine
                                    * doesn't own (Cursor's questions...): 1 if the front end will answer (turn_respond); else "not supported" */
     void (*trace)(void *ctx, const char *otlp_json);            /* a turn's trace, as it ends (with turn_trace_on): one line of OTLP/JSON */
+    void (*limit)(void *ctx, const AgentLimit *l, int say);     /* a usage limit as the agent says it (roadmap 42); say: it's time to say it
+                                   * (a warning once per limit and window; reached once), else only its state (a limit no longer reached: AL_FINE) */
+    void (*retry)(void *ctx, const char *line);                 /* it retries an API error: the working line ("Retrying, 2 of 10, in 8s: ..."); NULL: no longer */
 } TurnSink;
 
 typedef struct {
@@ -114,6 +118,8 @@ typedef struct {
     AcConn ac;
     struct TraceTurn_ *trace;  /* turn_trace_on: the turn being traced (work/trace) */
     char tr_agent[32], tr_model[96], tr_thread[64], tr_project[200], tr_version[24], tr_host[64]; int tr_capture;
+    AlMemo al_memo;            /* the limits said (roadmap 42) */
+    int retrying;              /* the working line says it retries: cleared by what the agent sends next */
 } Turn;
 
 /* mode: Codex's approval mode ("on-request", "never", "read-only"); acp_auth: an auth method to use when asked (Cursor's

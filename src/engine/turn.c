@@ -340,13 +340,21 @@ static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recove
     }
 }
 
+/* ---- limits and retries (roadmap 42): work/agent_limits reads them; the front end says them ---- */
+static void limit_out(Turn *t, const AgentLimit *l) { if (t->sink.limit) t->sink.limit(t->sink.ctx, l, al_should_say(&t->al_memo, l)); }
+static void retry_out(Turn *t, char *line) { if (!line) return; t->retrying = 1; if (t->sink.retry) t->sink.retry(t->sink.ctx, line); free(line); }
+static void retry_over(Turn *t) { if (!t->retrying) return; t->retrying = 0; if (t->sink.retry) t->sink.retry(t->sink.ctx, NULL); }
+
 static void codex_line(Turn *t, const char *line)
 {
     CxEvent ev[8];
     int n = cx_parse(&t->cx, line, ev, 8);
     for (int i = 0; i < n; i++) {
         CxEvent *e = &ev[i];
+        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE) retry_over(t);   /* it's moving again */
         switch (e->kind) {
+        case CX_LIMIT: { cJSON *j = cJSON_Parse(e->body); AgentLimit l[2]; int k = al_from_codex(j, l); for (int q = 0; q < k; q++) limit_out(t, &l[q]); cJSON_Delete(j); break; }
+        case CX_RETRY: { cJSON *j = cJSON_Parse(e->body); retry_out(t, al_retry_codex(j)); cJSON_Delete(j); break; }
         case CX_READY: {
             int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only");
             (void)never; (void)ro;
@@ -412,7 +420,10 @@ static void claude_line(Turn *t, const char *line)
     CsEvent ev[16];
     int n = cs_parse(line, ev, 16);
     for (int i = 0; i < n; i++) {
+        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE) retry_over(t);   /* it's moving again */
         switch (ev[i].kind) {
+        case CS_LIMIT: { cJSON *j = cJSON_Parse(ev[i].input); AgentLimit l; if (al_from_claude(j, &l)) limit_out(t, &l); cJSON_Delete(j); break; }
+        case CS_RETRY: { cJSON *j = cJSON_Parse(ev[i].input); retry_out(t, al_retry_claude(j)); cJSON_Delete(j); break; }
         case CS_INIT: set_session(t, ev[i].session); if (ev[i].model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", ev[i].model); if (t->trace) trace_model(t->trace, ev[i].model); } break;
         case CS_TEXT: tr_text(t, ev[i].text); if (t->sink.text) t->sink.text(t->sink.ctx, ev[i].text); break;
         case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); break;
