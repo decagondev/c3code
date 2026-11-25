@@ -833,6 +833,35 @@ api /api/send "{\"id\":$QT,\"text\":\"once more\"}" >/dev/null; wait_ask $QT
 ok "declined: Claude told, in words it reads" "api /api/ask/answer '{\"id\":$QT,\"action\":\"decline\"}' | grep -q ok && for i in \$(seq 1 40); do said $QT 'chose not to answer these questions' && break; sleep 0.25; done && said $QT 'denied answers=none message=The user chose not to answer these questions' && said $QT 'Declined Claude.s questions.'"
 wait_idle $QT >/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Claude's plan (roadmap 40b): in the thread in full; approve, approve then its mode, keep planning with your words; the mode follows ---
+plan_of() { api "/api/thread?id=$1" | python3 -c "import json,sys; a=json.load(sys.stdin).get('approval'); print(json.dumps(a) if a and a.get('plan') else '')"; }
+wait_plan() { for i in $(seq 1 40); do [ -n "$(plan_of $1)" ] && return 0; sleep 0.25; done; return 1; }
+export FAKE_PLAN=1; start; unset FAKE_PLAN
+PT=$(api /api/new "{\"folder\":\"$T/ask\",\"mode\":\"plan\"}" | num id)
+api /api/send "{\"id\":$PT,\"text\":\"plan the notes table\"}" >/dev/null; wait_plan $PT
+ok "Claude's plan: an approval that is the plan, with the mode it suggests; in the thread in full" "plan_of $PT | python3 -c \"import json,sys; a=json.load(sys.stdin); sys.exit(0 if a['plan'] and a['always'] and a['plan_mode']=='acceptEdits' and '3. Run the tests.' in a['text'] else 1)\" && said $PT \"Claude.s plan, for you to approve\" && said $PT '3. Run the tests.'"
+ok "approved, then its mode: Claude Code told; the thread's mode follows" "api /api/approve '{\"id\":$PT,\"choice\":1}' | grep -q ok && for i in \$(seq 1 40); do said $PT 'The plan: approved, then acceptEdits with the plan.' && break; sleep 0.25; done && said $PT 'Plan approved; Claude Code will work in acceptEdits mode from here.' && said $PT 'Claude Code is now in acceptEdits mode.' && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [t for t in json.load(sys.stdin) if t['id']==$PT][0].get('mode')=='acceptEdits' else 1)\""
+wait_idle $PT >/dev/null
+api /api/send "{\"id\":$PT,\"text\":\"and the tags table\"}" >/dev/null; wait_plan $PT
+ok "keep planning: your words go with it" "api /api/approve '{\"id\":$PT,\"choice\":2,\"message\":\"Use one table for both\"}' | grep -q ok && for i in \$(seq 1 40); do said $PT 'The plan: sent back: Use one table for both.' && break; sleep 0.25; done && said $PT 'The plan: sent back: Use one table for both.' && said $PT 'Sent the plan back to keep planning: Use one table for both'"
+wait_idle $PT >/dev/null
+api /api/send "{\"id\":$PT,\"text\":\"once more\"}" >/dev/null; wait_plan $PT
+cat > "$T/plpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1000})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t >> nth=0", timeout=8000)
+    pg.evaluate("open_($PT)"); pg.wait_for_selector("#planbox", timeout=8000); box = pg.inner_text("#planbox")
+    pg.fill("#planwhy", "Add an index too"); pg.wait_for_timeout(2500); kept = pg.input_value("#planwhy")
+    pg.screenshot(path="$T/plpage.png", full_page=True)
+    pg.click("#planbox button[data-c=\"2\"]"); pg.wait_for_timeout(2500); left = pg.locator("#planbox").count()
+    b.close()
+    print("PAGE", "Claude\u2019s plan, for you to approve" in box, "Run the tests." in box, "Approve, then accept edits" in box, kept == "Add an index too", left == 0)
+PY
+python3 "$T/plpage.py" > "$T/plpage.txt" 2>&1; cp "$T/plpage.png" /tmp/c3_plpage.png 2>/dev/null; cp "$T/plpage.txt" /tmp/c3_plpage.txt 2>/dev/null
+ok "the remote page: the plan, its answers; what you'd change kept as it refreshes, and sent with Keep planning" "grep -q 'PAGE True True True True True' '$T/plpage.txt' && for i in \$(seq 1 40); do said $PT 'sent back: Add an index too' && break; sleep 0.25; done && said $PT 'sent back: Add an index too'"
+wait_idle $PT >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null

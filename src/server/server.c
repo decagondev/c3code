@@ -391,6 +391,12 @@ static void sk_tool(void *c, const char *x) { add_entry(c, "tool", x, 1); }
 static void sk_tool_error(void *c, const char *x) { add_entry(c, "error", x, 1); }
 static void sk_approval(void *c, const TurnApproval *a)
 {
+    if (a->plan) {   /* Claude's plan (roadmap 40b): in the thread, in full */
+        size_t L = strlen(a->text ? a->text : "") + 120;
+        char *m = malloc(L);
+        if (m) { snprintf(m, L, "**Claude's plan, for you to approve:**\n\n%s", a->text ? a->text : ""); add_entry(c, "plan_review", m, 1); free(m); }   /* its own role: Claude's plan, as Markdown, not one italic line */
+        return;
+    }
     char m[700];
     snprintf(m, sizeof m, "Waiting for approval to %s: %.600s", a->file ? "edit" : "run", a->text);
     add_entry(c, "info", m, 1);
@@ -403,6 +409,16 @@ static void sk_ask(void *c, const TurnAsk *q)   /* an MCP server asks you (roadm
     else snprintf(m, sizeof m, "An MCP server asks you (%s): %.600s", q->server, q->message ? q->message : "");
     ((HThread *)c)->ask_claude = q->claude;
     add_entry(c, "info", m, 1);
+}
+static void sk_mode(void *c, const char *id)   /* Claude Code says its mode changed (an approved plan's, roadmap 40b): the thread's follows */
+{
+    HThread *t = c;
+    if (!id || !*id || !strcmp(t->mode, id) || is_codex(t) || is_acp(t)) return;
+    snprintf(t->mode, sizeof t->mode, "%s", id);
+    char m[120];
+    snprintf(m, sizeof m, "Claude Code is now in %s mode.", id);
+    add_entry(t, "info", m, 1);
+    save_index();
 }
 static void sk_ask_gone(void *c) { add_entry(c, "info", ((HThread *)c)->ask_claude ? "Claude no longer needs an answer." : "The MCP server no longer needs an answer.", 1); }
 /* ---- the spec and memory (work/spec_parse, work/memory_rank, roadmap 3h): SPEC.md at the repository's top (or the folder,
@@ -2403,7 +2419,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
     turn_free(&t->tn);
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
@@ -3212,6 +3228,7 @@ static void api_main(void *arg)
             if (x->local_ep[0]) cJSON_AddStringToObject(o, "local", x->local_ep);   /* on a local model (work/local_models) */
             if (x->model[0]) cJSON_AddStringToObject(o, "model", x->model);
             cJSON_AddStringToObject(o, "folder", x->folder);
+            cJSON_AddStringToObject(o, "mode", x->mode);   /* (it follows the agent's, when it says: roadmap 40b) */
             cJSON_AddBoolToObject(o, "busy", x->tn.busy);
             cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
@@ -3937,6 +3954,10 @@ static void api_main(void *arg)
             cJSON_AddBoolToObject(ap, "file", t->tn.appr.file);
             cJSON_AddBoolToObject(ap, "question", 0);
             cJSON_AddBoolToObject(ap, "always", is_acp(t) ? t->tn.appr.opt_always[0] != 0 : t->tn.kind == TK_CLAUDE ? !t->tn.appr.no_always : 1);   /* (Claude: only when it suggests a rule) */
+            if (t->tn.appr.plan) {   /* Claude's plan (roadmap 40b): always is "approve, then" its mode; a deny can carry what you'd change */
+                cJSON_AddBoolToObject(ap, "plan", 1);
+                if (t->tn.appr.plan_mode[0]) cJSON_AddStringToObject(ap, "plan_mode", t->tn.appr.plan_mode);
+            }
             if (t->tn.appr.why_kind[0]) cJSON_AddStringToObject(ap, "why", t->tn.appr.why_kind);   /* why it asks: "rule", "classifier"... */
         }
         j->resp = reply(200, o, &j->resp_len);
@@ -4327,9 +4348,18 @@ static void api_main(void *arg)
         int choice = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "choice")) : -1;
         if (!t->tn.appr.id || choice < 0 || choice > 2) j->resp = err_reply(400, "nothing to approve", &j->resp_len);
         else {
-            int claude = t->tn.kind == TK_CLAUDE, plain_allow = claude && choice == 1 && t->tn.appr.no_always;
-            turn_answer(&t->tn, choice);   /* the agent's own answer for the choice (engine/turn) */
-            add_entry(t, "info", choice == 2 ? "Declined" : choice == 1 && !plain_allow ? (claude ? "Approved, and Claude Code's own rule for it added" : "Approved for the rest of this session") : "Approved", 1);
+            int claude = t->tn.kind == TK_CLAUDE, plain_allow = claude && choice == 1 && t->tn.appr.no_always, plan = claude && t->tn.appr.plan;
+            const char *msg = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "message")) : NULL;   /* a deny's why, in your words (roadmap 40b) */
+            char said[800], pm[24];
+            snprintf(pm, sizeof pm, "%s", t->tn.appr.plan_mode);
+            if (plan && choice == 2 && !(msg && *msg)) msg = "The user wants to keep planning before you start. Ask what they'd change.";
+            turn_answer_why(&t->tn, choice, msg);   /* the agent's own answer for the choice (engine/turn) */
+            if (plan) {
+                if (choice == 2) snprintf(said, sizeof said, "Sent the plan back to keep planning: %.600s", msg);
+                else if (choice == 1 && pm[0]) snprintf(said, sizeof said, "Plan approved; Claude Code will work in %s mode from here.", pm);
+                else snprintf(said, sizeof said, "Plan approved.");
+                add_entry(t, "info", said, 1);
+            } else add_entry(t, "info", choice == 2 ? "Declined" : choice == 1 && !plain_allow ? (claude ? "Approved, and Claude Code's own rule for it added" : "Approved for the rest of this session") : "Approved", 1);
             j->resp = ok_reply(&j->resp_len);
         }
     }
@@ -4421,7 +4451,7 @@ static void api_main(void *arg)
         char **lines = calloc((size_t)(t->ne + 1), sizeof *lines);
         int nl = 0;
         for (int i = 0; i < t->ne; i++) {
-            const char *role = t->e[i].role, *c3 = !strcmp(role, "user") ? "user" : !strcmp(role, "assistant") ? "text" : !strcmp(role, "error") ? "error" : !strcmp(role, "info") ? "info" : NULL;
+            const char *role = t->e[i].role, *c3 = !strcmp(role, "user") ? "user" : !strcmp(role, "assistant") ? "text" : !strcmp(role, "error") ? "error" : !strcmp(role, "info") ? "info" : !strcmp(role, "plan_review") ? "plan_review" : NULL;
             if (!c3 || !t->e[i].text) continue;
             cJSON *o = cJSON_CreateObject();
             cJSON_AddStringToObject(o, "c3", c3);

@@ -30,6 +30,8 @@ typedef struct {
     char text[2000];
     int file;                   /* about a file (Always means "this file, from now on") */
     int no_always;              /* the agent offers no "always" (Claude, when it suggests no rule: roadmap 36b) */
+    int plan;                   /* Claude's plan to approve (roadmap 40b): text is the plan; "always" is approve, then plan_mode */
+    char plan_mode[24];
     char why[24];               /* why it asks, when it says ("classifier": Claude's auto mode, roadmap 37) */
 } EngApproval;
 
@@ -75,6 +77,7 @@ struct Engine {
     /* doing things: 1 on success; *err says why not */
     int (*send)(Engine *e, int id, const char *text, char *err, unsigned errcap);
     int (*answer)(Engine *e, int id, int choice, char *err, unsigned errcap);   /* 0 yes, 1 always, 2 no */
+    int (*answer_why)(Engine *e, int id, int choice, const char *why, char *err, unsigned errcap);   /* the same; a no says why, in your words (a plan's "keep planning": roadmap 40b) */
     int (*stop)(Engine *e, int id, char *err, unsigned errcap);
     int (*create)(Engine *e, const char *folder, const char *agent, int *id, char *err, unsigned errcap);
     /* review: the thread's folder's changes (a new array; -1 if it isn't a git repository), a file's diff (a new string),

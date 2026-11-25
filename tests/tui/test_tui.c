@@ -846,6 +846,30 @@ int main(void)
         snprintf(srv, sizeof srv, "for i in $(seq 1 30); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q \"answers=.Which database should the app use?.:.MariaDB.,.Which checks should run before each commit?.:.Tests, Types, Spelling\" && exit 0; sleep 0.3; done; exit 1", dir);
         check("Claude's questions in c3 tui: a choice in your own words; several by number, with your own words; sent as Claude Code takes them", asked && f1 && f2 && sent && system(srv) == 0);
     }
+    {   /* Claude's plan (40b): in c3 tui as a plan; Esc, your words in the message box, Ctrl+Y, Keep planning */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PLAN=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"plan the notes table\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        { struct timespec gap = { 2, 0 }; nanosleep(&gap, NULL); }
+        pump();
+        int shown = 0;
+        for (int tries = 0; tries < 6 && !shown; tries++) {
+            pl_pty_write(p, "\x1bn", 2);
+            shown = wait_for("Claude's plan, for you to approve", 1500) && screen_has("Approve, then accept edits") && screen_has("Keep planning");
+        }
+        pl_pty_write(p, "\x1b", 1);   /* Esc: the message box */
+        int hid = wait_for("Approval hidden", 2000);
+        pl_pty_write(p, "Use one table for both", 22);
+        wait_for("table for both", 2000);
+        pl_pty_write(p, "\x19", 1);   /* Ctrl+Y: the plan again */
+        int back = hid && wait_for("Approve, then accept edits", 2000);
+        pl_pty_write(p, "\x1b[C\x1b[C\r", 7);   /* the third: Keep planning */
+        int sent = wait_for("Sent back to keep planning.", 3000);
+        snprintf(srv, sizeof srv, "for i in $(seq 1 30); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q 'The plan: sent back: Use one table for both.' && exit 0; sleep 0.3; done; exit 1", dir);
+        check("Claude's plan in c3 tui: shown as a plan with its answers; sent back with what's in the message box", shown && back && sent && system(srv) == 0);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
