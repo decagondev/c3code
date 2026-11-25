@@ -97,7 +97,9 @@ cJSON *c3_event(const char *kind, const char *text);
 const char *err_message(const cJSON *e);
 const cJSON *jpath(const cJSON *o, const char *path);
 void approval_answer(Thread *t, int choice);
-void engine_approval_ui(void *thread, const TurnApproval *a);   /* providers/codex_engine.c: an engine agent waits for you */
+void engine_approval_ui(void *thread, const TurnApproval *a);
+extern void (*g_mcp_ask_show)(void *thread, const TurnAsk *q);   /* providers/claude_engine.c's hooks, set by features/mcp_ask_ui.c: an MCP server asks you (roadmap 38) */
+extern void (*g_mcp_ask_gone)(void *thread);   /* providers/codex_engine.c: an engine agent waits for you */
 void acp_respond(Thread *t, const cJSON *id, cJSON *result);
 void acp_respond_error(Thread *t, const cJSON *id, int code, const char *message);
 void acp_apply_choices(Thread *t);

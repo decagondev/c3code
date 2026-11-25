@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
+typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
 
 typedef struct {
     CsKind kind;
@@ -25,6 +25,10 @@ typedef struct {
     char *input, *suggest;
     char reason[400], reason_type[24];
     int no_always, file;
+    /* CS_ELICIT (an MCP server asks you, `elicitation`; roadmap 38): id the request's id, tool the server's name, text its
+     * question; url_mode with url (a link to open); else input its form's schema and suggest the fields' order (JSON) */
+    char *url;
+    int url_mode;
 } CsEvent;
 
 /* One line from claude's stdout: the events in it (an assistant message may hold several blocks). Partial-message deltas
@@ -42,6 +46,8 @@ char *cs_user_message_images(const char *text, const char *session, const CsImag
 char *cs_interrupt(const char *request_id);
 /* the answer to a CS_PERMISSION (roadmap 36): choice 0 allow, 1 always (with its suggested rules), 2 deny (a new string) */
 char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json);
+/* the answer to a CS_ELICIT: action "accept" (with content, a JSON object), "decline" or "cancel" (a new string) */
+char *cs_elicit_answer(const char *request_id, const char *action, const char *content_json);
 
 /* The command-line arguments after the program name, for a permission mode and an optional session to resume. */
 void cs_args(char *dst, unsigned cap, const char *mode, const char *resume_session);

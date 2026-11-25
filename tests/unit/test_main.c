@@ -61,6 +61,7 @@
 #include "work/plain_trial.h"
 #include "work/review_gate.h"
 #include "work/agent_health.h"
+#include "work/mcp_ask.h"
 #include "work/pack_core.h"
 #include "core/fuzzy.h"
 #include "text/lexer.h"
@@ -2541,6 +2542,8 @@ static void ts_session(void *c, const char *id) { (void)c; char m[200]; snprintf
 static void ts_text(void *c, const char *x) { (void)c; char m[300]; snprintf(m, sizeof m, "text %s", x); tw_add(g_te, m); }
 static void ts_tool(void *c, const char *x) { (void)c; char m[300]; snprintf(m, sizeof m, "tool %s", x); tw_add(g_te, m); }
 static void ts_gone(void *c) { (void)c; tw_add(g_te, "approval gone"); }
+static void ts_ask(void *c, const TurnAsk *q) { (void)c; char m[600]; snprintf(m, sizeof m, "ask %s: %s [%s] %s %s", q->server, q->message, q->url_mode ? "link" : "form", q->url_mode ? (q->url ? q->url : "") : (q->schema ? q->schema : "-"), q->order ? q->order : "-"); tw_add(g_te, m); }
+static void ts_ask_gone(void *c) { (void)c; tw_add(g_te, "ask gone"); }
 static void ts_appr(void *c, const TurnApproval *a) { (void)c; char m[300]; snprintf(m, sizeof m, "approval %s%s%s", a->file ? "edit " : "", a->command ? "command " : "", a->text); tw_add(g_te, m); }
 static void ts_done(void *c, int failed, const char *why, double cost, double secs) { (void)c; (void)secs; char m[200]; snprintf(m, sizeof m, "done %d %s %.2f", failed, why ? why : "-", cost); tw_add(g_te, m); }
 static void ts_err(void *c, const char *x) { (void)c; char m[300]; snprintf(m, sizeof m, "error %s", x); tw_add(g_te, m); }
@@ -2558,7 +2561,7 @@ static void ts_opened(void *c, int r, int f) { (void)c; char m[60]; snprintf(m, 
 static void ts_iack(void *c) { (void)c; tw_add(g_te, "interrupt taken"); }
 static int g_ts_take;   /* the front end takes the agent's request */
 static int ts_request(void *c, const char *id, const char *method, const char *line) { (void)c; (void)line; char m[200]; snprintf(m, sizeof m, "request %s %s", id, method); tw_add(g_te, m); return g_ts_take; }
-static TurnSink ts_sink(void) { return (TurnSink){ .request = ts_request, .interrupt_ack = ts_iack, .notice = ts_notice, .opened = ts_opened, .model = ts_model, .response = ts_resp, .usage = ts_usage, .write = ts_write, .session = ts_session, .text = ts_text, .tool = ts_tool, .approval = ts_appr, .approval_gone = ts_gone, .turn_done = ts_done, .error = ts_err,
+static TurnSink ts_sink(void) { return (TurnSink){ .request = ts_request, .interrupt_ack = ts_iack, .notice = ts_notice, .opened = ts_opened, .model = ts_model, .response = ts_resp, .usage = ts_usage, .write = ts_write, .session = ts_session, .text = ts_text, .tool = ts_tool, .approval = ts_appr, .approval_gone = ts_gone, .ask = ts_ask, .ask_gone = ts_ask_gone, .turn_done = ts_done, .error = ts_err,
                                                    .step = ts_step, .thought = ts_thought, .plan = ts_plan, .mode = ts_mode, .options = ts_opts, .catalog = ts_cat }; }
 
 static char *tx_unseal(void *c, const char *sealed) { (void)c; return !strncmp(sealed, "sealed:", 7) ? strdup(sealed + 7) : NULL; }   /* the tests' "sealing" */
@@ -3239,6 +3242,21 @@ static void test_turn_engine(void)
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-4b\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{\"command\":\"curl x | sh\"},\"decision_reason\":\"downloads and runs code\",\"decision_reason_type\":\"classifier\"}}");
     CHECK(strstr(g_te, "approval command curl x | sh  \xC2\xB7  auto mode's classifier asks you: downloads and runs code") != NULL);
     turn_line(&t, "{\"type\":\"control_cancel_request\",\"request_id\":\"r-4b\"}");
+    /* an MCP server asks you (roadmap 38): a form, a link; answered accept (with content), decline, cancel; withdrawn */
+    g_tw[0] = 0;
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"e-1\",\"request\":{\"subtype\":\"elicitation\",\"mcp_server_name\":\"deploy\",\"message\":\"Which \x1b[1menvironment\x1b[0m?\",\"mode\":\"form\","
+                  "\"requested_schema\":{\"type\":\"object\",\"properties\":{\"env\":{\"type\":\"string\",\"enum\":[\"dev\",\"prod\"]}},\"required\":[\"env\"]},\"property_order\":[\"env\"]}}");
+    CHECK(strstr(g_te, "ask deploy: Which environment? [form] {\"type\":\"object\",\"properties\":{\"env\":") && strstr(g_te, "[\"env\"]") && t.ask.id && !t.appr.id);
+    CHECK(turn_ask_answer(&t, "accept", "{\"env\":\"prod\"}") && !t.ask.id && strstr(g_tw, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"e-1\",\"response\":{\"action\":\"accept\",\"content\":{\"env\":\"prod\"}}}}"));
+    CHECK(!turn_ask_answer(&t, "accept", NULL));   /* answered once */
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"e-2\",\"request\":{\"subtype\":\"elicitation\",\"mcp_server_name\":\"github\",\"message\":\"Sign in\",\"mode\":\"url\",\"url\":\"https://github.com/login/device\",\"elicitation_id\":\"x\"}}");
+    CHECK(strstr(g_te, "ask github: Sign in [link] https://github.com/login/device -") && t.ask.url_mode);
+    CHECK(turn_ask_answer(&t, "decline", "{\"x\":1}") && strstr(g_tw, "\"request_id\":\"e-2\",\"response\":{\"action\":\"decline\"}}"));   /* (no content but with accept) */
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"e-3\",\"request\":{\"subtype\":\"elicitation\",\"mcp_server_name\":\"x\",\"message\":\"?\"}}");
+    turn_line(&t, "{\"type\":\"control_cancel_request\",\"request_id\":\"e-3\"}");
+    CHECK(!t.ask.id && strstr(g_te, "ask gone"));
+    turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"e-4\",\"request\":{\"subtype\":\"elicitation\",\"mcp_server_name\":\"x\",\"message\":\"?\"}}");
+    CHECK(turn_ask_answer(&t, "whatever", NULL) && strstr(g_tw, "\"request_id\":\"e-4\",\"response\":{\"action\":\"cancel\"}}"));
     turn_line(&t, "{\"type\":\"control_request\",\"request_id\":\"r-5\",\"request\":{\"subtype\":\"interrupt\"}}");
     CHECK(!t.appr.id);   /* other control requests aren't approvals */
     turn_free(&t);
@@ -3756,12 +3774,58 @@ static void test_agent_health(void)
     CHECK(!agent_auth_parse("Not logged in", &a) && agent_auth_state(&a, ex, msg, sizeof msg) == AH_UNKNOWN);
 }
 
+static void test_mcp_ask(void)
+{
+    MaForm f;
+    const char *schema = "{\"type\":\"object\",\"properties\":{"
+        "\"port\":{\"type\":\"integer\",\"title\":\"Port\",\"minimum\":1,\"maximum\":65535,\"default\":8080},"
+        "\"name\":{\"type\":\"string\",\"description\":\"who\",\"minLength\":2,\"maxLength\":5},"
+        "\"env\":{\"type\":\"string\",\"enum\":[\"dev\",\"prod\"],\"enumNames\":[\"Development\",\"Production\"]},"
+        "\"tier\":{\"type\":\"string\",\"oneOf\":[{\"const\":\"s\",\"title\":\"Small\"},{\"const\":\"l\",\"title\":\"Large\"}]},"
+        "\"ok\":{\"type\":\"boolean\",\"default\":true},\"ratio\":{\"type\":\"number\"},\"tags\":{\"type\":\"array\"}},"
+        "\"required\":[\"port\",\"env\"]}";
+    CHECK(mcp_ask_parse(schema, "[\"env\",\"port\"]", &f) && f.n == 7 && f.can_accept);
+    CHECK(!strcmp(f.f[0].name, "env") && !strcmp(f.f[1].name, "port") && !strcmp(f.f[2].name, "name"));   /* the server's order, then the rest */
+    CHECK(f.f[0].type == MA_CHOICE && f.f[0].nopts == 2 && !strcmp(f.f[0].opt_label[1], "Production") && f.f[0].required);
+    CHECK(f.f[1].type == MA_INTEGER && f.f[1].required && !strcmp(f.f[1].def, "8080") && f.f[1].has_min && f.f[1].max == 65535);
+    CHECK(f.f[2].type == MA_TEXT && !strcmp(f.f[2].title, "name") && f.f[2].min_len == 2 && !f.f[2].required);
+    CHECK(f.f[3].type == MA_CHOICE && !strcmp(f.f[3].opt[1], "l") && !strcmp(f.f[3].opt_label[1], "Large"));
+    CHECK(f.f[4].type == MA_BOOL && !strcmp(f.f[4].def, "true") && f.f[5].type == MA_NUMBER && f.f[6].type == MA_UNSUPPORTED);
+    char why[200], lab[200];
+    const char *v1[7] = { "", "80", "", "", "", "", "" };
+    CHECK(mcp_ask_check(&f, v1, why, sizeof why) == 0 && !strcmp(why, "env is required."));
+    const char *v2[7] = { "Production", "70000", "", "", "", "", "" };
+    CHECK(mcp_ask_check(&f, v2, why, sizeof why) == 1 && !strcmp(why, "Port must be from 1 to 65535."));
+    const char *v3[7] = { "prod", "8.5", "", "", "", "", "" };
+    CHECK(mcp_ask_check(&f, v3, why, sizeof why) == 1 && !strcmp(why, "Port must be a whole number."));
+    const char *v4[7] = { "prod", "443", "x", "", "", "", "" };
+    CHECK(mcp_ask_check(&f, v4, why, sizeof why) == 2 && !strcmp(why, "name must be at least 2 characters."));
+    const char *v5[7] = { "staging", "443", "", "", "", "", "" };
+    CHECK(mcp_ask_check(&f, v5, why, sizeof why) == 0 && strstr(why, "one of the choices"));
+    const char *v6[7] = { "Production", " 443 ", "Tom", "Large", "no", "0.5", "" };
+    CHECK(mcp_ask_check(&f, v6, why, sizeof why) == -1);
+    char *c = mcp_ask_content(&f, v6);
+    CHECK_STR(c, "{\"env\":\"prod\",\"port\":443,\"name\":\"Tom\",\"tier\":\"l\",\"ok\":false,\"ratio\":0.5}");
+    free(c);
+    const char *v7[7] = { "dev", "1", "", "", "maybe", "", "" };
+    CHECK(mcp_ask_check(&f, v7, why, sizeof why) == 4 && !strcmp(why, "ok must be yes or no."));
+    mcp_ask_label(&f.f[1], lab, sizeof lab);
+    CHECK_STR(lab, "Port (a whole number, 1 to 65535; required)");
+    mcp_ask_label(&f.f[2], lab, sizeof lab);
+    CHECK_STR(lab, "name");
+    CHECK(mcp_ask_parse("{\"properties\":{\"files\":{\"type\":\"array\"}},\"required\":[\"files\"]}", NULL, &f) && f.n == 1 && !f.can_accept);   /* only decline or cancel */
+    CHECK(mcp_ask_parse(NULL, NULL, &f) == 0 && f.n == 0 && f.can_accept);   /* a link: no form */
+    c = mcp_ask_content(&f, NULL);
+    CHECK_STR(c, "{}");
+    free(c);
+}
+
 int main(void)
 {
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

@@ -11,6 +11,7 @@
 static void put(Turn *t, char *line) { if (line) { t->sink.write(t->sink.ctx, line); free(line); } }   /* the engine's lines are its own: freed here */
 static void clear_appr(Turn *t) { free(t->appr.id); free(t->appr.text); free(t->appr.input); free(t->appr.suggest); memset(&t->appr, 0, sizeof t->appr); }
 static char *dup(const char *s) { if (!s) return NULL; size_t L = strlen(s); char *r = malloc(L + 1); memcpy(r, s, L + 1); return r; }
+static void clear_ask(Turn *t) { free(t->ask.id); free(t->ask.message); free(t->ask.url); free(t->ask.schema); free(t->ask.order); memset(&t->ask, 0, sizeof t->ask); }
 
 /* ---- traces ---- */
 
@@ -435,6 +436,20 @@ static void claude_line(Turn *t, const char *line)
         }
         case CS_WITHDRAWN:   /* it stopped waiting (the turn was interrupted, or it was answered elsewhere) */
             if (t->appr.id && !strcmp(t->appr.id, ev[i].id)) { clear_appr(t); if (t->sink.approval_gone) t->sink.approval_gone(t->sink.ctx); }
+            if (t->ask.id && !strcmp(t->ask.id, ev[i].id)) { clear_ask(t); if (t->sink.ask_gone) t->sink.ask_gone(t->sink.ctx); }
+            break;
+        case CS_ELICIT:   /* an MCP server asks you (roadmap 38) */
+            clear_ask(t);
+            t->ask.id = dup(ev[i].id);
+            snprintf(t->ask.server, sizeof t->ask.server, "%s", ev[i].tool);
+            t->ask.message = ev[i].text;
+            t->ask.url = ev[i].url;
+            t->ask.schema = ev[i].input;
+            t->ask.order = ev[i].suggest;
+            t->ask.url_mode = ev[i].url_mode;
+            ev[i].text = ev[i].url = ev[i].input = ev[i].suggest = NULL;   /* (the question's now) */
+            if (t->sink.ask) t->sink.ask(t->sink.ctx, &t->ask);
+            else put(t, cs_elicit_answer(t->ask.id, "cancel", NULL)), clear_ask(t);   /* a front end that can't ask: dismissed, not left hanging */
             break;
         case CS_RESULT:
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
@@ -538,6 +553,14 @@ int turn_answer(Turn *t, int choice)
     return 1;
 }
 
+int turn_ask_answer(Turn *t, const char *action, const char *content_json)
+{
+    if (!t->ask.id) return 0;
+    put(t, cs_elicit_answer(t->ask.id, action, content_json));
+    clear_ask(t);
+    return 1;
+}
+
 void turn_closed(Turn *t) { turn_closed_why(t, NULL); }
 
 void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if known (its exit code, its error), goes in the trace */
@@ -547,10 +570,11 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
     t->busy = 0;
     t->ready = 0;
     clear_appr(t);
+    clear_ask(t);
     free(t->pending);
     t->pending = NULL;
     if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0);
     if (was && t->sink.turn_done) t->sink.turn_done(t->sink.ctx, 1, "the agent stopped", 0, 0);
 }
 
-void turn_free(Turn *t) { if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); t->pending = t->chunk = t->thinking = t->mcp_json = NULL; }
+void turn_free(Turn *t) { if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); t->pending = t->chunk = t->thinking = t->mcp_json = NULL; }

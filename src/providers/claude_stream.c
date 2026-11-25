@@ -87,6 +87,45 @@ static int cs_permission_from(const cJSON *j, CsEvent *e)   /* a control_request
     return 1;
 }
 
+static int cs_elicit_from(const cJSON *j, CsEvent *e)   /* an MCP server's question (roadmap 38): 1 if it is one */
+{
+    const cJSON *rq = cJSON_GetObjectItemCaseSensitive(j, "request");
+    const char *sub = str(rq, "subtype"), *id = str(j, "request_id");
+    if (!sub || strcmp(sub, "elicitation") || !id) return 0;
+    memset(e, 0, sizeof *e);
+    e->kind = CS_ELICIT;
+    snprintf(e->id, sizeof e->id, "%s", id);
+    snprintf(e->tool, sizeof e->tool, "%s", str(rq, "mcp_server_name") ? str(rq, "mcp_server_name") : "an MCP server");
+    char msg[2000];
+    no_ansi(str(rq, "message"), msg, sizeof msg);
+    e->text = dupcut(msg, 1990);
+    const char *mode = str(rq, "mode"), *url = str(rq, "url");
+    e->url_mode = mode && !strcmp(mode, "url");
+    if (url) e->url = dupcut(url, 2000);
+    const cJSON *sc = cJSON_GetObjectItemCaseSensitive(rq, "requested_schema"), *po = cJSON_GetObjectItemCaseSensitive(rq, "property_order");
+    if (cJSON_IsObject(sc)) e->input = cJSON_PrintUnformatted(sc);
+    if (cJSON_IsArray(po)) e->suggest = cJSON_PrintUnformatted(po);
+    return 1;
+}
+
+char *cs_elicit_answer(const char *request_id, const char *action, const char *content_json)
+{
+    cJSON *root = cJSON_CreateObject(), *r, *a;
+    cJSON_AddStringToObject(root, "type", "control_response");
+    r = cJSON_AddObjectToObject(root, "response");
+    cJSON_AddStringToObject(r, "subtype", "success");
+    cJSON_AddStringToObject(r, "request_id", request_id ? request_id : "");
+    a = cJSON_AddObjectToObject(r, "response");
+    cJSON_AddStringToObject(a, "action", action && (!strcmp(action, "accept") || !strcmp(action, "decline")) ? action : "cancel");
+    if (action && !strcmp(action, "accept")) {
+        cJSON *c = content_json ? cJSON_Parse(content_json) : NULL;
+        cJSON_AddItemToObject(a, "content", cJSON_IsObject(c) ? c : (cJSON_Delete(c), cJSON_CreateObject()));
+    }
+    char *s = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return s;
+}
+
 char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json)
 {
     cJSON *root = cJSON_CreateObject(), *r, *a;
@@ -150,7 +189,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
     } else if (type && !strcmp(type, "result") && n < max) {
         cs_result_from(j, &ev[n]);
         n++;
-    } else if (type && !strcmp(type, "control_request") && n < max && cs_permission_from(j, &ev[n])) {
+    } else if (type && !strcmp(type, "control_request") && n < max && (cs_permission_from(j, &ev[n]) || cs_elicit_from(j, &ev[n]))) {
         n++;
     } else if (type && !strcmp(type, "control_cancel_request") && n < max) {   /* it no longer waits for an answer */
         memset(&ev[n], 0, sizeof ev[n]);
@@ -166,7 +205,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
     return n;
 }
 
-void cs_free(CsEvent *ev, int n) { for (int i = 0; i < n; i++) { free(ev[i].text); free(ev[i].input); free(ev[i].suggest); ev[i].text = ev[i].input = ev[i].suggest = NULL; } }
+void cs_free(CsEvent *ev, int n) { for (int i = 0; i < n; i++) { free(ev[i].text); free(ev[i].input); free(ev[i].suggest); free(ev[i].url); ev[i].text = ev[i].input = ev[i].suggest = ev[i].url = NULL; } }
 
 char *cs_user_message(const char *text, const char *session)
 {

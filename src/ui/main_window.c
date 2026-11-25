@@ -1537,6 +1537,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 
     MSG m;
     while (GetMessageW(&m, NULL, 0, 0) > 0) {
+        HWND root = m.hwnd ? GetAncestor(m.hwnd, GA_ROOT) : NULL;
+        wchar_t rc_cls[16];
+        if (root && GetClassNameW(root, rc_cls, 16) && !wcscmp(rc_cls, L"C3McpAsk") && IsDialogMessageW(root, &m)) continue;   /* a form: Tab, Enter sends, Esc cancels (roadmap 38) */
         if (!editor_owns(m.hwnd) && handle_shortcut(&m)) continue;   /* the file editor keeps its own keys */
         TranslateMessage(&m);
         DispatchMessageW(&m);

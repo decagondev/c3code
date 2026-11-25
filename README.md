@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.58: when an MCP server asks you, part one (round 6, feature 38 slice 38a; plan of record step 34a).
+- An MCP server can ask you something in the middle of a tool call: a
+  few values, or a link to open. Claude Code now passes the question to
+  c3code, and the desktop shows it, in a window of its own, saying which
+  server asks.
+- A form: text, numbers (with their range), yes or no, a choice from a
+  list; what's required is marked, and a wrong value is said (to a
+  screen reader too) before anything is sent. Tab moves through it,
+  Enter sends, Esc cancels; Decline says no.
+- A link: shown and copied for you to open; c3code never opens it.
+- A question Claude withdraws closes by itself.
+
 v1.57: auto mode for Claude (round 6, feature 37; plan of record step 33).
 - The mode picker offers auto: Claude Code's classifier reviews each
   action, and asks you only when it should. When it does, the request

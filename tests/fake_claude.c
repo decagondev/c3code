@@ -109,6 +109,27 @@ int main(void) {
                          !g_answer[0] ? "withdrawn" : strstr(g_answer, "\"behavior\":\"deny\"") ? "denied" : strstr(g_answer, "updatedPermissions") ? "allowed with its rule" : strstr(g_answer, "\"updatedInput\"") ? "allowed" : "a broken answer");
                 wr(said);
             }
+            if (getenv("FAKE_ELICIT")) {   /* an MCP server asks, through it (roadmap 38): "form" or "url"; FAKE_ELICIT_WITHDRAW: it stops waiting */
+                char rq[1500], said[600], act[16] = "?", env[16] = "-", port[16] = "-", note[16] = "-";
+                if (!strcmp(getenv("FAKE_ELICIT"), "url"))
+                    snprintf(rq, sizeof rq, "{\"type\":\"control_request\",\"request_id\":\"el-%d\",\"request\":{\"subtype\":\"elicitation\",\"mcp_server_name\":\"github\",\"message\":\"Sign in to GitHub to go on.\",\"mode\":\"url\",\"url\":\"https://github.com/login/device\",\"elicitation_id\":\"e%d\"}}", n, n);
+                else
+                    snprintf(rq, sizeof rq, "{\"type\":\"control_request\",\"request_id\":\"el-%d\",\"request\":{\"subtype\":\"elicitation\",\"mcp_server_name\":\"deploy\",\"message\":\"Where should it deploy?\",\"mode\":\"form\","
+                             "\"requested_schema\":{\"type\":\"object\",\"properties\":{\"port\":{\"type\":\"integer\",\"title\":\"Port\",\"minimum\":1,\"maximum\":65535,\"default\":8080},\"env\":{\"type\":\"string\",\"title\":\"Environment\",\"enum\":[\"dev\",\"prod\"],\"enumNames\":[\"Development\",\"Production\"]},"
+                             "\"notify\":{\"type\":\"boolean\",\"title\":\"Tell the team\"}},\"required\":[\"env\",\"port\"]},\"property_order\":[\"env\",\"port\",\"notify\"]}}", n);
+                ResetEvent(have_answer);
+                g_answer[0] = 0;
+                wr(rq);
+                if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITHDRAW"))); snprintf(rq, sizeof rq, "{\"type\":\"control_cancel_request\",\"request_id\":\"el-%d\"}", n); wr(rq); }
+                else WaitForSingleObject(have_answer, 60000);
+                const char *k;
+                if ((k = strstr(g_answer, "\"action\":\""))) sscanf(k + 10, "%15[^\"]", act);
+                if ((k = strstr(g_answer, "\"env\":\""))) sscanf(k + 7, "%15[^\"]", env);
+                if ((k = strstr(g_answer, "\"port\":"))) sscanf(k + 7, "%15[0-9]", port);
+                if ((k = strstr(g_answer, "\"notify\":"))) sscanf(k + 9, "%15[a-z]", note);
+                snprintf(said, sizeof said, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"The MCP server got: %s env=%s port=%s notify=%s.\"}]}}", g_answer[0] ? act : "nothing", env, port, note);
+                wr(said);
+            }
             if (getenv("FAKE_DIE_MID_TURN")) { fprintf(stderr, "%s\n", getenv("FAKE_DIE_MID_TURN")); fflush(stderr); fflush(stdout); _exit(1); }   /* (not exit: the reader holds stdin's lock) its writes lost, say (roadmap 32) */
             int i, stopped = 0, steps = getenv("FAKE_STEPS") ? atoi(getenv("FAKE_STEPS")) : 6;
             for (i = 1; i <= steps && !stopped; i++) {

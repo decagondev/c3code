@@ -17,10 +17,15 @@ static void cle_gone(void *c)   /* it withdrew its request (an interrupt, say): 
     ev_publish(EV_APPROVAL, t->id, NULL, NULL);
 }
 
+void (*g_mcp_ask_show)(void *thread, const TurnAsk *q);   /* (the feature that shows the question sets these: NULL, it's dismissed) */
+void (*g_mcp_ask_gone)(void *thread);
+static void cle_ask(void *c, const TurnAsk *q) { if (g_mcp_ask_show) g_mcp_ask_show(c, q); else turn_ask_answer(&((Thread *)c)->tn, "cancel", NULL); }
+static void cle_ask_gone(void *c) { if (g_mcp_ask_gone) g_mcp_ask_gone(c); }
+
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);

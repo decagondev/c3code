@@ -24,6 +24,15 @@ typedef struct {   /* an approval the agent is waiting for */
     char why_kind[24];         /* Claude: why it asks ("classifier", "rule", "mode"...), when it says */
 } TurnApproval;
 
+typedef struct {   /* an MCP server's question, waiting for you (Claude: `elicitation`, roadmap 38) */
+    char *id;                  /* the request's id */
+    char server[64];           /* which MCP server asks */
+    char *message;             /* its question */
+    int url_mode;              /* a link to open (url), not a form */
+    char *url;
+    char *schema, *order;      /* the form: its JSON schema, its fields' order (JSON; NULL if none): work/mcp_ask reads them */
+} TurnAsk;
+
 enum { TS_START, TS_UPDATE, TS_DONE, TS_FAILED };
 typedef struct {   /* a tool step, structured (the desktop shows it; the server shows edits' diffs) */
     const char *id, *kind;     /* the agent's id for it (to match start and end); "command", "edit", "mcp", "read"... */
@@ -57,7 +66,9 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*tool)(void *ctx, const char *summary);               /* a tool step ("Edit src/app.js") */
     void (*tool_error)(void *ctx, const char *text);            /* a tool that failed */
     void (*approval)(void *ctx, const TurnApproval *a);         /* waiting for you */
-    void (*approval_gone)(void *ctx);                           /* the agent withdrew what it was waiting for (Claude: control_cancel_request) */
+    void (*approval_gone)(void *ctx);
+    void (*ask)(void *ctx, const TurnAsk *q);                   /* an MCP server asks you (roadmap 38) */
+    void (*ask_gone)(void *ctx);                                /* it stopped waiting for the answer */                           /* the agent withdrew what it was waiting for (Claude: control_cancel_request) */
     void (*turn_done)(void *ctx, int failed, const char *why, double cost, double secs);   /* why: "interrupted", "cancelled"... */
     void (*error)(void *ctx, const char *text);                 /* from the agent (the turn may go on) */
     void (*step)(void *ctx, const TurnToolStep *s);                 /* a tool step, structured: started, updated, done, failed */
@@ -94,6 +105,7 @@ typedef struct {
     char *chunk; size_t chunk_len;   /* ACP: the message so far */
     char *thinking; size_t thinking_len;   /* ACP: the thought so far */
     TurnApproval appr;         /* appr.id != NULL: waiting */
+    TurnAsk ask;               /* ask.id != NULL: an MCP server's question waits */
     CxConn cx;
     AcConn ac;
     struct TraceTurn_ *trace;  /* turn_trace_on: the turn being traced (work/trace) */
@@ -112,7 +124,8 @@ void turn_stop(Turn *t);                     /* stop the turn (the agent says wh
 int  turn_request(Turn *t, const char *method, const char *params_json);   /* a request of the front end's own (Codex, ACP); its id (0: not here) */
 int  turn_respond(Turn *t, const char *id_json, const char *result_json);   /* ACP: the front end's answer to the agent's request */
 int  turn_respond_error(Turn *t, const char *id_json, int code, const char *message);   /* ACP: ...or its error */
-int  turn_answer(Turn *t, int choice);       /* the waiting approval: 0 allow, 1 always (if offered), 2 deny. 1 if there was one */
+int  turn_answer(Turn *t, int choice);
+int  turn_ask_answer(Turn *t, const char *action, const char *content_json);   /* the waiting question: "accept" (content: JSON), "decline", "cancel"; 1 if there was one */       /* the waiting approval: 0 allow, 1 always (if offered), 2 deny. 1 if there was one */
 void turn_closed(Turn *t);
 void turn_closed_why(Turn *t, const char *how);   /* the same, with how it ended (roadmap 32: "Claude Code stopped (exit code 1): ..."), for the trace */
 /* traces (roadmap 21): each turn from here on becomes a span, given to sink.trace as it ends (after turn_init).

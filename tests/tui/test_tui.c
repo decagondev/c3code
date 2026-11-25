@@ -180,7 +180,7 @@ int main(void)
     p = pl_pty_start(tui_cmd, dir, 110, 30, on_data, on_done, NULL, err, sizeof err);
     if (!p) { printf("couldn't start a pseudo-terminal: %s\n", err); return 2; }
     check("c3 tui: the server's threads in the sidebar", wait_for("Threads 1", 4000) && screen_has("New thread"));
-    check("keys.json: a refused binding is reported, and why", screen_has("stop: already used by palette"));
+    check("keys.json: a refused binding is reported, and why", wait_for("stop: already used by palette", 2000));   /* (waited for: a frame may be half drawn) */
     check("keys.json: the rebound key in the hints", wait_for("Ctrl+E review", 7000));
     pl_pty_write(p, "hello from the tui", 18);
     pl_pty_write(p, "\r", 1);
