@@ -969,6 +969,13 @@ for k in 1 2; do for i in $(seq 1 40); do api "/api/thread?id=$CP" | grep -q '"a
 wait_idle $CP >/dev/null
 ok "Codex's plan: the checklist (done, now, to do), once; why it changed" "api '/api/thread?id=$CP' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if '- [x] Read the failing test' in m and '- [ ] Fix the port parsing *(now)*' in m and '- [ ] Run the tests' in m and m.count('**Plan**') == 1 and 'Why Codex changed its plan: The test reads PORT as a string' in m else 1)\""
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- hooks that failed or blocked (roadmap 47b): Claude Code with its hook events; a blocking hook said as an error, a success not ---
+export FAKE_HOOK=1; start; unset FAKE_HOOK
+mkdir -p "$T/hk"
+HK=$(api /api/new "{\"folder\":\"$T/hk\"}" | num id)
+api /api/send "{\"id\":$HK,\"text\":\"commit it\"}" >/dev/null; wait_idle $HK >/dev/null
+ok "a hook that blocked a step: said as an error, with which, on what, and its output; a success not; hook events asked for" "api '/api/thread?id=$HK' | grep -q '\*\*Error:\*\* A PreToolUse hook (check-secrets) blocked a step: Refusing: .env would be committed.' && ! api '/api/thread?id=$HK' | grep -q 'hook (format)' && grep -q -- '--include-hook-events' '$T/hk/fake_claude_args.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "plain language: the thread's level kept after a restart" "api '/api/plain?id=$PLID' | grep -q '\"thread\":\"strict\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null

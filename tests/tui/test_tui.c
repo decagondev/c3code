@@ -935,6 +935,21 @@ int main(void)
         }
         check("Codex's plan in c3 tui: the checklist in the conversation", shown && screen_has("Why Codex changed its plan"));
     }
+    {   /* hooks that failed or blocked (47b): said in the conversation */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/cpid),\\\"text\\\":\\\"x\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"commit it\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        int said = 0;
+        for (int tries = 0; tries < 40 && !said; tries++) {   /* back to the Claude thread */
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+            said = wait_for("blocked a step", 500);
+        }
+        check("hooks in c3 tui: one that blocked a step, said", said);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

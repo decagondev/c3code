@@ -2,6 +2,12 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.76: Hooks that failed or blocked, part two (round 9, feature 47 slice 47b; plan of record step 43b).
+- c3code-server says a hook that blocked a step or failed in the thread
+  as an error, as the desktop does; the remote page and c3 tui show it
+  with the conversation.
+- That finishes feature 47, and round 9.
+
 v1.75: Hooks that failed or blocked, part one (round 9, feature 47 slice 47a; plan of record step 43a).
 - c3code starts Claude Code with `--include-hook-events`, so it says how
   each of its hooks ended.

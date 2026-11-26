@@ -450,7 +450,7 @@ static void sk_said(void *c, int kind, const char *text)   /* what was refused o
 {
     HThread *t = c;
     if (kind == AS_WARNING) { char m[800]; snprintf(m, sizeof m, "%s warns: %s", is_codex(t) ? "Codex" : "Claude", text); add_entry(t, "info", m, 1); return; }
-    add_entry(t, kind == AS_REFUSED || kind == AS_LOST ? "error" : "info", text, 1);
+    add_entry(t, kind == AS_REFUSED || kind == AS_LOST || kind == AS_HOOK ? "error" : "info", text, 1);
     if (kind == AS_LOST) { t->session_lost = 1; t->ev_known = 0; }
 }
 static void sk_mcp(void *c, const McpSt *st, const char *words)   /* an MCP server that didn't start (roadmap 45b): as the desktop says it */
