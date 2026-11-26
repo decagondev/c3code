@@ -1000,6 +1000,23 @@ rm -f "$T/cproj/fake_codex_skills.txt"
 api /api/send "{\"id\":$CK,\"text\":\"\$pdf-reader summarise spec.pdf\"}" >/dev/null; wait_idle $CK >/dev/null
 ok "Codex's skills (the ones that are on), with \$; one named in a message goes to Codex as the skill" "api '/api/commands?id=$CK' | python3 -c \"import json,sys; o=json.load(sys.stdin); n=[x['name'] for x in o['commands']]; sys.exit(0 if o['skills'] and n == ['pdf-reader'] and o['commands'][0]['insert'] == '\$' else 1)\" && grep -q '\"name\":\"pdf-reader\"' '$T/cproj/fake_codex_skills.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a conversation that starts again; what Claude recalled; a link that's done (roadmap 49b, 50b) ---
+mkdir -p "$T/rs"; rm -f "$T/rs/fake_claude_args.txt"
+export FAKE_MEMORY=1; start; unset FAKE_MEMORY
+RS=$(api /api/new "{\"folder\":\"$T/rs\"}" | num id)
+api /api/send "{\"id\":$RS,\"text\":\"hi\"}" >/dev/null; wait_idle $RS >/dev/null
+ok "the memories Claude recalled: which, and whose" "said $RS 'Claude recalled 2 memories: style.md (yours), review-rules.md (your team.s).'"
+api /api/send "{\"id\":$RS,\"text\":\"/clear\"}" >/dev/null; wait_idle $RS >/dev/null
+ok "a conversation that starts again: said, with why" "said $RS 'Claude.s context was cleared (/clear): it starts again from here, without what came before.'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_ELICIT=url FAKE_ELICIT_COMPLETE=1500; start; unset FAKE_ELICIT FAKE_ELICIT_COMPLETE
+api /api/send "{\"id\":$RS,\"text\":\"open the issues\"}" >/dev/null
+for i in $(seq 1 40); do api "/api/thread?id=$RS" | grep -q '"ask"' && break; sleep 0.25; done
+ASKED=$(api "/api/thread?id=$RS" | grep -c '"ask"')
+wait_idle $RS >/dev/null
+ok "and the next start resumes the new conversation" "grep -q -- '--resume sess-after-clear' '$T/rs/fake_claude_args.txt'"
+ok "a link the server says is done: said; the question answered for you, and gone" "[ $ASKED -ge 1 ] && said $RS 'The MCP server github says what its link asked for is done.' && said $RS 'The MCP server got: accept' && ! api '/api/thread?id=$RS' | grep -q '\"ask\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- hooks that failed or blocked (roadmap 47b): Claude Code with its hook events; a blocking hook said as an error, a success not ---
 export FAKE_HOOK=1; start; unset FAKE_HOOK
 mkdir -p "$T/hk"

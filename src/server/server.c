@@ -450,6 +450,7 @@ static void sk_said(void *c, int kind, const char *text)   /* what was refused o
 {
     HThread *t = c;
     if (kind == AS_WARNING) { char m[800]; snprintf(m, sizeof m, "%s warns: %s", is_codex(t) ? "Codex" : "Claude", text); add_entry(t, "info", m, 1); return; }
+    if (kind == AS_RESET) { add_entry(t, "info", text, 1); return; }   /* the conversation started again (roadmap 49b): the engine follows its new session */
     if (kind == AS_LOCAL) {   /* a local command's answer (/usage...: roadmap 48b), its lines kept (Markdown would join them) */
         size_t L = strlen(text), o = 0;
         char *m = malloc(L * 3 + 1);

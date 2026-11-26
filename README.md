@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.81: A conversation that starts again, what Claude recalled, and sign-ins that finished, part two (round 10, features 49 and 50, slices 49b and 50b; plan of record step 45b).
+- c3code-server says when Claude Code's context was cleared, with why,
+  and follows the new conversation, so the next start resumes it.
+- It says the memories Claude Code brought into a turn (which, and
+  whose), and closes an MCP server's link question when the server says
+  it's done, answered for you.
+- The remote page and c3 tui show all of these in the conversation.
+- That finishes features 49 and 50, and round 10.
+
 v1.80: A conversation that starts again, what Claude recalled, and sign-ins that finished, part one (round 10, features 49 and 50, slices 49a and 50a; plan of record step 45a).
 - When Claude Code's context is cleared (/clear) the thread says so,
   with why ("it starts again from here, without what came before"),

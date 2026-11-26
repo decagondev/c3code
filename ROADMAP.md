@@ -330,7 +330,12 @@ stages M and N.
 | 44b | v1.78 | *Done.* 48b. The same on c3code-server, the remote page and c3 tui | 44a |
 | 44c | v1.79 | *Done.* 51. Agents that are signed out, and agents installed with npm (a fix, from the owner's report; see "Fix at v1.79" below): the doctor and the daily sign-in check find an npm install; the doctor asks Codex whether it is signed in; an agent that is signed out says so, with how to sign in | 44b |
 | 45a | v1.80 | *Done.* 49a and 50a, together (see the note below): a conversation that starts again (`conversation_reset` said, and the thread following it), what Claude Code recalled (`memory_recall` said) and sign-ins that finished (`elicitation_complete` closes the link question), the core and the desktop | 44b |
-| 45b | v1.81 | 49b and 50b, together: the same on c3code-server, the remote page and c3 tui | 45a |
+| 45b | v1.81 | *Done.* 49b and 50b, together: the same on c3code-server, the remote page and c3 tui | 45a |
+| | | *Round 11, signing the agents in, and what their accounts say (written at v1.80, before its work; see "Round 11" below)* | |
+| 46a | v1.82 | 53a. Why Claude Code failed, and which account, the core and the desktop: its `error` codes, each with its fix; `credential_expires_at` for the sign-in warning; the account from `initialize` and Codex's `account/read`, in the thread's header and the doctor | 45b |
+| 46b | v1.83 | 53b. The same on c3code-server, the remote page and c3 tui | 46a |
+| 47a | v1.84 | 52a. Signing in from c3code, the core and the desktop: "Sign in" where c3code says an agent is signed out; Claude Code through `claude_authenticate` (its link opened), Codex through `account/login/start`, the ACP agents through `authenticate` or their sign-in command | 46b |
+| 47b | v1.85 | 52b. The same on c3code-server (Claude Code's link shown and its code pasted back; Codex's device code), the remote page and c3 tui | 47a |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -397,9 +402,11 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 46. Codex's plan | Done (v1.73-v1.74): providers/codex_rpc reads `turn/plan/updated` (each step done, now or to do; why it changed); engine/turn keeps the latest and passes it on as the turn ends (the engine's `plan`, and why as a notice). The desktop: the checklist other agents' plans use, and why it changed. c3code-server, the remote page and c3 tui (v1.74, 46b): the server already put the engine's `plan` in the thread as a checklist, so Codex's now shows there once as the turn ends, with why it changed, and in the page and c3 tui with the conversation; tested on each |
 | 47. Hooks that failed or blocked | Done (v1.75-v1.76): engine/agent_cmd starts Claude Code with `--include-hook-events`; work/agent_say words its `hook_response` (outcome error: blocked, exit code 2, or failed) and Codex's `hook/completed` (failed or blocked), not a success; they come through engine/turn's `said`. The desktop: said in the thread as an error. c3code-server (v1.76, 47b): said in the thread as an error, as on the desktop; the remote page and c3 tui show it with the conversation; tested on each |
 | 48. The agents' own commands and skills, in the "/" menu | Done (v1.77-v1.78): work/agent_commands (portable) reads Claude Code's commands (the `initialize` reply, `commands_changed`, `init`'s names; the terminal's own left out) and Codex's skills (`skills/list`, the ones that are on); engine/turn sends the `initialize` handshake, asks Codex for its skills when a thread starts and again on `skills/changed`, keeps the list (`cmds`, `commands`), and sends a skill named as "$name" with the turn; work/agent_say has a local command's answer. The desktop: the "/" menu lists them after your saved prompts (to screen readers too), choosing one puts it in the message box; a local command's answer in the thread ("What the command said"). c3code-server (v1.78, 48b): GET /api/commands?id=N (each name, description, argument hint, and "/" or "$"); a local command's answer in the thread ("What the command said"); a skill named in a message sent as one; the remote page offers them as you type "/"; c3 tui lists them in the palette (Ctrl+K), and one chosen goes in the message box |
-| 49. A conversation that starts again | Partly done (v1.80, 49a): work/agent_say says `conversation_reset` (with why); engine/turn and the Claude engine follow its new conversation id, so the next start resumes it; the desktop says it in the thread, and Enter sends a command the "/" menu doesn't list. Left: 49b, c3code-server (said in the thread), the remote page and c3 tui |
-| 50. What Claude Code recalled, and sign-ins that finished | Partly done (v1.80, 50a): work/agent_say says `memory_recall` (which memories, and whose) and `elicitation_complete`; engine/turn answers the open link question for you and closes it; the desktop says both in the thread. Left: 50b, c3code-server, the remote page and c3 tui |
+| 49. A conversation that starts again | Done (v1.80-v1.81): work/agent_say says `conversation_reset` (with why); engine/turn and the Claude engine follow its new conversation id, so the next start resumes it; Enter sends a command the "/" menu doesn't list. Said in the thread on the desktop (v1.80), c3code-server, the remote page and c3 tui (v1.81) |
+| 50. What Claude Code recalled, and sign-ins that finished | Done (v1.80-v1.81): work/agent_say says `memory_recall` (which memories, and whose) and `elicitation_complete`; engine/turn answers the open link question for you and closes it. Said on the desktop (v1.80), c3code-server, the remote page and c3 tui (v1.81) |
 | 51. Agents that are signed out, and agents installed with npm (a fix) | Done (v1.79): core/agent_process finds npm installs (npm's native claude.exe; any agent's .cmd, run through cmd.exe), for the doctor and the sign-in check as for the launch; the doctor asks Codex `account/read` (signed in, with which account, or signed out); work/agent_health reads the words of a signed-out agent, and engine/turn says it once a turn with how to sign in, on the desktop, c3code-server, the remote page and c3 tui |
+| 52. Signing in from c3code | Not started |
+| 53. Why Claude Code failed, and which account | Not started |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -732,6 +739,69 @@ correctness fix that 40 (plans) made likelier; 50 is small.
 How the testing goes (the rule changed at v1.76): each "a" release changes the desktop app, so it runs the desktop
 suite. A "b" release that changes only c3code-server and c3 tui ships on their checks. One that changes the remote
 page runs the desktop suite too, because the desktop app serves the same page (features/remote).
+
+## Round 11: signing the agents in, and what their accounts say (written at v1.80, before its work)
+
+Research on 26 November 2026, after the owner's report that fix 51 answered. The builds are the same as round 10's:
+neither agent has a newer release (Claude Code 2.1.332, its Agent SDK 0.3.332, Codex 0.172.0). The owner's own computer
+showed two more things. First, the agents' sign-ins end, and today the only fix is a terminal. Second, people run older
+agents: that computer had Codex 0.164.0. What c3code still leaves out:
+
+- **Signing in, from c3code.** Fix 51 says an agent is signed out and names the terminal command. Both agents can be
+  signed in through the protocols c3code already speaks:
+  - Claude Code's control requests: `claude_authenticate` (`loginWithClaudeAi`) answers with a `manualUrl` and an
+    `automaticUrl`; `claude_oauth_callback` takes the code a person pastes back (`authorizationCode`, `state`);
+    `claude_oauth_wait_for_completion` answers when it's done. *Checked at v1.80, against Claude Code 2.1.332 itself,
+    signed out in an empty home folder, at no cost in tokens:* `claude_authenticate` answers with both links, and
+    `initialize`'s reply carries the account (`account`: email, organization, plan, provider).
+  - Codex's app-server: `account/login/start` takes `chatgpt` (it answers with an `authUrl` to open) or
+    `chatgptDeviceCode` (a `verificationUrl` and a `userCode`, for a computer without a browser: c3code-server).
+    `account/login/completed` says how it went, `account/updated` says when the account changes, and `account/logout`
+    signs out.
+  - The ACP agents (Grok and the rest): ACP's `authenticate`, with the methods each agent names in `initialize`, as the
+    doctor already uses for Cursor. *To check at the start of the work:* which methods Grok 1.0.62 names. Where an
+    agent can sign in only in a terminal, c3code's own terminal runs its sign-in command.
+- **Why Claude Code failed, from its own words for it.** Its assistant message carries `error` as a code:
+  `authentication_failed`, `billing_error`, `account_on_hold`, `verification_required`, `oauth_org_not_allowed`,
+  `model_not_found`, `cloud_credential_error`, `rate_limit`, `overloaded`. Fix 51 reads the words, which can change;
+  the code doesn't. Each code has its own fix to say (a billing page, a model that isn't there, the cloud provider's
+  sign-in).
+- **When Claude Code's sign-in ends, from every turn.** Each `result` carries `credential_expires_at` (the end of the
+  sign-in's refresh chain). Today c3code runs `claude auth status` once a day, and that check missed the owner's npm
+  install until fix 51. Reading the date from each turn keeps the warning current for any install, c3code-server's
+  included.
+- **Which account.** Claude Code's `initialize` reply names the account, and Codex's `account/read` names it too (fix
+  51's doctor already asks Codex). The thread could show which account an agent uses, which matters when someone has a
+  work account and a personal one.
+
+Considered, not in this round:
+- A check of each agent's version against the one c3code was built with. Codex 0.164.0's app-server, generated from
+  its own binary, has every method and notification c3code uses: it lacks only `account/securitySetup/read`, three
+  `modelProvider/*` requests, `thread/search/partial` and `thread/section/changed`, and c3code uses none of them. So
+  the gap does no harm today; the doctor already shows each version.
+- Codex's `account/rateLimits/read` and `account/usage/read`: feature 42 already says limits as they arrive.
+
+**53. Why Claude Code failed, and which account (S).** Claude Code's `error` codes read (providers/claude_stream),
+each said with its fix (work/agent_health, portable, beside fix 51's reading of the words, which stays for the agents
+that send only words). `credential_expires_at` read from each `result` and fed to the sign-in warning (roadmap 32), so
+it no longer depends on `claude auth status`. The account from `initialize` (Claude) and `account/read` (Codex), kept
+with the thread, and shown in its header and in the doctor. The desktop first (53a); c3code-server, its page and c3 tui
+next (53b).
+
+**52. Signing in from c3code (M).** Where c3code says an agent is signed out (fix 51, the doctor, the sign-in warning,
+what needs you), it offers "Sign in". Claude Code: `claude_authenticate`, then its `automaticUrl` opened in the browser
+(the agent runs on this computer, so its own callback works), then `claude_oauth_wait_for_completion`. Codex:
+`account/login/start` with `chatgpt`, its `authUrl` opened, then `account/login/completed`. The ACP agents: ACP's
+`authenticate`, or their sign-in command in c3code's terminal. The desktop first (52a). c3code-server next (52b): its
+agents run on the server, where no browser opens, so Claude Code's `manualUrl` is shown and the code is pasted back
+(`claude_oauth_callback`), and Codex uses `chatgptDeviceCode` (its link and code shown); the remote page and c3 tui offer
+both.
+
+Why this order: 53 is small, and 52 builds on it. 52's "Sign in" goes where 53 says the cause, and the account 53 shows
+is how a person sees that signing in worked.
+
+How the testing goes: as in round 10 (rule 5, changed at v1.76). The fakes answer the sign-in requests as the agents
+do; no test signs in for real.
 
 ## Rules against drift
 
