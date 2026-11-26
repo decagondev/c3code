@@ -395,6 +395,7 @@ void terminal_open(Thread *t);
 void remote_autostart(void);
 void report_show(const wchar_t *title, const char *md);
 BOOL agent_exe_path(int provider, wchar_t *out);
+void agent_cmdline8(const wchar_t *exe, const char *args, char *out, size_t cap);
 void doctor_run(void);
 int agent_health_notice(wchar_t *out, size_t cap);
 int agent_limits_notice(wchar_t *out, size_t cap, int *prov);   /* features/agent_limits_ui.c (roadmap 42a): a limit reached, not yet reset: 1, with what to say */

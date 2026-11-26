@@ -202,6 +202,11 @@ int main(void) {
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
                 continue;
             }
+            if (getenv("FAKE_SIGNED_OUT")) {   /* signed out (roadmap 51), as Claude Code 2.1.332 says it: a synthetic reply with error, and an error result */
+                wr("{\"type\":\"assistant\",\"message\":{\"id\":\"m\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"type\":\"message\",\"content\":[{\"type\":\"text\",\"text\":\"Failed to authenticate: OAuth session expired and could not be refreshed\"}]},\"error\":\"authentication_failed\",\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"duration_api_ms\":0,\"result\":\"Failed to authenticate: OAuth session expired and could not be refreshed\",\"total_cost_usd\":0,\"duration_ms\":3,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
             if (getenv("FAKE_HOOK") && strstr(GetCommandLineA(), "--include-hook-events")) {   /* hooks (roadmap 47), as Claude Code says them only when asked to: one blocks, one succeeds */
                 wr("{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h1\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\"}");
                 wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h1\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"Refusing: .env would be committed\\n\",\"exit_code\":2,\"outcome\":\"error\"}");

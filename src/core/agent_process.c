@@ -203,6 +203,29 @@ static BOOL cursor_command(wchar_t *cmd, size_t cap, const wchar_t *args)
     return TRUE;
 }
 
+/* npm's Claude Code (roadmap 51): its `claude.cmd` shim runs bin\\claude.exe in the package, which npm's postinstall
+ * replaced with the native binary (before that it is a stub of a few hundred bytes that only says so: not taken). */
+static BOOL find_claude_npm(wchar_t *out)
+{
+    wchar_t roots[2][MAX_PATH], shim[MAX_PATH], *fname = NULL;
+    int nroots = 0;
+    if (SearchPathW(NULL, L"claude.cmd", NULL, MAX_PATH, shim, &fname) && fname) {   /* npm's prefix, from PATH */
+        *fname = 0;
+        _snwprintf(roots[nroots++], MAX_PATH - 1, L"%ls", shim);
+    }
+    wchar_t appdata[MAX_PATH];
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_APPDATA, NULL, 0, appdata)))
+        _snwprintf(roots[nroots++], MAX_PATH - 1, L"%ls\\npm\\", appdata);
+    for (int r = 0; r < nroots; r++) {
+        roots[r][MAX_PATH - 1] = 0;
+        _snwprintf(out, MAX_PATH - 1, L"%lsnode_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe", roots[r]);
+        out[MAX_PATH - 1] = 0;
+        WIN32_FILE_ATTRIBUTE_DATA fa;
+        if (GetFileAttributesExW(out, GetFileExInfoStandard, &fa) && !(fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (fa.nFileSizeHigh || fa.nFileSizeLow > 64u << 10)) return TRUE;
+    }
+    return FALSE;
+}
+
 static BOOL find_known_install(int provider, wchar_t *out)
 {
     wchar_t base[MAX_PATH];
@@ -239,6 +262,7 @@ static BOOL find_known_install(int provider, wchar_t *out)
             out[MAX_PATH - 1] = 0;
             if (file_exists(out)) return TRUE;
         }
+        if (find_claude_npm(out)) return TRUE;   /* npm's (roadmap 51) */
     }
     return FALSE;
 }
@@ -669,5 +693,18 @@ void usage_text(const Thread *t, wchar_t *out, int n, BOOL compact)
 
 BOOL agent_exe_path(int provider, wchar_t *out)   /* where c3code would start this agent from (any thread) */
 {
-    return SearchPathW(NULL, k_prov_bin[provider], L".exe", MAX_PATH, out, NULL) || find_known_install(provider, out);
+    refresh_path();   /* as the launch does: installs made since c3code started */
+    if (SearchPathW(NULL, k_prov_bin[provider], L".exe", MAX_PATH, out, NULL) || find_known_install(provider, out)) return TRUE;
+    if (provider == PROV_CODEX && find_codex_native(out)) return TRUE;
+    return SearchPathW(NULL, k_prov_bin[provider], L".cmd", MAX_PATH, out, NULL) != 0;   /* an npm install's shim (roadmap 51): run through cmd.exe */
+}
+
+void agent_cmdline8(const wchar_t *exe, const char *args, char *out, size_t cap)   /* how to run what agent_exe_path found, with args */
+{
+    char *e8 = wide_to_utf8(exe);
+    size_t n = wcslen(exe);
+    BOOL shim = n > 4 && (!_wcsicmp(exe + n - 4, L".cmd") || !_wcsicmp(exe + n - 4, L".bat"));
+    if (shim) snprintf(out, cap, "cmd.exe /d /s /c \"\"%s\" %s\"", e8 ? e8 : "", args ? args : "");   /* (a .cmd runs only through cmd.exe) */
+    else snprintf(out, cap, "\"%s\" %s", e8 ? e8 : "", args ? args : "");
+    free(e8);
 }

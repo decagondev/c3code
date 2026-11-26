@@ -4146,6 +4146,37 @@ static void test_agent_commands(void)
 
 static void test_agent_health(void)
 {
+    /* signed out (roadmap 51): the words Claude Code and Codex use, read as such; others not */
+    CHECK(agent_signed_out("Failed to authenticate: OAuth session expired and could not be refreshed"));
+    CHECK(agent_signed_out("Your access token could not be refreshed. Please log out and sign in again."));
+    CHECK(agent_signed_out("unexpected status 401 Unauthorized: Provided authentication token is expired. auth error code: token_expired"));
+    CHECK(agent_signed_out("Authentication required"));
+    CHECK(!agent_signed_out("Credit balance is too low") && !agent_signed_out("write failed: ENOSPC") && !agent_signed_out(NULL));
+    CHECK(agent_exit_hint("Failed to authenticate: OAuth session expired", "claude auth login") && strstr(agent_exit_hint("Failed to authenticate: OAuth session expired", "claude auth login"), "Sign in again"));
+    {
+        Turn st;
+        g_tw[0] = g_te[0] = 0;   /* Claude Code: its assistant message says it, and the result is an error */
+        turn_init(&st, TK_CLAUDE, "/w", "default", NULL, NULL, ts_sink());
+        turn_send(&st, "what is the project about?");
+        turn_line(&st, "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Failed to authenticate: OAuth session expired and could not be refreshed\"}]},\"error\":\"authentication_failed\",\"session_id\":\"s1\"}");
+        turn_line(&st, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Failed to authenticate: OAuth session expired and could not be refreshed\",\"session_id\":\"s1\",\"total_cost_usd\":0}");
+        CHECK(strstr(g_te, "error Claude Code is signed out (its sign-in ended and couldn't be renewed), so it didn't answer. Sign in again: claude auth login") != NULL);
+        CHECK(strstr(g_te, "done 1 stopped") != NULL);
+        turn_line(&st, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Failed to authenticate: OAuth session expired\",\"session_id\":\"s1\"}");
+        const char *f = strstr(g_te, "signed out");
+        CHECK(f && !strstr(f + 1, "signed out"));   /* once a turn */
+        g_te[0] = 0;
+        turn_send(&st, "again");
+        turn_line(&st, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Credit balance is too low\",\"session_id\":\"s1\"}");
+        CHECK(!strstr(g_te, "signed out"));   /* another error isn't */
+        turn_free(&st);
+        g_tw[0] = g_te[0] = 0;   /* Codex: the turn failed with its 401 */
+        turn_init(&st, TK_CODEX, "/w", "on-request", NULL, NULL, ts_sink());
+        turn_send(&st, "read it");
+        turn_line(&st, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"t1\",\"status\":\"failed\",\"error\":{\"message\":\"unexpected status 401 Unauthorized: Provided authentication token is expired. auth error code: token_expired\"}}}}");
+        CHECK(strstr(g_te, "error Turn failed: unexpected status 401") && strstr(g_te, "error Codex is signed out (its sign-in ended and couldn't be renewed). Sign in again: codex logout, then codex login"));
+        turn_free(&st);
+    }
     char *m = agent_exit_message("Claude Code", 0, 1, "Error: Invalid API key \xC2\xB7 Please run /login\n    at foo (x.js:1)\n    at bar (y.js:2)\nNode.js v22.1.0\n");
     CHECK_STR(m, "Claude Code failed to start (exit code 1): Invalid API key \xC2\xB7 Please run /login");
     CHECK_STR(agent_exit_hint(m, "claude auth login"), "Sign in again: claude auth login in a terminal.");

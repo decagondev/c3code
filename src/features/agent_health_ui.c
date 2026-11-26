@@ -45,10 +45,9 @@ static void ah_worker(void *arg)
     wchar_t exe[MAX_PATH];
     char *o = NULL;
     if (agent_exe_path(PROV_CLAUDE, exe)) {
-        char *e8 = wide_to_utf8(exe), cmd[MAX_PATH * 3 + 32];
+        char cmd[MAX_PATH * 3 + 64];
         int code = 0;
-        snprintf(cmd, sizeof cmd, "\"%s\" auth status", e8 ? e8 : "claude");
-        free(e8);
+        agent_cmdline8(exe, "auth status", cmd, sizeof cmd);   /* (an npm install's .cmd too: roadmap 51) */
         o = pl_run(cmd, NULL, NULL, 16384, 20000, &code);
     }
     if (!pl_post_main(ah_deliver, o ? o : xstrdup(""))) free(o);
@@ -72,10 +71,9 @@ void agent_health_doctor(char **md, size_t *l, size_t *c)   /* (the doctor's thr
 {
     wchar_t exe[MAX_PATH];
     if (!agent_exe_path(PROV_CLAUDE, exe)) return;
-    char *e8 = wide_to_utf8(exe), cmd[MAX_PATH * 3 + 32], line[600], m[400];
+    char cmd[MAX_PATH * 3 + 64], line[600], m[400];
     int code = 0;
-    snprintf(cmd, sizeof cmd, "\"%s\" auth status", e8 ? e8 : "claude");
-    free(e8);
+    agent_cmdline8(exe, "auth status", cmd, sizeof cmd);
     char *o = pl_run(cmd, NULL, NULL, 16384, 20000, &code), *copy = xstrdup(o ? o : "");
     AhAuth a;
     int ok = agent_auth_parse(o, &a), st = ok ? agent_auth_state(&a, (long long)time(NULL), m, sizeof m) : AH_UNKNOWN;

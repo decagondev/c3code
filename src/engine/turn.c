@@ -3,6 +3,7 @@
 #include "work/mcp_ask.h"
 #include "providers/claude_stream.h"
 #include "work/trace.h"
+#include "work/agent_health.h"
 #include "platform/platform.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -331,6 +332,7 @@ static void codex_new_thread(Turn *t)   /* a fresh thread, the way the options s
                               t->o_model[0] ? t->o_model : NULL, t->o_daybreak));
 }
 
+static void signed_out_say(Turn *t, const char *words);
 static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recover where the desktop always has */
 {
     char m[600];
@@ -361,8 +363,19 @@ static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recove
         t->sink.response(t->sink.ctx, e->rid, e->body);   /* the front end's own request: its answer, error and all */
     } else {
         if (t->sink.error) t->sink.error(t->sink.ctx, e->text);
+        signed_out_say(t, e->text);   /* (roadmap 51) */
         if (!t->ready) t->busy = 0;
     }
+}
+
+/* ---- an agent that is signed out (roadmap 51): said as such, with how to sign in, once a turn ---- */
+static void signed_out_say(Turn *t, const char *words)
+{
+    if (t->signout_said || !t->sink.error || !agent_signed_out(words)) return;
+    t->signout_said = 1;
+    t->sink.error(t->sink.ctx, t->kind == TK_CLAUDE ? "Claude Code is signed out (its sign-in ended and couldn't be renewed), so it didn't answer. Sign in again: claude auth login in a terminal (or run claude and type /login), then send again."
+                             : t->kind == TK_CODEX ? "Codex is signed out (its sign-in ended and couldn't be renewed). Sign in again: codex logout, then codex login, in a terminal; then send again."
+                             : "The agent is signed out. Sign in again with its own sign-in command in a terminal, then send again.");
 }
 
 /* ---- limits and retries (roadmap 42): work/agent_limits reads them; the front end says them ---- */
@@ -407,7 +420,7 @@ static void codex_line(Turn *t, const char *line)
             break;
         }
         case CX_LIMIT: { cJSON *j = cJSON_Parse(e->body); AgentLimit l[2]; int k = al_from_codex(j, l); for (int q = 0; q < k; q++) limit_out(t, &l[q]); cJSON_Delete(j); break; }
-        case CX_RETRY: { cJSON *j = cJSON_Parse(e->body); retry_out(t, al_retry_codex(j)); cJSON_Delete(j); break; }
+        case CX_RETRY: { signed_out_say(t, e->body); cJSON *j = cJSON_Parse(e->body); retry_out(t, al_retry_codex(j)); cJSON_Delete(j); break; }
         case CX_READY: {
             int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only");
             (void)never; (void)ro;
@@ -464,6 +477,7 @@ static void codex_line(Turn *t, const char *line)
                 free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL;
             }
             if (e->body && t->sink.error) { char m[600]; snprintf(m, sizeof m, "Turn failed: %.560s", e->body); t->sink.error(t->sink.ctx, m); }   /* why, first */
+            if (e->body) signed_out_say(t, e->body);   /* (roadmap 51) */
             if (e->tokens > 0 && t->trace) trace_usage(t->trace, -1, -1, -1, (long long)e->tokens);
             if (e->tokens > 0 && t->sink.usage) t->sink.usage(t->sink.ctx, e->tokens);
             end_turn(t, e->failed, e->failed ? (e->text && !strcmp(e->text, "interrupted") ? "interrupted" : "failed") : NULL, 0, 0);
@@ -592,6 +606,7 @@ static void claude_line(Turn *t, const char *line)
             break;
         case CS_MODE: if (t->sink.mode) t->sink.mode(t->sink.ctx, ev[i].mode); break;   /* Claude Code's mode, as it says (roadmap 40) */
         case CS_RESULT:
+            if (ev[i].is_error) signed_out_say(t, ev[i].text);   /* "Failed to authenticate: OAuth session expired..." (roadmap 51) */
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
             end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0); break;
         default: break;
@@ -612,6 +627,7 @@ void turn_line(Turn *t, const char *line)
 int turn_send(Turn *t, const char *text)
 {
     t->last_error[0] = 0;
+    t->signout_said = 0;
     at_forget_ended(&t->tasks);   /* a new turn: ended tasks go, running ones stay (roadmap 44b) */
     if (!text) return 0;
     tr_begin(t, text);

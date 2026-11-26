@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.79: Agents that are signed out, and agents installed with npm (a fix, feature 51; plan of record step 44c).
+- Claude Code installed with npm is found: npm's own claude.exe, or
+  any agent's npm .cmd file (run through cmd.exe). Before, the agent
+  doctor said "Not found" and the daily sign-in check never ran, though
+  c3code could start it.
+- The agent doctor asks Codex whether it is signed in (and with which
+  account), not only whether it answers. This costs no tokens.
+- A turn that fails because the agent is signed out says so, with how
+  to sign in again: "Claude Code is signed out ... Sign in again:
+  claude auth login", "Codex is signed out ... codex logout, then codex
+  login". The same goes for c3code-server, its page and c3 tui.
+
 v1.78: The agents' own commands and skills, part two (round 10, feature 48 slice 48b; plan of record step 44b).
 - c3code-server gives a thread's own commands (Claude) or skills
   (Codex) at GET /api/commands?id=N: each name, what it does, its

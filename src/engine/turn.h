@@ -135,6 +135,7 @@ typedef struct {
     AcList cmds;               /* its own commands or skills, as it last said them (roadmap 48) */
     int skills_rid;            /* Codex: the skills/list in flight */
     AtList tasks;              /* Claude's tasks: background ones go on across turns (roadmap 44b) */
+    int signout_said;             /* "signed out" said this turn (roadmap 51) */
 } Turn;
 
 /* mode: Codex's approval mode ("on-request", "never", "read-only"); acp_auth: an auth method to use when asked (Cursor's

@@ -130,12 +130,19 @@ static int has_ci(const char *s, const char *w)
     return 0;
 }
 
+int agent_signed_out(const char *m)
+{
+    return m && (has_ci(m, "not logged in") || has_ci(m, "please run /login") || has_ci(m, "invalid api key") || has(m, "Unauthorized") || has(m, " 401") ||
+                 has_ci(m, "oauth token has expired") || has_ci(m, "sign-in") || has_ci(m, "authentication_error") ||
+                 has_ci(m, "authentication_failed") || has_ci(m, "failed to authenticate") || has_ci(m, "oauth session expired") ||   /* (roadmap 51: Claude Code 2.1.3xx, Codex) */
+                 has_ci(m, "token_expired") || has_ci(m, "could not be refreshed") || has_ci(m, "authentication required") || has_ci(m, "sign in again"));
+}
+
 const char *agent_exit_hint(const char *m, const char *signin)
 {
     static char b[200];
     if (!m) return NULL;
-    if (has_ci(m, "not logged in") || has_ci(m, "please run /login") || has_ci(m, "invalid api key") || has(m, "Unauthorized") || has(m, " 401") ||
-        has_ci(m, "oauth token has expired") || has_ci(m, "sign-in") || has_ci(m, "authentication_error")) {
+    if (agent_signed_out(m)) {
         snprintf(b, sizeof b, "Sign in again: %s in a terminal.", signin && *signin ? signin : "the agent's own sign-in command");
         return b;
     }

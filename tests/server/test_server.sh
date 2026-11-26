@@ -1032,5 +1032,15 @@ api /api/send "{\"id\":$FT,\"text\":\"again\"}" >/dev/null; wait_idle $FT >/dev/
 ok "an agent that fails to start: said so, with its error, not its stack, and the sign-in to fix it" "said $FT 'Claude failed to start (exit code 1): Invalid API key' && ! api '/api/thread?id=$FT' | grep -q 'cli.js:1:1' && said $FT 'Sign in again: claude auth login'"
 ok "sign-in: signed out, said" "for i in \$(seq 1 40); do api /api/agent_health | grep -q '\"signed_out\"' && break; sleep 0.25; done && api /api/me | grep -q 'isn.t signed in'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- an agent that is signed out (roadmap 51): a turn that fails because of it says so, with how to sign in ---
+mkdir -p "$T/so"
+export FAKE_SIGNED_OUT=1 FAKE_CODEX_SIGNED_OUT=1; start; unset FAKE_SIGNED_OUT FAKE_CODEX_SIGNED_OUT
+SO=$(api /api/new "{\"folder\":\"$T/so\"}" | num id)
+api /api/send "{\"id\":$SO,\"text\":\"what is the project about?\"}" >/dev/null; wait_idle $SO >/dev/null
+ok "Claude Code signed out: said, with how to sign in" "said $SO 'Claude Code is signed out (its sign-in ended and couldn.t be renewed), so it didn.t answer. Sign in again: claude auth login'"
+SX=$(api /api/new "{\"folder\":\"$T/so\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$SX,\"text\":\"read it\"}" >/dev/null; wait_idle $SX >/dev/null
+ok "Codex signed out: its error, and said, with how to sign in" "said $SX 'Turn failed: unexpected status 401' && said $SX 'Codex is signed out (its sign-in ended and couldn.t be renewed). Sign in again: codex logout, then codex login'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

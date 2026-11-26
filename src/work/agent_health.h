@@ -15,6 +15,9 @@ char *agent_exit_message(const char *agent, int started, int code, const char *e
 
 /* What fixes it, for the causes c3code knows (NULL if none): signin is the agent's own sign-in command. */
 const char *agent_exit_hint(const char *message, const char *signin);
+/* Whether an agent's words say it is signed out, or its sign-in ended and couldn't be renewed (roadmap 51): "Failed to
+ * authenticate: OAuth session expired...", "token_expired", "401 Unauthorized", "Not logged in"... */
+int agent_signed_out(const char *message);
 
 enum { AH_UNKNOWN, AH_FINE, AH_SOON, AH_ENDED, AH_SIGNED_OUT };   /* the sign-in */
 

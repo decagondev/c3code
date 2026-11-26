@@ -68,6 +68,10 @@ int main(int argc, char **argv) {
                 "{\"id\":\"gpt-daybreak-blue-latest\",\"model\":\"gpt-daybreak-blue-latest\",\"displayName\":\"Daybreak Blue\",\"description\":\"Cyber defense model\",\"hidden\":true,\"isDefault\":false,\"defaultReasoningEffort\":\"high\",\"availableAccessPrograms\":{\"cyber\":[\"daybreakBlue\"]},\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"medium\",\"description\":\"Balanced\"},{\"reasoningEffort\":\"high\",\"description\":\"Thorough\"}]}"
                 "],\"nextCursor\":null}}", get_id());
             wr(buf);
+        } else if (strstr(line, "\"account/read\"")) {   /* signed in? (roadmap 51): FAKE_CODEX_SIGNED_OUT, as Codex 0.164 says a sign-in it couldn't renew */
+            if (getenv("FAKE_CODEX_SIGNED_OUT")) sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32603,\"message\":\"Your access token could not be refreshed. Please log out and sign in again.\"}}", get_id());
+            else sprintf(buf, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}}", get_id());
+            wr(buf);
         } else if (strstr(line, "\"skills/list\"")) {   /* its skills (roadmap 48): FAKE_CODEX_SKILLS, one on and one off */
             if (getenv("FAKE_CODEX_SKILLS"))
                 sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[{\"cwd\":\"C:\\\\proj\",\"errors\":[],\"skills\":["
@@ -91,6 +95,10 @@ int main(int argc, char **argv) {
             if (strstr(line, "\"type\":\"skill\"")) { FILE *sf = fopen("fake_codex_skills.txt", "a"); if (sf) { const char *q = strstr(line, "\"type\":\"skill\""); fprintf(sf, "%.200s\n", q); fclose(sf); } }   /* a skill sent with the turn (roadmap 48) */
             sprintf(buf, "{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\",\"items\":[]}}}", get_id(), turn); wr(buf);
             sprintf(buf, "{\"method\":\"turn/started\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\"}}}", turn); wr(buf);
+            if (getenv("FAKE_CODEX_SIGNED_OUT")) {   /* the turn fails with its 401 (roadmap 51) */
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"failed\",\"error\":{\"message\":\"unexpected status 401 Unauthorized: Provided authentication token is expired. Please try signing in again. auth error code: token_expired\"}}}}", turn); wr(buf);
+                continue;
+            }
             if (getenv("FAKE_CODEX_PLAN")) {   /* its plan as it goes (roadmap 46): three steps, then the first done */
                 wr("{\"method\":\"turn/plan/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"explanation\":null,\"plan\":[{\"step\":\"Read the failing test\",\"status\":\"inProgress\"},{\"step\":\"Fix the port parsing\",\"status\":\"pending\"},{\"step\":\"Run the tests\",\"status\":\"pending\"}]}}");
                 wr("{\"method\":\"turn/plan/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"explanation\":\"The test reads PORT as a string\",\"plan\":[{\"step\":\"Read the failing test\",\"status\":\"completed\"},{\"step\":\"Fix the port parsing\",\"status\":\"inProgress\"},{\"step\":\"Run the tests\",\"status\":\"pending\"}]}}");

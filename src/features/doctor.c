@@ -39,6 +39,27 @@ static void first_line_of(const char *s, char *out, size_t cap)
     out[k] = 0;
 }
 
+/* Codex's answer to account/read (roadmap 51), as the doctor's line: signed in (which account), or signed out and how to sign in */
+static void doctor_codex_account(const char *reply, char *line, size_t cap)
+{
+    cJSON *j = reply ? cJSON_Parse(reply) : NULL;
+    const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *err = cJSON_GetObjectItemCaseSensitive(j, "error");
+    const cJSON *acct = cJSON_GetObjectItemCaseSensitive(res, "account");
+    const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(err, "message"));
+    if (!j) snprintf(line, cap, "- Sign-in: unknown (no answer to `account/read` within 20 seconds)\n\n");
+    else if (err) snprintf(line, cap, "- Sign-in: **signed out, or its sign-in couldn't be renewed** (%.*s). Sign in again: `codex logout`, then `codex login`, in a terminal.\n\n", em ? (int)(strlen(em) > 240 ? 240 : strlen(em) - (strlen(em) && em[strlen(em) - 1] == '.')) : 8, em ? em : "an error");
+    else if (cJSON_IsObject(acct)) {
+        const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "type")), *mail = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "email")),
+                   *plan = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "planType"));
+        if (ty && !strcmp(ty, "chatgpt")) snprintf(line, cap, "- Sign-in: **signed in** with ChatGPT%s%.120s%s%.40s%s\n\n", mail ? " (" : "", mail ? mail : "", plan ? (mail ? ", " : " (") : "", plan ? plan : "", mail || plan ? ")" : "");
+        else if (ty && !strcmp(ty, "apiKey")) snprintf(line, cap, "- Sign-in: **an API key**\n\n");
+        else snprintf(line, cap, "- Sign-in: **signed in** (%.40s)\n\n", ty ? ty : "an account");
+    } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "requiresOpenaiAuth")))
+        snprintf(line, cap, "- Sign-in: **signed out**. Sign in: `codex login`, in a terminal.\n\n");
+    else snprintf(line, cap, "- Sign-in: not needed (its model provider doesn't use an OpenAI sign-in)\n\n");
+    cJSON_Delete(j);
+}
+
 static void doctor_agent(int p, char **md, size_t *l, size_t *c)
 {
     wchar_t exe[MAX_PATH];
@@ -53,7 +74,7 @@ static void doctor_agent(int p, char **md, size_t *l, size_t *c)
     e8 = wide_to_utf8(exe);
     char cmd[MAX_PATH * 3 + 64];
     int code;
-    snprintf(cmd, sizeof cmd, "\"%s\" --version", e8);
+    agent_cmdline8(exe, "--version", cmd, sizeof cmd);   /* (an npm install's .cmd, through cmd.exe: roadmap 51) */
     char *v = pl_run(cmd, NULL, NULL, 1u << 16, 15000, &code);
     first_line_of(v ? v : "", ver, sizeof ver);
     free(v);
@@ -65,7 +86,7 @@ static void doctor_agent(int p, char **md, size_t *l, size_t *c)
         char err[120];
         wchar_t *wa = (wchar_t *)k_prov_acp_args[p];
         char *args = wide_to_utf8(p == PROV_CODEX ? L"app-server" : wa);
-        snprintf(cmd, sizeof cmd, "\"%s\" %s", e8, args ? args : "");
+        agent_cmdline8(exe, args ? args : "", cmd, sizeof cmd);
         free(args);
         PlProc *proc = pl_proc_start(cmd, NULL, NULL, probe_line, probe_end, &pr, err, sizeof err);
         if (!proc) { snprintf(line, sizeof line, "- **Couldn't start it** in its agent mode (%s).\n\n", err); md_put(md, l, c, line); }
@@ -75,7 +96,19 @@ static void doctor_agent(int p, char **md, size_t *l, size_t *c)
             char *r = probe_ask(proc, &pr, msg, cc.rpc_init, 15000);
             CxEvent ev[2];
             int n = r ? cx_parse(&cc, r, ev, 2) : 0;
-            if (n && ev[0].kind == CX_READY) md_put(md, l, c, "- Handshake: **the app-server answers** (initialize)\n\n");
+            if (n && ev[0].kind == CX_READY) {
+                md_put(md, l, c, "- Handshake: **the app-server answers** (initialize)\n");
+                cx_free(ev, n);
+                n = 0;
+                char *note = cx_initialized();
+                pl_proc_write(proc, note, strlen(note)); pl_proc_write(proc, "\n", 1);
+                free(note);
+                int rid = 0;   /* signed in? (roadmap 51: initialize answers either way); refreshToken renews it if it can, at no cost in tokens */
+                char *ask = cx_call(&cc, "account/read", "{\"refreshToken\":true}", &rid);
+                r = probe_ask(proc, &pr, ask, rid, 20000);
+                doctor_codex_account(r, line, sizeof line);
+                md_put(md, l, c, line);
+            }
             else if (n && ev[0].kind == CX_ERROR) { snprintf(line, sizeof line, "- Handshake: **refused**: %.300s\n\n", ev[0].text); md_put(md, l, c, line); }
             else md_put(md, l, c, "- Handshake: **no answer** within 15 seconds (an old version without `app-server`?)\n\n");
             cx_free(ev, n);
