@@ -65,6 +65,18 @@ int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap)
         end_(out, cap);
         return s_(msg, "level") && !strcmp(s_(msg, "level"), "warning") ? AS_WARNING : AS_NOTICE;
     }
+    if (!strcmp(st, "hook_response")) {   /* a hook (roadmap 47): said only when it failed or blocked */
+        const char *oc = s_(msg, "outcome"), *ev = s_(msg, "hook_event"), *nm = s_(msg, "hook_name");
+        const cJSON *ec = cJSON_GetObjectItemCaseSensitive(msg, "exit_code");
+        int code = cJSON_IsNumber(ec) ? ec->valueint : 0;
+        if (!oc || strcmp(oc, "error")) return AS_NONE;
+        plain_(s_(msg, "stderr") ? s_(msg, "stderr") : s_(msg, "output"), why, sizeof why);
+        if (strlen(why) > 300) strcpy(why + 297, "...");
+        snprintf(out, cap, "A %s hook%s%s%s %s%s%s", ev ? ev : "", nm ? " (" : "", nm ? nm : "", nm ? ")" : "", code == 2 ? "blocked a step" : "failed", why[0] ? ": " : "", why);
+        if (code != 2 && code) { size_t L = strlen(out); if (!why[0] && L < cap) snprintf(out + L, cap - L, " (exit code %d)", code); }
+        end_(out, cap);
+        return AS_HOOK;
+    }
     if (!strcmp(st, "session_writes_lost")) {
         const char *ec = s_(msg, "error_code");
         snprintf(out, cap, "Claude Code couldn't save this session (%s), so it can't be resumed later. Free some space, then start a new thread to go on.",
@@ -91,6 +103,17 @@ int as_codex(const char *method, const cJSON *params, char *out, size_t cap)
         if (!out[0]) return AS_NONE;
         end_(out, cap);
         return AS_WARNING;
+    }
+    if (!strcmp(method, "hook/completed")) {   /* a hook (roadmap 47): said only when it failed or blocked */
+        const cJSON *run = cJSON_GetObjectItemCaseSensitive(params, "run"), *x;
+        const char *st = s_(run, "status"), *ev = s_(run, "eventName");
+        if (!st || (strcmp(st, "failed") && strcmp(st, "blocked"))) return AS_NONE;
+        char outp[320] = "";
+        cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(run, "entries")) { plain_(s_(x, "text"), outp, sizeof outp); if (outp[0]) break; }
+        if (!outp[0]) plain_(s_(run, "statusMessage"), outp, sizeof outp);
+        snprintf(out, cap, "A Codex %s hook %s%s%s", ev ? ev : "", !strcmp(st, "blocked") ? "blocked a step" : "failed", outp[0] ? ": " : "", outp);
+        end_(out, cap);
+        return AS_HOOK;
     }
     if (!strcmp(method, "deprecationNotice")) {
         char sum[300];

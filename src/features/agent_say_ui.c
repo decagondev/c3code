@@ -14,7 +14,7 @@ static void said_show(void *thread, int kind, const char *text)
         log_c3(t, "info", m);
         return;
     }
-    log_c3(t, kind == AS_REFUSED || kind == AS_LOST ? "error" : "info", text);
+    log_c3(t, kind == AS_REFUSED || kind == AS_LOST || kind == AS_HOOK ? "error" : "info", text);
     if (kind == AS_LOST && !t->session_lost) { t->session_lost = 1; inbox_changed(); acc_announce_a(text); }
 }
 

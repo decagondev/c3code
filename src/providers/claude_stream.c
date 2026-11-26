@@ -206,7 +206,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].input = cJSON_PrintUnformatted(j);
         n++;
     } else if (type && !strcmp(type, "system") && str(j, "subtype") && (!strcmp(str(j, "subtype"), "permission_denied") || !strcmp(str(j, "subtype"), "model_refusal_fallback")
-               || !strcmp(str(j, "subtype"), "informational") || !strcmp(str(j, "subtype"), "session_writes_lost")) && n < max) {   /* what it says that isn't the reply (roadmap 43) */
+               || !strcmp(str(j, "subtype"), "informational") || !strcmp(str(j, "subtype"), "session_writes_lost") || !strcmp(str(j, "subtype"), "hook_response")) && n < max) {   /* what it says that isn't the reply (roadmap 43) */
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_NOTE;
         ev[n].input = cJSON_PrintUnformatted(j);

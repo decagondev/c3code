@@ -22,7 +22,8 @@ composer "and again"; sleep 4
 key Escape; sleep 4                     # Cancel
 finish
 launch FAKE_ELICIT=form FAKE_ELICIT_WITHDRAW=2500 FAKE_STEPS=1
-composer "one more"; sleep 7
+composer "one more"
+for i in $(seq 1 60); do grep -q "The MCP server got: nothing" "$APP/threads/a1.jsonl" 2>/dev/null && break; sleep 0.5; done; sleep 1   # (withdrawn, then the agent goes on: wait for it, not a fixed time)
 finish
 said() { echo "any(\"$1\" in json.dumps(e, ensure_ascii=False) for e in log(\"a1\"))"; }
 check "the question said in the thread, from which MCP server" "$(said 'An MCP server asks you (deploy): Where should it deploy?')"

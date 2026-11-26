@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.75: Hooks that failed or blocked, part one (round 9, feature 47 slice 47a; plan of record step 43a).
+- c3code starts Claude Code with `--include-hook-events`, so it says how
+  each of its hooks ended.
+- When a hook (yours, a plugin's, a project's) blocks a step or fails,
+  the thread says so, with which hook, on what event, and what it said:
+  "A PreToolUse hook (check-secrets) blocked a step: Refusing: .env
+  would be committed." One that succeeds isn't said.
+- Codex's hooks too (`hook/completed`, failed or blocked).
+- Read by work/agent_say, with round 8's other notices.
+- Tests: t97 (an MCP server's question) waits for the withdrawn
+  question's outcome instead of a fixed 7 seconds, since a full run under
+  load can take longer.
+- c3code-server, the remote page and c3 tui get this in the next
+  release (47b).
+
 v1.74: Codex's plan, part two (round 9, feature 46 slice 46b; plan of record step 42b).
 - c3code-server shows Codex's plan in the thread as the checklist (done,
   now, to do) the other agents' plans use, once as the turn ends, and

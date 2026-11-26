@@ -184,6 +184,11 @@ int main(void) {
                          strstr(g_answer, "\"plan\":\"## Add a notes table") ? " with the plan" : "", msg[0] ? ": " : "", msg);
                 wr(said);
             }
+            if (getenv("FAKE_HOOK") && strstr(GetCommandLineA(), "--include-hook-events")) {   /* hooks (roadmap 47), as Claude Code says them only when asked to: one blocks, one succeeds */
+                wr("{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h1\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\"}");
+                wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h1\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"Refusing: .env would be committed\\n\",\"exit_code\":2,\"outcome\":\"error\"}");
+                wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h2\",\"hook_name\":\"format\",\"hook_event\":\"PostToolUse\",\"output\":\"\",\"stdout\":\"ok\",\"stderr\":\"\",\"exit_code\":0,\"outcome\":\"success\"}");
+            }
             if (getenv("FAKE_BG")) {   /* a long command, sent to the background (roadmap 44); it ends after the turn */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_bg\",\"name\":\"Bash\",\"input\":{\"command\":\"npm test\",\"run_in_background\":true}}]}}");
                 wr("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"bg1\",\"tool_use_id\":\"tu_bg\",\"description\":\"Run the full test suite\",\"task_type\":\"local_bash\",\"is_backgrounded\":true}");

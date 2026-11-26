@@ -3566,7 +3566,7 @@ static void test_agent_cmd(void)
     char out[2048];
     AgentCmd c = { .mode = "plan", .session = "s-1", .model = "opus", .effort = "high", .add_dirs = "C:\\api\nC:\\web", .mcp_path = "C:\\proj\\.mcp.json", .sandbox_args = "--settings '{}'" };
     CHECK(agent_cmd_claude(&c, out, sizeof out));
-    CHECK(!strcmp(out, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --permission-mode plan --resume s-1 --model opus --effort high"
+    CHECK(!strcmp(out, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --include-hook-events --permission-prompt-tool stdio --permission-mode plan --resume s-1 --model opus --effort high"
                        " --add-dir \"C:\\api\" --add-dir \"C:\\web\" --mcp-config \"C:\\proj\\.mcp.json\" --settings '{}'"));   /* as the desktop always built it */
     AgentCmd f = { .fork_from = "parent-9" };
     CHECK(agent_cmd_claude(&f, out, sizeof out) && strstr(out, "--permission-mode default --resume parent-9 --fork-session") && !strstr(out, "--model"));
@@ -3906,6 +3906,22 @@ static void test_agent_say(void)
     cJSON_Delete(j);
     j = cJSON_Parse("{\"message\":\"Sandbox is off\"}");
     CHECK(as_codex("warning", j, w, sizeof w) == AS_WARNING && !strcmp(w, "Sandbox is off."));
+    cJSON_Delete(j);
+    /* hooks (roadmap 47): one that blocked or failed, said; one that succeeded, not */
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"Refusing: .env would be committed\\n\",\"exit_code\":2,\"outcome\":\"error\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_HOOK && !strcmp(w, "A PreToolUse hook (check-secrets) blocked a step: Refusing: .env would be committed."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_name\":\"fmt\",\"hook_event\":\"PostToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"\",\"exit_code\":127,\"outcome\":\"error\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_HOOK && !strcmp(w, "A PostToolUse hook (fmt) failed (exit code 127)."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_name\":\"ok\",\"hook_event\":\"Stop\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"\",\"exit_code\":0,\"outcome\":\"success\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_NONE);
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"run\":{\"id\":\"r\",\"eventName\":\"preToolUse\",\"status\":\"blocked\",\"entries\":[{\"kind\":\"stderr\",\"text\":\"No pushes on Friday\"}],\"startedAt\":1},\"threadId\":\"t\"}");
+    CHECK(as_codex("hook/completed", j, w, sizeof w) == AS_HOOK && !strcmp(w, "A Codex preToolUse hook blocked a step: No pushes on Friday."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"run\":{\"id\":\"r\",\"eventName\":\"stop\",\"status\":\"completed\",\"entries\":[]},\"threadId\":\"t\"}");
+    CHECK(as_codex("hook/completed", j, w, sizeof w) == AS_NONE);
     cJSON_Delete(j);
     /* what needs you: a session that can't be resumed */
     FocusThread ft[1] = { { 1, "A", 0, 0, 0, 0, 0, 0, 10, 1 } };
