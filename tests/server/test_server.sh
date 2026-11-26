@@ -969,6 +969,37 @@ for k in 1 2; do for i in $(seq 1 40); do api "/api/thread?id=$CP" | grep -q '"a
 wait_idle $CP >/dev/null
 ok "Codex's plan: the checklist (done, now, to do), once; why it changed" "api '/api/thread?id=$CP' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if '- [x] Read the failing test' in m and '- [ ] Fix the port parsing *(now)*' in m and '- [ ] Run the tests' in m and m.count('**Plan**') == 1 and 'Why Codex changed its plan: The test reads PORT as a string' in m else 1)\""
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- the agents' own commands and skills (roadmap 48b): in the API; a local command's answer in the thread; a skill sent as one; the page offers them ---
+export FAKE_COMMANDS=1 FAKE_CODEX_SKILLS=1; start; unset FAKE_COMMANDS FAKE_CODEX_SKILLS
+CM=$(api /api/new "{\"folder\":\"$T/ask\"}" | num id)
+api /api/send "{\"id\":$CM,\"text\":\"hi\"}" >/dev/null; wait_idle $CM >/dev/null
+ok "Claude Code's commands: each with what it does, its argument, and what goes in the box" "api '/api/commands?id=$CM' | python3 -c \"import json,sys; o=json.load(sys.stdin); c={x['name']: x for x in o['commands']}; sys.exit(0 if not o['skills'] and c['review-pr']['hint'] == '<number>' and 'team' in c['review-pr']['description'] and c['usage']['insert'] == '/' else 1)\""
+api /api/send "{\"id\":$CM,\"text\":\"/usage\"}" >/dev/null; wait_idle $CM >/dev/null
+ok "a command it answers itself: its answer in the thread, its lines kept" "api '/api/thread?id=$CM' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if '**What the command said:**' in m and 'Plan usage  \n5-hour limit: 42% used  \nWeekly limit: 10% used' in m else 1)\""
+cat > "$T/cmpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t >> nth=0", timeout=8000)
+    pg.evaluate("open_($CM)"); pg.wait_for_selector("#box", state="visible", timeout=4000)
+    pg.fill("#box", ""); pg.type("#box", "/re")
+    pg.wait_for_selector("#cmds button", timeout=4000)
+    print("PAGE", pg.inner_text("#cmds").replace("\n", " | "))
+    pg.screenshot(path="$T/cmpage.png")
+    pg.click("#cmds button:has-text('/review-pr')")
+    print("BOX", repr(pg.input_value("#box")))
+    b.close()
+PY
+python3 "$T/cmpage.py" > "$T/cmpage.txt" 2>&1; cp "$T/cmpage.txt" /tmp/c3_cmpage.txt 2>/dev/null; cp "$T/cmpage.png" /tmp/c3_cmpage.png 2>/dev/null
+ok "the remote page: as you type \"/\", the agent's commands, with what each does; one picked goes in the box" "grep -q 'PAGE /review-pr <number> *| *Review a pull request' '$T/cmpage.txt' && grep -q \"BOX '/review-pr '\" '$T/cmpage.txt'"
+CK=$(api /api/new "{\"folder\":\"$T/cproj\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$CK,\"text\":\"hi\"}" >/dev/null
+for k in 1 2; do for i in $(seq 1 40); do api "/api/thread?id=$CK" | grep -q '"approval"' && break; sleep 0.25; done; api /api/approve "{\"id\":$CK,\"choice\":0}" >/dev/null; sleep 0.5; done   # (its first command and edit ask)
+wait_idle $CK >/dev/null
+rm -f "$T/cproj/fake_codex_skills.txt"
+api /api/send "{\"id\":$CK,\"text\":\"\$pdf-reader summarise spec.pdf\"}" >/dev/null; wait_idle $CK >/dev/null
+ok "Codex's skills (the ones that are on), with \$; one named in a message goes to Codex as the skill" "api '/api/commands?id=$CK' | python3 -c \"import json,sys; o=json.load(sys.stdin); n=[x['name'] for x in o['commands']]; sys.exit(0 if o['skills'] and n == ['pdf-reader'] and o['commands'][0]['insert'] == '\$' else 1)\" && grep -q '\"name\":\"pdf-reader\"' '$T/cproj/fake_codex_skills.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- hooks that failed or blocked (roadmap 47b): Claude Code with its hook events; a blocking hook said as an error, a success not ---
 export FAKE_HOOK=1; start; unset FAKE_HOOK
 mkdir -p "$T/hk"

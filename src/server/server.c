@@ -450,6 +450,16 @@ static void sk_said(void *c, int kind, const char *text)   /* what was refused o
 {
     HThread *t = c;
     if (kind == AS_WARNING) { char m[800]; snprintf(m, sizeof m, "%s warns: %s", is_codex(t) ? "Codex" : "Claude", text); add_entry(t, "info", m, 1); return; }
+    if (kind == AS_LOCAL) {   /* a local command's answer (/usage...: roadmap 48b), its lines kept (Markdown would join them) */
+        size_t L = strlen(text), o = 0;
+        char *m = malloc(L * 3 + 1);
+        if (!m) return;
+        for (size_t i = 0; i < L; i++) { if (text[i] == '\n' && i && text[i - 1] != '\n' && i + 1 < L && text[i + 1] != '\n') { m[o++] = ' '; m[o++] = ' '; } m[o++] = text[i]; }
+        m[o] = 0;
+        add_entry(t, "cmd_output", m, 1);   /* (a role is at most 11 characters) */
+        free(m);
+        return;
+    }
     add_entry(t, kind == AS_REFUSED || kind == AS_LOST || kind == AS_HOOK ? "error" : "info", text, 1);
     if (kind == AS_LOST) { t->session_lost = 1; t->ev_known = 0; }
 }
@@ -3093,7 +3103,7 @@ static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the 
             len += (size_t)snprintf(b + len, cap - len, "*%s (%s)*\n\n", e->text, e->who);
             continue;
         }
-        const char *pre = by[0] ? by : !strcmp(e->role, "user") ? "**You**\n\n" : !strcmp(e->role, "tool") ? "- **" : !strcmp(e->role, "result") || !strcmp(e->role, "info") ? "*" : !strcmp(e->role, "error") ? "**Error:** " : "";
+        const char *pre = by[0] ? by : !strcmp(e->role, "user") ? "**You**\n\n" : !strcmp(e->role, "tool") ? "- **" : !strcmp(e->role, "result") || !strcmp(e->role, "info") ? "*" : !strcmp(e->role, "error") ? "**Error:** " : !strcmp(e->role, "cmd_output") ? "**What the command said:**\n\n" : "";
         const char *post = !strcmp(e->role, "tool") ? "**" : !strcmp(e->role, "result") || !strcmp(e->role, "info") ? "*" : "";
         size_t need = len + strlen(e->text) + 64;
         if (need > cap) { cap = need * 2; b = realloc(b, cap); }
@@ -3988,6 +3998,20 @@ static void api_main(void *arg)
             j->resp = reply(200, o, &j->resp_len);
         }
     } else if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+    else if (!strcmp(r->path, "/api/commands")) {   /* the agent's own commands (Claude) or skills (Codex), as it last said them (roadmap 48b) */
+        cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "commands");
+        cJSON_AddBoolToObject(o, "skills", t->tn.cmds.skills);
+        for (int i = 0; i < t->tn.cmds.n; i++) {
+            const AcCmd *c = &t->tn.cmds.c[i];
+            cJSON *x = cJSON_CreateObject();
+            cJSON_AddStringToObject(x, "name", c->name);
+            cJSON_AddStringToObject(x, "description", c->desc);
+            if (c->hint[0]) cJSON_AddStringToObject(x, "hint", c->hint);
+            cJSON_AddStringToObject(x, "insert", t->tn.cmds.skills ? "$" : "/");
+            cJSON_AddItemToArray(a, x);
+        }
+        j->resp = reply(200, o, &j->resp_len);
+    }
     else if (!strcmp(r->path, "/api/thread")) {
         cJSON *o = cJSON_CreateObject();
         cJSON_AddNumberToObject(o, "id", t->id);
@@ -4559,7 +4583,7 @@ static void api_main(void *arg)
         char **lines = calloc((size_t)(t->ne + 1), sizeof *lines);
         int nl = 0;
         for (int i = 0; i < t->ne; i++) {
-            const char *role = t->e[i].role, *c3 = !strcmp(role, "user") ? "user" : !strcmp(role, "assistant") ? "text" : !strcmp(role, "error") ? "error" : !strcmp(role, "info") ? "info" : !strcmp(role, "plan_review") ? "plan_review" : NULL;
+            const char *role = t->e[i].role, *c3 = !strcmp(role, "user") ? "user" : !strcmp(role, "assistant") ? "text" : !strcmp(role, "error") ? "error" : !strcmp(role, "info") ? "info" : !strcmp(role, "plan_review") ? "plan_review" : !strcmp(role, "cmd_output") ? "command_output" : NULL;
             if (!c3 || !t->e[i].text) continue;
             cJSON *o = cJSON_CreateObject();
             cJSON_AddStringToObject(o, "c3", c3);

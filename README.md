@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.78: The agents' own commands and skills, part two (round 10, feature 48 slice 48b; plan of record step 44b).
+- c3code-server gives a thread's own commands (Claude) or skills
+  (Codex) at GET /api/commands?id=N: each name, what it does, its
+  argument, and what to type before it ("/" or "$"). A command Claude
+  Code answers itself (`/usage`...) has its answer in the thread, and a
+  Codex skill named in a message ("$pdf-reader ...") goes as the skill.
+- The remote page offers them as you type "/" in the message box, each
+  with what it does; tapping one puts it in the box.
+- c3 tui: Ctrl+K, "The agent's own commands and skills", lists them
+  with what each does; choosing one puts it in the message box.
+- That finishes feature 48 on every front end.
+
 v1.77: The agents' own commands and skills, part one (round 10, feature 48 slice 48a; plan of record step 44a).
 - The "/" menu now lists the agent's own commands after your saved
   prompts: Claude Code's built-in commands, your skills and plugins'

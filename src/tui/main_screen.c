@@ -13,9 +13,10 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
+    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
@@ -69,6 +70,7 @@ struct MainScreen {
     int team_view, team_tick; EngTeam tm;   /* the agent team (work/team_core): its plan or its graph, in the document view */
     PalItem lm_items[64]; char lm_labels[64][160], lm_ep[64][40], lm_model[64][96]; int nlm;   /* local models to pick from */
     int tr_rec, tr_con; char tr_title[120];   /* traces: as they were when asked */
+    EngCmd ac[96]; int nac; PalItem ac_items[96]; char ac_label[96][150];   /* the agent's own commands or skills, as last asked (roadmap 48b) */
     char tx_folder[512], tx_title[400], tx_kind[16], tx_region[16]; PalItem tx_items[8]; int tx_act[8], ntx;   /* trace export: for everything ("") or a project */
     EngTool tl[8]; int ntl, tl_i; PalItem tl_items[8];
     int pl_project, pl_tightening, pl_tick, pl_for, pl_trial_n; char pl_title[200];   /* the plain-language mode: which one's level is being chosen; a request being tightened (for thread pl_for) */   /* tracing tools to run locally; the one chosen */
@@ -842,6 +844,21 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->tx_folder[0] = 0;
         tx_open(m);
         break;
+    case C_AGENT_CMDS: {   /* the agent's own commands (Claude) or skills (Codex): one chosen goes in the message box (roadmap 48b) */
+        if (!m->cur || !m->e->commands) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        int n = m->e->commands(m->e, m->cur, m->ac, 96, err, sizeof err);
+        if (n < 0) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        if (!n) { say(m, "The agent hasn't said its commands yet: they come once its session starts."); break; }
+        m->nac = n;
+        for (int i = 0; i < n; i++) {
+            snprintf(m->ac_label[i], sizeof m->ac_label[i], "%s%s%s%s", m->ac[i].insert, m->ac[i].name, m->ac[i].hint[0] ? " " : "", m->ac[i].hint);
+            m->ac_items[i] = (PalItem){ m->ac_label[i], m->ac[i].desc, i + 1 };
+        }
+        palette_open(&m->pal, m->ac_items, n);
+        m->pal.title = m->ac[0].insert[0] == '$' ? "Codex's skills" : "Claude Code's commands";
+        m->pal_mode = 16;
+        break;
+    }
     case C_TRACES: {   /* each turn as an OpenTelemetry span, on the server (the owner's): recorded or not, with content or not */
         int rec = 0, con = 0, days = 0;
         if (!m->e->traces || !m->e->traces(m->e, -1, -1, &rec, &con, &days, err, sizeof err)) { say(m, m->e->traces ? (err[0] ? err : "Couldn't ask the server.") : "Traces need c3code-server."); break; }
@@ -1365,6 +1382,14 @@ int ms_key(MainScreen *m, const TermKey *k)
             snprintf(m->tx_region, sizeof m->tx_region, "%s", (!strcmp(m->tx_kind, "langfuse") ? lfr : lsr)[r - 1 < 5 ? r - 1 : 4]);
             m->pal_mode = 0;
             tx_form(m);
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 16 && r - 1 < m->nac) {   /* one of the agent's own: in the message box, for you to finish (roadmap 48b) */
+            char ins[80];
+            snprintf(ins, sizeof ins, "%s%s ", m->ac[r - 1].insert, m->ac[r - 1].name);
+            input_set(&m->in, ins);
+            m->focus = F_COMPOSER;
+            m->pal_mode = 0;
             return 1;
         }
         if (r >= 1 && m->pal_mode == 7) {   /* traces: one of the two switched */

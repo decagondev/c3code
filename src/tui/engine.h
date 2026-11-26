@@ -23,6 +23,8 @@ typedef struct {
     int mcp_trouble;            /* an MCP server didn't start (roadmap 45b) */
 } EngThread;
 
+typedef struct { char name[64], desc[200], hint[80], insert[2]; } EngCmd;   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
+
 typedef struct { char where[300], status[900]; int own, sent, pending, keys_refused; } EngTraceExport;
 typedef struct { char trace_id[33], day[11], line[400]; int failed; } EngTvTurn;
 typedef struct { char id[16], name[40], base[100]; int keys; char guide[2400]; } EngTool;   /* a tracing tool to run locally (work/trace_local) */   /* a recorded turn, as a line (work/trace_view) */
@@ -147,6 +149,7 @@ struct Engine {
     /* traces (roadmap 21, the server owner's): whether turns are recorded, and with content; record, content -1: as they are.
      * Out: what they are now, how many days are kept. 1 if it worked */
     int (*traces)(Engine *e, int record, int content, int *rec, int *con, int *days, char *err, unsigned errcap);
+    int (*commands)(Engine *e, int thread, EngCmd *out, int max, char *err, unsigned errcap);   /* the agent's own commands or skills (roadmap 48b): how many, or -1 */
     /* trace export (roadmap 22, the server owner's): where a project's traces go (folder NULL: everything's), set it, a
      * test trace (msg: whether it arrived, in words; 1 if it did) */
     int (*trace_export_get)(Engine *e, const char *folder, EngTraceExport *out);

@@ -935,6 +935,36 @@ int main(void)
         }
         check("Codex's plan in c3 tui: the checklist in the conversation", shown && screen_has("Why Codex changed its plan"));
     }
+    {   /* the agents' own commands (48b): in the palette, with what each does; one chosen goes in the message box */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_COMMANDS=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"hi\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 3", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        int listed = 0, put = 0;
+        for (int tries = 0; tries < 40 && !listed; tries++) {   /* back to the Claude thread (it has the commands) */
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+            wait_for("hi", 300);
+            pl_pty_write(p, "\x0b", 1);   /* Ctrl+K */
+            wait_for("Commands", 1500);
+            pl_pty_write(p, "own commands", 12);
+            wait_for("own commands and skills", 1500);
+
+            pl_pty_write(p, "\r", 1);
+            listed = wait_for("Review a pull request", 1500);
+            if (!listed) pl_pty_write(p, "\x1b", 1);
+        }
+        if (listed) {
+            int desc = screen_has("Review a pull request");
+            pl_pty_write(p, "review", 6);
+            wait_for("review", 800);
+            pl_pty_write(p, "\r", 1);
+            put = desc && wait_for("/review-pr ", 2000);
+            pl_pty_write(p, "\x15", 1);   /* (Ctrl+U: the box emptied again) */
+        }
+        check("the agent's own commands in c3 tui: listed with what each does; one chosen in the message box", listed && put);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
