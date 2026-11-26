@@ -2,6 +2,30 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.77: The agents' own commands and skills, part one (round 10, feature 48 slice 48a; plan of record step 44a).
+- The "/" menu now lists the agent's own commands after your saved
+  prompts: Claude Code's built-in commands, your skills and plugins'
+  commands, each with what it does and its argument ("/review-pr
+  <number>"), kept up to date as Claude Code finds more. Codex's skills
+  (the ones that are on) are there for a Codex thread ("$pdf-reader").
+- Choosing one puts it in the message box for you to finish. A Codex
+  skill goes to Codex as the skill, as Codex's own front end sends it.
+- A command Claude Code answers itself (`/usage`, `/cost`, `/context`)
+  now shows its answer in the thread ("What the command said"). Before,
+  it seemed to do nothing.
+- c3code now starts each Claude Code session with the Agent SDK's
+  handshake (`initialize`), whose reply lists the commands.
+- Read by one portable module (work/agent_commands).
+- Tests: the fake Claude keeps a usage limit's reset time fixed, as
+  Claude Code does, so a warning isn't said twice when a run crosses a
+  ten-minute boundary.
+- ROADMAP: at the owner's decision, a release that changes nothing the
+  desktop app is built from or tested with now ships on the server and
+  TUI checks, without the desktop suite (rule 5). Round 10, the agents'
+  own commands and what they recall, is written.
+- c3code-server, the remote page and c3 tui get this in the next
+  release (48b).
+
 v1.76: Hooks that failed or blocked, part two (round 9, feature 47 slice 47b; plan of record step 43b).
 - c3code-server says a hook that blocked a step or failed in the thread
   as an error, as the desktop does; the remote page and c3 tui show it

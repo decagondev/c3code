@@ -325,6 +325,13 @@ stages M and N.
 | 42b | v1.74 | *Done.* 46b. The same on c3code-server, the remote page and c3 tui | 42a |
 | 43a | v1.75 | *Done.* 47a. Hooks that failed or blocked, the core and the desktop: Claude Code with `--include-hook-events`; its `hook_response` and Codex's `hook/completed`, when one failed or blocked, said in the thread | 42b |
 | 43b | v1.76 | *Done.* 47b. The same on c3code-server, the remote page and c3 tui | 43a |
+| | | *Round 10, the agents' own commands, and what they recall (written at v1.76, before its work; see "Round 10" below)* | |
+| 44a | v1.77 | *Done.* 48a. The agents' commands and skills, the core and the desktop: Claude Code's `initialize` reply and `commands_changed`, Codex's `skills/list` and `skills/changed`, read by work/agent_commands (portable); in the "/" menu with their descriptions; a local command's answer said | 43b |
+| 44b | v1.78 | 48b. The same on c3code-server, the remote page and c3 tui | 44a |
+| 45a | v1.79 | 49a. A conversation that starts again, the core and the desktop: `conversation_reset` said, and the thread following it | 44b |
+| 45b | v1.80 | 49b. The same on c3code-server, the remote page and c3 tui | 45a |
+| 46a | v1.81 | 50a. What Claude Code recalled, and sign-ins that finished, the core and the desktop: `memory_recall` said; `elicitation_complete` closes the link question | 45b |
+| 46b | v1.82 | 50b. The same on c3code-server, the remote page and c3 tui | 46a |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -390,6 +397,9 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 45. MCP servers that didn't start | Done (v1.71-v1.72): work/mcp_status (portable) reads Claude Code's `init` (each server: connected, failed, needs-auth, pending, disabled) and Codex's `mcpServer/startupStatus/updated` (with `reauthenticationRequired`), and words one that failed (its error) or needs signing in (`claude mcp login <name>`, `codex mcp login <name>`); engine/turn says each once a session (`mcp`), and one that's fine again; work/focus has a thread whose MCP server didn't start. The desktop: said in the thread as an error, and in everything that needs you until a new session starts or it's fine again. c3code-server (v1.72, 45b): said in the thread as on the desktop; `mcp_trouble` in /api/thread, /api/threads and its events, until a new session starts or it's fine again; the remote page lists the thread as needing you; c3 tui's list says "MCP failed", and Alt+N goes to it |
 | 46. Codex's plan | Done (v1.73-v1.74): providers/codex_rpc reads `turn/plan/updated` (each step done, now or to do; why it changed); engine/turn keeps the latest and passes it on as the turn ends (the engine's `plan`, and why as a notice). The desktop: the checklist other agents' plans use, and why it changed. c3code-server, the remote page and c3 tui (v1.74, 46b): the server already put the engine's `plan` in the thread as a checklist, so Codex's now shows there once as the turn ends, with why it changed, and in the page and c3 tui with the conversation; tested on each |
 | 47. Hooks that failed or blocked | Done (v1.75-v1.76): engine/agent_cmd starts Claude Code with `--include-hook-events`; work/agent_say words its `hook_response` (outcome error: blocked, exit code 2, or failed) and Codex's `hook/completed` (failed or blocked), not a success; they come through engine/turn's `said`. The desktop: said in the thread as an error. c3code-server (v1.76, 47b): said in the thread as an error, as on the desktop; the remote page and c3 tui show it with the conversation; tested on each |
+| 48. The agents' own commands and skills, in the "/" menu | Partly done (v1.77, 48a): work/agent_commands (portable) reads Claude Code's commands (the `initialize` reply, `commands_changed`, `init`'s names; the terminal's own left out) and Codex's skills (`skills/list`, the ones that are on); engine/turn sends the `initialize` handshake, asks Codex for its skills when a thread starts and again on `skills/changed`, keeps the list (`cmds`, `commands`), and sends a skill named as "$name" with the turn; work/agent_say has a local command's answer. The desktop: the "/" menu lists them after your saved prompts (to screen readers too), choosing one puts it in the message box; a local command's answer in the thread ("What the command said"). Left (48b): c3code-server (the thread's commands in the API; the answer in the thread), the remote page and c3 tui |
+| 49. A conversation that starts again | Not started |
+| 50. What Claude Code recalled, and sign-ins that finished | Not started |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -644,6 +654,55 @@ event, and its output, cut short. The desktop first (47a); c3code-server, its pa
 Why this order: 45 is the one that most often leaves you puzzled (an agent that "can't" do what it could yesterday);
 46 is small and makes Codex's long turns readable; 47 is rarer, but the hardest to work out alone.
 
+## Round 10: the agents' own commands, and what they recall (written at v1.76, before its work)
+
+Research in November 2026, against the same builds as rounds 8 and 9 (neither agent has a newer release: Claude Code
+2.1.332, its Agent SDK 0.3.332, Codex 0.172.0). What c3code still leaves out:
+
+- **The agents' own commands and skills.** c3code's "/" menu lists only its own saved prompts (features/saved_prompts).
+  Claude Code's `init` names its slash commands (`slash_commands`: built-in ones, your skills, plugins' commands);
+  the reply to the `initialize` control request gives each with its description and argument hint (`commands`:
+  SlashCommand), and `commands_changed` sends the list again when it changes mid-session (skills found as it works in
+  a subfolder). `terminal_slash_commands` names the ones bound to a terminal, which other front ends should hide. Codex
+  lists its skills (`skills/list`: each with its name, description, path, scope, and whether it's on), says when they
+  change (`skills/changed`), and takes one as input (`{"type":"skill","name","path"}`). Today none of these is offered.
+- **What a local command says.** When you send Claude Code a command it answers itself (`/usage`, `/cost`, `/context`),
+  its answer comes as `local_command_output`, and c3code drops it: the command seems to do nothing.
+- **A conversation that starts again.** Claude Code sends `conversation_reset` (with the new conversation's id) after
+  `/clear`, after a plan approved with a fresh context, and for a fresh session. c3code doesn't read it, so the thread
+  doesn't say the agent's context was cleared, and what's resumed next may not be what Claude Code is on. *To check at
+  the start of the work:* which session id Claude Code goes on with after a reset, against Claude Code itself.
+- **What Claude Code recalled.** With memory on, Claude Code says which memories it brought into a turn
+  (`memory_recall`: each file and its scope: personal, team or organization). Today that's invisible.
+- **A sign-in that finished.** An MCP server's link question (feature 38) waits for you to choose "I've done it";
+  Claude Code says when the server confirms it (`elicitation_complete`), and c3code could close the question itself.
+
+Considered, not in this round: `tool_progress` (c3code's working line already counts the seconds), `thinking_tokens`
+(an estimate, not news), `prompt_suggestion` (as at round 8), and running the desktop tests side by side (the owner
+chose, at v1.76, to keep them in turn and skip them for server-only releases instead).
+
+**48. The agents' own commands and skills, in the "/" menu (M).** Claude Code's commands (from the `initialize` reply,
+then `commands_changed`; the terminal-only ones left out) and Codex's skills (`skills/list`, then `skills/changed`),
+read by work/agent_commands (portable), listed in the "/" menu after your saved prompts, each with its description;
+choosing one puts it in the message box (Claude: `/name `, its argument hint shown; Codex: sent as the skill). A local
+command's answer (`local_command_output`) said in the thread. The desktop first (48a); c3code-server (the thread's
+commands in the API), its page and c3 tui next (48b).
+
+**49. A conversation that starts again (S).** `conversation_reset`, said in the thread ("Claude's context was cleared:
+it starts again from here", with why), and the thread follows what Claude Code goes on with, so the next resume is
+right. The desktop first (49a); c3code-server, its page and c3 tui next (49b).
+
+**50. What Claude Code recalled, and sign-ins that finished (S).** `memory_recall`, said in the thread (which memories,
+and whose); `elicitation_complete` closes the MCP server's link question by itself, and says so. The desktop first
+(50a); c3code-server, its page and c3 tui next (50b).
+
+Why this order: 48 is the largest and most asked for (skills are how most people now extend the agents); 49 is a
+correctness fix that 40 (plans) made likelier; 50 is small.
+
+How the testing goes (the rule changed at v1.76): each "a" release changes the desktop app, so it runs the desktop
+suite. A "b" release that changes only c3code-server and c3 tui ships on their checks. One that changes the remote
+page runs the desktop suite too, because the desktop app serves the same page (features/remote).
+
 ## Rules against drift
 
 1. The plan of record is the order. To change it, write the change and its reason here first, then start the work.
@@ -651,4 +710,11 @@ Why this order: 45 is the one that most often leaves you puzzled (an agent that 
 3. Every release updates the status table, and its changelog entry names the step it completes.
 4. "In slices" or "partly done" always lists what's left, by name.
 5. Each feature ships when its tests pass, as before: unit tests for the portable parts, a regression test for each
-   feature, screenshots or screen buffers for anything visual; and the whole desktop suite before every release.
+   feature, screenshots or screen buffers for anything visual; and the whole desktop suite before every release that
+   changes the desktop app. *Changed at v1.76, by the owner's decision (26 November 2026):* a release that changes
+   nothing the desktop app is built from or tested with (only c3code-server, the remote page, c3 tui, their tests and
+   the docs) ships on the unit tests, the layering and portability checks, the server checks and the TUI checks, with
+   no desktop suite. Why: a desktop suite takes about 1.5 hours on the build machine and can't share it, and for
+   such a release it tests the same desktop app as the release before. How it's decided: the release's files are
+   compared with the release before's; if any file the desktop build or the desktop tests use changed (src/ outside
+   src/server, src/client and src/tui; tests/regress; the fakes; the Makefile), the desktop suite runs.

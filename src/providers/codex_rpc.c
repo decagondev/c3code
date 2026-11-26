@@ -86,6 +86,14 @@ char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, con
         cJSON_AddStringToObject(it, "text", text ? text : "");
         cJSON_AddItemToArray(in, it);
     }
+    if (c && c->skill_name[0] && c->skill_path[0]) {   /* a skill named in the message (roadmap 48): sent as one, as Codex's own front end does */
+        cJSON *sk = cJSON_CreateObject();
+        cJSON_AddStringToObject(sk, "type", "skill");
+        cJSON_AddStringToObject(sk, "name", c->skill_name);
+        cJSON_AddStringToObject(sk, "path", c->skill_path);
+        cJSON_AddItemToArray(in, sk);
+        c->skill_name[0] = c->skill_path[0] = 0;
+    }
     cJSON_AddItemToObject(p, "input", in);
     if (o && o->model && *o->model) cJSON_AddStringToObject(p, "model", o->model);   /* per turn; it becomes the thread's default */
     if (o && o->effort && *o->effort) cJSON_AddStringToObject(p, "effort", o->effort);
@@ -288,6 +296,9 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
     } else if (method && !strcmp(method, "account/rateLimits/updated") && cJSON_IsObject(obj(params, "rateLimits")) && max > 0) {   /* a limit (roadmap 42) */
         CxEvent *e = NEW(CX_LIMIT);
         e->body = cJSON_PrintUnformatted(obj(params, "rateLimits"));
+        n++;
+    } else if (method && !strcmp(method, "skills/changed") && max > 0) {   /* its skills changed: ask again (roadmap 48) */
+        NEW(CX_SKILLS_CHANGED);
         n++;
     } else if (method && !strcmp(method, "turn/plan/updated") && cJSON_IsArray(obj(params, "plan")) && max > 0) {   /* its plan (roadmap 46) */
         CxEvent *e = NEW(CX_PLAN);

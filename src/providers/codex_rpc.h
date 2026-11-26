@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK, CX_LIMIT, CX_RETRY, CX_NOTE, CX_MCP, CX_PLAN } CxKind;   /* CX_LIMIT: body is `account/rateLimits/updated`'s rateLimits (JSON); CX_RETRY: body is an `error` notification's params, when it will retry (roadmap 42); CX_NOTE: body is {"method","params"} for `model/rerouted`, `warning` or `deprecationNotice` (roadmap 43); CX_MCP: body is `mcpServer/startupStatus/updated`'s params (roadmap 45); CX_PLAN: text is its plan, a line a step ("x " done, "> " now, "  " to do), reason why it changed (roadmap 46) */
+typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK, CX_LIMIT, CX_RETRY, CX_NOTE, CX_MCP, CX_PLAN, CX_SKILLS_CHANGED } CxKind;   /* CX_LIMIT: body is `account/rateLimits/updated`'s rateLimits (JSON); CX_RETRY: body is an `error` notification's params, when it will retry (roadmap 42); CX_NOTE: body is {"method","params"} for `model/rerouted`, `warning` or `deprecationNotice` (roadmap 43); CX_MCP: body is `mcpServer/startupStatus/updated`'s params (roadmap 45); CX_PLAN: text is its plan, a line a step ("x " done, "> " now, "  " to do), reason why it changed (roadmap 46) */
 
 typedef struct {
     CxKind kind;
@@ -24,7 +24,8 @@ typedef struct {
     char *raw;                    /* CX_TOOL: a command, as it is (the text is its summary, "Shell ...") */
 } CxEvent;
 
-typedef struct { int next, rpc_init, rpc_thread, rpc_turn, rpc_interrupt; const char *item_id, *item_text; } CxConn;   /* request ids in flight, per connection; the latest item (an approval may name only it) */
+typedef struct { int next, rpc_init, rpc_thread, rpc_turn, rpc_interrupt; const char *item_id, *item_text;
+                 char skill_name[64], skill_path[400]; } CxConn;   /* skill_*: the next turn names one of Codex's skills (roadmap 48): sent with it, then cleared */   /* request ids in flight, per connection; the latest item (an approval may name only it) */
 
 typedef struct {                  /* a turn's extras (any may be NULL / 0) */
     const char *model, *effort, *cyber;   /* per-turn overrides; they become the thread's defaults */

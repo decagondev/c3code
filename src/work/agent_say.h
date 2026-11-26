@@ -12,7 +12,7 @@
 
 typedef struct cJSON cJSON;
 
-enum { AS_NONE, AS_REFUSED, AS_SWITCHED, AS_NOTICE, AS_WARNING, AS_LOST, AS_HOOK };   /* AS_HOOK: a hook that failed or blocked (roadmap 47) */
+enum { AS_NONE, AS_REFUSED, AS_SWITCHED, AS_NOTICE, AS_WARNING, AS_LOST, AS_HOOK, AS_LOCAL };   /* AS_HOOK: a hook that failed or blocked (roadmap 47); AS_LOCAL: a local command's answer (48) */
 
 /* Claude Code's message (the whole line, parsed): AS_* and the words; for AS_REFUSED, the refused step's tool_use_id
  * in id (to mark it in the trace). "Auto mode didn't allow Bash: it deletes files outside the project." */

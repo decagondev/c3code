@@ -15,6 +15,7 @@
 #include "work/agent_say.h"
 #include "work/agent_tasks.h"
 #include "work/mcp_status.h"
+#include "work/agent_commands.h"
 
 typedef enum { TK_CLAUDE, TK_CODEX, TK_ACP } TurnKind;
 
@@ -101,6 +102,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
                                    * AS_WARNING or AS_LOST (work/agent_say), and the words */
     void (*mcp)(void *ctx, const McpSt *s, const char *words);  /* an MCP server that failed or needs signing in (roadmap 45: work/mcp_status), once each
                                    * per session, with what to say; words "" for one that's fine again (MS_OK: it no longer needs you) */
+    void (*commands)(void *ctx, const AcList *l);              /* the agent's own commands (Claude) or skills (Codex) changed (roadmap 48: work/agent_commands) */
     void (*tasks)(void *ctx, const AtList *l, int ended);       /* its tasks changed (roadmap 44b: work/agent_tasks); ended: the one that just ended, or -1 */
 } TurnSink;
 
@@ -130,6 +132,8 @@ typedef struct {
     AlMemo al_memo;            /* the limits said (roadmap 42) */
     int retrying;              /* the working line says it retries: cleared by what the agent sends next */
     char mcp_said[8][88];      /* the MCP servers said this session ("name|state"), so each is said once (roadmap 45) */
+    AcList cmds;               /* its own commands or skills, as it last said them (roadmap 48) */
+    int skills_rid;            /* Codex: the skills/list in flight */
     AtList tasks;              /* Claude's tasks: background ones go on across turns (roadmap 44b) */
 } Turn;
 

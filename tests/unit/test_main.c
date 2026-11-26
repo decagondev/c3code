@@ -66,6 +66,7 @@
 #include "work/agent_say.h"
 #include "work/agent_tasks.h"
 #include "work/mcp_status.h"
+#include "work/agent_commands.h"
 #include "work/mcp_ask.h"
 #include "work/pack_core.h"
 #include "core/fuzzy.h"
@@ -3219,7 +3220,7 @@ static void test_turn_engine(void)
     CHECK(strstr(g_tw, "initialized") && strstr(g_tw, "thread/start") && strstr(g_tw, "workspace-write"));
     turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_9\"}}}");
     CHECK(strstr(g_te, "session th_9") && strstr(g_tw, "turn/start") && strstr(g_tw, "fix the port") && !t.pending);   /* sent once ready */
-    turn_line(&t, "{\"id\":3,\"result\":{\"turn\":{\"id\":\"turn_1\"}}}");
+    turn_line(&t, "{\"id\":4,\"result\":{\"turn\":{\"id\":\"turn_1\"}}}");   /* (3 is its skills/list: roadmap 48) */
     CHECK(!strcmp(t.turn_id, "turn_1"));
     turn_line(&t, "{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"command\":[\"npm\",\"test\"]}}}");
     turn_line(&t, "{\"id\":\"srv-1\",\"method\":\"item/commandExecution/requestApproval\",\"params\":{\"command\":\"rm -rf build\",\"reason\":\"cleans\"}}");
@@ -3442,10 +3443,10 @@ static void test_turn_engine(void)
     turn_line(&t, "{\"id\":1,\"result\":{}}");
     turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_i\"}}}");
     turn_send(&t, "go");
-    turn_line(&t, "{\"id\":3,\"error\":{\"message\":\"rate limited\"}}");   /* the turn didn't start */
+    turn_line(&t, "{\"id\":4,\"error\":{\"message\":\"rate limited\"}}");   /* the turn didn't start (3 is its skills/list: roadmap 48) */
     CHECK(strstr(g_te, "error Codex couldn't start the turn: rate limited") && !t.busy);
     turn_send(&t, "again");
-    turn_line(&t, "{\"id\":4,\"result\":{\"turn\":{\"id\":\"tu_2\"}}}");
+    turn_line(&t, "{\"id\":5,\"result\":{\"turn\":{\"id\":\"tu_2\"}}}");
     turn_stop(&t);
     char ack[80];
     snprintf(ack, sizeof ack, "{\"id\":%d,\"result\":{}}", t.cx.rpc_interrupt);
@@ -3550,7 +3551,7 @@ static void test_turn_engine(void)
     g_tw[0] = g_te[0] = 0;
     turn_init(&t, TK_CLAUDE, "/w", NULL, NULL, NULL, ts_sink());
     turn_opened(&t);
-    CHECK(t.ready && !g_tw[0]);   /* no handshake */
+    CHECK(t.ready && strstr(g_tw, "\"subtype\":\"initialize\"") && !strstr(g_tw, "\"type\":\"user\""));   /* ready at once; the Agent SDK's handshake, for its commands (roadmap 48) */
     CHECK(turn_send(&t, "hi") && strstr(g_tw, "\"type\":\"user\"") && strstr(g_tw, "hi"));
     turn_line(&t, "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-1\"}");
     turn_line(&t, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Hello there.\"}]}}");
@@ -4081,6 +4082,68 @@ static void test_mcp_status(void)
     CHECK(focus_items(ft, 1, fi, 2) == 1 && fi[0].kind == FI_MCP && !strcmp(fi[0].reason, "an MCP server didn't start"));
 }
 
+/* ---- the agents' own commands and skills (roadmap 48) ---- */
+static int g_ac_n; static AcList g_ac_last;
+static void ac_sink(void *c, const AcList *l) { (void)c; g_ac_n++; g_ac_last = *l; }
+static void test_agent_commands(void)
+{
+    static AcList l;
+    memset(&l, 0, sizeof l);
+    cJSON *j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"init\",\"slash_commands\":[\"compact\",\"usage\",\"review-pr\",\"exit\"],\"terminal_slash_commands\":[\"exit\"]}");
+    CHECK(ac_from_claude(&l, j) && l.n == 3 && !strcmp(l.c[2].name, "review-pr") && !l.c[0].desc[0]);   /* names; the terminal's own left out */
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-init\",\"response\":{\"commands\":[{\"name\":\"compact\",\"description\":\"Clear the conversation\\nbut keep a summary\",\"argumentHint\":\"<instructions>\"},{\"name\":\"review-pr\",\"description\":\"Review a pull request (skill)\",\"argumentHint\":\"<number>\"}],\"agents\":[],\"models\":[]}}}");
+    CHECK(ac_from_claude(&l, j) && l.n == 2 && !strcmp(l.c[0].desc, "Clear the conversation but keep a summary") && !strcmp(l.c[1].hint, "<number>"));
+    CHECK(!ac_from_claude(&l, j));   /* the same again: no change */
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"init\",\"slash_commands\":[\"compact\"]}");
+    CHECK(!ac_from_claude(&l, j) && l.n == 2);   /* names only, after the fuller list: kept */
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"commands_changed\",\"commands\":[{\"name\":\"compact\",\"description\":\"c\",\"argumentHint\":\"\"},{\"name\":\"deploy-staging\",\"description\":\"Deploy to staging\",\"argumentHint\":\"\"},{\"name\":\"review-pr\",\"description\":\"r\",\"argumentHint\":\"\"}]}");
+    CHECK(ac_from_claude(&l, j) && l.n == 3);
+    cJSON_Delete(j);
+    int idx[8];
+    CHECK(ac_match(&l, "re", idx, 8) == 1 && idx[0] == 2);
+    CHECK(ac_match(&l, "", idx, 8) == 3);
+    CHECK(ac_match(&l, "stag", idx, 8) == 1 && !strcmp(l.c[idx[0]].name, "deploy-staging"));
+    CHECK(ac_match(&l, "DEP", idx, 8) == 1);
+    /* Codex's skills: the ones that are on */
+    static AcList k;
+    memset(&k, 0, sizeof k);
+    j = cJSON_Parse("{\"data\":[{\"cwd\":\"/w\",\"errors\":[],\"skills\":[{\"name\":\"pdf\",\"description\":\"Long one\",\"shortDescription\":\"Read PDFs\",\"path\":\"/s/pdf/SKILL.md\",\"scope\":\"user\",\"enabled\":true},{\"name\":\"off\",\"description\":\"x\",\"path\":\"/s/off\",\"scope\":\"user\",\"enabled\":false}]}]}");
+    CHECK(ac_from_codex(&k, j) && k.n == 1 && k.skills && !strcmp(k.c[0].desc, "Read PDFs") && !strcmp(k.c[0].path, "/s/pdf/SKILL.md"));
+    cJSON_Delete(j);
+    /* a local command's answer */
+    char w[400];
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"local_command_output\",\"content\":\"\\u001b[1mUsage\\u001b[0m\\n5-hour: 42%\\r\\nWeekly: 10%\\n\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_LOCAL && !strcmp(w, "Usage\n5-hour: 42%\nWeekly: 10%"));
+    cJSON_Delete(j);
+    /* from the engine: Claude's handshake, then its commands; Codex's skills asked for once its thread starts, and a skill sent with the turn that names it */
+    Turn tn; TurnSink sk = ts_sink(); sk.commands = ac_sink;
+    g_ac_n = 0; g_tw[0] = 0;
+    turn_init(&tn, TK_CLAUDE, "/w", NULL, NULL, NULL, sk);
+    turn_opened(&tn);
+    CHECK(strstr(g_tw, "\"request_id\":\"c3-init\"") && strstr(g_tw, "\"subtype\":\"initialize\""));
+    turn_line(&tn, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-init\",\"response\":{\"commands\":[{\"name\":\"usage\",\"description\":\"Show usage\",\"argumentHint\":\"\"}]}}}");
+    CHECK(g_ac_n == 1 && g_ac_last.n == 1 && !strcmp(g_ac_last.c[0].desc, "Show usage"));
+    turn_free(&tn);
+    g_ac_n = 0; g_tw[0] = 0;
+    turn_init(&tn, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&tn);
+    turn_line(&tn, "{\"id\":1,\"result\":{}}");
+    turn_line(&tn, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_s\"}}}");
+    CHECK(strstr(g_tw, "\"method\":\"skills/list\"") && strstr(g_tw, "\"cwds\":[\"/w\"]"));
+    turn_line(&tn, "{\"id\":3,\"result\":{\"data\":[{\"cwd\":\"/w\",\"errors\":[],\"skills\":[{\"name\":\"pdf\",\"description\":\"Read PDFs\",\"path\":\"/s/pdf/SKILL.md\",\"scope\":\"user\",\"enabled\":true}]}]}}");
+    CHECK(g_ac_n == 1 && tn.cmds.n == 1);
+    g_tw[0] = 0;
+    turn_send(&tn, "$pdf read the spec");
+    CHECK(strstr(g_tw, "\"type\":\"skill\",\"name\":\"pdf\",\"path\":\"/s/pdf/SKILL.md\"") && strstr(g_tw, "$pdf read the spec"));
+    g_tw[0] = 0;
+    turn_line(&tn, "{\"method\":\"skills/changed\",\"params\":{}}");
+    CHECK(strstr(g_tw, "\"method\":\"skills/list\"") != NULL);   /* asked again */
+    turn_free(&tn);
+}
+
 static void test_agent_health(void)
 {
     char *m = agent_exit_message("Claude Code", 0, 1, "Error: Invalid API key \xC2\xB7 Please run /login\n    at foo (x.js:1)\n    at bar (y.js:2)\nNode.js v22.1.0\n");
@@ -4227,7 +4290,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

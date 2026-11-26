@@ -68,6 +68,13 @@ int main(int argc, char **argv) {
                 "{\"id\":\"gpt-daybreak-blue-latest\",\"model\":\"gpt-daybreak-blue-latest\",\"displayName\":\"Daybreak Blue\",\"description\":\"Cyber defense model\",\"hidden\":true,\"isDefault\":false,\"defaultReasoningEffort\":\"high\",\"availableAccessPrograms\":{\"cyber\":[\"daybreakBlue\"]},\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"medium\",\"description\":\"Balanced\"},{\"reasoningEffort\":\"high\",\"description\":\"Thorough\"}]}"
                 "],\"nextCursor\":null}}", get_id());
             wr(buf);
+        } else if (strstr(line, "\"skills/list\"")) {   /* its skills (roadmap 48): FAKE_CODEX_SKILLS, one on and one off */
+            if (getenv("FAKE_CODEX_SKILLS"))
+                sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[{\"cwd\":\"C:\\\\proj\",\"errors\":[],\"skills\":["
+                    "{\"name\":\"pdf-reader\",\"description\":\"Read and summarise PDF files\",\"path\":\"C:\\\\Users\\\\me\\\\.codex\\\\skills\\\\pdf-reader\\\\SKILL.md\",\"scope\":\"user\",\"enabled\":true},"
+                    "{\"name\":\"old-skill\",\"description\":\"Off\",\"path\":\"C:\\\\x\",\"scope\":\"user\",\"enabled\":false}]}]}}", get_id());
+            else sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[]}}", get_id());
+            wr(buf);
         } else if (strstr(line, "\"thread/compact/start\"")) {   /* compaction: done at once */
             sprintf(buf, "{\"id\":%d,\"result\":{}}", get_id()); wr(buf);
             Sleep(300);
@@ -81,6 +88,7 @@ int main(int argc, char **argv) {
             wr("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"th_fake123\"}}}");
         } else if (strstr(line, "\"turn/start\"")) {
             static int turn = 0; turn++;
+            if (strstr(line, "\"type\":\"skill\"")) { FILE *sf = fopen("fake_codex_skills.txt", "a"); if (sf) { const char *q = strstr(line, "\"type\":\"skill\""); fprintf(sf, "%.200s\n", q); fclose(sf); } }   /* a skill sent with the turn (roadmap 48) */
             sprintf(buf, "{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\",\"items\":[]}}}", get_id(), turn); wr(buf);
             sprintf(buf, "{\"method\":\"turn/started\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\"}}}", turn); wr(buf);
             if (getenv("FAKE_CODEX_PLAN")) {   /* its plan as it goes (roadmap 46): three steps, then the first done */

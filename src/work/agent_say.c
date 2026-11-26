@@ -65,6 +65,18 @@ int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap)
         end_(out, cap);
         return s_(msg, "level") && !strcmp(s_(msg, "level"), "warning") ? AS_WARNING : AS_NOTICE;
     }
+    if (!strcmp(st, "local_command_output")) {   /* a command Claude Code answers itself (/usage, /cost...): its answer, as it is (roadmap 48) */
+        const char *c = s_(msg, "content");
+        if (!c) return AS_NONE;
+        size_t L = 0;
+        for (const char *p = c; *p && L + 1 < cap; p++) {   /* (its ANSI escapes out; its lines kept) */
+            if (*p == 0x1b) { if (p[1] == '[') { p += 2; while (*p && !(*p >= '@' && *p <= '~')) p++; if (!*p) break; } continue; }
+            if (*p != '\r') out[L++] = *p;
+        }
+        while (L && (out[L - 1] == '\n' || out[L - 1] == ' ')) L--;
+        out[L] = 0;
+        return out[0] ? AS_LOCAL : AS_NONE;
+    }
     if (!strcmp(st, "hook_response")) {   /* a hook (roadmap 47): said only when it failed or blocked */
         const char *oc = s_(msg, "outcome"), *ev = s_(msg, "hook_event"), *nm = s_(msg, "hook_name");
         const cJSON *ec = cJSON_GetObjectItemCaseSensitive(msg, "exit_code");

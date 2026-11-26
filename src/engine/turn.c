@@ -100,6 +100,7 @@ static const char *agent_name_of(const Turn *t) { return t->name[0] ? t->name : 
 void turn_opened(Turn *t)   /* a new process: the handshake (Claude has none: its session is in its command line) */
 {
     t->ready = t->kind == TK_CLAUDE;
+    if (t->kind == TK_CLAUDE) put(t, cs_initialize("c3-init"));   /* as the Agent SDK does: its reply lists the commands (roadmap 48) */
     if (t->kind == TK_CODEX) { memset(&t->cx, 0, sizeof t->cx); put(t, cx_initialize(&t->cx)); }
     if (t->kind == TK_ACP) { memset(&t->ac, 0, sizeof t->ac); put(t, ac_initialize(&t->ac)); }
 }
@@ -111,10 +112,34 @@ static void set_session(Turn *t, const char *id)
     if (t->sink.session) t->sink.session(t->sink.ctx, t->session);
 }
 
+/* ---- the agents' own commands and skills (roadmap 48) ---- */
+static void skills_ask(Turn *t)   /* Codex: its skills for this folder */
+{
+    cJSON *p = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(p, "cwds");
+    if (t->folder[0]) cJSON_AddItemToArray(a, cJSON_CreateString(t->folder));
+    char *ps = cJSON_PrintUnformatted(p);
+    cJSON_Delete(p);
+    put(t, cx_call(&t->cx, "skills/list", ps, &t->skills_rid));
+    free(ps);
+}
+static void skill_for(Turn *t, const char *text)   /* Codex: "$name ..." names one of its skills: it goes with the turn */
+{
+    if (t->kind != TK_CODEX || !text || text[0] != '$') return;
+    char nm[64];
+    size_t k = 0;
+    for (const char *p = text + 1; *p && *p != ' ' && *p != '\n' && k + 1 < sizeof nm; p++) nm[k++] = *p;
+    nm[k] = 0;
+    int i = ac_find(&t->cmds, nm);
+    if (i < 0) return;
+    snprintf(t->cx.skill_name, sizeof t->cx.skill_name, "%s", t->cmds.c[i].name);
+    snprintf(t->cx.skill_path, sizeof t->cx.skill_path, "%s", t->cmds.c[i].path);
+}
+
 static void send_pending(Turn *t)   /* the session is ready: the message that waited for it */
 {
     t->ready = 1;
     if (!t->pending) return;
+    skill_for(t, t->pending);
     put(t, t->kind == TK_CODEX ? cx_turn_start(&t->cx, t->session, t->pending) : ac_prompt(&t->ac, t->session, t->pending));
     free(t->pending);
     t->pending = NULL;
@@ -370,7 +395,7 @@ static void codex_line(Turn *t, const char *line)
     int n = cx_parse(&t->cx, line, ev, 8);
     for (int i = 0; i < n; i++) {
         CxEvent *e = &ev[i];
-        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP && e->kind != CX_PLAN) retry_over(t);   /* it's moving again */
+        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP && e->kind != CX_PLAN && e->kind != CX_SKILLS_CHANGED) retry_over(t);   /* it's moving again */
         switch (e->kind) {
         case CX_MCP: { cJSON *j = cJSON_Parse(e->body); McpSt ms; if (ms_from_codex(j, &ms)) mcp_out(t, &ms); cJSON_Delete(j); break; }
         case CX_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
@@ -399,6 +424,7 @@ static void codex_line(Turn *t, const char *line)
             set_session(t, e->id);
             t->o_fork[0] = 0;   /* (a fork is done once) */
             if (t->sink.opened) t->sink.opened(t->sink.ctx, resumed, forked);
+            skills_ask(t);   /* its skills (roadmap 48), as soon as there's a thread */
             send_pending(t);
             break;
         }
@@ -442,7 +468,17 @@ static void codex_line(Turn *t, const char *line)
             if (e->tokens > 0 && t->sink.usage) t->sink.usage(t->sink.ctx, e->tokens);
             end_turn(t, e->failed, e->failed ? (e->text && !strcmp(e->text, "interrupted") ? "interrupted" : "failed") : NULL, 0, 0);
             break;
-        case CX_RESPONSE: if (t->sink.response) t->sink.response(t->sink.ctx, e->rid, e->body); break;
+        case CX_RESPONSE:
+            if (e->rid && e->rid == t->skills_rid) {   /* its skills (roadmap 48) */
+                t->skills_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                if (ac_from_codex(&t->cmds, cJSON_GetObjectItemCaseSensitive(j, "result")) && t->sink.commands) t->sink.commands(t->sink.ctx, &t->cmds);
+                cJSON_Delete(j);
+                break;
+            }
+            if (t->sink.response) t->sink.response(t->sink.ctx, e->rid, e->body);
+            break;
+        case CX_SKILLS_CHANGED: skills_ask(t); break;
         case CX_INTERRUPT_ACK: if (t->sink.interrupt_ack) t->sink.interrupt_ack(t->sink.ctx); break;
         case CX_ERROR: codex_failed(t, e); break;
         }
@@ -457,8 +493,14 @@ static void claude_line(Turn *t, const char *line)
     CsEvent ev[16];
     int n = cs_parse(line, ev, 16);
     for (int i = 0; i < n; i++) {
-        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE && ev[i].kind != CS_NOTE && ev[i].kind != CS_TASK && ev[i].kind != CS_MCP) retry_over(t);   /* it's moving again */
+        if (ev[i].kind != CS_RETRY && ev[i].kind != CS_LIMIT && ev[i].kind != CS_MODE && ev[i].kind != CS_NOTE && ev[i].kind != CS_TASK && ev[i].kind != CS_MCP && ev[i].kind != CS_COMMANDS) retry_over(t);   /* it's moving again */
         switch (ev[i].kind) {
+        case CS_COMMANDS: {   /* its own commands (roadmap 48) */
+            cJSON *j = cJSON_Parse(ev[i].input);
+            if (ac_from_claude(&t->cmds, j) && t->sink.commands) t->sink.commands(t->sink.ctx, &t->cmds);
+            cJSON_Delete(j);
+            break;
+        }
         case CS_MCP: {
             cJSON *j = cJSON_Parse(ev[i].input);
             McpSt ms[16];
@@ -476,7 +518,8 @@ static void claude_line(Turn *t, const char *line)
         }
         case CS_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
             cJSON *j = cJSON_Parse(ev[i].input);
-            char w[700], id[96];
+            static char w[16000];   /* (a local command's answer can be long) */
+            char id[96];
             int k = as_claude(j, w, sizeof w, id, sizeof id);
             if (k == AS_REFUSED && id[0]) tr_tool_end(t, id, 1, w);   /* the refused step, in the trace: failed, with why */
             if (k && t->sink.said) t->sink.said(t->sink.ctx, k, w);
@@ -573,7 +616,7 @@ int turn_send(Turn *t, const char *text)
     if (!text) return 0;
     tr_begin(t, text);
     if (t->kind != TK_CLAUDE && !t->ready) { free(t->pending); t->pending = dup(text); t->busy = 1; return 1; }   /* waits for the session */
-    if (t->kind == TK_CODEX) put(t, cx_turn_start(&t->cx, t->session, text));
+    if (t->kind == TK_CODEX) { skill_for(t, text); put(t, cx_turn_start(&t->cx, t->session, text)); }
     else if (t->kind == TK_ACP) put(t, ac_prompt(&t->ac, t->session, text));
     else { char *m = cs_user_message(text, t->session[0] ? t->session : NULL); if (!m) return 0; put(t, m); }
     t->busy = 1;
@@ -603,6 +646,7 @@ int turn_send_with(Turn *t, const char *text, const TurnSendOpts *o)
     tr_begin(t, text);
     if (o->model && *o->model && t->trace) trace_model(t->trace, o->model);
     CxTurnOpts co = { o->model, o->effort, o->cyber, o->summary, o->image_paths, o->nimages };
+    skill_for(t, text);
     put(t, cx_turn_start_opts(&t->cx, t->session, text, &co));
     t->busy = 1;
     return 1;

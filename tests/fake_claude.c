@@ -22,6 +22,7 @@ static unsigned long my_pid(void) { return (unsigned long)getpid(); }
 static CRITICAL_SECTION out_lock;
 static HANDLE have_msg;
 static volatile LONG interrupted, pending_msgs;
+static char g_last_text[256];   /* the last user message's text, roughly (roadmap 48: /usage) */
 static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
 static char g_answer[4096];
 static void wr(const char *s) { EnterCriticalSection(&out_lock); fputs(s, stdout); fputc('\n', stdout); fflush(stdout); LeaveCriticalSection(&out_lock); }
@@ -50,6 +51,17 @@ static DWORD WINAPI reader(LPVOID p) {
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
             wr(buf);
             InterlockedExchange(&interrupted, 1);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"initialize\"")) {   /* the Agent SDK's handshake: FAKE_COMMANDS answers with its commands (roadmap 48) */
+            if (getenv("FAKE_COMMANDS")) {
+                char id[64] = "?", *q = strstr(line, "\"request_id\":\"");
+                if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 63) id[k++] = *q++; id[k] = 0; }
+                char buf[900];
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"commands\":["
+                         "{\"name\":\"usage\",\"description\":\"Show plan usage limits\",\"argumentHint\":\"\"},"
+                         "{\"name\":\"review-pr\",\"description\":\"Review a pull request against the team's checklist\",\"argumentHint\":\"<number>\"},"
+                         "{\"name\":\"compact\",\"description\":\"Clear the conversation but keep a summary in context\",\"argumentHint\":\"<instructions>\"}],\"agents\":[],\"models\":[]}}}", id);
+                wr(buf);
+            }
         } else if (strstr(line, "\"type\":\"control_response\"")) {   /* an answer to what it asked (FAKE_ASK) */
             snprintf(g_answer, sizeof g_answer, "%s", line);
             SetEvent(have_answer);
@@ -62,6 +74,7 @@ static DWORD WINAPI reader(LPVOID p) {
                         fprintf(lf, "user message: %d image block(s), first base64 %zu chars, media %.12s, has text %d\n", imgs, dl, mt ? mt + 14 : "-", strstr(line, "\"type\":\"text\"") != NULL || !imgs);
                         { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); if (tx) fprintf(lf, "  text: %.300s\n", tx); }
                         fclose(lf); } }
+            { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); snprintf(g_last_text, sizeof g_last_text, "%.200s", tx ? tx : ""); }   /* (what it was asked last) */
             InterlockedIncrement(&pending_msgs);
             SetEvent(have_msg);
         }
@@ -184,6 +197,11 @@ int main(void) {
                          strstr(g_answer, "\"plan\":\"## Add a notes table") ? " with the plan" : "", msg[0] ? ": " : "", msg);
                 wr(said);
             }
+            if (strstr(g_last_text, "/usage")) {   /* a command it answers itself (roadmap 48): its answer, then the turn's end, no reply */
+                wr("{\"type\":\"system\",\"subtype\":\"local_command_output\",\"content\":\"\\u001b[1mPlan usage\\u001b[0m\\n5-hour limit: 42% used\\nWeekly limit: 10% used\\n\",\"uuid\":\"u\",\"session_id\":\"s\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
+                continue;
+            }
             if (getenv("FAKE_HOOK") && strstr(GetCommandLineA(), "--include-hook-events")) {   /* hooks (roadmap 47), as Claude Code says them only when asked to: one blocks, one succeeds */
                 wr("{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h1\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\"}");
                 wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h1\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"Refusing: .env would be committed\\n\",\"exit_code\":2,\"outcome\":\"error\"}");
@@ -212,8 +230,10 @@ int main(void) {
             if (getenv("FAKE_LIMIT")) {   /* a usage limit (roadmap 42): "warning" (86% of the 5-hour limit), or "reached" (the weekly one) */
                 char rl[400];
                 int reached = !strcmp(getenv("FAKE_LIMIT"), "reached");
+                static long long t0;   /* a window's reset is fixed, as Claude Code's is: not a new one each turn */
+                if (!t0) t0 = (long long)time(NULL);
                 snprintf(rl, sizeof rl, "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"%s\",\"rateLimitType\":\"%s\",\"resetsAt\":%lld,\"utilization\":%s},\"uuid\":\"l\",\"session_id\":\"s\"}",
-                         reached ? "rejected" : "allowed_warning", reached ? "seven_day" : "five_hour", (long long)time(NULL) + (reached ? 3 * 3600 : 2 * 3600), reached ? "1.0" : "0.86");
+                         reached ? "rejected" : "allowed_warning", reached ? "seven_day" : "five_hour", t0 + (reached ? 3 * 3600 : 2 * 3600), reached ? "1.0" : "0.86");
                 wr(rl);
                 if (reached) {   /* and the turn ends there, as Claude Code's does */
                     wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"You've hit your weekly limit.\",\"total_cost_usd\":0,\"duration_ms\":10,\"session_id\":\"s\"}");

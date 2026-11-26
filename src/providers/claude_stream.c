@@ -184,6 +184,12 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         snprintf(ev[n].session, sizeof ev[n].session, "%s", str(j, "session_id") ? str(j, "session_id") : "");
         snprintf(ev[n].model, sizeof ev[n].model, "%s", str(j, "model") ? str(j, "model") : "");
         n++;
+        if (cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(j, "slash_commands")) && n < max) {   /* its commands, by name (roadmap 48) */
+            memset(&ev[n], 0, sizeof ev[n]);
+            ev[n].kind = CS_COMMANDS;
+            ev[n].input = cJSON_PrintUnformatted(j);
+            n++;
+        }
         if (cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(j, "mcp_servers")) && n < max) {   /* its MCP servers, and how each started (roadmap 45) */
             memset(&ev[n], 0, sizeof ev[n]);
             ev[n].kind = CS_MCP;
@@ -206,7 +212,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].input = cJSON_PrintUnformatted(j);
         n++;
     } else if (type && !strcmp(type, "system") && str(j, "subtype") && (!strcmp(str(j, "subtype"), "permission_denied") || !strcmp(str(j, "subtype"), "model_refusal_fallback")
-               || !strcmp(str(j, "subtype"), "informational") || !strcmp(str(j, "subtype"), "session_writes_lost") || !strcmp(str(j, "subtype"), "hook_response")) && n < max) {   /* what it says that isn't the reply (roadmap 43) */
+               || !strcmp(str(j, "subtype"), "informational") || !strcmp(str(j, "subtype"), "session_writes_lost") || !strcmp(str(j, "subtype"), "hook_response") || !strcmp(str(j, "subtype"), "local_command_output")) && n < max) {   /* what it says that isn't the reply (roadmap 43) */
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_NOTE;
         ev[n].input = cJSON_PrintUnformatted(j);
@@ -250,6 +256,12 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_WITHDRAWN;
         snprintf(ev[n].id, sizeof ev[n].id, "%s", str(j, "request_id") ? str(j, "request_id") : "");
+        n++;
+    } else if (n < max && type && ((!strcmp(type, "system") && str(j, "subtype") && !strcmp(str(j, "subtype"), "commands_changed"))
+               || (!strcmp(type, "control_response") && cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "response"), "response"), "commands"))))) {   /* its commands (roadmap 48) */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_COMMANDS;
+        ev[n].input = cJSON_PrintUnformatted(j);
         n++;
     } else if (type && (!strcmp(type, "control_response") || !strcmp(type, "control_request")) && n < max) {
         memset(&ev[n], 0, sizeof ev[n]);
@@ -295,6 +307,18 @@ char *cs_user_message_images(const char *text, const char *session, const CsImag
     cJSON_AddStringToObject(root, "session_id", session && *session ? session : "default");
     char *s = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
+    return s;
+}
+
+char *cs_initialize(const char *request_id)
+{
+    cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(m, "type", "control_request");
+    cJSON_AddStringToObject(m, "request_id", request_id);
+    cJSON_AddStringToObject(r, "subtype", "initialize");
+    cJSON_AddItemToObject(m, "request", r);
+    char *s = cJSON_PrintUnformatted(m);
+    cJSON_Delete(m);
     return s;
 }
 

@@ -1,6 +1,7 @@
 #include "app/c3.h"
 
 /* this file's own functions */
+static const AcCmd *slash_agent_cmd(int r, BOOL *skill);
 static void slash_place(void);
 static BOOL at_token(char *q, size_t cap);
 static void files_match(const char *q);
@@ -184,8 +185,21 @@ void slash_update(void)
             BOOL pre = !strncmp(nm, q, strlen(q)), sub = strstr(nm, q) != NULL;
             if ((pass == 0 && pre) || (pass == 1 && sub && !pre)) g_slash_match[g_slash_n++] = i;
         }
+    if (g_cur) {   /* then the agent's own commands (Claude) or skills (Codex), as it says them (roadmap 48a) */
+        int idx[16], k = ac_match(&g_cur->tn.cmds, q, idx, 16);
+        for (int i = 0; i < k && g_slash_n < 10; i++) g_slash_match[g_slash_n++] = -1 - idx[i];
+    }
     g_slash_sel = 0;
     slash_place();
+}
+
+static const AcCmd *slash_agent_cmd(int r, BOOL *skill)   /* row r, if it's one of the agent's: the command or skill (roadmap 48a) */
+{
+    if (r < 0 || r >= g_slash_n || g_slash_match[r] >= 0 || !g_cur) return NULL;
+    int k = -1 - g_slash_match[r];
+    if (k >= g_cur->tn.cmds.n) return NULL;
+    if (skill) *skill = g_cur->tn.cmds.skills;
+    return &g_cur->tn.cmds.c[k];
 }
 
 static void slash_apply(void)
@@ -210,6 +224,18 @@ static void slash_apply(void)
         prompts_path(path);
         prompts_load();   /* makes sure the file exists */
         open_path(NULL, path);
+        return;
+    }
+    BOOL skill = FALSE;
+    const AcCmd *ac = slash_agent_cmd(g_slash_sel, &skill);
+    if (ac) {   /* the agent's own: put it in the message box, for you to add to and send (Claude: "/name "; Codex: "$name ", sent as the skill) */
+        char ins[80];
+        snprintf(ins, sizeof ins, "%s%s ", skill ? "$" : "/", ac->name);
+        slash_hide();
+        composer_set(ins);
+        SetFocus(g_input);
+        int L = GetWindowTextLengthW(g_input);
+        SendMessageW(g_input, EM_SETSEL, L, L);
         return;
     }
     const char *body = g_prompts[g_slash_match[g_slash_sel]].body;
@@ -270,6 +296,23 @@ static void slash_paint(HDC dc, RECT *rc)
                       &t1, g_small_font, C_DIM, DT_LEFT | DT_VCENTER);
             continue;
         }
+        BOOL skill = FALSE;
+        const AcCmd *ac = slash_agent_cmd(r, &skill);
+        if (ac) {   /* "/review-pr <number>"  ·  Claude Code   and its description below */
+            wchar_t nm[160], ds[220], who[40];
+            char a[160];
+            snprintf(a, sizeof a, "%s%s%s%s", skill ? "$" : "/", ac->name, ac->hint[0] ? " " : "", ac->hint);
+            utf8_to_wbuf(a, nm, 160);
+            utf8_to_wbuf(ac->desc[0] ? ac->desc : (skill ? "One of Codex's skills" : "One of Claude Code's commands"), ds, 220);
+            wcscpy(who, skill ? L"Codex skill" : L"Claude Code");
+            RECT tw = { S(18), y + S(5), rc->right - S(14), y + S(23) };
+            draw_text(dc, who, &tw, g_small_font, C_ACCENT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+            RECT t1 = { S(18), y + S(5), rc->right - S(110), y + S(23) };
+            draw_text(dc, nm, &t1, g_ui_bold, C_TEXT, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+            RECT t2 = { S(18), y + S(22), rc->right - S(14), y + S(40) };
+            draw_text(dc, ds, &t2, g_small_font, C_DIM, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+            continue;
+        }
         const Prompt *pr = &g_prompts[g_slash_match[r]];
         wchar_t nm[80], first[200];
         char fl[240];
@@ -298,6 +341,12 @@ static BOOL slash_acc_item(HWND h, int i, AccItem *o)
         _snwprintf(o->desc, 399, L"%ls", WT(p));
     } else if (i == g_slash_n) {
         wcscpy(o->name, L"Edit saved prompts");
+    } else if (i >= 0 && i < g_slash_n && g_slash_match[i] < 0) {   /* the agent's own (roadmap 48a) */
+        BOOL skill = FALSE;
+        const AcCmd *ac = slash_agent_cmd(i, &skill);
+        if (!ac) return FALSE;
+        _snwprintf(o->name, 399, L"%ls%ls%ls%ls", skill ? L"$" : L"/", WT(ac->name), ac->hint[0] ? L" " : L"", WT(ac->hint));
+        _snwprintf(o->desc, 399, L"%ls: %ls", skill ? L"Codex skill" : L"Claude Code's command", WT(ac->desc[0] ? ac->desc : "no description"));
     } else if (i >= 0 && i < g_slash_n) {
         const Prompt *pr = &g_prompts[g_slash_match[i]];
         char line[300];

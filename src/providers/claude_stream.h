@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE, CS_LIMIT, CS_RETRY, CS_NOTE, CS_TASK, CS_MCP } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
+typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE, CS_LIMIT, CS_RETRY, CS_NOTE, CS_TASK, CS_MCP, CS_COMMANDS } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
 
 typedef struct {
     CsKind kind;
@@ -37,7 +37,8 @@ typedef struct {
      * the whole message (JSON); work/agent_limits reads both. CS_NOTE (roadmap 43: `permission_denied`, `model_refusal_fallback`,
      * `informational`, `session_writes_lost`): input is the whole message (JSON), for work/agent_say. CS_TASK (roadmap 44: `task_*`,
      * `background_tasks_changed`): the same, for work/agent_tasks. CS_MCP (roadmap 45: an `init` that lists MCP servers): the same,
-     * for work/mcp_status (it follows the CS_INIT). */
+     * for work/mcp_status (it follows the CS_INIT). CS_COMMANDS (roadmap 48: `init`'s names, `commands_changed`, the reply to
+     * c3code's `initialize`): the whole message, for work/agent_commands. */
 } CsEvent;
 
 /* One line from claude's stdout: the events in it (an assistant message may hold several blocks). Partial-message deltas
@@ -53,6 +54,7 @@ char *cs_user_message(const char *text, const char *session);
 typedef struct { const char *media, *data; } CsImage;   /* "image/png", base64 */
 char *cs_user_message_images(const char *text, const char *session, const CsImage *im, int n);   /* images first, then the text */
 char *cs_interrupt(const char *request_id);
+char *cs_initialize(const char *request_id);   /* the handshake the Agent SDK sends first: its reply lists the commands (roadmap 48) */
 /* the answer to a CS_PERMISSION (roadmap 36): choice 0 allow, 1 always (with its suggested rules), 2 deny (a new string) */
 char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json);
 /* a deny that says why, in your words or c3code's (Claude reads it) */

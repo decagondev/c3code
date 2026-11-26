@@ -14,6 +14,16 @@ static void said_show(void *thread, int kind, const char *text)
         log_c3(t, "info", m);
         return;
     }
+    if (kind == AS_LOCAL) {   /* a local command's answer (/usage...: roadmap 48a), as it said it: its lines kept (Markdown would join them) */
+        size_t L = strlen(text), o = 0;
+        char *m = malloc(L * 3 + 1);
+        if (!m) return;
+        for (size_t i = 0; i < L; i++) { if (text[i] == '\n' && i && text[i - 1] != '\n' && i + 1 < L && text[i + 1] != '\n') { m[o++] = ' '; m[o++] = ' '; } m[o++] = text[i]; }
+        m[o] = 0;
+        log_c3(t, "command_output", m);
+        free(m);
+        return;
+    }
     log_c3(t, kind == AS_REFUSED || kind == AS_LOST || kind == AS_HOOK ? "error" : "info", text);
     if (kind == AS_LOST && !t->session_lost) { t->session_lost = 1; inbox_changed(); acc_announce_a(text); }
 }
