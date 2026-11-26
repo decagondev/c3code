@@ -3908,6 +3908,42 @@ static void test_agent_say(void)
     j = cJSON_Parse("{\"message\":\"Sandbox is off\"}");
     CHECK(as_codex("warning", j, w, sizeof w) == AS_WARNING && !strcmp(w, "Sandbox is off."));
     cJSON_Delete(j);
+    /* a conversation that started again (roadmap 49): said, with why; its new id */
+    {
+        char rid[96];
+        j = cJSON_Parse("{\"type\":\"conversation_reset\",\"new_conversation_id\":\"c-new\",\"uuid\":\"c-new\",\"session_id\":\"old\",\"trigger\":\"clear\"}");
+        CHECK(as_claude(j, w, sizeof w, rid, sizeof rid) == AS_RESET && !strcmp(rid, "c-new") && !strcmp(w, "Claude's context was cleared (/clear): it starts again from here, without what came before."));
+        cJSON_Delete(j);
+        j = cJSON_Parse("{\"type\":\"conversation_reset\",\"new_conversation_id\":\"c2\",\"trigger\":\"plan_mode_exit\"}");
+        CHECK(as_claude(j, w, sizeof w, rid, sizeof rid) == AS_RESET && strstr(w, "as the plan was approved with a fresh context"));
+        cJSON_Delete(j);
+        Turn tr; TurnSink sr = ts_sink();
+        g_te[0] = 0;
+        turn_init(&tr, TK_CLAUDE, "/w", NULL, "s-old", NULL, sr);
+        turn_opened(&tr);
+        turn_line(&tr, "{\"type\":\"conversation_reset\",\"new_conversation_id\":\"s-new\",\"uuid\":\"s-new\",\"trigger\":\"clear\"}");
+        CHECK(!strcmp(tr.session, "s-new") && strstr(g_te, "session s-new"));   /* what's resumed next */
+        turn_free(&tr);
+    }
+    /* what Claude recalled; a link question that's done (roadmap 50) */
+    {
+        char eid[96];
+        j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"memory_recall\",\"mode\":\"select\",\"memories\":[{\"path\":\"/home/me/.claude/memory/style.md\",\"scope\":\"personal\"},{\"path\":\"C:\\\\team\\\\review-rules.md\",\"scope\":\"team\"}]}");
+        CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_MEMORY && !strcmp(w, "Claude recalled 2 memories: style.md (yours), review-rules.md (your team's)."));
+        cJSON_Delete(j);
+        j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"elicitation_complete\",\"mcp_server_name\":\"github\",\"elicitation_id\":\"e7\"}");
+        CHECK(as_claude(j, w, sizeof w, eid, sizeof eid) == AS_SIGNED_IN && !strcmp(eid, "e7") && !strcmp(w, "The MCP server github says what its link asked for is done."));
+        cJSON_Delete(j);
+        Turn te; TurnSink se = ts_sink(); se.said = as_sink;
+        g_tw[0] = g_te[0] = 0; g_as_n = 0;
+        turn_init(&te, TK_CLAUDE, "/w", NULL, NULL, NULL, se);
+        turn_opened(&te);
+        turn_line(&te, "{\"type\":\"control_request\",\"request_id\":\"el-1\",\"request\":{\"subtype\":\"elicitation\",\"mcp_server_name\":\"github\",\"message\":\"Sign in\",\"mode\":\"url\",\"url\":\"https://github.com/login/device\",\"elicitation_id\":\"e7\"}}");
+        CHECK(te.ask.id && !strcmp(te.ask.elicit_id, "e7"));
+        turn_line(&te, "{\"type\":\"system\",\"subtype\":\"elicitation_complete\",\"mcp_server_name\":\"github\",\"elicitation_id\":\"e7\"}");
+        CHECK(!te.ask.id && strstr(g_tw, "\"request_id\":\"el-1\"") && strstr(g_tw, "\"action\":\"accept\"") && g_as_n == 1 && g_as_kind == AS_SIGNED_IN && strstr(g_te, "ask gone"));   /* answered for you, and closed */
+        turn_free(&te);
+    }
     /* hooks (roadmap 47): one that blocked or failed, said; one that succeeded, not */
     j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"Refusing: .env would be committed\\n\",\"exit_code\":2,\"outcome\":\"error\"}");
     CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_HOOK && !strcmp(w, "A PreToolUse hook (check-secrets) blocked a step: Refusing: .env would be committed."));

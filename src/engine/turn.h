@@ -40,6 +40,7 @@ typedef struct {   /* a question waiting for you: an MCP server's (Claude: `elic
     int url_mode;              /* a link to open (url), not a form */
     char *url;
     char *schema, *order;      /* the form: its JSON schema, its fields' order (JSON; NULL if none): work/mcp_ask reads them */
+    char elicit_id[96];        /* the MCP server's own id for it: its completion names it (roadmap 50) */
 } TurnAsk;
 
 enum { TS_START, TS_UPDATE, TS_DONE, TS_FAILED };

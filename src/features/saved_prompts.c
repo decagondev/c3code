@@ -254,6 +254,8 @@ BOOL slash_key(WPARAM vk)   /* keys go to the list while it's open */
     case VK_UP:     g_slash_sel = (g_slash_sel + rows - 1) % rows; InvalidateRect(g_slash, NULL, FALSE); acc_event(g_slash, EVENT_OBJECT_FOCUS, g_slash_sel); acc_event(g_slash, EVENT_OBJECT_SELECTION, g_slash_sel); return TRUE;
     case VK_DOWN:   g_slash_sel = (g_slash_sel + 1) % rows; InvalidateRect(g_slash, NULL, FALSE); acc_event(g_slash, EVENT_OBJECT_FOCUS, g_slash_sel); acc_event(g_slash, EVENT_OBJECT_SELECTION, g_slash_sel); return TRUE;
     case VK_RETURN:
+        if (!g_pop_files && !g_slash_n) { slash_hide(); return FALSE; }   /* nothing matches (a command the agent knows, typed out: /clear): Enter sends it (roadmap 49a) */
+        /* fall through */
     case VK_TAB:    g_slash_suppress_tab = (vk == VK_TAB); slash_apply(); return TRUE;
     case VK_ESCAPE: slash_hide(); return TRUE;
     }

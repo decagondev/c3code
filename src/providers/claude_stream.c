@@ -108,6 +108,7 @@ static int cs_elicit_from(const cJSON *j, CsEvent *e)   /* an MCP server's quest
     e->text = dupcut(msg, 1990);
     const char *mode = str(rq, "mode"), *url = str(rq, "url");
     e->url_mode = mode && !strcmp(mode, "url");
+    snprintf(e->elicit_id, sizeof e->elicit_id, "%s", str(rq, "elicitation_id") ? str(rq, "elicitation_id") : "");
     if (url) e->url = dupcut(url, 2000);
     const cJSON *sc = cJSON_GetObjectItemCaseSensitive(rq, "requested_schema"), *po = cJSON_GetObjectItemCaseSensitive(rq, "property_order");
     if (cJSON_IsObject(sc)) e->input = cJSON_PrintUnformatted(sc);
@@ -212,7 +213,8 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].input = cJSON_PrintUnformatted(j);
         n++;
     } else if (type && !strcmp(type, "system") && str(j, "subtype") && (!strcmp(str(j, "subtype"), "permission_denied") || !strcmp(str(j, "subtype"), "model_refusal_fallback")
-               || !strcmp(str(j, "subtype"), "informational") || !strcmp(str(j, "subtype"), "session_writes_lost") || !strcmp(str(j, "subtype"), "hook_response") || !strcmp(str(j, "subtype"), "local_command_output")) && n < max) {   /* what it says that isn't the reply (roadmap 43) */
+               || !strcmp(str(j, "subtype"), "informational") || !strcmp(str(j, "subtype"), "session_writes_lost") || !strcmp(str(j, "subtype"), "hook_response") || !strcmp(str(j, "subtype"), "local_command_output")
+               || !strcmp(str(j, "subtype"), "memory_recall") || !strcmp(str(j, "subtype"), "elicitation_complete")) && n < max) {   /* what it says that isn't the reply (roadmap 43) */
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_NOTE;
         ev[n].input = cJSON_PrintUnformatted(j);
@@ -256,6 +258,11 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_WITHDRAWN;
         snprintf(ev[n].id, sizeof ev[n].id, "%s", str(j, "request_id") ? str(j, "request_id") : "");
+        n++;
+    } else if (type && !strcmp(type, "conversation_reset") && n < max) {   /* the conversation started again (roadmap 49) */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_NOTE;
+        ev[n].input = cJSON_PrintUnformatted(j);
         n++;
     } else if (n < max && type && ((!strcmp(type, "system") && str(j, "subtype") && !strcmp(str(j, "subtype"), "commands_changed"))
                || (!strcmp(type, "control_response") && cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "response"), "response"), "commands"))))) {   /* its commands (roadmap 48) */

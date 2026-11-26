@@ -33,6 +33,7 @@ typedef struct {
      * suggests working in once it's approved ("" if none). CS_MODE: mode is the permission mode it says it's in now. */
     int plan;
     char plan_mode[24], mode[24];
+    char elicit_id[96];        /* CS_ELICIT: the MCP server's own id for it (its `elicitation_complete` names it: roadmap 50) */
     /* CS_LIMIT (`rate_limit_event`, roadmap 42): input is its `rate_limit_info` (JSON). CS_RETRY (`system` `api_retry`): input is
      * the whole message (JSON); work/agent_limits reads both. CS_NOTE (roadmap 43: `permission_denied`, `model_refusal_fallback`,
      * `informational`, `session_writes_lost`): input is the whole message (JSON), for work/agent_say. CS_TASK (roadmap 44: `task_*`,

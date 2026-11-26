@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.80: A conversation that starts again, what Claude recalled, and sign-ins that finished, part one (round 10, features 49 and 50, slices 49a and 50a; plan of record step 45a).
+- When Claude Code's context is cleared (/clear) the thread says so,
+  with why ("it starts again from here, without what came before"),
+  and follows the new conversation, so the next start resumes it and
+  not the one before. Typing a command the "/" menu doesn't list and
+  pressing Enter sends it.
+- The memories Claude Code brought into a turn are said in the thread:
+  which, and whose ("style.md (yours), review-rules.md (your team's)").
+- When an MCP server says what its sign-in link asked for is done, the
+  link question closes by itself, answered for you, and the thread
+  says so.
+- The desktop app first; c3code-server, its page and c3 tui are next
+  (v1.81, slices 49b and 50b).
+
 v1.79: Agents that are signed out, and agents installed with npm (a fix, feature 51; plan of record step 44c).
 - Claude Code installed with npm is found: npm's own claude.exe, or
   any agent's npm .cmd file (run through cmd.exe). Before, the agent

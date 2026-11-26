@@ -536,6 +536,15 @@ static void claude_line(Turn *t, const char *line)
             char id[96];
             int k = as_claude(j, w, sizeof w, id, sizeof id);
             if (k == AS_REFUSED && id[0]) tr_tool_end(t, id, 1, w);   /* the refused step, in the trace: failed, with why */
+            if (k == AS_RESET && id[0]) set_session(t, id);   /* what Claude Code goes on with, and what's resumed next (roadmap 49) */
+            if (k == AS_SIGNED_IN && id[0] && t->ask.id && !t->ask.claude && t->ask.url_mode && !strcmp(t->ask.elicit_id, id)) {   /* its link question, still open: answered for you, and closed (roadmap 50) */
+                if (t->sink.said) t->sink.said(t->sink.ctx, k, w);
+                put(t, cs_elicit_answer(t->ask.id, "accept", NULL));
+                clear_ask(t);
+                if (t->sink.ask_gone) t->sink.ask_gone(t->sink.ctx);
+                cJSON_Delete(j);
+                break;
+            }
             if (k && t->sink.said) t->sink.said(t->sink.ctx, k, w);
             cJSON_Delete(j);
             break;
@@ -600,6 +609,7 @@ static void claude_line(Turn *t, const char *line)
             t->ask.schema = ev[i].input;
             t->ask.order = ev[i].suggest;
             t->ask.url_mode = ev[i].url_mode;
+            snprintf(t->ask.elicit_id, sizeof t->ask.elicit_id, "%s", ev[i].elicit_id);
             ev[i].text = ev[i].url = ev[i].input = ev[i].suggest = NULL;   /* (the question's now) */
             if (t->sink.ask) t->sink.ask(t->sink.ctx, &t->ask);
             else put(t, cs_elicit_answer(t->ask.id, "cancel", NULL)), clear_ask(t);   /* a front end that can't ask: dismissed, not left hanging */

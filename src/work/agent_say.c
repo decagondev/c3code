@@ -28,6 +28,13 @@ int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap)
     out[0] = 0;
     if (id && idcap) id[0] = 0;
     const char *ty = s_(msg, "type"), *st = s_(msg, "subtype");
+    if (ty && !strcmp(ty, "conversation_reset")) {   /* the conversation started again (roadmap 49): /clear, a plan approved with a fresh context... */
+        const char *tr = s_(msg, "trigger"), *nid = s_(msg, "new_conversation_id");
+        snprintf(out, cap, "Claude's context was cleared%s: it starts again from here, without what came before.",
+                 !tr ? "" : !strcmp(tr, "clear") ? " (/clear)" : !strcmp(tr, "plan_mode_exit") ? ", as the plan was approved with a fresh context" : !strcmp(tr, "fresh_session") ? " for a fresh session" : "");
+        if (id && idcap) snprintf(id, idcap, "%s", nid ? nid : "");
+        return AS_RESET;
+    }
     if (!ty || strcmp(ty, "system") || !st) return AS_NONE;
     char why[320];
     if (!strcmp(st, "permission_denied")) {
@@ -64,6 +71,31 @@ int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap)
         if (!out[0]) return AS_NONE;
         end_(out, cap);
         return s_(msg, "level") && !strcmp(s_(msg, "level"), "warning") ? AS_WARNING : AS_NOTICE;
+    }
+    if (!strcmp(st, "memory_recall")) {   /* the memories Claude brought into the turn (roadmap 50): which, and whose */
+        const cJSON *x;
+        int n = 0;
+        size_t L = 0;
+        cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(msg, "memories")) n++;
+        if (!n) return AS_NONE;
+        L = (size_t)snprintf(out, cap, "Claude recalled %d %s: ", n, n == 1 ? "memory" : "memories");
+        int k = 0;
+        cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(msg, "memories")) {
+            const char *p = s_(x, "path"), *sc = s_(x, "scope");
+            if (!p || L >= cap) continue;
+            const char *base = strrchr(p, '/'), *b2 = strrchr(p, '\\');
+            if (b2 && (!base || b2 > base)) base = b2;
+            L += (size_t)snprintf(out + L, cap - L, "%s%s (%s)", k++ ? ", " : "", base ? base + 1 : p,
+                                  sc && !strcmp(sc, "team") ? "your team's" : sc && !strcmp(sc, "organization") ? "your organization's" : "yours");
+        }
+        if (L < cap) snprintf(out + L, cap - L, ".");
+        return AS_MEMORY;
+    }
+    if (!strcmp(st, "elicitation_complete")) {   /* an MCP server says what its link asked for is done (roadmap 50) */
+        const char *sv = s_(msg, "mcp_server_name"), *eid = s_(msg, "elicitation_id");
+        snprintf(out, cap, "The MCP server %s says what its link asked for is done.", sv ? sv : "");
+        if (id && idcap) snprintf(id, idcap, "%s", eid ? eid : "");
+        return AS_SIGNED_IN;
     }
     if (!strcmp(st, "local_command_output")) {   /* a command Claude Code answers itself (/usage, /cost...): its answer, as it is (roadmap 48) */
         const char *c = s_(msg, "content");

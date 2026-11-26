@@ -148,7 +148,13 @@ int main(void) {
                 ResetEvent(have_answer);
                 g_answer[0] = 0;
                 wr(rq);
-                if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITHDRAW"))); snprintf(rq, sizeof rq, "{\"type\":\"control_cancel_request\",\"request_id\":\"el-%d\"}", n); wr(rq); }
+                if (getenv("FAKE_ELICIT_COMPLETE")) {   /* the server confirms its link is done (roadmap 50), FAKE_ELICIT_COMPLETE ms on; then the answer c3code sends for you */
+                    Sleep((DWORD)atoi(getenv("FAKE_ELICIT_COMPLETE")));
+                    snprintf(rq, sizeof rq, "{\"type\":\"system\",\"subtype\":\"elicitation_complete\",\"mcp_server_name\":\"github\",\"elicitation_id\":\"e%d\",\"uuid\":\"u\",\"session_id\":\"s\"}", n);
+                    wr(rq);
+                    WaitForSingleObject(have_answer, 60000);
+                } else
+if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITHDRAW"))); snprintf(rq, sizeof rq, "{\"type\":\"control_cancel_request\",\"request_id\":\"el-%d\"}", n); wr(rq); }
                 else WaitForSingleObject(have_answer, 60000);
                 const char *k;
                 if ((k = strstr(g_answer, "\"action\":\""))) sscanf(k + 10, "%15[^\"]", act);
@@ -196,6 +202,13 @@ int main(void) {
                          !g_answer[0] ? "no answer" : strstr(g_answer, "\"behavior\":\"deny\"") ? "sent back" : with_mode ? "approved, then acceptEdits" : strstr(g_answer, "\"behavior\":\"allow\"") ? "approved" : "a broken answer",
                          strstr(g_answer, "\"plan\":\"## Add a notes table") ? " with the plan" : "", msg[0] ? ": " : "", msg);
                 wr(said);
+            }
+            if (getenv("FAKE_MEMORY"))   /* the memories it recalled for the turn (roadmap 50) */
+                wr("{\"type\":\"system\",\"subtype\":\"memory_recall\",\"mode\":\"select\",\"memories\":[{\"path\":\"C:\\\\Users\\\\me\\\\.claude\\\\memory\\\\style.md\",\"scope\":\"personal\"},{\"path\":\"C:\\\\team\\\\review-rules.md\",\"scope\":\"team\"}],\"uuid\":\"u\",\"session_id\":\"s\"}");
+            if (strstr(g_last_text, "/clear")) {   /* the conversation starts again (roadmap 49): a new id, and the turn's end */
+                wr("{\"type\":\"conversation_reset\",\"new_conversation_id\":\"sess-after-clear\",\"uuid\":\"sess-after-clear\",\"session_id\":\"sess-fake\",\"trigger\":\"clear\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-after-clear\"}");
+                continue;
             }
             if (strstr(g_last_text, "/usage")) {   /* a command it answers itself (roadmap 48): its answer, then the turn's end, no reply */
                 wr("{\"type\":\"system\",\"subtype\":\"local_command_output\",\"content\":\"\\u001b[1mPlan usage\\u001b[0m\\n5-hour limit: 42% used\\nWeekly limit: 10% used\\n\",\"uuid\":\"u\",\"session_id\":\"s\"}");

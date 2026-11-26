@@ -18,6 +18,7 @@ static void cle_gone(void *c)   /* it withdrew its request (an interrupt, say): 
 }
 
 void (*g_mcp_ask_show)(void *thread, const TurnAsk *q);
+static void cle_session(void *c, const char *id) { Thread *t = c; if (strcmp(t->session.id, id)) { snprintf(t->session.id, sizeof t->session.id, "%s", id); save_index(); } }   /* (a conversation that started again: roadmap 49a) */
 void (*g_limit_show)(void *thread, const AgentLimit *l, int say);   /* (both agents' engines use these: roadmap 42a) */
 void (*g_retry_show)(void *thread, const char *line);
 void engine_limit(void *c, const AgentLimit *l, int say) { if (g_limit_show) g_limit_show(c, l, say); }
@@ -47,7 +48,7 @@ static void cle_error(void *c, const char *x) { emit_c3((Thread *)c, c3_event("e
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .error = cle_error };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
