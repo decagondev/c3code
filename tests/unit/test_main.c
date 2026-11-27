@@ -3678,6 +3678,11 @@ static void test_mcp_fix(void)   /* roadmap 54: an MCP server signed in, started
     turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-auth\",\"response\":{\"authUrl\":\"https://x\"}}}");
     for (int i = 0; i < 601; i++) turn_tick(&t);
     CHECK(strstr(g_te, "mcpfix slow 3 The MCP server slow didn't connect within 10 minutes") && !t.mcp_wait[0]);
+    g_tw[0] = g_te[0] = 0;   /* (54b) the address a browser on another computer ended on, pasted back */
+    CHECK(turn_mcp_callback(&t, "github", "http://localhost:54321/callback?code=C&state=S1") && strstr(g_tw, "\"subtype\":\"mcp_oauth_callback_url\",\"serverName\":\"github\",\"callbackUrl\":\"http://localhost:54321/callback?code=C&state=S1\"") && !strcmp(t.mcp_wait, "github"));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-mcp-callback\",\"error\":\"invalid_grant\"}}");
+    CHECK(strstr(g_te, "mcpfix github 3 Signing in to the MCP server github didn't finish (invalid_grant).") && !t.mcp_wait[0]);
+    CHECK(!turn_mcp_callback(&t, "github", ""));
     turn_free(&t);
     /* Codex */
     g_tw[0] = g_te[0] = 0;
@@ -3702,6 +3707,7 @@ static void test_mcp_fix(void)   /* roadmap 54: an MCP server signed in, started
     turn_line(&t, resp);
     CHECK(strstr(g_te, "mcpfix linear 4 Codex is reloading its MCP servers") != NULL);
     CHECK(!turn_mcp_fix(&t, "linear", MCPF_OFF));   /* Codex can't, for a session */
+    CHECK(!turn_mcp_callback(&t, "linear", "http://localhost:1/cb?code=x"));   /* (Codex finishes its own sign-ins) */
     turn_free(&t);
 }
 

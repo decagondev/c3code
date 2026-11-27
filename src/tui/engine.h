@@ -73,7 +73,8 @@ typedef struct { int has_plan, planning, has_team, active, held; char goal[400],
 enum { ENG_CHANGED_LIST = 1, ENG_CHANGED_THREAD = 2, ENG_LOST = 4 };   /* what poll() says changed */
 
 typedef struct { char state[16], agent[16], url[2400], code[64], words[700]; int needs_code; } EngSignin;
-typedef struct { char id[64], desc[200], kind[40]; int steps, stopping; } EngTask;   /* a background task still running (roadmap 56b) */   /* (roadmap 52b) "none", "starting", "waiting", "done", "failed" */
+typedef struct { char id[64], desc[200], kind[40]; int steps, stopping; } EngTask;
+typedef struct { char name[80], state[16], link[1200]; } EngMcp;   /* an MCP server in trouble, to fix from here (roadmap 54b) */   /* a background task still running (roadmap 56b) */   /* (roadmap 52b) "none", "starting", "waiting", "done", "failed" */
 typedef struct Engine Engine;
 struct Engine {
     void *self;
@@ -157,6 +158,8 @@ struct Engine {
     int (*signin)(Engine *e, const char *agent, const char *code, EngSignin *out, char *err, unsigned errcap);
     int (*bg_tasks)(Engine *e, int thread, EngTask *out, int max, char *err, unsigned errcap);   /* its background tasks still running (roadmap 56b): how many, or -1 */
     int (*stop_task)(Engine *e, int thread, const char *task, char *err, unsigned errcap);         /* stop one: 1 if asked (its end says it stopped) */
+    int (*mcp_list)(Engine *e, int thread, EngMcp *out, int max, int *can_off, char *err, unsigned errcap);   /* its MCP servers in trouble (roadmap 54b): how many, or -1 */
+    int (*mcp_fix)(Engine *e, int thread, const char *server, const char *what, const char *url, char *err, unsigned errcap);   /* signin, restart, off, callback (url) */
     /* trace export (roadmap 22, the server owner's): where a project's traces go (folder NULL: everything's), set it, a
      * test trace (msg: whether it arrived, in words; 1 if it did) */
     int (*trace_export_get)(Engine *e, const char *folder, EngTraceExport *out);

@@ -579,6 +579,24 @@ int turn_mcp_fix(Turn *t, const char *server, int what)
     return 0;
 }
 
+int turn_mcp_callback(Turn *t, const char *server, const char *url)   /* the address a remote browser ended on (roadmap 54b) */
+{
+    if (t->kind != TK_CLAUDE || !server || !*server || !url || !*url || !t->sink.write) return 0;
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "mcp_oauth_callback_url");
+    cJSON_AddStringToObject(r, "serverName", server);
+    cJSON_AddStringToObject(r, "callbackUrl", url);
+    cJSON *m = cJSON_CreateObject();
+    cJSON_AddStringToObject(m, "type", "control_request");
+    cJSON_AddStringToObject(m, "request_id", "c3-mcp-callback");
+    cJSON_AddItemToObject(m, "request", r);
+    put(t, cJSON_PrintUnformatted(m));
+    cJSON_Delete(m);
+    snprintf(t->cx_mcp_login, sizeof t->cx_mcp_login, "%s", server);
+    if (!t->mcp_wait[0]) mcp_wait_for(t, server, 60);
+    return 1;
+}
+
 void turn_tick(Turn *t)
 {
     if (!t->mcp_wait[0]) return;
@@ -607,7 +625,9 @@ static int mcp_answer(Turn *t, const char *rid, const cJSON *j)   /* Claude Code
     if (!ok && strcmp(rid, "c3-mcp-status")) {
         if (code && !strcmp(code, "mcp_policy_blocked")) snprintf(w, sizeof w, "Your organization's policy blocks the MCP server %s: only an administrator can allow it.", nm);
         else if (code && !strcmp(code, "mcp_client_registration_unavailable")) snprintf(w, sizeof w, "The MCP server %s doesn't let Claude Code register to sign in, so it can't sign in from here: its own setup has to change.", nm);
+        else if (!strcmp(rid, "c3-mcp-callback")) snprintf(w, sizeof w, "Signing in to the MCP server %s didn't finish%s%.300s%s", nm, err ? " (" : ".", err ? err : "", err ? ")." : "");
         else snprintf(w, sizeof w, "Claude Code couldn't %s the MCP server %s%s%.300s%s", !strcmp(rid, "c3-mcp-auth") ? "start signing in to" : !strcmp(rid, "c3-mcp-reconnect") ? "start again" : "turn off", nm, err ? " (" : ".", err ? err : "", err ? ")." : "");
+        if (!strcmp(rid, "c3-mcp-callback")) t->mcp_wait[0] = 0;
         mcp_say(t, nm, MF_FAILED, w);
         return 1;
     }

@@ -1150,5 +1150,33 @@ ok "one it refuses: said with why; the thread stays on the model it had" "said $
 api /api/send "{\"id\":$MI,\"text\":\"and now\"}" >/dev/null; wait_idle $MI >/dev/null
 ok "no restart: one initialize, and the next message in the same session" "[ \$(grep -c '\"subtype\":\"initialize\"' '$T/in.log') = 1 ] && grep -q 'and now' '$T/in.log'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- MCP servers fixed from here (roadmap 54b): which and how in the thread; a sign-in's page shown, its last address pasted back; started again from the page ---
+mkdir -p "$T/mcpf"
+export FAKE_MCP=1 FAKE_MCP_NEEDS_CALLBACK=1; start; unset FAKE_MCP FAKE_MCP_NEEDS_CALLBACK
+MF=$(api /api/new "{\"folder\":\"$T/mcpf\"}" | num id)
+api /api/send "{\"id\":$MF,\"text\":\"hello\"}" >/dev/null; wait_idle $MF >/dev/null
+ok "which, and how, in the thread" "api '/api/thread?id=$MF' | python3 -c \"import json,sys; m=json.load(sys.stdin)['mcp']; sys.exit(0 if [(x['name'],x['state']) for x in m]==[('github','needs-signin'),('db','failed')] else 1)\""
+api /api/mcp_fix "{\"id\":$MF,\"server\":\"github\",\"what\":\"signin\"}" >/dev/null
+for i in $(seq 1 40); do api "/api/thread?id=$MF" | grep -q '"link"' && break; sleep 0.25; done
+ok "a sign-in: its page shown (not opened here), and how to finish it" "api '/api/thread?id=$MF' | grep -q 'github.com/login/oauth/authorize' && said $MF 'paste that page.s address back here'"
+sleep 4
+ok "and not connected by itself" "! said $MF 'github is connected now'"
+api /api/mcp_fix "{\"id\":$MF,\"server\":\"github\",\"what\":\"callback\",\"url\":\"http://localhost:54321/callback?code=GOOD&state=S1\"}" >/dev/null
+for i in $(seq 1 60); do said $MF 'github is connected now' && break; sleep 0.25; done
+ok "its last address pasted back: connected, said; no longer listed" "said $MF 'The MCP server github is connected now' && api '/api/thread?id=$MF' | python3 -c \"import json,sys; sys.exit(0 if [x['name'] for x in json.load(sys.stdin).get('mcp',[])]==['db'] else 1)\""
+cat > "$T/mcppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$MF']", timeout=8000); pg.click("[data-id='$MF']")
+    pg.wait_for_selector("[data-mcp=restart][data-srv=db]", timeout=8000); print("BOX", pg.inner_text("#mcpfix").replace("\n", " | "))
+    pg.click("[data-mcp=restart][data-srv=db]"); pg.wait_for_timeout(5000); b.close()
+PY
+python3 "$T/mcppage.py" > "$T/mcppage.txt" 2>&1
+grep -qE "BOX The MCP server db didn.{1,3}t start (\\|  )?\\| Start it again Turn it off for this session" "$T/mcppage.txt" || sed "s/^/    page: /" "$T/mcppage.txt" | tail -6
+for i in $(seq 1 40); do said $MF 'db is connected now' && break; sleep 0.25; done
+ok "the remote page: the server, its fixes; Start it again, then connected" "grep -qE 'BOX The MCP server db didn.{1,3}t start (\\|  )?\\| Start it again Turn it off for this session' '$T/mcppage.txt' && said $MF 'The MCP server db is connected now'"
+ok "what isn't a fix: refused" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$MF',\"server\":\"db\",\"what\":\"explode\"}' http://127.0.0.1:$PORT/api/mcp_fix) = 400 ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

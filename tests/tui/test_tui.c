@@ -1059,6 +1059,38 @@ int main(void)
         int done = wait_for("switched to sonnet in place", 8000);
         check("a model switched in place, in c3 tui: asked for its id, and said", asked && done);
     }
+    {   /* an MCP server fixed (roadmap 54b): listed in the palette, signing in, the address it ended on pasted, connected */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_MCP=1 FAKE_MCP_NEEDS_CALLBACK=1 FAKE_STEPS=1 FAKE_STREAM_MS=10 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"check the mcp servers\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 3", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        for (int tries = 0; tries < 40 && !screen_has("check the mcp servers"); tries++) {
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+            wait_for("check the mcp servers", 400);
+        }
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "fix an mcp server", 17);
+        wait_for("\xE2\x80\xBA fix an mcp server", 3000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Sign in to the MCP server github", 3000) && screen_has("Start the MCP server db again");
+        int asked = 0, done = 0;
+        if (listed) {
+            pl_pty_write(p, "sign in", 7);
+            wait_for("\xE2\x80\xBA sign in", 2000);
+            pl_pty_write(p, "\r", 1);
+            asked = wait_for("Sign in to an MCP server", 10000);
+            const char *cb = "http://localhost:54321/callback?code=GOOD&state=S1";
+            pl_pty_write(p, cb, strlen(cb));
+            pl_pty_write(p, "\r", 1);
+            done = wait_for("github is connected now", 10000);
+        }
+        if (!(listed && asked && done)) printf("    (54b: listed %d asked %d done %d)\n", listed, asked, done);
+        check("an MCP server fixed, in c3 tui: listed, its sign-in's address pasted, connected", listed && asked && done);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

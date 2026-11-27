@@ -342,7 +342,16 @@ stages M and N.
 | 49a | v1.88 | *Done.* 55a. A model or an effort switched in place, the core and the desktop: `set_model` and `update_settings` in a running Claude session, refusals said with their fix | 48b |
 | 49b | v1.89 | *Done.* 55b. The same on c3code-server and c3 tui | 49a |
 | 50a | v1.90 | *Done.* 54a. MCP servers signed in, started again or turned off, the core and the desktop: Claude Code's `mcp_authenticate`, `mcp_reconnect`, `mcp_toggle`; Codex's `mcpServer/oauth/login`, `config/mcpServer/reload` | 49b |
-| 50b | v1.91 | 54b. The same on c3code-server (the link shown, not opened), the remote page and c3 tui | 50a |
+| 50b | v1.91 | *Done.* 54b. The same on c3code-server (the link shown, not opened), the remote page and c3 tui | 50a |
+| | | *Round 13, what c3code asks the agents for you (written at v1.91, before its work; see "Round 13" below)* | |
+| 51a | v1.92 | 57a. The mode switched in place, the core and the desktop: Claude Code's `set_permission_mode`; Codex's `approvalPolicy` and `sandboxPolicy` on its next turn; the mode picker no longer locked while a session runs | 50b |
+| 51b | v1.93 | 57b. The same on c3code-server, the remote page and c3 tui | 51a |
+| 52a | v1.94 | 60a. A background task's output, the core and the desktop: Claude Code's `get_task_output`, from the task under the thread | 51b |
+| 52b | v1.95 | 60b. The same on c3code-server, the remote page and c3 tui | 52a |
+| 53a | v1.96 | 59a. What's in the context, from Claude Code, the core and the desktop: `get_context_usage` (`summary`) in "What's in the context?" | 52b |
+| 53b | v1.97 | 59b. The same on c3code-server, the remote page and c3 tui | 53a |
+| 54a | v1.98 | 58a. How much of your plan is used, the core and the desktop: Claude Code's `get_usage` and Codex's `account/rateLimits/read`, asked when you look (Spending, the agent doctor) | 53b |
+| 54b | v1.99 | 58b. The same on c3code-server, the remote page and c3 tui | 54a |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -414,9 +423,13 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 51. Agents that are signed out, and agents installed with npm (a fix) | Done (v1.79): core/agent_process finds npm installs (npm's native claude.exe; any agent's .cmd, run through cmd.exe), for the doctor and the sign-in check as for the launch; the doctor asks Codex `account/read` (signed in, with which account, or signed out); work/agent_health reads the words of a signed-out agent, and engine/turn says it once a turn with how to sign in, on the desktop, c3code-server, the remote page and c3 tui |
 | 52. Signing in from c3code | Done (v1.84-v1.85): work/agent_signin (portable) holds the conversation (Claude Code: `claude_authenticate`, then `claude_oauth_wait_for_completion`; Codex: `initialize`, `account/login/start`, `account/login/completed`, `account/read`); features/agent_signin_ui starts the agent on its own, opens the page, keeps the agent until it ends (ten minutes at most) and says how it went, with the account; the ACP agents' own sign-in command in a console window. Offered in the command palette, in what needs you (Enter signs in), after a signed-out error in a thread and in the doctor. c3code-server (v1.85): `/api/signin` (the owner's) starts it remotely (Claude Code's manual link, its code pasted back with `claude_oauth_callback`; Codex's device code) and says where it's at; the remote page and c3 tui show the link and the code, and take Claude Code's |
 | 53. Why Claude Code failed, and which account | Done (v1.82-v1.83): providers/claude_stream reads an assistant message's `error` code (CS_AGENT_ERROR; Claude Code's own words for it not a reply) and a result's `credential_expires_at`; work/agent_health says each code with its fix and names the account (Claude Code's from `initialize`, Codex's from `account/read`); engine/turn says them once a turn, and tells the front end when the sign-in ends or that it's signed out; the desktop says the account as a session starts, feeds the sign-in warning from every turn, and the doctor names Claude Code's account; c3code-server says the account and the codes in the thread, and its sign-in warning (/api/agent_health, /api/me, the remote page, c3 tui) reads the date from every turn (v1.83) |
-| 54. MCP servers signed in, started again or turned off, from c3code | Partly done (v1.90, 54a): providers/claude_stream writes `mcp_authenticate`, `mcp_reconnect`, `mcp_toggle` and `mcp_status`; providers/codex_rpc reads `mcpServer/oauthLogin/completed`; engine/turn's `turn_mcp_fix` asks (Codex: `mcpServer/oauth/login`, `config/mcpServer/reload`), and `turn_tick` asks `mcp_status` every few seconds until a server signing in is connected (ten minutes at most), each step said through the sink; the desktop remembers the servers in trouble, says how to fix each where it says it, and offers the three in the command palette (features/mcp_fix_ui). Left: 54b, c3code-server (the link shown, not opened), the remote page and c3 tui |
+| 54. MCP servers signed in, started again or turned off, from c3code | Done (v1.90, v1.91): providers/claude_stream writes `mcp_authenticate`, `mcp_reconnect`, `mcp_toggle` and `mcp_status`; providers/codex_rpc reads `mcpServer/oauthLogin/completed`; engine/turn's `turn_mcp_fix` asks (Codex: `mcpServer/oauth/login`, `config/mcpServer/reload`), and `turn_tick` asks `mcp_status` every few seconds until a server signing in is connected (ten minutes at most), each step said through the sink; the desktop remembers the servers in trouble, says how to fix each where it says it, and offers the three in the command palette (features/mcp_fix_ui). 54b (v1.91): c3code-server keeps each thread's servers in trouble (its JSON "mcp": name, state, a sign-in's link) and fixes one through /api/mcp_fix (signin, restart, off, callback); a sign-in's link is shown, not opened, and the address the browser ended on, pasted back, goes to Claude Code as `mcp_oauth_callback_url`; the remote page has each server's fixes, its link and a box for that address; c3 tui has "Fix an MCP server..." in its palette. Round 12 is done. |
 | 55. A model or an effort switched in place | Done (v1.88-v1.89): providers/claude_stream writes `set_model`, `apply_flag_settings` (`effortLevel`) and `get_settings`, and passes each control answer on; work/agent_health says a refused model's `error_code` with its fix; engine/turn's `turn_set_model` sends them to the running session (during a turn, when it ends) and says how it went, checking the effort by what `get_settings` says it applied; the desktop's Ctrl+M switches a running Claude session in place and, refused, goes back to what the session uses. Back to the default effort, Ultra Code (a mode too) and local models still relaunch. c3code-server's `/api/thread/model` switches a running Claude session in place, the answer said in the thread (a refused one: back to the model it had); c3 tui's "Use another model on this thread..." (v1.89). The server has no effort per thread, so only the model there |
 | 56. One background task stopped | Done (v1.86-v1.87): providers/claude_stream writes `stop_task` and declares `perTaskStopAffordance` in `initialize`; work/agent_tasks marks a task stopping until its `task_notification`; engine/turn's `turn_stop_task`; the desktop's task row under the thread stops it on a click (its default action, Stop). Checked against Claude Code 2.1.332: `stop_task` answers `success` with an empty reply, even for a task it doesn't know, so the task's own end is what says it stopped. c3code-server's `/api/stop_task`, and "stopping" in a thread's tasks; the remote page's Stop beside each task; c3 tui's "Stop a background task..." (v1.87) |
+| 57. The mode switched in place | Not started (51a-51b) |
+| 58. How much of your plan is used | Not started (54a-54b) |
+| 59. What's in the context, from Claude Code | Not started (53a-53b) |
+| 60. A background task's output | Not started (52a-52b) |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -893,6 +906,66 @@ Why this order: 56 and 55 are small and stand alone. 54 is the largest; it build
 opening a link and waiting.
 
 How the testing goes: as in rounds 10 and 11. The fakes answer each request as the agents do, checked against the
+agents first.
+
+## Round 13: what c3code asks the agents for you (written at v1.91, before its work)
+
+Research on 27 November 2026. The builds are the same as round 12 (Claude Code 2.1.332, its Agent SDK 0.3.332, Codex
+0.172.0). Round 12 made c3code do, mid-session, what the agents only let you do elsewhere. Some things c3code still
+can't do while a session runs, or only guesses at, and the agents answer them directly:
+
+- **The mode, switched while a session runs.** The desktop's mode picker is locked while an agent runs (only ACP's
+  isn't), so a new mode waits for the next session. Claude Code takes `set_permission_mode` mid-session; Codex takes
+  `approvalPolicy` and `sandboxPolicy` on each `turn/start`.
+- **A background task's output.** c3code lists Claude Code's background tasks (44) and stops one (56), but what a task
+  wrote is only seen when it ends. `get_task_output` gives the last 8 KiB of a shell or Monitor task's output, running
+  or ended, with no turn.
+- **What's in the context, from Claude Code.** "What's in the context?" estimates the breakdown from what c3code saw.
+  `get_context_usage` gives Claude Code's own: each category (system prompt, tools, MCP tools, memory files, skills,
+  messages, free space, the compaction buffer) and its tokens, the window and how full it is. This is the request
+  round 12 kept for later.
+- **How much of your plan is used.** c3code says a limit when the agent reports one (42). Before that, you can't see how
+  close you are. Claude Code's `get_usage` (`skip_behaviors`) answers with the plan's windows (five hours, seven days,
+  per model; how much is used and when each resets), or `rate_limits_available: false` for an API key. Codex's
+  `account/rateLimits/read` answers with the same snapshot `account/rateLimits/updated` sends (42 reads it).
+
+*Checked at v1.91, against Claude Code 2.1.332 (no turn, so no tokens; not signed in):* `set_permission_mode` answers
+`success` with the mode, then a `status` message with `permissionMode`; a mode it doesn't know is `error` with
+`error_code: invalid_mode` and the list. `get_context_usage` with `detail: "summary"` answers with `categories` (each
+with `id`, `name`, `tokens`, `kind`), `totalTokens`, `maxTokens` and `percentage`, without the token-count calls.
+`get_usage` answers with the session's totals and, signed out, `rate_limits_available: false`. `get_task_output` for a
+task it doesn't have is an `error` that says so.
+
+Considered, not in this round: `list_models` (c3code's model menu has the agents' names and a custom id; a list from the
+agent would change little), `file_suggestions` (c3code's own @ completion reads the folder), `rewind_files`,
+`rename_session`, `reload_plugins` and `reload_skills` (each a part of what c3code already does itself).
+
+**57. The mode switched in place (S).** The mode picker isn't locked while a session runs. For a Claude thread, a new
+mode goes by `set_permission_mode`; a refusal is said, and the picker goes back. For a Codex thread, the next
+`turn/start` carries the new `approvalPolicy` and `sandboxPolicy`. Between turns only, as 55. The desktop first (57a);
+c3code-server, its page and c3 tui next (57b). *To check:* that Claude Code's `status` message follows (c3code's
+`cle_mode` already follows a mode Claude Code changes itself).
+
+**60. A background task's output (S).** Beside Stop (56), each of Claude Code's background tasks under the thread
+offers "Show its output": `get_task_output`, the last 8 KiB, shown in a window that asks again every few seconds while
+the task runs. The desktop first (60a); c3code-server, its page and c3 tui next (60b). *To check:* the answer for a
+running task.
+
+**59. What's in the context, from Claude Code (S).** For a Claude thread with a running session, "What's in the
+context?" asks `get_context_usage` (`summary`) and shows Claude Code's categories and the window, said as its own;
+otherwise, and for Codex, c3code's estimate as today, said as an estimate. The desktop first (59a); c3code-server, its
+page and c3 tui next (59b).
+
+**58. How much of your plan is used (M).** Spending (Ctrl+S) and the agent doctor say, for each agent, how much of each
+plan window is used and when it resets, asked when you look: Claude Code's `get_usage` in the thread's session, or a
+short process of its own as the sign-in uses (52); Codex's `account/rateLimits/read`. An API key says it has no plan
+limits. The desktop first (58a); c3code-server, its page and c3 tui next (58b). *To check:* the answer when signed in,
+which needs an account: the fakes follow the schema (sdk.d.ts, GetAccountRateLimitsResponse) until then.
+
+Why this order: 57 and 60 are small and build on what rounds 11 and 12 made. 59 changes one window. 58 is the largest:
+two agents, and a process of its own when no session runs.
+
+How the testing goes: as in rounds 10 to 12. The fakes answer each request as the agents do, checked against the
 agents first.
 
 ## Rules against drift

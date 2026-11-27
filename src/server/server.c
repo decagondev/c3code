@@ -99,6 +99,8 @@ typedef struct {
     int session_lost;            /* Claude Code couldn't save its session (a full disk): it can't be resumed (roadmap 43b) */
     int task_failed;             /* a background task failed: it needs you until your next message (roadmap 44b) */
     int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
+    char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
+    char mcp_link_srv[80], mcp_link[1200];               /* a sign-in's page, shown (its callback is on this computer: paste back where the browser ended) */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
@@ -468,8 +470,39 @@ static void sk_said(void *c, int kind, const char *text)   /* what was refused o
 static void sk_mcp(void *c, const McpSt *st, const char *words)   /* an MCP server that didn't start (roadmap 45b): as the desktop says it */
 {
     HThread *t = c;
-    if (st->state == MS_OK) { if (t->mcp_trouble > 0) t->mcp_trouble--; }
-    else { add_entry(t, "error", words, 1); t->mcp_trouble++; }
+    int k = 0;
+    while (k < t->nmcp_bad && strcmp(t->mcp_bad[k], st->name)) k++;
+    if (st->state == MS_OK || st->state == MS_OFF) {
+        if (k < t->nmcp_bad) {   /* (roadmap 54b) no longer one to fix */
+            memmove(&t->mcp_bad[k], &t->mcp_bad[k + 1], (size_t)(t->nmcp_bad - k - 1) * sizeof t->mcp_bad[0]);
+            memmove(&t->mcp_bad_st[k], &t->mcp_bad_st[k + 1], (size_t)(t->nmcp_bad - k - 1) * sizeof t->mcp_bad_st[0]);
+            t->nmcp_bad--;
+        }
+        if (!strcmp(t->mcp_link_srv, st->name)) t->mcp_link_srv[0] = t->mcp_link[0] = 0;
+        if (t->mcp_trouble > 0) t->mcp_trouble--;
+    } else {
+        add_entry(t, "error", words, 1);
+        t->mcp_trouble++;
+        if (k == t->nmcp_bad && k < 8) { snprintf(t->mcp_bad[k], sizeof t->mcp_bad[k], "%s", st->name); t->nmcp_bad++; }
+        if (k < 8) t->mcp_bad_st[k] = st->state;
+    }
+    t->ev_known = 0;
+}
+static void sk_mcp_fix(void *c, const char *server, int ev, const char *text)   /* an MCP server fixed from here (roadmap 54b): a sign-in's page shown, not opened */
+{
+    HThread *t = c;
+    if (ev == MF_URL) {
+        snprintf(t->mcp_link_srv, sizeof t->mcp_link_srv, "%s", server);
+        snprintf(t->mcp_link, sizeof t->mcp_link, "%s", text);
+        char m[1500];
+        snprintf(m, sizeof m, "Sign in to the MCP server %s: open [its sign-in page](%s). %s", server, text,
+                 t->tn.kind == TK_CLAUDE ? "Its last step goes to this computer: when your browser ends on a page that doesn't load, paste that page's address back here."
+                                         : "Codex finishes it on the computer it runs on.");
+        add_entry(t, "info", m, 1);
+    } else {
+        if (ev == MF_DONE || ev == MF_FAILED) { if (!strcmp(t->mcp_link_srv, server)) t->mcp_link_srv[0] = t->mcp_link[0] = 0; }
+        add_entry(t, ev == MF_FAILED ? "error" : "info", text, 1);
+    }
     t->ev_known = 0;
 }
 static void sk_tasks(void *c, const AtList *l, int ended)   /* its background work (roadmap 44b): as the desktop says it */
@@ -2534,9 +2567,10 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
+    t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
     TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp };
@@ -3108,6 +3142,15 @@ static cJSON *ssi_json(void)
     cJSON_AddBoolToObject(o, "needs_code", g_ssi_state == 2 && g_ssi.needs_code);           /* Claude Code: the code its page shows, to paste here */
     if (g_ssi_state >= 3) cJSON_AddStringToObject(o, "words", g_ssi.words);
     return o;
+}
+
+static void stick_threads(void)   /* (the main loop) each second: an MCP server being signed in (roadmap 54b) */
+{
+    static time_t last;
+    time_t now = time(NULL);
+    if (now == last) return;
+    last = now;
+    for (int i = 0; i < g_nt; i++) if (g_t[i] && g_t[i]->proc) turn_tick(&g_t[i]->tn);
 }
 
 static void strial_tick(void)   /* (the main loop) both sides quiet for a few seconds: the report */
@@ -4132,6 +4175,17 @@ static void api_main(void *arg)
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
         if (t->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
         if (t->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);   /* an MCP server didn't start (roadmap 45b) */
+        if (t->nmcp_bad) {   /* which, and how: to fix from here (roadmap 54b) */
+            cJSON *a = cJSON_AddArrayToObject(o, "mcp");
+            for (int k = 0; k < t->nmcp_bad; k++) {
+                cJSON *x = cJSON_CreateObject();
+                cJSON_AddStringToObject(x, "name", t->mcp_bad[k]);
+                cJSON_AddStringToObject(x, "state", t->mcp_bad_st[k] == MS_SIGNIN ? "needs-signin" : "failed");
+                if (!strcmp(t->mcp_link_srv, t->mcp_bad[k])) cJSON_AddStringToObject(x, "link", t->mcp_link);
+                cJSON_AddItemToArray(a, x);
+            }
+            cJSON_AddBoolToObject(o, "mcp_can_off", t->tn.kind == TK_CLAUDE);
+        }
         cJSON_AddStringToObject(o, "owner", t->owner);   /* whose, how it's shared, and what you may do (work/share_core) */
         cJSON_AddStringToObject(o, "share", share_level_name(t->share));
         cJSON_AddStringToObject(o, "share_words", share_level_words(t->share));
@@ -4554,6 +4608,15 @@ static void api_main(void *arg)
         else if (t->tn.busy) j->resp = err_reply(409, "the agent is still working: wait, or stop it", &j->resp_len);
         else { t->done_rounds = 0; t->task_failed = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop")) { thread_stop(t); j->resp = ok_reply(&j->resp_len); }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/mcp_fix")) {   /* an MCP server fixed from here (roadmap 54b): what is signin, restart, off or callback (with url) */
+        const char *sv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "server")), *wh = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "what")),
+                   *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "url"));
+        int w = wh && !strcmp(wh, "signin") ? MCPF_SIGNIN : wh && !strcmp(wh, "restart") ? MCPF_RESTART : wh && !strcmp(wh, "off") ? MCPF_OFF : wh && !strcmp(wh, "callback") ? 9 : 0;
+        if (!sv || !w) j->resp = err_reply(400, "Which server, and what: signin, restart, off or callback (with url).", &j->resp_len);
+        else if (!t->proc) j->resp = err_reply(409, "Its session isn't running: send a message first.", &j->resp_len);
+        else if (w == 9 ? !turn_mcp_callback(&t->tn, sv, url) : !turn_mcp_fix(&t->tn, sv, w)) j->resp = err_reply(400, w == 9 ? "Only Claude Code takes the address back, with a url." : "This agent can't do that from here.", &j->resp_len);
+        else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
+    }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop_task")) {   /* one background task (roadmap 56b): its end says it stopped */
         const char *task = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "task"));
         if (!task || !turn_stop_task(&t->tn, task)) j->resp = err_reply(400, "That background task isn't running.", &j->resp_len);
@@ -5188,7 +5251,7 @@ int main(int argc, char **argv)
     printf("Keep the link private. No encryption: across the internet, use a private network (Tailscale, WireGuard).\n");
     fflush(stdout);
     pl_thread_start(accept_loop, NULL);
-    while (g_run) { pl_run_posted(); ssi_tick(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
+    while (g_run) { pl_run_posted(); ssi_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
     save_index();
     pl_sock_close(g_listener);

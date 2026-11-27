@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.91: MCP servers fixed from c3code, part two (round 12, feature 54, slice 54b; plan of record step 50b). Round 12 is done.
+- c3code-server: the thread says which MCP servers are in trouble and
+  how to fix each; /api/mcp_fix signs one in, starts it again, or turns
+  it off for the session. The sign-in's link is shown, not opened, as
+  the browser is on another machine.
+- Signing in on another machine: open the link and sign in; your
+  browser ends on a localhost page that doesn't load. Paste that page's
+  address back, and c3code-server hands it to the agent
+  (`mcp_oauth_callback_url`), which finishes the sign-in.
+- The remote page: under the thread, each server in trouble with Sign
+  in, Start it again and Turn it off; the link, and a box for the
+  address it ended on.
+- c3 tui: Ctrl+K, "Fix an MCP server..." lists the fixes for each; a
+  sign-in shows its link and asks for the address it ended on.
+- Round 13 is planned in ROADMAP: the mode switched in place, a
+  background task's output, Claude Code's own account of its context,
+  and how much of your plan is used.
+
 v1.90: MCP servers fixed from c3code, part one (round 12, feature 54, slice 54a; plan of record step 50a).
 - Where a thread says an MCP server needs signing in or didn't start,
   it says how to fix it there and then: Ctrl+K, then "Sign in to the

@@ -162,6 +162,7 @@ int  turn_stop_task(Turn *t, const char *task_id);
 enum { MCPF_SIGNIN = 1, MCPF_RESTART, MCPF_OFF };
 enum { MF_URL = 1, MF_DONE, MF_FAILED, MF_INFO };
 int  turn_mcp_fix(Turn *t, const char *server, int what);
+int  turn_mcp_callback(Turn *t, const char *server, const char *url);   /* Claude Code: the address a browser on another computer ended on, after signing in (roadmap 54b) */
 void turn_tick(Turn *t);   /* each second (roadmap 54: an MCP server being signed in) */
 /* A model or an effort for Claude Code's running session, in place (roadmap 55): 1 if it goes that way (now, or when the
  * turn ends; sink.switched says how it went), 0 if only a new session can (another agent; back to the default effort) */
