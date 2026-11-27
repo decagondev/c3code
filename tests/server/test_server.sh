@@ -1136,5 +1136,19 @@ python3 "$T/stoppage.py" > "$T/stoppage.txt" 2>&1
 for i in $(seq 1 40); do [ $(api "/api/thread?id=$BG" | grep -o 'A background task was stopped' | wc -l) -ge 2 ] 2>/dev/null && break; sleep 0.25; done
 ok "the remote page: Stop beside it, said for a screen reader, and it stops it" "grep -q 'LABEL Stop this background task: Run the full test suite' '$T/stoppage.txt' && [ \$(api '/api/thread?id=$BG' | grep -o 'A background task was stopped' | wc -l) -ge 2 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a model switched in place (roadmap 55b): Claude Code's running session takes set_model, with no restart; one it refuses is said, and the thread stays on the model it had ---
+mkdir -p "$T/mip"
+rm -f "$T/in.log"; start   # (what the agents are sent: $T/in.log, from here)
+MI=$(api /api/new "{\"folder\":\"$T/mip\"}" | num id)
+api /api/send "{\"id\":$MI,\"text\":\"hello\"}" >/dev/null; wait_idle $MI >/dev/null
+api /api/thread/model "{\"id\":$MI,\"model\":\"sonnet\"}" >/dev/null
+for i in $(seq 1 40); do said $MI 'switched to sonnet in place' && break; sleep 0.25; done
+ok "a model chosen: set_model to the running session, said" "grep -q '\"subtype\":\"set_model\",\"model\":\"sonnet\"' '$T/in.log' && said $MI 'Claude Code switched to sonnet in place: the session goes on, with no restart.'"
+api /api/thread/model "{\"id\":$MI,\"model\":\"nope-1\"}" >/dev/null
+for i in $(seq 1 40); do said $MI 'switch to nope-1' && break; sleep 0.25; done
+ok "one it refuses: said with why; the thread stays on the model it had" "said $MI 'Claude Code didn.t switch to nope-1: there.s no such model for it.' && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [t for t in json.load(sys.stdin) if t['id']==$MI][0].get('model')=='sonnet' else 1)\""
+api /api/send "{\"id\":$MI,\"text\":\"and now\"}" >/dev/null; wait_idle $MI >/dev/null
+ok "no restart: one initialize, and the next message in the same session" "[ \$(grep -c '\"subtype\":\"initialize\"' '$T/in.log') = 1 ] && grep -q 'and now' '$T/in.log'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

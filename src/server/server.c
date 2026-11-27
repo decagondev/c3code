@@ -2222,7 +2222,14 @@ static void sk_step(void *c, const TurnToolStep *st)   /* an edit's diff, under 
 static void sk_plan(void *c, const char *lines) { add_entry(c, "plan", lines, 1); }   /* the agent's checklist */
 static void sk_notice(void *c, const char *x) { add_entry(c, "info", x, 1); }
 static void sk_credential(void *c, long long expires, int signed_out);
-static void sk_account(void *c, const char *x) { add_entry(c, "info", x, 1); }   /* which account (roadmap 53b), as its session starts */   /* "Couldn't resume...: a new thread" (the engine recovered) */
+static void sk_account(void *c, const char *x) { add_entry(c, "info", x, 1); }
+static void sk_switched(void *c, int what, int ok, const char *x)   /* a model switched in place, or refused: then back to what the session uses (roadmap 55b) */
+{
+    HThread *t = c;
+    add_entry(t, ok ? "info" : "error", x, 1);
+    if (!ok && what == 1) { snprintf(t->model, sizeof t->model, "%s", t->tn.live_model); save_index(); }
+    t->ev_known = 0;
+}   /* which account (roadmap 53b), as its session starts */   /* "Couldn't resume...: a new thread" (the engine recovered) */
 
 static void sk_error(void *c, const char *x)
 {
@@ -2527,13 +2534,14 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
     TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp };
     turn_set_options(&t->tn, &topts);
+    turn_session_model(&t->tn, t->model, "");   /* what it starts with: a switch in place is from it (roadmap 55b) */
     free(mcp);
     turn_trace_on(&t->tn, g_trace_on, g_trace_content, t->agent, t->uid, t->folder, C3_VERSION, g_hostname);
     char *saved[8] = { 0 };   /* a local model's environment: set for the agent as it starts, then as it was */
@@ -4493,6 +4501,13 @@ static void api_main(void *arg)
         if (lo && *lo && !e) j->resp = err_reply(404, "no such local endpoint (GET /api/local)", &j->resp_len);
         else if (pg < 0) j->resp = err_reply(400, pp.error, &j->resp_len);
         else if ((e && !local_agent_ok(t->agent, e, mwhy, sizeof mwhy)) || !privacy_allows(&pp, t->agent, e, mwhy, sizeof mwhy)) j->resp = err_reply(409, mwhy, &j->resp_len);   /* said where you pick */
+        else if (t->proc && !e && !t->local_ep[0] && t->tn.kind == TK_CLAUDE && turn_set_model(&t->tn, mo ? mo : "", t->tn.live_effort)) {   /* Claude Code's running session: in place (roadmap 55b), its answer said in the thread */
+            snprintf(t->model, sizeof t->model, "%s", mo ? mo : "");
+            if (t->tn.busy) add_entry(t, "info", "Switching the model when this turn ends, in place: no restart.", 1);
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
+        }
         else if (t->tn.busy) j->resp = err_reply(409, "It's working: change its model when the turn is over.", &j->resp_len);
         else {
             snprintf(t->local_ep, sizeof t->local_ep, "%s", e ? e->name : "");

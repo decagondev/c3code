@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.89: A model switched in place, part two (round 12, feature 55, slice 55b; plan of record step 49b).
+- c3code-server switches the model of a Claude thread whose session is
+  running in that session, with no restart (/api/thread/model), and
+  says how it went in the thread. A model it refuses is said with why,
+  and the thread stays on the model it had. During a turn it waits for
+  the turn to end, where it used to refuse.
+- In c3 tui: Ctrl+K, then "Use another model on this thread...", asks
+  for the model's id (opus, sonnet, haiku, a full id, or empty for the
+  agent's default).
+- That finishes feature 55.
+
 v1.88: A model or an effort switched in place, part one (round 12, feature 55, slice 55a; plan of record step 49a).
 - In a Claude thread whose session is running, a model or an effort
   chosen (Ctrl+M) switches in that session, with no restart: Claude

@@ -1046,6 +1046,19 @@ int main(void)
         if (listed) { pl_pty_write(p, "\r", 1); stopped = wait_for("A background task was stopped", 10000); }
         check("one background task stopped, in c3 tui: listed, Enter stops it, its end said", listed && stopped);
     }
+    {   /* a model switched in place (roadmap 55b): the same Claude thread, its session running */
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "use another model", 17);
+        wait_for("\xE2\x80\xBA use another model", 3000);
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("The model's id", 3000);
+        pl_pty_write(p, "sonnet", 6);
+        pl_pty_write(p, "\r", 1);
+        int done = wait_for("switched to sonnet in place", 8000);
+        check("a model switched in place, in c3 tui: asked for its id, and said", asked && done);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
