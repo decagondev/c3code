@@ -119,3 +119,10 @@ void at_end_words(const AtTask *t, char *out, size_t cap)
     }
     if (L < cap && t->output[0]) snprintf(out + L, cap - L, " Its output: %s", t->output);
 }
+
+int at_stopping(AtList *l, const char *id)
+{
+    for (int i = 0; id && i < l->n; i++)
+        if (!strcmp(l->t[i].id, id) && l->t[i].state == AT_RUNNING) { l->t[i].stopping = 1; return i; }
+    return -1;
+}

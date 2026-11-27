@@ -26,13 +26,14 @@ static char g_last_text[256];   /* the last user message's text, roughly (roadma
 static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
 static char g_answer[4096];
 static void wr(const char *s) { EnterCriticalSection(&out_lock); fputs(s, stdout); fputc('\n', stdout); fflush(stdout); LeaveCriticalSection(&out_lock); }
+static volatile LONG g_bg_stop;   /* stop_task came (roadmap 56) */
 static DWORD WINAPI bg_task(LPVOID p) {   /* FAKE_BG (roadmap 44): the background task ends after the turn, FAKE_BG ms on */
     (void)p;
-    Sleep((DWORD)atoi(getenv("FAKE_BG")));
-    int fail = getenv("FAKE_BG_FAIL") != NULL;
+    for (int waited = 0; waited < atoi(getenv("FAKE_BG")) && !g_bg_stop; waited += 100) Sleep(100);   /* (stop_task stops it: roadmap 56) */
+    int fail = getenv("FAKE_BG_FAIL") != NULL, stop = g_bg_stop != 0;
     char m[600];
     snprintf(m, sizeof m, "{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"bg1\",\"tool_use_id\":\"tu_bg\",\"status\":\"%s\",\"output_file\":\"/tmp/claude/tasks/bg1.output\",\"summary\":\"%s\",\"usage\":{\"total_tokens\":0,\"tool_uses\":1,\"duration_ms\":%s}}",
-             fail ? "failed" : "completed", fail ? "Exited with code 1: 3 tests failed" : "212 tests passed", getenv("FAKE_BG"));
+             stop ? "stopped" : fail ? "failed" : "completed", stop ? "Stopped" : fail ? "Exited with code 1: 3 tests failed" : "212 tests passed", getenv("FAKE_BG"));
     wr(m);
     wr("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[]}");
     return 0;
@@ -52,6 +53,12 @@ static DWORD WINAPI reader(LPVOID p) {
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
             wr(buf);
             InterlockedExchange(&interrupted, 1);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"stop_task\"")) {   /* one background task (roadmap 56): as 2.1.332 answers, then its notification */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[300];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{}}}", id);
+            wr(buf);
+            if (strstr(line, "\"task_id\":\"bg1\"")) InterlockedExchange(&g_bg_stop, 1);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"claude_oauth_callback\"")) {   /* the code pasted back (roadmap 52b): FAKE_SIGNIN_CODE is the right one */
             char id[64] = "?", *q = strstr(line, "\"request_id\":\""), buf[900];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 63) id[k++] = *q++; id[k] = 0; }

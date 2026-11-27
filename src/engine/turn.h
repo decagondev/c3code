@@ -148,6 +148,7 @@ void turn_init(Turn *t, TurnKind kind, const char *folder, const char *mode, con
 void turn_set_options(Turn *t, const TurnOpts *o);   /* before turn_opened */
 void turn_opened(Turn *t);                   /* the agent's process started: the handshake begins */
 void turn_line(Turn *t, const char *line);   /* a line from the agent */
+int  turn_stop_task(Turn *t, const char *task_id);   /* stop one of Claude Code's background tasks (roadmap 56): 1 if it was running and asked */
 int  turn_send(Turn *t, const char *text);   /* a message: now, or when the session is ready. 1 if it's on its way */
 int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */
 void turn_stop(Turn *t);                     /* stop the turn (the agent says when it has) */

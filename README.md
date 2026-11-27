@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.86: One background task stopped, part one (round 12, feature 56, slice 56a; plan of record step 48a).
+- Each of Claude Code's background tasks listed under its thread can be
+  stopped on its own: click it (it says Stop when the pointer is on it;
+  a screen reader's default action is Stop). It says "stopping..."
+  until Claude Code says it ended, and then the thread says it was
+  stopped.
+- Stop (the turn's) now ends only the turn: background tasks go on,
+  to be stopped one at a time, as Claude Code does for a client that
+  offers this.
+- The desktop first; c3code-server, its page and c3 tui are next
+  (v1.87, slice 56b).
+
 v1.85: Signing in from c3code, part two (round 11, feature 52, slice 52b; plan of record step 47b).
 - c3code-server signs its own agents in, though no browser opens where
   they run. For Claude Code it shows its sign-in link; sign in on any

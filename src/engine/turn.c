@@ -657,6 +657,14 @@ void turn_line(Turn *t, const char *line)
     else claude_line(t, line);
 }
 
+int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's background tasks (roadmap 56) */
+{
+    if (t->kind != TK_CLAUDE || !t->sink.write || at_stopping(&t->tasks, task_id) < 0) return 0;
+    put(t, cs_stop_task(task_id));
+    if (t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, -1);
+    return 1;
+}
+
 int turn_send(Turn *t, const char *text)
 {
     t->last_error[0] = 0;

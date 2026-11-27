@@ -330,12 +330,28 @@ char *cs_user_message_images(const char *text, const char *session, const CsImag
     return s;
 }
 
+char *cs_stop_task(const char *task_id)   /* one background task stopped (roadmap 56): its task_notification says it ended */
+{
+    cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();
+    char rid[96];
+    snprintf(rid, sizeof rid, "c3-stop-%.80s", task_id ? task_id : "");
+    cJSON_AddStringToObject(m, "type", "control_request");
+    cJSON_AddStringToObject(m, "request_id", rid);
+    cJSON_AddStringToObject(r, "subtype", "stop_task");
+    cJSON_AddStringToObject(r, "task_id", task_id ? task_id : "");
+    cJSON_AddItemToObject(m, "request", r);
+    char *s = cJSON_PrintUnformatted(m);
+    cJSON_Delete(m);
+    return s;
+}
+
 char *cs_initialize(const char *request_id)
 {
     cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();
     cJSON_AddStringToObject(m, "type", "control_request");
     cJSON_AddStringToObject(m, "request_id", request_id);
     cJSON_AddStringToObject(r, "subtype", "initialize");
+    cJSON_AddBoolToObject(r, "perTaskStopAffordance", 1);   /* c3code stops background tasks one at a time (roadmap 56), so Stop spares them */
     cJSON_AddItemToObject(m, "request", r);
     char *s = cJSON_PrintUnformatted(m);
     cJSON_Delete(m);

@@ -20,6 +20,7 @@ typedef struct {
     int tool_uses; long long tokens, ms;
     char last_tool[64];
     char summary[600], output[400];   /* at its end */
+    int stopping;                /* you asked it to stop (roadmap 56): until it says it ended */
 } AtTask;
 
 typedef struct { AtTask t[AT_MAX]; int n; } AtList;
@@ -34,5 +35,7 @@ int at_running(const AtList *l);
 void at_end_words(const AtTask *t, char *out, size_t cap);
 /* Ended ones go (a new turn): what's still running stays */
 void at_forget_ended(AtList *l);
+/* You asked this one to stop (roadmap 56): its index, marked stopping, or -1 (not one that's running) */
+int at_stopping(AtList *l, const char *id);
 
 #endif

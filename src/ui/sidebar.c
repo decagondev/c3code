@@ -347,7 +347,9 @@ static void sb_paint(HDC dc, RECT *rc)
             wchar_t line[260], stat[60], *wd = utf8_to_wide(bt->desc), *wk = utf8_to_wide(bt->kind);
             _snwprintf(line, 259, L"\x21B3  %ls%ls%ls", wd ? wd : L"", wk && *wk ? L"  \x00B7  " : L"", wk ? wk : L"");
             line[259] = 0;
-            if (bt->tool_uses) _snwprintf(stat, 59, L"in the background, %d step%ls", bt->tool_uses, bt->tool_uses == 1 ? L"" : L"s");
+            if (bt->stopping) wcscpy(stat, L"stopping\x2026");   /* (roadmap 56) */
+            else if (i == g_sb_hot) wcscpy(stat, L"Stop");   /* a click stops it */
+            else if (bt->tool_uses) _snwprintf(stat, 59, L"in the background, %d step%ls", bt->tool_uses, bt->tool_uses == 1 ? L"" : L"s");
             else wcscpy(stat, L"in the background");
             free(wd); free(wk);
             RECT sr = it->rc, tr = it->rc;
@@ -730,10 +732,12 @@ static BOOL sb_acc_item(HWND h, int i, AccItem *o)
         const AtTask *bt = &st->bg.t[it->sec];
         wchar_t *wd = utf8_to_wide(bt->desc), *wk = utf8_to_wide(bt->kind);
         _snwprintf(o->name, 399, L"Background task: %ls%ls%ls", wd ? wd : L"", wk && *wk ? L", " : L"", wk ? wk : L"");
-        _snwprintf(o->desc, 399, L"running, %d step%ls", bt->tool_uses, bt->tool_uses == 1 ? L"" : L"s");
+        if (bt->stopping) wcscpy(o->desc, L"stopping");
+        else _snwprintf(o->desc, 399, L"running, %d step%ls", bt->tool_uses, bt->tool_uses == 1 ? L"" : L"s");
         free(wd); free(wk);
         o->role = ROLE_SYSTEM_OUTLINEITEM;
         wcscpy(o->value, L"3");
+        if (!bt->stopping) wcscpy(o->action, L"Stop");   /* (roadmap 56) */
         break;
     }
     case SB_SUB: {
@@ -779,6 +783,20 @@ static void sb_activate(int hit)   /* what a click does on an item (a screen rea
     if (it->kind == SB_NEW) thread_new_and_select();
     else if (it->kind == SB_HEADER) { g_sb_collapsed[it->sec] = !g_sb_collapsed[it->sec]; sb_clamp_scroll(); InvalidateRect(g_sidebar, NULL, FALSE); acc_event(g_sidebar, EVENT_OBJECT_STATECHANGE, hit); acc_event(g_sidebar, EVENT_OBJECT_REORDER, -1); }
     else if (it->kind == SB_SUB) replay_open_sub(it->t, it->sec);
+    else if (it->kind == SB_BG) {   /* stop this background task (roadmap 56): it says when it has */
+        Thread *bt = it->t;
+        if (it->sec < bt->bg.n && !bt->bg.t[it->sec].stopping) {
+            char id[64];
+            snprintf(id, sizeof id, "%s", bt->bg.t[it->sec].id);
+            if (turn_stop_task(&bt->tn, id)) {
+                at_stopping(&bt->bg, id);
+                char *d = bt->bg.t[it->sec].desc, m[300];
+                snprintf(m, sizeof m, "Stopping the background task: %s", d);
+                acc_announce_a(m);
+                InvalidateRect(g_sidebar, NULL, FALSE);
+            }
+        }
+    }
     else if (it->kind == SB_PROJECT) {
         proj_set_collapsed(g_proj[it->sec].key, !proj_collapsed(g_proj[it->sec].key));
         save_index();
