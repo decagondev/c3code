@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.90: MCP servers fixed from c3code, part one (round 12, feature 54, slice 54a; plan of record step 50a).
+- Where a thread says an MCP server needs signing in or didn't start,
+  it says how to fix it there and then: Ctrl+K, then "Sign in to the
+  MCP server github", "Start the MCP server db again", or "Turn the MCP
+  server github off for this session".
+- Signing in opens the server's page in your browser. c3code asks the
+  agent every few seconds until it's connected (ten minutes at most),
+  then says so; what needs you lets it go.
+- Claude Code does all three. Codex signs a server in and reloads its
+  servers; it can't turn one off for a session.
+- The desktop first; c3code-server, its page and c3 tui are next
+  (v1.91, slice 54b).
+
 v1.89: A model switched in place, part two (round 12, feature 55, slice 55b; plan of record step 49b).
 - c3code-server switches the model of a Claude thread whose session is
   running in that session, with no restart (/api/thread/model), and

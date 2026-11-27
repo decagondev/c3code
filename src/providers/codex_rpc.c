@@ -317,6 +317,10 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         e->text = b;
         if (str(params, "explanation") && *str(params, "explanation")) e->reason = dupstr(str(params, "explanation"));
         n++;
+    } else if (method && !strcmp(method, "mcpServer/oauthLogin/completed") && params && max > 0) {   /* an MCP server's sign-in, done (roadmap 54) */
+        CxEvent *e = NEW(CX_MCP_LOGIN);
+        e->body = cJSON_PrintUnformatted(params);
+        n++;
     } else if (method && !strcmp(method, "mcpServer/startupStatus/updated") && params && max > 0) {   /* an MCP server, starting or not (roadmap 45) */
         CxEvent *e = NEW(CX_MCP);
         e->body = cJSON_PrintUnformatted(params);

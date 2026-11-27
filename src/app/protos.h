@@ -408,6 +408,8 @@ extern void (*g_said_show)(void *thread, int kind, const char *text);   /* (road
 void engine_said(void *c, int kind, const char *text);
 void engine_account(void *c, const char *words);
 void engine_signin_hint(void *c, const char *text);
+void engine_mcp_fix(void *c, const char *server, int ev, const char *text);
+extern void (*g_mcp_fix_show)(void *thread, const char *server, int ev, const char *text);
 void engine_credential(void *c, long long expires, int signed_out);
 extern void (*g_credential_show)(long long expires, int signed_out);   /* (roadmap 53a: set by features/agent_health_ui.c) */
 extern void (*g_mcp_status_show)(void *thread, const McpSt *s, const char *words);   /* (roadmap 45a: set by features/agent_say_ui.c) */

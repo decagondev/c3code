@@ -345,6 +345,15 @@ static char *control(const char *rid, cJSON *r)   /* a control_request around r 
     cJSON_Delete(m);
     return s;
 }
+char *cs_mcp(const char *rid, const char *subtype, const char *server, int enabled)   /* an MCP server's (roadmap 54) */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", subtype);
+    if (server) cJSON_AddStringToObject(r, "serverName", server);
+    if (enabled >= 0) cJSON_AddBoolToObject(r, "enabled", enabled);
+    return control(rid, r);
+}
+
 char *cs_set_model(const char *model)
 {
     cJSON *r = cJSON_CreateObject();

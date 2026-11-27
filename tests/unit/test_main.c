@@ -3624,6 +3624,87 @@ static void test_model_in_place(void)   /* roadmap 55: a model or an effort swit
     turn_free(&t);
 }
 
+static void ts_mcpfix(void *c, const char *sv, int ev, const char *x) { (void)c; char m[900]; snprintf(m, sizeof m, "mcpfix %s %d %s", sv, ev, x); tw_add(g_te, m); }
+static void ts_mcpst(void *c, const McpSt *st, const char *w) { (void)c; char m[400]; snprintf(m, sizeof m, "mcp %s %d %s", st->name, st->state, w); tw_add(g_te, m); }
+
+static void test_mcp_fix(void)   /* roadmap 54: an MCP server signed in, started again or turned off, from c3code */
+{
+    char *l = cs_mcp("c3-mcp-auth", "mcp_authenticate", "github", -1);
+    CHECK(l && !strcmp(l, "{\"type\":\"control_request\",\"request_id\":\"c3-mcp-auth\",\"request\":{\"subtype\":\"mcp_authenticate\",\"serverName\":\"github\"}}"));
+    free(l);
+    l = cs_mcp("c3-mcp-toggle", "mcp_toggle", "github", 0);
+    CHECK(l && strstr(l, "\"serverName\":\"github\",\"enabled\":false"));
+    free(l);
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.mcp_fix = ts_mcpfix; sk.mcp = ts_mcpst;
+    g_tw[0] = g_te[0] = 0;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_opened(&t);
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\",\"mcp_servers\":[{\"name\":\"github\",\"status\":\"needs-auth\"},{\"name\":\"db\",\"status\":\"failed\",\"error\":\"spawn psql-mcp ENOENT\"}]}");
+    CHECK(strstr(g_te, "mcp github 3") && strstr(g_te, "mcp db 2"));
+    g_tw[0] = g_te[0] = 0;
+    CHECK(turn_mcp_fix(&t, "github", MCPF_SIGNIN) && strstr(g_tw, "\"subtype\":\"mcp_authenticate\",\"serverName\":\"github\""));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-auth\",\"response\":{\"authUrl\":\"https://github.com/login/oauth/authorize?x=1\",\"requiresUserAction\":true,\"callbackExpected\":true,\"redirectScheme\":\"localhost\",\"state\":\"S1\",\"callbackPort\":54321}}}");
+    CHECK(strstr(g_te, "mcpfix github 1 https://github.com/login/oauth/authorize?x=1") && !strcmp(t.mcp_wait, "github"));
+    g_tw[0] = 0;
+    turn_tick(&t); turn_tick(&t);
+    CHECK(!strstr(g_tw, "mcp_status"));
+    turn_tick(&t);
+    CHECK(strstr(g_tw, "\"subtype\":\"mcp_status\"") != NULL);   /* asked every few seconds */
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-status\",\"response\":{\"mcpServers\":[{\"name\":\"github\",\"status\":\"needs-auth\"}]}}}");
+    CHECK(t.mcp_wait[0] && !strstr(g_te, "mcpfix github 2"));   /* not yet */
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-status\",\"response\":{\"mcpServers\":[{\"name\":\"github\",\"status\":\"connected\"}]}}}");
+    CHECK(!t.mcp_wait[0] && strstr(g_te, "mcp github 0") && strstr(g_te, "mcpfix github 2 The MCP server github is connected now: Claude Code can use its tools."));
+    g_tw[0] = g_te[0] = 0;
+    CHECK(turn_mcp_fix(&t, "db", MCPF_RESTART) && strstr(g_tw, "\"subtype\":\"mcp_reconnect\",\"serverName\":\"db\""));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-reconnect\",\"response\":{}}}");
+    CHECK(strstr(g_te, "mcpfix db 4 The MCP server db is starting again.") && strstr(g_tw, "mcp_status"));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-status\",\"response\":{\"mcpServers\":[{\"name\":\"db\",\"status\":\"failed\",\"error\":\"spawn psql-mcp ENOENT\"}]}}}");
+    CHECK(t.mcp_wait[0]);   /* (its own state from before: it's only just starting) */
+    turn_tick(&t);
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-status\",\"response\":{\"mcpServers\":[{\"name\":\"db\",\"status\":\"failed\",\"error\":\"spawn psql-mcp ENOENT\"}]}}}");
+    CHECK(!t.mcp_wait[0] && strstr(g_te, "mcpfix db 3 The MCP server db still didn't start (spawn psql-mcp ENOENT)."));
+    g_te[0] = 0;
+    turn_mcp_fix(&t, "db", MCPF_OFF);
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-toggle\",\"response\":{}}}");
+    CHECK(strstr(g_te, "mcp db 4") && strstr(g_te, "mcpfix db 2 The MCP server db is off for this session"));
+    g_te[0] = 0;
+    turn_mcp_fix(&t, "corp", MCPF_SIGNIN);
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-mcp-auth\",\"error\":\"Blocked by managed policy; auth refused\",\"error_code\":\"mcp_policy_blocked\"}}");
+    CHECK(strstr(g_te, "mcpfix corp 3 Your organization's policy blocks the MCP server corp: only an administrator can allow it."));
+    g_te[0] = 0;
+    turn_mcp_fix(&t, "slow", MCPF_SIGNIN);
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-mcp-auth\",\"response\":{\"authUrl\":\"https://x\"}}}");
+    for (int i = 0; i < 601; i++) turn_tick(&t);
+    CHECK(strstr(g_te, "mcpfix slow 3 The MCP server slow didn't connect within 10 minutes") && !t.mcp_wait[0]);
+    turn_free(&t);
+    /* Codex */
+    g_tw[0] = g_te[0] = 0;
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    g_tw[0] = 0;
+    CHECK(turn_mcp_fix(&t, "linear", MCPF_SIGNIN) && strstr(g_tw, "\"method\":\"mcpServer/oauth/login\"") && strstr(g_tw, "\"name\":\"linear\",\"threadId\":\"th_1\""));
+    char resp[300];
+    snprintf(resp, sizeof resp, "{\"id\":%d,\"result\":{\"authorizationUrl\":\"https://linear.app/oauth?x=1\",\"loginId\":\"L1\"}}", t.cx_mcp_login_rid);
+    turn_line(&t, resp);
+    CHECK(strstr(g_te, "mcpfix linear 1 https://linear.app/oauth?x=1") != NULL);
+    turn_line(&t, "{\"method\":\"mcpServer/oauthLogin/completed\",\"params\":{\"name\":\"linear\",\"success\":true,\"loginId\":\"L1\"}}");
+    CHECK(strstr(g_te, "mcpfix linear 2 The MCP server linear is signed in: Codex can use its tools.") != NULL);
+    g_te[0] = 0;
+    turn_line(&t, "{\"method\":\"mcpServer/oauthLogin/completed\",\"params\":{\"name\":\"linear\",\"success\":false,\"error\":\"access_denied\"}}");
+    CHECK(strstr(g_te, "mcpfix linear 3 Signing in to the MCP server linear didn't finish (access_denied).") != NULL);
+    g_tw[0] = g_te[0] = 0;
+    CHECK(turn_mcp_fix(&t, "linear", MCPF_RESTART) && strstr(g_tw, "config/mcpServer/reload"));
+    snprintf(resp, sizeof resp, "{\"id\":%d,\"result\":{}}", t.cx_mcp_reload_rid);
+    turn_line(&t, resp);
+    CHECK(strstr(g_te, "mcpfix linear 4 Codex is reloading its MCP servers") != NULL);
+    CHECK(!turn_mcp_fix(&t, "linear", MCPF_OFF));   /* Codex can't, for a session */
+    turn_free(&t);
+}
+
 static void test_stop_task(void)   /* roadmap 56: one background task stopped, as Claude Code 2.1.332 takes it */
 {
     char *l = cs_stop_task("bg1");
@@ -4609,7 +4690,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "model_in_place", test_model_in_place }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

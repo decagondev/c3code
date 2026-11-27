@@ -31,8 +31,22 @@ static void said_show(void *thread, int kind, const char *text)
 static void mcp_status_show(void *thread, const McpSt *s, const char *words)   /* an MCP server that didn't start (roadmap 45a) */
 {
     Thread *t = thread;
-    if (s->state == MS_OK) { if (t->mcp_trouble > 0) t->mcp_trouble--; inbox_changed(); return; }   /* fine again */
+    int k = 0;
+    while (k < t->nmcp_bad && strcmp(t->mcp_bad[k], s->name)) k++;
+    if (s->state == MS_OK || s->state == MS_OFF) {   /* fine again, or turned off: no longer one to fix */
+        if (k < t->nmcp_bad) { memmove(&t->mcp_bad[k], &t->mcp_bad[k + 1], (size_t)(t->nmcp_bad - k - 1) * sizeof t->mcp_bad[0]); memmove(&t->mcp_bad_st[k], &t->mcp_bad_st[k + 1], (size_t)(t->nmcp_bad - k - 1) * sizeof t->mcp_bad_st[0]); t->nmcp_bad--; }
+        if (t->mcp_trouble > 0) t->mcp_trouble--;
+        inbox_changed();
+        ev_publish(EV_CHANGED, t->id, NULL, NULL);
+        return;
+    }
     log_c3(t, "error", words);
+    if (k == t->nmcp_bad && k < 8) { snprintf(t->mcp_bad[k], sizeof t->mcp_bad[k], "%s", s->name); t->nmcp_bad++; }
+    if (k < 8) t->mcp_bad_st[k] = s->state;
+    char m[300];   /* (roadmap 54a) fixed here */
+    snprintf(m, sizeof m, "Fix it here: Ctrl+K, then %s the MCP server %s.", s->state == MS_SIGNIN ? "Sign in to" : "Start again:", s->name);
+    if (s->state != MS_SIGNIN) snprintf(m, sizeof m, "Fix it here: Ctrl+K, then Start the MCP server %s again (or turn it off for this session).", s->name);
+    log_c3(t, "info", m);
     t->mcp_trouble++;
     inbox_changed();
 }

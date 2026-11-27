@@ -65,7 +65,9 @@ char *cs_stop_task(const char *task_id);
  * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */
 char *cs_set_model(const char *model);
 char *cs_set_effort(const char *effort);
-char *cs_get_settings(void);   /* stop one background task (roadmap 56) */
+char *cs_get_settings(void);
+/* An MCP server's (roadmap 54): mcp_authenticate, mcp_reconnect, mcp_toggle (enabled 0/1; -1: none), mcp_status (server NULL) */
+char *cs_mcp(const char *rid, const char *subtype, const char *server, int enabled);   /* stop one background task (roadmap 56) */
 char *cs_initialize(const char *request_id);   /* the handshake the Agent SDK sends first: its reply lists the commands (roadmap 48) */
 /* the answer to a CS_PERMISSION (roadmap 36): choice 0 allow, 1 always (with its suggested rules), 2 deny (a new string) */
 char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json);

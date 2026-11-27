@@ -169,6 +169,7 @@ typedef struct Thread {
     struct { char id[64], desc[120], type[40]; int steps, state; } subs[8];   /* the turn's subagents (features/subagents.c) */
     AtList bg;                    /* Claude's tasks, background ones going on across turns (work/agent_tasks, roadmap 44a) */
     int mcp_trouble;              /* MCP servers that failed or need signing in, this session (roadmap 45a) */
+    char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how (MS_*), to fix from c3code (roadmap 54a) */
     int bg_failed;                /* a background task failed: it needs you until your next message */
     int session_lost;             /* Claude Code couldn't save its session (a full disk): it can't be resumed (roadmap 43a) */
     char *retry_line;             /* the agent retries an API error: what to say on the working line (roadmap 42a), or NULL */

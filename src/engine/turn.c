@@ -333,6 +333,7 @@ static void codex_new_thread(Turn *t)   /* a fresh thread, the way the options s
                               t->o_model[0] ? t->o_model : NULL, t->o_daybreak));
 }
 
+static void mcp_say(Turn *t, const char *server, int ev, const char *text) { if (t->sink.mcp_fix) t->sink.mcp_fix(t->sink.ctx, server, ev, text); }   /* (roadmap 54) */
 static void signed_out_say(Turn *t, const char *words);
 static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recover where the desktop always has */
 {
@@ -412,6 +413,23 @@ static void codex_line(Turn *t, const char *line)
         if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP && e->kind != CX_PLAN && e->kind != CX_SKILLS_CHANGED) retry_over(t);   /* it's moving again */
         switch (e->kind) {
         case CX_MCP: { cJSON *j = cJSON_Parse(e->body); McpSt ms; if (ms_from_codex(j, &ms)) mcp_out(t, &ms); cJSON_Delete(j); break; }
+        case CX_MCP_LOGIN: {   /* an MCP server's sign-in, done (roadmap 54) */
+            cJSON *j = cJSON_Parse(e->body);
+            const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "name")), *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "error"));
+            char w[600];
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "success"))) {
+                snprintf(w, sizeof w, "The MCP server %s is signed in: Codex can use its tools.", nm ? nm : "");
+                McpSt okst = { .state = MS_OK };
+                snprintf(okst.name, sizeof okst.name, "%s", nm ? nm : "");
+                mcp_out(t, &okst);
+                mcp_say(t, nm ? nm : "", MF_DONE, w);
+            } else {
+                snprintf(w, sizeof w, "Signing in to the MCP server %s didn't finish%s%.300s%s", nm ? nm : "", er ? " (" : ".", er ? er : "", er ? ")." : "");
+                mcp_say(t, nm ? nm : "", MF_FAILED, w);
+            }
+            cJSON_Delete(j);
+            break;
+        }
         case CX_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
             cJSON *j = cJSON_Parse(e->body);
             char w[700];
@@ -492,6 +510,23 @@ static void codex_line(Turn *t, const char *line)
                 cJSON_Delete(j);
                 break;
             }
+            if (e->rid && (e->rid == t->cx_mcp_login_rid || e->rid == t->cx_mcp_reload_rid)) {   /* an MCP server, fixed from c3code (roadmap 54) */
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *er = cJSON_GetObjectItemCaseSensitive(j, "error");
+                const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "authorizationUrl")), *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message"));
+                char w[600];
+                if (e->rid == t->cx_mcp_login_rid) {
+                    t->cx_mcp_login_rid = 0;
+                    if (url) mcp_say(t, t->cx_mcp_login, MF_URL, url);
+                    else { snprintf(w, sizeof w, "Codex couldn't start signing in to the MCP server %s%s%.300s%s", t->cx_mcp_login, em ? " (" : ".", em ? em : "", em ? ")." : ""); mcp_say(t, t->cx_mcp_login, MF_FAILED, w); }
+                } else {
+                    t->cx_mcp_reload_rid = 0;
+                    if (er) { snprintf(w, sizeof w, "Codex couldn't reload its MCP servers (%.300s).", em ? em : "an error"); mcp_say(t, t->cx_mcp_login, MF_FAILED, w); }
+                    else mcp_say(t, t->cx_mcp_login, MF_INFO, "Codex is reloading its MCP servers: each says how it starts.");
+                }
+                cJSON_Delete(j);
+                break;
+            }
             if (e->rid && e->rid == t->account_rid) {   /* which account (roadmap 53) */
                 t->account_rid = 0;
                 cJSON *j = cJSON_Parse(e->body);
@@ -514,6 +549,108 @@ static void codex_line(Turn *t, const char *line)
 
 /* ---- a model or an effort switched in a running session (roadmap 55): set_model, apply_flag_settings then get_settings
  * (which says what it applied); asked for during a turn, sent when the turn ends ---- */
+/* ---- MCP servers fixed from c3code (roadmap 54) ---- */
+static void mcp_wait_for(Turn *t, const char *server, int most) { snprintf(t->mcp_wait, sizeof t->mcp_wait, "%s", server); t->mcp_wait_ticks = 0; t->mcp_wait_most = most; }
+
+int turn_mcp_fix(Turn *t, const char *server, int what)
+{
+    if (!server || !*server || !t->sink.write) return 0;
+    if (t->kind == TK_CLAUDE) {
+        put(t, what == MCPF_SIGNIN ? cs_mcp("c3-mcp-auth", "mcp_authenticate", server, -1)
+             : what == MCPF_RESTART ? cs_mcp("c3-mcp-reconnect", "mcp_reconnect", server, -1)
+             : cs_mcp("c3-mcp-toggle", "mcp_toggle", server, 0));
+        snprintf(t->cx_mcp_login, sizeof t->cx_mcp_login, "%s", server);   /* (which server the answer is about) */
+        return 1;
+    }
+    if (t->kind == TK_CODEX && what != MCPF_OFF) {
+        char p[200];
+        snprintf(t->cx_mcp_login, sizeof t->cx_mcp_login, "%s", server);
+        if (what == MCPF_SIGNIN) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", server);
+            if (t->session[0]) cJSON_AddStringToObject(o, "threadId", t->session);
+            char *ps = cJSON_PrintUnformatted(o);
+            cJSON_Delete(o);
+            put(t, cx_call(&t->cx, "mcpServer/oauth/login", ps, &t->cx_mcp_login_rid));
+            free(ps);
+        } else { snprintf(p, sizeof p, "{}"); put(t, cx_call(&t->cx, "config/mcpServer/reload", p, &t->cx_mcp_reload_rid)); }
+        return 1;
+    }
+    return 0;
+}
+
+void turn_tick(Turn *t)
+{
+    if (!t->mcp_wait[0]) return;
+    t->mcp_wait_ticks++;
+    if (t->mcp_wait_ticks > t->mcp_wait_most) {
+        char w[300];
+        snprintf(w, sizeof w, "The MCP server %s didn't connect within %d %s, so c3code stopped asking.", t->mcp_wait, t->mcp_wait_most >= 120 ? t->mcp_wait_most / 60 : t->mcp_wait_most, t->mcp_wait_most >= 120 ? "minutes" : "seconds");
+        char nm[80];
+        snprintf(nm, sizeof nm, "%s", t->mcp_wait);
+        t->mcp_wait[0] = 0;
+        mcp_say(t, nm, MF_FAILED, w);
+        return;
+    }
+    if (t->kind == TK_CLAUDE && t->mcp_wait_ticks % 3 == 0) put(t, cs_mcp("c3-mcp-status", "mcp_status", NULL, -1));
+}
+
+static int mcp_answer(Turn *t, const char *rid, const cJSON *j)   /* Claude Code's answer to one of these: 1 if it was */
+{
+    if (!rid || strncmp(rid, "c3-mcp-", 7)) return 0;
+    const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")), *err = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "error")),
+               *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "error_code"));
+    const cJSON *body = cJSON_GetObjectItemCaseSensitive(j, "response");
+    int ok = sub && !strcmp(sub, "success");
+    const char *nm = t->cx_mcp_login;
+    char w[700];
+    if (!ok && strcmp(rid, "c3-mcp-status")) {
+        if (code && !strcmp(code, "mcp_policy_blocked")) snprintf(w, sizeof w, "Your organization's policy blocks the MCP server %s: only an administrator can allow it.", nm);
+        else if (code && !strcmp(code, "mcp_client_registration_unavailable")) snprintf(w, sizeof w, "The MCP server %s doesn't let Claude Code register to sign in, so it can't sign in from here: its own setup has to change.", nm);
+        else snprintf(w, sizeof w, "Claude Code couldn't %s the MCP server %s%s%.300s%s", !strcmp(rid, "c3-mcp-auth") ? "start signing in to" : !strcmp(rid, "c3-mcp-reconnect") ? "start again" : "turn off", nm, err ? " (" : ".", err ? err : "", err ? ")." : "");
+        mcp_say(t, nm, MF_FAILED, w);
+        return 1;
+    }
+    if (!strcmp(rid, "c3-mcp-auth")) {
+        const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "authUrl"));
+        if (url) { mcp_say(t, nm, MF_URL, url); mcp_wait_for(t, nm, 600); }   /* ten minutes, asked about every few seconds */
+        else { mcp_wait_for(t, nm, 30); put(t, cs_mcp("c3-mcp-status", "mcp_status", NULL, -1)); }   /* (nothing to do: it says how it is) */
+    } else if (!strcmp(rid, "c3-mcp-reconnect")) {
+        snprintf(w, sizeof w, "The MCP server %s is starting again.", nm);
+        mcp_say(t, nm, MF_INFO, w);
+        mcp_wait_for(t, nm, 30);
+        put(t, cs_mcp("c3-mcp-status", "mcp_status", NULL, -1));
+    } else if (!strcmp(rid, "c3-mcp-toggle")) {
+        snprintf(w, sizeof w, "The MCP server %s is off for this session: Claude Code won't use its tools until the session starts again.", nm);
+        McpSt off = { .state = MS_OFF };
+        snprintf(off.name, sizeof off.name, "%s", nm);
+        if (t->sink.mcp) t->sink.mcp(t->sink.ctx, &off, "");   /* (no longer one in trouble) */
+        mcp_say(t, nm, MF_DONE, w);
+    } else if (!strcmp(rid, "c3-mcp-status") && ok && t->mcp_wait[0]) {
+        const cJSON *x;
+        cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(body, "mcpServers")) {
+            const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "name")), *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "status"));
+            if (!n || !st || strcmp(n, t->mcp_wait)) continue;
+            char wn[80];
+            snprintf(wn, sizeof wn, "%s", n);
+            if (!strcmp(st, "connected")) {
+                t->mcp_wait[0] = 0;
+                McpSt okst = { .state = MS_OK };
+                snprintf(okst.name, sizeof okst.name, "%s", wn);
+                mcp_out(t, &okst);
+                snprintf(w, sizeof w, "The MCP server %s is connected now: Claude Code can use its tools.", wn);
+                mcp_say(t, wn, MF_DONE, w);
+            } else if (!strcmp(st, "failed") && t->mcp_wait_ticks > 0) {
+                t->mcp_wait[0] = 0;
+                const char *e = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "error"));
+                snprintf(w, sizeof w, "The MCP server %s still didn't start%s%.300s%s", wn, e ? " (" : ".", e ? e : "", e ? ")." : "");
+                mcp_say(t, wn, MF_FAILED, w);
+            }
+        }
+    }
+    return 1;
+}
+
 static void model_flush(Turn *t)
 {
     if (t->pend_flags & 1) { snprintf(t->req_model, sizeof t->req_model, "%s", t->pend_model); put(t, cs_set_model(t->pend_model)); }
@@ -523,6 +660,7 @@ static void model_flush(Turn *t)
 
 static void model_answer(Turn *t, const char *rid, const char *body)
 {
+    if (rid && !strncmp(rid, "c3-mcp-", 7)) { cJSON *mj = body ? cJSON_Parse(body) : NULL; mcp_answer(t, rid, mj); cJSON_Delete(mj); return; }   /* (roadmap 54) */
     if (!rid || (strcmp(rid, "c3-set-model") && strcmp(rid, "c3-get-settings"))) return;
     cJSON *j = body ? cJSON_Parse(body) : NULL;
     const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype"));

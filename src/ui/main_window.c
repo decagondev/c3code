@@ -1157,6 +1157,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (ticks % 600 == 0) agent_health_tick();   /* the sign-in: once a day (features/agent_health_ui.c) */
             for (int i = 0; i < g_nthreads; i++) if (g_threads[i]->session.interrupt_tick) interrupt_watchdog(g_threads[i]);
             for (int i = 0; i < g_nthreads; i++) dispatch_queue(g_threads[i]);   /* safety net */
+            for (int i = 0; i < g_nthreads; i++) if (g_threads[i]->session.agent.running) turn_tick(&g_threads[i]->tn);   /* (an MCP server being signed in: roadmap 54a) */
             for (int i = 0; i < g_nthreads; i++) {
                 Thread *rt = g_threads[i];
                 if (rt->session.restart_pending && !rt->session.busy) {

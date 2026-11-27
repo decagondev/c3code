@@ -53,6 +53,27 @@ static DWORD WINAPI reader(LPVOID p) {
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
             wr(buf);
             InterlockedExchange(&interrupted, 1);
+        } else if (strstr(line, "\"control_request\"") && (strstr(line, "\"mcp_authenticate\"") || strstr(line, "\"mcp_reconnect\"") || strstr(line, "\"mcp_toggle\"") || strstr(line, "\"mcp_status\""))) {   /* roadmap 54, as 2.1.332 answers */
+            static int signin_asks = -1, db_restarted, gh_off;   /* github signs in two status asks after its page opened */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[900];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            if (strstr(line, "\"mcp_authenticate\"")) {
+                signin_asks = 0;
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"authUrl\":\"https://github.com/login/oauth/authorize?client_id=fake&state=S1&redirect_uri=http%%3A%%2F%%2Flocalhost%%3A54321%%2Fcallback\",\"requiresUserAction\":true,\"callbackExpected\":true,\"redirectScheme\":\"localhost\",\"state\":\"S1\",\"callbackPort\":54321}}}", id);
+            } else if (strstr(line, "\"mcp_reconnect\"")) {
+                db_restarted = 1;
+                if (getenv("FAKE_MCP_STILL_FAILS")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Failed to reconnect to db: spawn psql-mcp ENOENT\"}}", id);
+                else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{}}}", id);
+            } else if (strstr(line, "\"mcp_toggle\"")) {
+                gh_off = 1;
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{}}}", id);
+            } else {
+                int gh = signin_asks >= 0 && ++signin_asks >= 2;
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"mcpServers\":[{\"name\":\"github\",\"status\":\"%s\"},{\"name\":\"db\",\"status\":\"%s\"},{\"name\":\"docs\",\"status\":\"connected\"}]}}}",
+                         id, gh_off ? "disabled" : gh ? "connected" : "needs-auth", db_restarted && !getenv("FAKE_MCP_STILL_FAILS") ? "connected" : "failed");
+            }
+            { FILE *mf = fopen("fake_claude_mcp.txt", "a"); if (mf) { fprintf(mf, "%s", line); fclose(mf); } }
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && (strstr(line, "\"set_model\"") || strstr(line, "\"apply_flag_settings\"") || strstr(line, "\"get_settings\""))) {   /* in place (roadmap 55), as 2.1.332 answers */
             static char effort[32] = "";
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[600];

@@ -108,6 +108,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*account)(void *ctx, const char *words);              /* which account the agent uses (roadmap 53): "Claude Code is signed in as ...", once a session; set it and Codex is asked */
     void (*credential)(void *ctx, long long expires, int signed_out);   /* Claude Code's sign-in (roadmap 53): when it ends (seconds since 1970, from each result; 0: it answered, so it's signed in, no date), or signed out now */
     void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1) or an effort (2) switched in place, or refused, with what to say (roadmap 55) */
+    void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
 } TurnSink;
 
 typedef struct {
@@ -144,6 +145,8 @@ typedef struct {
     char live_model[96], live_effort[24];   /* what the running session uses (roadmap 55): set at its start, then by each switch */
     char pend_model[96], pend_effort[24], req_model[96], req_effort[24];
     int pend_flags;                         /* 1 a model, 2 an effort: asked for during the turn, sent when it ends */
+    char mcp_wait[80]; int mcp_wait_ticks, mcp_wait_most;   /* an MCP server being fixed (roadmap 54): asked about until it's connected */
+    int cx_mcp_login_rid, cx_mcp_reload_rid; char cx_mcp_login[80];
 } Turn;
 
 /* mode: Codex's approval mode ("on-request", "never", "read-only"); acp_auth: an auth method to use when asked (Cursor's
@@ -153,6 +156,13 @@ void turn_set_options(Turn *t, const TurnOpts *o);   /* before turn_opened */
 void turn_opened(Turn *t);                   /* the agent's process started: the handshake begins */
 void turn_line(Turn *t, const char *line);   /* a line from the agent */
 int  turn_stop_task(Turn *t, const char *task_id);
+/* An MCP server that needs signing in or didn't start, fixed from c3code (roadmap 54): MCPF_SIGNIN (its sign-in page:
+ * sink.mcp_fix's MF_URL, then asked about until it's connected), MCPF_RESTART, MCPF_OFF (for this session). 1 if asked;
+ * 0 if this agent can't (Codex can't turn one off) */
+enum { MCPF_SIGNIN = 1, MCPF_RESTART, MCPF_OFF };
+enum { MF_URL = 1, MF_DONE, MF_FAILED, MF_INFO };
+int  turn_mcp_fix(Turn *t, const char *server, int what);
+void turn_tick(Turn *t);   /* each second (roadmap 54: an MCP server being signed in) */
 /* A model or an effort for Claude Code's running session, in place (roadmap 55): 1 if it goes that way (now, or when the
  * turn ends; sink.switched says how it went), 0 if only a new session can (another agent; back to the default effort) */
 int  turn_set_model(Turn *t, const char *model, const char *effort);
