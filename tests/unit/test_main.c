@@ -4180,6 +4180,97 @@ static void test_agent_commands(void)
     turn_free(&tn);
 }
 
+static void ts_account(void *c, const char *w) { (void)c; char m[500]; snprintf(m, sizeof m, "account %s", w); tw_add(g_te, m); }
+static void ts_cred(void *c, long long x, int so) { (void)c; char m[80]; snprintf(m, sizeof m, "cred %lld %d", x, so); tw_add(g_te, m); }
+
+static void test_agent_account(void)   /* roadmap 53: why Claude Code failed, as a code; when its sign-in ends; which account */
+{
+    char w[800];
+    CHECK(agent_error_words("billing_error", "Your credit balance is too low", 1, w, sizeof w) && !strcmp(w, "Claude Code couldn't bill its account (a payment, a plan or its credit), so it didn't answer. Check the account's billing, then send again. Claude Code said: \"Your credit balance is too low\""));
+    CHECK(agent_error_words("authentication_failed", "x", 1, w, sizeof w) && !strncmp(w, "Claude Code is signed out (its sign-in ended", 44) && !strstr(w, "said:"));
+    CHECK(agent_error_words("model_not_found", NULL, 0, w, sizeof w) && !strcmp(w, "The model this thread asks for isn't there for Claude Code's account, so it didn't answer. Choose another model, then send again."));
+    CHECK(agent_error_words("account_on_hold", "", 1, w, sizeof w) && strstr(w, "on hold"));
+    CHECK(agent_error_words("cloud_credential_error", "", 1, w, sizeof w) && strstr(w, "aws sso login"));
+    CHECK(agent_error_words("server_error", "Internal error", 1, w, sizeof w) && !strcmp(w, "Claude Code couldn't answer (server_error). Claude Code said: \"Internal error\""));
+    CHECK(!agent_error_words("max_output_tokens", "...", 0, w, sizeof w) && !w[0]);
+    CHECK(agent_error_words("rate_limit", "You've hit your limit", 1, w, sizeof w) && !strcmp(w, "Claude Code hit a usage limit, so it didn't answer. Claude Code said: \"You've hit your limit\""));   /* with a reply of its own: nothing more to say */
+    CHECK(!agent_error_words(NULL, "x", 1, w, sizeof w) && !agent_error_words("", "x", 1, w, sizeof w));
+    cJSON *a = cJSON_Parse("{\"email\":\"me@example.com\",\"organization\":\"Acme\",\"subscriptionType\":\"max\",\"apiProvider\":\"firstParty\"}");
+    CHECK(agent_account_claude(a, w, sizeof w) && !strcmp(w, "Claude Code is signed in as me@example.com (Claude Max, Acme)"));
+    cJSON_Delete(a);
+    a = cJSON_Parse("{\"subscriptionType\":\"Claude API\",\"apiProvider\":\"firstParty\"}");   /* (signed out, or an API key: as 2.1.332 says it) */
+    CHECK(!agent_account_claude(a, w, sizeof w) && !w[0]);
+    cJSON_Delete(a);
+    a = cJSON_Parse("{\"apiProvider\":\"bedrock\"}");
+    CHECK(agent_account_claude(a, w, sizeof w) && !strcmp(w, "Claude Code works through Amazon Bedrock (its cloud credentials, not a claude.ai sign-in)"));
+    cJSON_Delete(a);
+    CHECK(!agent_account_claude(NULL, w, sizeof w));
+    a = cJSON_Parse("{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}");
+    CHECK(agent_account_codex(a, w, sizeof w) && !strcmp(w, "Codex is signed in as me@example.com (ChatGPT Plus)"));
+    cJSON_Delete(a);
+    a = cJSON_Parse("{\"account\":{\"type\":\"apiKey\"}}");
+    CHECK(agent_account_codex(a, w, sizeof w) && !strcmp(w, "Codex uses an API key (not a ChatGPT sign-in)"));
+    cJSON_Delete(a);
+    a = cJSON_Parse("{\"account\":null,\"requiresOpenaiAuth\":true}");
+    CHECK(!agent_account_codex(a, w, sizeof w));
+    cJSON_Delete(a);
+    AhAuth au;   /* the doctor's: which account `claude auth status` names */
+    CHECK(agent_auth_parse("{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"email\":\"me@example.com\",\"orgName\":\"Acme\",\"subscriptionType\":\"max\"}", &au) && !strcmp(au.email, "me@example.com") && !strcmp(au.org, "Acme") && !strcmp(au.plan, "max"));
+    /* the parser: an error code; Claude Code's own words for it aren't a reply; the date on a result */
+    CsEvent ev[4];
+    int n = cs_parse("{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"Credit balance is too low\"}]},\"error\":\"billing_error\"}", ev, 4);
+    CHECK(n == 1 && ev[0].kind == CS_AGENT_ERROR && !strcmp(ev[0].err, "billing_error") && ev[0].synthetic && !strcmp(ev[0].text, "Credit balance is too low"));
+    cs_free(ev, n);
+    n = cs_parse("{\"type\":\"assistant\",\"message\":{\"model\":\"claude-opus-5-5\",\"content\":[{\"type\":\"text\",\"text\":\"Half a reply\"}]},\"error\":\"max_output_tokens\"}", ev, 4);
+    CHECK(n == 2 && ev[0].kind == CS_AGENT_ERROR && !ev[0].synthetic && ev[1].kind == CS_TEXT);   /* a real reply stays */
+    cs_free(ev, n);
+    n = cs_parse("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"credential_expires_at\":\"2026-12-20T10:00:00.000Z\"}", ev, 4);
+    CHECK(n == 1 && !strcmp(ev[0].expires, "2026-12-20T10:00:00.000Z"));
+    cs_free(ev, n);
+    /* the turn: said once, with its fix; the date and "signed out" to the front end; the account, from initialize's reply */
+    Turn st;
+    TurnSink sk = ts_sink();
+    sk.account = ts_account; sk.credential = ts_cred;
+    g_tw[0] = g_te[0] = 0;
+    turn_init(&st, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_opened(&st);
+    turn_line(&st, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-init\",\"response\":{\"commands\":[],\"account\":{\"email\":\"me@example.com\",\"subscriptionType\":\"pro\"}}}}");
+    CHECK(strstr(g_te, "account Claude Code is signed in as me@example.com (Claude Pro)") != NULL);
+    turn_send(&st, "hi");
+    turn_line(&st, "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"Credit balance is too low\"}]},\"error\":\"billing_error\",\"session_id\":\"s1\"}");
+    turn_line(&st, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Credit balance is too low\",\"session_id\":\"s1\"}");
+    CHECK(strstr(g_te, "error Claude Code couldn't bill its account") && !strstr(g_te, "text Credit balance") && strstr(g_te, "done 1"));
+    g_te[0] = 0;
+    turn_send(&st, "again");
+    turn_line(&st, "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"Failed to authenticate\"}]},\"error\":\"authentication_failed\",\"session_id\":\"s1\"}");
+    turn_line(&st, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Failed to authenticate: OAuth session expired and could not be refreshed\",\"session_id\":\"s1\"}");
+    const char *f = strstr(g_te, "signed out");
+    CHECK(f && !strstr(f + 1, "signed out") && strstr(g_te, "cred 0 1"));   /* said once (fix 51's words don't say it again); signed out to the front end */
+    g_te[0] = 0;
+    turn_send(&st, "and now");
+    turn_line(&st, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"s1\",\"credential_expires_at\":\"2026-12-20T10:00:00.000Z\"}");
+    char want[40];
+    snprintf(want, sizeof want, "cred %lld 0", agent_iso_time("2026-12-20T10:00:00.000Z"));
+    CHECK(strstr(g_te, want) != NULL);
+    g_te[0] = 0;
+    turn_send(&st, "an API key");
+    turn_line(&st, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"s1\"}");
+    CHECK(strstr(g_te, "cred 0 0") != NULL);   /* it answered: signed in, no date */
+    turn_free(&st);
+    /* Codex: asked at the thread's start, before the turn, when the front end wants it */
+    g_tw[0] = g_te[0] = 0;
+    turn_init(&st, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&st);
+    turn_send(&st, "fix it");
+    turn_line(&st, "{\"id\":1,\"result\":{\"userAgent\":\"x\"}}");
+    turn_line(&st, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_9\"}}}");
+    const char *ar = strstr(g_tw, "\"account/read\""), *ts = strstr(g_tw, "turn/start");
+    CHECK(ar && ts && ar < ts);
+    turn_line(&st, "{\"id\":4,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"pro\"}}}");
+    CHECK(strstr(g_te, "account Codex is signed in as me@example.com (ChatGPT Pro)") && !strstr(g_te, "response 4"));
+    turn_free(&st);
+}
+
 static void test_agent_health(void)
 {
     /* signed out (roadmap 51): the words Claude Code and Codex use, read as such; others not */
@@ -4357,7 +4448,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

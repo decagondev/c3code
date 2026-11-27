@@ -218,6 +218,8 @@ void fmt_ts(long long ts, char *out, size_t n, BOOL full)
 }
 
 /* "You  14:32" / "Claude  14:33": the name, then the time small and dim. */
+static char g_own_err[300];   /* Claude Code's own words for an error, shown as the error (roadmap 53): its result repeats them */
+
 void out_header(const char *who, const Style *st, long long ts)
 {
     out(who, st);
@@ -453,10 +455,13 @@ static void render_event(Thread *t, const cJSON *j)
     if (!strcmp(type, "assistant")) {
         const cJSON *msg = cJSON_GetObjectItemCaseSensitive(j, "message");
         const cJSON *content = cJSON_GetObjectItemCaseSensitive(msg, "content"), *block;
+        int own_error = jstr(j, "error") && jstr(msg, "model") && !strcmp(jstr(msg, "model"), "<synthetic>");   /* Claude Code's words for an error: said as the error (roadmap 53) */
+        if (own_error) { const cJSON *b0 = cJSON_GetArrayItem(content, 0); snprintf(g_own_err, sizeof g_own_err, "%s", jstr(b0, "text") ? jstr(b0, "text") : ""); }
         cJSON_ArrayForEach(block, content) {
             const char *bt = jstr(block, "type");
             if (!bt) continue;
             if (!strcmp(bt, "text")) {
+                if (own_error) continue;
                 const char *text = jstr(block, "text");
                 if (!text || !*text) continue;
                 if (t->need_header) {
@@ -485,6 +490,9 @@ static void render_event(Thread *t, const cJSON *j)
             }
         }
     } else if (!strcmp(type, "result")) {
+        char own[300];
+        snprintf(own, sizeof own, "%s", g_own_err);
+        g_own_err[0] = 0;
         const cJSON *dur = cJSON_GetObjectItemCaseSensitive(j, "duration_ms");
         const cJSON *cost = cJSON_GetObjectItemCaseSensitive(j, "total_cost_usd");
         BOOL is_error = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "is_error"));
@@ -492,7 +500,8 @@ static void render_event(Thread *t, const cJSON *j)
         out_para(0, TW(110), TW(60));
         if (is_error) {
             const char *res = jstr(j, "result"), *sub = jstr(j, "subtype");
-            snprintf(buf, sizeof buf, "Turn failed (%s) %s\n", sub ? sub : "error", res ? res : "");
+            if (res && own[0] && !strcmp(res, own)) snprintf(buf, sizeof buf, "Turn failed.\n");   /* (its words are in the error above: roadmap 53) */
+            else snprintf(buf, sizeof buf, "Turn failed (%s) %s\n", sub ? sub : "error", res ? res : "");
             out(buf, &ST_ERR);
         } else {
             snprintf(buf, sizeof buf, "Done in %.1fs  \xC2\xB7  $%.4f\n",

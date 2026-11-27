@@ -105,6 +105,8 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
                                    * per session, with what to say; words "" for one that's fine again (MS_OK: it no longer needs you) */
     void (*commands)(void *ctx, const AcList *l);              /* the agent's own commands (Claude) or skills (Codex) changed (roadmap 48: work/agent_commands) */
     void (*tasks)(void *ctx, const AtList *l, int ended);       /* its tasks changed (roadmap 44b: work/agent_tasks); ended: the one that just ended, or -1 */
+    void (*account)(void *ctx, const char *words);              /* which account the agent uses (roadmap 53): "Claude Code is signed in as ...", once a session; set it and Codex is asked */
+    void (*credential)(void *ctx, long long expires, int signed_out);   /* Claude Code's sign-in (roadmap 53): when it ends (seconds since 1970, from each result; 0: it answered, so it's signed in, no date), or signed out now */
 } TurnSink;
 
 typedef struct {
@@ -137,6 +139,7 @@ typedef struct {
     int skills_rid;            /* Codex: the skills/list in flight */
     AtList tasks;              /* Claude's tasks: background ones go on across turns (roadmap 44b) */
     int signout_said;             /* "signed out" said this turn (roadmap 51) */
+    int account_rid, account_said;  /* Codex's account/read (roadmap 53); the account said this session */
 } Turn;
 
 /* mode: Codex's approval mode ("on-request", "never", "read-only"); acp_auth: an auth method to use when asked (Cursor's

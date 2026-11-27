@@ -21,12 +21,8 @@ int agent_health_notice(wchar_t *out, size_t cap)   /* the sign-in's state (AH_*
     return st;
 }
 
-static void ah_deliver(void *arg)
+static void ah_changed(void)   /* the sign-in's state may have changed: say it once per change */
 {
-    char *out = arg;
-    g_ah_read = agent_auth_parse(out, &g_ah);
-    free(out);
-    g_ah_busy = 0;
     wchar_t m[400];
     int st = agent_health_notice(m, 400);
     if (st >= AH_SOON && st != g_ah_said) {   /* once per change: the status bar (which a screen reader is told), and the inbox */
@@ -38,6 +34,28 @@ static void ah_deliver(void *arg)
     g_ah_said = st;
     inbox_changed();
 }
+
+static void ah_deliver(void *arg)
+{
+    char *out = arg;
+    AhAuth was = g_ah;
+    g_ah_read = agent_auth_parse(out, &g_ah);
+    if (g_ah_read && !g_ah.expires && was.expires && g_ah.logged_in > 0) g_ah.expires = was.expires;   /* (a date its turns gave stays, when the check gives none) */
+    free(out);
+    g_ah_busy = 0;
+    ah_changed();
+}
+
+static void agent_health_from_turn(long long expires, int signed_out)   /* (main thread) Claude Code's turns say it (roadmap 53): any install, every turn */
+{
+    if (signed_out) { g_ah.logged_in = 0; g_ah_read = 1; }
+    else if (expires) { g_ah.logged_in = 1; g_ah.expires = expires; g_ah_read = 1; }
+    else if (g_ah_read && g_ah.logged_in == 0) g_ah.logged_in = 1;   /* it answered: signed in again */
+    else return;
+    ah_changed();
+}
+
+__attribute__((constructor)) static void agent_health_register(void) { g_credential_show = agent_health_from_turn; }
 
 static void ah_worker(void *arg)
 {
@@ -78,12 +96,24 @@ void agent_health_doctor(char **md, size_t *l, size_t *c)   /* (the doctor's thr
     AhAuth a;
     int ok = agent_auth_parse(o, &a), st = ok ? agent_auth_state(&a, (long long)time(NULL), m, sizeof m) : AH_UNKNOWN;
     free(o);
+    char how[400];   /* "claude.ai" or, when it says, which account (roadmap 53) */
+    if (ok && a.email[0]) {
+        cJSON *acct = cJSON_CreateObject();
+        cJSON_AddStringToObject(acct, "email", a.email);
+        if (a.plan[0]) cJSON_AddStringToObject(acct, "subscriptionType", a.plan);
+        if (a.org[0]) cJSON_AddStringToObject(acct, "organization", a.org);
+        char w[400];
+        agent_account_claude(acct, w, sizeof w);
+        cJSON_Delete(acct);
+        const char *as = strstr(w, " is signed in as ");
+        snprintf(how, sizeof how, "%s)%s%s", a.method[0] ? a.method : "signed in", as ? " as " : "", as ? as + 17 : "");
+    } else snprintf(how, sizeof how, "%s)", a.method[0] ? a.method : "signed in");
     if (st >= AH_SOON) snprintf(line, sizeof line, "- Claude Code's sign-in: **%s**\n\n", m);
     else if (st == AH_FINE && a.expires) {
         time_t t = (time_t)a.expires;
         struct tm *g = gmtime(&t);
-        snprintf(line, sizeof line, "- Claude Code's sign-in: signed in (%s), until about %04d-%02d-%02d\n\n", a.method[0] ? a.method : "signed in", g ? g->tm_year + 1900 : 0, g ? g->tm_mon + 1 : 0, g ? g->tm_mday : 0);
-    } else if (st == AH_FINE) snprintf(line, sizeof line, "- Claude Code's sign-in: signed in (%s; it doesn't say when it ends)\n\n", a.method[0] ? a.method : "signed in");
+        snprintf(line, sizeof line, "- Claude Code's sign-in: signed in (%s, until about %04d-%02d-%02d\n\n", how, g ? g->tm_year + 1900 : 0, g ? g->tm_mon + 1 : 0, g ? g->tm_mday : 0);
+    } else if (st == AH_FINE) snprintf(line, sizeof line, "- Claude Code's sign-in: signed in (%s; it doesn't say when it ends\n\n", how);
     else snprintf(line, sizeof line, "- Claude Code's sign-in: unknown (`claude auth status` didn't answer in JSON: Claude Code before 2.1.318?)\n\n");
     size_t n = strlen(line);
     if (*l + n + 1 > *c) { *c = (*l + n + 1) * 2; *md = realloc(*md, *c); }

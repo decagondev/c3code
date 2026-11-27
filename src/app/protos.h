@@ -405,6 +405,9 @@ void engine_limit(void *c, const AgentLimit *l, int say);   /* the sinks' calls 
 void engine_retry(void *c, const char *line);
 extern void (*g_said_show)(void *thread, int kind, const char *text);   /* (roadmap 43a: set by features/agent_say_ui.c) */
 void engine_said(void *c, int kind, const char *text);
+void engine_account(void *c, const char *words);
+void engine_credential(void *c, long long expires, int signed_out);
+extern void (*g_credential_show)(long long expires, int signed_out);   /* (roadmap 53a: set by features/agent_health_ui.c) */
 extern void (*g_mcp_status_show)(void *thread, const McpSt *s, const char *words);   /* (roadmap 45a: set by features/agent_say_ui.c) */
 void engine_mcp(void *c, const McpSt *s, const char *words);   /* features/agent_health_ui.c (roadmap 32): the sign-in's AH_* state; from AH_SOON, what to say */
 void agent_health_check(void);

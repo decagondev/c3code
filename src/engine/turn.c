@@ -100,6 +100,7 @@ static const char *agent_name_of(const Turn *t) { return t->name[0] ? t->name : 
 
 void turn_opened(Turn *t)   /* a new process: the handshake (Claude has none: its session is in its command line) */
 {
+    t->account_said = 0; t->account_rid = 0;   /* a new session says its account again (roadmap 53) */
     t->ready = t->kind == TK_CLAUDE;
     if (t->kind == TK_CLAUDE) put(t, cs_initialize("c3-init"));   /* as the Agent SDK does: its reply lists the commands (roadmap 48) */
     if (t->kind == TK_CODEX) { memset(&t->cx, 0, sizeof t->cx); put(t, cx_initialize(&t->cx)); }
@@ -438,6 +439,7 @@ static void codex_line(Turn *t, const char *line)
             t->o_fork[0] = 0;   /* (a fork is done once) */
             if (t->sink.opened) t->sink.opened(t->sink.ctx, resumed, forked);
             skills_ask(t);   /* its skills (roadmap 48), as soon as there's a thread */
+            if (t->sink.account && !t->account_said && !t->account_rid) put(t, cx_call(&t->cx, "account/read", "{\"refreshToken\":false}", &t->account_rid));   /* which account (roadmap 53) */
             send_pending(t);
             break;
         }
@@ -490,6 +492,14 @@ static void codex_line(Turn *t, const char *line)
                 cJSON_Delete(j);
                 break;
             }
+            if (e->rid && e->rid == t->account_rid) {   /* which account (roadmap 53) */
+                t->account_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                char w[400];
+                if (agent_account_codex(cJSON_GetObjectItemCaseSensitive(j, "result"), w, sizeof w) && t->sink.account) { t->account_said = 1; t->sink.account(t->sink.ctx, w); }
+                cJSON_Delete(j);
+                break;
+            }
             if (t->sink.response) t->sink.response(t->sink.ctx, e->rid, e->body);
             break;
         case CX_SKILLS_CHANGED: skills_ask(t); break;
@@ -512,6 +522,9 @@ static void claude_line(Turn *t, const char *line)
         case CS_COMMANDS: {   /* its own commands (roadmap 48) */
             cJSON *j = cJSON_Parse(ev[i].input);
             if (ac_from_claude(&t->cmds, j) && t->sink.commands) t->sink.commands(t->sink.ctx, &t->cmds);
+            const cJSON *acct = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "response"), "response"), "account");
+            char w[400];
+            if (acct && !t->account_said && t->sink.account && agent_account_claude(acct, w, sizeof w)) { t->account_said = 1; t->sink.account(t->sink.ctx, w); }   /* which account (roadmap 53), from initialize's reply */
             cJSON_Delete(j);
             break;
         }
@@ -615,7 +628,17 @@ static void claude_line(Turn *t, const char *line)
             else put(t, cs_elicit_answer(t->ask.id, "cancel", NULL)), clear_ask(t);   /* a front end that can't ask: dismissed, not left hanging */
             break;
         case CS_MODE: if (t->sink.mode) t->sink.mode(t->sink.ctx, ev[i].mode); break;   /* Claude Code's mode, as it says (roadmap 40) */
+        case CS_AGENT_ERROR: {   /* why it failed, as a code (roadmap 53) */
+            char w[800];
+            if (agent_error_words(ev[i].err, ev[i].text, ev[i].synthetic, w, sizeof w) && t->sink.error && !t->signout_said) {
+                t->signout_said = 1;   /* (said once a turn; fix 51's reading of the words won't say it again) */
+                t->sink.error(t->sink.ctx, w);
+            }
+            if (!strcmp(ev[i].err, "authentication_failed") && t->sink.credential) t->sink.credential(t->sink.ctx, 0, 1);
+            break;
+        }
         case CS_RESULT:
+            if (t->sink.credential && (ev[i].expires[0] || !ev[i].is_error)) t->sink.credential(t->sink.ctx, agent_iso_time(ev[i].expires), 0);   /* when its sign-in ends, or (0) it answered: signed in (roadmap 53) */
             if (ev[i].is_error) signed_out_say(t, ev[i].text);   /* "Failed to authenticate: OAuth session expired..." (roadmap 51) */
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
             end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0); break;

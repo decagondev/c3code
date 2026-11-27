@@ -18,6 +18,14 @@ const char *agent_exit_hint(const char *message, const char *signin);
 /* Whether an agent's words say it is signed out, or its sign-in ended and couldn't be renewed (roadmap 51): "Failed to
  * authenticate: OAuth session expired...", "token_expired", "401 Unauthorized", "Not logged in"... */
 int agent_signed_out(const char *message);
+/* Claude Code's `error` code on an assistant message (roadmap 53), as what to say, with its fix: 1 if there's something
+ * to say. synthetic: Claude Code wrote the message (no reply of its own), so an unknown code is said too, with its words. */
+int agent_error_words(const char *code, const char *text, int synthetic, char *out, size_t cap);
+/* Which account (roadmap 53), as a line for the thread: Claude Code's `account` (from `initialize`'s reply), Codex's
+ * `account/read` result. 1 if there's an account to name ("Claude Code is signed in as me@example.com (Claude Max, Acme)"). */
+typedef struct cJSON cJSON;
+int agent_account_claude(const cJSON *account, char *out, size_t cap);
+int agent_account_codex(const cJSON *result, char *out, size_t cap);
 
 enum { AH_UNKNOWN, AH_FINE, AH_SOON, AH_ENDED, AH_SIGNED_OUT };   /* the sign-in */
 
@@ -25,6 +33,7 @@ typedef struct {
     int logged_in;        /* 1, 0, or -1 if the JSON didn't say */
     long long expires;    /* loginExpiresAt, in seconds since 1970 (UTC); 0 if none (an API key, a token, or older) */
     char method[32];      /* authMethod, if given */
+    char email[160], org[120], plan[40];   /* which account, if it says (roadmap 53): email, orgName, subscriptionType */
 } AhAuth;
 
 /* `claude auth status`'s output (its JSON; the text after any lines before it): 1 if it read, 0 if not */

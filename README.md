@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.82: Why Claude Code failed, and which account, part one (round 11, feature 53, slice 53a; plan of record step 46a).
+- When Claude Code can't answer, c3code says why from its own error
+  code, with what fixes it: signed out, billing, an account on hold or
+  needing verification, an organization that isn't allowed, a model
+  that isn't there, or a cloud provider's sign-in. Claude Code's own
+  words for it are quoted in that line rather than shown as a reply.
+- When Claude Code's sign-in ends is read from every turn, so the
+  warning in what needs you works for any install, not only when
+  `claude auth status` gives a date. A turn that answers clears a
+  "signed out".
+- Each thread says which account its agent is signed in as when its
+  session starts ("Claude Code is signed in as me@example.com (Claude
+  Max, Acme)"; Codex's too), and the agent doctor names Claude Code's
+  account.
+- The desktop first; c3code-server, its page and c3 tui are next
+  (v1.83, slice 53b).
+
 v1.81: A conversation that starts again, what Claude recalled, and sign-ins that finished, part two (round 10, features 49 and 50, slices 49b and 50b; plan of record step 45b).
 - c3code-server says when Claude Code's context was cleared, with why,
   and follows the new conversation, so the next start resumes it.

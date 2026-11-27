@@ -138,6 +138,87 @@ int agent_signed_out(const char *m)
                  has_ci(m, "token_expired") || has_ci(m, "could not be refreshed") || has_ci(m, "authentication required") || has_ci(m, "sign in again"));
 }
 
+static void said_part(const char *text, char *o, size_t cap)   /* " Claude Code said: \"...\"" (its own words, short), or "" */
+{
+    if (!text || !*text) { if (cap) o[0] = 0; return; }
+    snprintf(o, cap, " Claude Code said: \"%.300s\"", text);
+}
+
+int agent_error_words(const char *code, const char *text, int synthetic, char *out, size_t cap)
+{
+    char said[340];
+    said_part(text, said, sizeof said);
+    if (cap) out[0] = 0;
+    if (!code || !*code) return 0;
+    if (!strcmp(code, "authentication_failed"))
+        snprintf(out, cap, "Claude Code is signed out (its sign-in ended and couldn't be renewed), so it didn't answer. Sign in again: claude auth login in a terminal (or run claude and type /login), then send again.");
+    else if (!strcmp(code, "oauth_org_not_allowed"))
+        snprintf(out, cap, "Claude Code's account isn't in an organization this computer's settings allow, so it didn't answer. Sign in with an account from that organization: claude auth login in a terminal.%s", said);
+    else if (!strcmp(code, "account_on_hold"))
+        snprintf(out, cap, "Claude Code's account is on hold, so it didn't answer. Check the account on claude.ai (or with its organization's admin).%s", said);
+    else if (!strcmp(code, "verification_required"))
+        snprintf(out, cap, "Claude Code's account needs verifying before it can answer. Run claude in a terminal and follow what it asks, then send again.%s", said);
+    else if (!strcmp(code, "billing_error"))
+        snprintf(out, cap, "Claude Code couldn't bill its account (a payment, a plan or its credit), so it didn't answer. Check the account's billing, then send again.%s", said);
+    else if (!strcmp(code, "model_not_found"))
+        snprintf(out, cap, "The model this thread asks for isn't there for Claude Code's account, so it didn't answer. Choose another model, then send again.%s", said);
+    else if (!strcmp(code, "cloud_credential_error"))
+        snprintf(out, cap, "Claude Code's sign-in to its cloud provider failed (Bedrock, Vertex or Foundry), so it didn't answer. Renew it (for example aws sso login, or gcloud auth application-default login), then send again.%s", said);
+    else if (!strcmp(code, "rate_limit") && synthetic)
+        snprintf(out, cap, "Claude Code hit a usage limit, so it didn't answer.%s", said);
+    else if (!strcmp(code, "overloaded") && synthetic)
+        snprintf(out, cap, "Claude's servers are overloaded, so Claude Code didn't answer. Send again in a while.%s", said);
+    else if (synthetic)   /* no reply of its own: its words are all there is (limits and retries are said on their own: roadmap 42) */
+        snprintf(out, cap, "Claude Code couldn't answer (%.40s).%s", code, said);
+    else return 0;   /* a reply came too: it says what happened */
+    return 1;
+}
+
+static void account_line(const char *who, const char *email, const char *plan, const char *org, const char *how, char *out, size_t cap)
+{
+    char extra[300] = "";
+    size_t k = 0;
+    const char *parts[3] = { plan, org, how };
+    for (int i = 0; i < 3; i++)
+        if (parts[i] && *parts[i]) k += snprintf(extra + k, k < sizeof extra ? sizeof extra - k : 0, "%s%.100s", k ? ", " : " (", parts[i]);
+    if (k && k + 2 < sizeof extra) strcat(extra, ")");
+    snprintf(out, cap, "%s is signed in as %.160s%s", who, email, extra);
+}
+
+int agent_account_claude(const cJSON *acct, char *out, size_t cap)
+{
+    if (cap) out[0] = 0;
+    const char *email = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "email"));
+    const char *prov = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "apiProvider"));
+    const char *plan = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "subscriptionType"));
+    const char *org = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "organization"));
+    char pl[64] = "";
+    if (plan && *plan) {   /* "max" -> "Claude Max"; its own words otherwise */
+        if (!strcmp(plan, "max") || !strcmp(plan, "pro") || !strcmp(plan, "team") || !strcmp(plan, "enterprise")) snprintf(pl, sizeof pl, "Claude %c%s", plan[0] - 32, plan + 1);
+        else snprintf(pl, sizeof pl, "%s", plan);
+    }
+    if (email && *email) { account_line("Claude Code", email, pl, org, NULL, out, cap); return 1; }
+    if (prov && strcmp(prov, "firstParty")) {   /* Bedrock, Vertex...: its cloud's credentials, no account of Anthropic's */
+        snprintf(out, cap, "Claude Code works through %s (its cloud credentials, not a claude.ai sign-in)", !strcmp(prov, "bedrock") ? "Amazon Bedrock" : !strcmp(prov, "vertex") ? "Google Vertex AI" : !strcmp(prov, "foundry") ? "Microsoft Foundry" : prov);
+        return 1;
+    }
+    return 0;   /* an API key or a token: no account named */
+}
+
+int agent_account_codex(const cJSON *result, char *out, size_t cap)
+{
+    if (cap) out[0] = 0;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(result, "account");
+    const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "type"));
+    const char *email = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "email"));
+    const char *plan = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "planType"));
+    char pl[64] = "";
+    if (plan && *plan) snprintf(pl, sizeof pl, "ChatGPT %c%s", plan[0] >= 'a' && plan[0] <= 'z' ? plan[0] - 32 : plan[0], plan + 1);
+    if (ty && !strcmp(ty, "chatgpt") && email && *email) { account_line("Codex", email, pl, NULL, NULL, out, cap); return 1; }
+    if (ty && !strcmp(ty, "apiKey")) { snprintf(out, cap, "Codex uses an API key (not a ChatGPT sign-in)"); return 1; }
+    return 0;
+}
+
 const char *agent_exit_hint(const char *m, const char *signin)
 {
     static char b[200];
@@ -181,6 +262,11 @@ int agent_auth_parse(const char *out, AhAuth *a)
     a->expires = agent_iso_time(x);
     const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "authMethod"));
     if (m) snprintf(a->method, sizeof a->method, "%s", m);
+    const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "email")), *og = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "orgName")),
+               *pl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subscriptionType"));
+    if (em) snprintf(a->email, sizeof a->email, "%s", em);
+    if (og) snprintf(a->org, sizeof a->org, "%s", og);
+    if (pl) snprintf(a->plan, sizeof a->plan, "%s", pl);
     if (a->logged_in < 0 && m) a->logged_in = strcmp(m, "none") != 0;
     cJSON_Delete(j);
     return 1;

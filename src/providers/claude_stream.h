@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE, CS_LIMIT, CS_RETRY, CS_NOTE, CS_TASK, CS_MCP, CS_COMMANDS } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
+typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE, CS_LIMIT, CS_RETRY, CS_NOTE, CS_TASK, CS_MCP, CS_COMMANDS, CS_AGENT_ERROR } CsKind;   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
 
 typedef struct {
     CsKind kind;
@@ -34,6 +34,11 @@ typedef struct {
     int plan;
     char plan_mode[24], mode[24];
     char elicit_id[96];        /* CS_ELICIT: the MCP server's own id for it (its `elicitation_complete` names it: roadmap 50) */
+    /* CS_AGENT_ERROR (roadmap 53): an assistant message that carries `error`, its code in err ("authentication_failed",
+     * "billing_error"...) and its words in text; synthetic: Claude Code wrote it (model "<synthetic>"), so it has no reply
+     * of its own, and its text isn't sent as CS_TEXT. CS_RESULT: expires, its `credential_expires_at` ("" if none). */
+    char err[40], expires[40];
+    int synthetic;
     /* CS_LIMIT (`rate_limit_event`, roadmap 42): input is its `rate_limit_info` (JSON). CS_RETRY (`system` `api_retry`): input is
      * the whole message (JSON); work/agent_limits reads both. CS_NOTE (roadmap 43: `permission_denied`, `model_refusal_fallback`,
      * `informational`, `session_writes_lost`): input is the whole message (JSON), for work/agent_say. CS_TASK (roadmap 44: `task_*`,

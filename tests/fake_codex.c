@@ -70,7 +70,8 @@ int main(int argc, char **argv) {
             wr(buf);
         } else if (strstr(line, "\"account/read\"")) {   /* signed in? (roadmap 51): FAKE_CODEX_SIGNED_OUT, as Codex 0.164 says a sign-in it couldn't renew */
             if (getenv("FAKE_CODEX_SIGNED_OUT")) sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32603,\"message\":\"Your access token could not be refreshed. Please log out and sign in again.\"}}", get_id());
-            else sprintf(buf, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}}", get_id());
+            else if (getenv("FAKE_CODEX_ACCOUNT")) sprintf(buf, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}}", get_id());   /* which account (roadmap 53) */
+            else sprintf(buf, "{\"id\":%d,\"result\":{\"account\":null,\"requiresOpenaiAuth\":false}}", get_id());
             wr(buf);
         } else if (strstr(line, "\"skills/list\"")) {   /* its skills (roadmap 48): FAKE_CODEX_SKILLS, one on and one off */
             if (getenv("FAKE_CODEX_SKILLS"))

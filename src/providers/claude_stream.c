@@ -48,6 +48,7 @@ void cs_result_from(const cJSON *j, CsEvent *e)
     e->max_turns = sub && !strcmp(sub, "error_max_turns");
     e->is_error = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "is_error")) || (sub && strncmp(sub, "success", 7));
     e->text = dupcut(str(j, "result"), 1u << 20);
+    if (str(j, "credential_expires_at")) snprintf(e->expires, sizeof e->expires, "%s", str(j, "credential_expires_at"));   /* when its sign-in ends (roadmap 53) */
     const cJSON *u = cJSON_GetObjectItemCaseSensitive(j, "usage");   /* what the turn used (-1: not said) */
     e->in_tokens = tokens_of(u, "input_tokens");
     e->out_tokens = tokens_of(u, "output_tokens");
@@ -225,8 +226,20 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].input = cJSON_PrintUnformatted(j);
         n++;
     } else if (type && (!strcmp(type, "assistant") || !strcmp(type, "user"))) {
-        const cJSON *content = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "message"), "content"), *b;
+        const cJSON *msg = cJSON_GetObjectItemCaseSensitive(j, "message"), *content = cJSON_GetObjectItemCaseSensitive(msg, "content"), *b;
+        const char *ecode = !strcmp(type, "assistant") ? str(j, "error") : NULL;   /* why it failed, as a code (roadmap 53) */
+        int synth = str(msg, "model") && !strcmp(str(msg, "model"), "<synthetic>");
+        if (ecode && *ecode && n < max) {
+            memset(&ev[n], 0, sizeof ev[n]);
+            ev[n].kind = CS_AGENT_ERROR;
+            snprintf(ev[n].err, sizeof ev[n].err, "%s", ecode);
+            ev[n].synthetic = synth;
+            const cJSON *x;
+            cJSON_ArrayForEach(x, content) if (str(x, "type") && !strcmp(str(x, "type"), "text") && str(x, "text")) { ev[n].text = dupcut(str(x, "text"), 2000); break; }
+            n++;
+        }
         cJSON_ArrayForEach(b, content) {
+            if (ecode && *ecode && synth) break;   /* Claude Code's own words for the error: said as the error, not as a reply */
             if (n >= max) break;
             const char *bt = str(b, "type");
             if (!bt) continue;

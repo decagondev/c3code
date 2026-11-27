@@ -26,7 +26,8 @@ composer "again"; sleep 4
 typ "MariaDB"; key Escape; sleep 4      # Esc: dismissed
 finish
 launch FAKE_QUESTION=1 FAKE_QUESTION_WITHDRAW=2500 FAKE_STEPS=1
-composer "one more"; sleep 7
+composer "one more"; sleep 4
+for i in $(seq 1 40); do grep -q "Claude no longer needs an answer." "$APP/threads/a1.jsonl" 2>/dev/null && break; sleep 0.5; done; sleep 1   # (its withdrawal, however slow the machine)
 finish
 said() { echo "any(\"$1\" in json.dumps(e, ensure_ascii=False) for e in log(\"a1\"))"; }
 acc() { echo "(lambda a: $1)(json.loads(read(W + '/proj/acc_q.json')))"; }

@@ -52,14 +52,15 @@ static DWORD WINAPI reader(LPVOID p) {
             wr(buf);
             InterlockedExchange(&interrupted, 1);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"initialize\"")) {   /* the Agent SDK's handshake: FAKE_COMMANDS answers with its commands (roadmap 48) */
-            if (getenv("FAKE_COMMANDS")) {
+            if (getenv("FAKE_COMMANDS") || getenv("FAKE_ACCOUNT")) {   /* FAKE_ACCOUNT: the account it's signed in as (roadmap 53), a JSON object */
                 char id[64] = "?", *q = strstr(line, "\"request_id\":\"");
                 if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 63) id[k++] = *q++; id[k] = 0; }
-                char buf[900];
+                char buf[1600];
                 snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"commands\":["
                          "{\"name\":\"usage\",\"description\":\"Show plan usage limits\",\"argumentHint\":\"\"},"
                          "{\"name\":\"review-pr\",\"description\":\"Review a pull request against the team's checklist\",\"argumentHint\":\"<number>\"},"
-                         "{\"name\":\"compact\",\"description\":\"Clear the conversation but keep a summary in context\",\"argumentHint\":\"<instructions>\"}],\"agents\":[],\"models\":[]}}}", id);
+                         "{\"name\":\"compact\",\"description\":\"Clear the conversation but keep a summary in context\",\"argumentHint\":\"<instructions>\"}],\"agents\":[],\"models\":[]%s%s}}}", id,
+                         getenv("FAKE_ACCOUNT") ? ",\"account\":" : "", getenv("FAKE_ACCOUNT") ? getenv("FAKE_ACCOUNT") : "");
                 wr(buf);
             }
         } else if (strstr(line, "\"type\":\"control_response\"")) {   /* an answer to what it asked (FAKE_ASK) */
@@ -215,6 +216,13 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
                 continue;
             }
+            if (getenv("FAKE_AGENT_ERROR")) {   /* an error code (roadmap 53), as Claude Code writes it: a synthetic reply with error, and an error result */
+                char eb[900];
+                snprintf(eb, sizeof eb, "{\"type\":\"assistant\",\"message\":{\"id\":\"m\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"type\":\"message\",\"content\":[{\"type\":\"text\",\"text\":\"Your credit balance is too low to access the Anthropic API.\"}]},\"error\":\"%s\",\"session_id\":\"sess-fake\"}", getenv("FAKE_AGENT_ERROR"));
+                wr(eb);
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Your credit balance is too low to access the Anthropic API.\",\"total_cost_usd\":0,\"duration_ms\":3,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
             if (getenv("FAKE_SIGNED_OUT")) {   /* signed out (roadmap 51), as Claude Code 2.1.332 says it: a synthetic reply with error, and an error result */
                 wr("{\"type\":\"assistant\",\"message\":{\"id\":\"m\",\"model\":\"<synthetic>\",\"role\":\"assistant\",\"stop_reason\":\"stop_sequence\",\"type\":\"message\",\"content\":[{\"type\":\"text\",\"text\":\"Failed to authenticate: OAuth session expired and could not be refreshed\"}]},\"error\":\"authentication_failed\",\"session_id\":\"sess-fake\"}");
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"duration_api_ms\":0,\"result\":\"Failed to authenticate: OAuth session expired and could not be refreshed\",\"total_cost_usd\":0,\"duration_ms\":3,\"session_id\":\"sess-fake\"}");
@@ -347,6 +355,11 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
             }
             done_turn:
             if (stopped) wr("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"duration_ms\":1500}");
+            else if (getenv("FAKE_CRED_EXPIRES")) {   /* when its sign-in ends (roadmap 53) */
+                char rb[600];
+                snprintf(rb, sizeof rb, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":6100,\"total_cost_usd\":0.0123,\"credential_expires_at\":\"%s\"}", getenv("FAKE_CRED_EXPIRES"));
+                wr(rb);
+            }
             else wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":6100,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":0},\"modelUsage\":{\"claude-opus-5-5\":{\"costUSD\":0.0123,\"contextWindow\":200000}}}");
         }
     }
