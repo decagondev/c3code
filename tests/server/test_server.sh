@@ -932,7 +932,7 @@ with sync_playwright() as p:
     print("PAGE", "1 in the background" in lst, pg.inner_text("#bg"))
     b.close()
 PY
-python3 "$T/bgpage.py" > "$T/bgpage.txt" 2>&1; cp "$T/bgpage.txt" /tmp/c3_bgpage.txt 2>/dev/null
+python3 "$T/bgpage.py" > "$T/bgpage.txt" 2>&1
 ok "the remote page: the task under the thread, and the count in the list" "grep -q 'PAGE True .*Run the full test suite .* local_bash .* in the background' '$T/bgpage.txt'"
 for i in $(seq 1 40); do said $BT 'A background task finished' && break; sleep 0.25; done
 ok "its end, after the turn: said in the thread, with the summary and the output file; gone from the tasks" "said $BT 'A background task finished: Run the full test suite. 212 tests passed. Its output: /tmp/claude/tasks/bg1.output' && api '/api/thread?id=$BT' | grep -q '\"tasks\":\[\]'"
@@ -1113,5 +1113,28 @@ ok "the remote page: Sign in, its link, the code pasted, and who's signed in" "g
 ok "which agent: asked" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"agent\":\"gemini\"}' http://127.0.0.1:$PORT/api/signin) = 400 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 unset FAKE_SIGNIN_CODE FAKE_SIGNIN_MS
+# --- one background task stopped (roadmap 56b): /api/stop_task; it says stopping, then its end says it was stopped; the page's Stop ---
+mkdir -p "$T/bgs"
+export FAKE_BG=60000 FAKE_STEPS=1; start; unset FAKE_BG FAKE_STEPS
+BG=$(api /api/new "{\"folder\":\"$T/bgs\"}" | num id)
+api /api/send "{\"id\":$BG,\"text\":\"run the tests in the background\"}" >/dev/null; wait_idle $BG >/dev/null
+ok "a task that isn't running: refused" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$BG',\"task\":\"nope\"}' http://127.0.0.1:$PORT/api/stop_task) = 400 ]"
+ok "while it runs: listed, with its id" "api '/api/thread?id=$BG' | grep -q '\"id\":\"bg1\"'"
+api /api/stop_task "{\"id\":$BG,\"task\":\"bg1\"}" >/dev/null
+for i in $(seq 1 40); do said $BG 'A background task was stopped' && break; sleep 0.25; done
+ok "stopped: its end said in the thread, and gone from the list" "said $BG 'A background task was stopped: Run the full test suite' && ! api '/api/thread?id=$BG' | grep -q '\"id\":\"bg1\"'"
+api /api/send "{\"id\":$BG,\"text\":\"and again\"}" >/dev/null; wait_idle $BG >/dev/null
+cat > "$T/stoppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$BG']", timeout=8000); pg.click("[data-id='$BG']"); pg.wait_for_selector("[data-task=bg1]", timeout=8000)
+    print("LABEL", pg.get_attribute("[data-task=bg1]", "aria-label"))
+    pg.click("[data-task=bg1]"); pg.wait_for_timeout(2500); b.close()
+PY
+python3 "$T/stoppage.py" > "$T/stoppage.txt" 2>&1
+for i in $(seq 1 40); do [ $(api "/api/thread?id=$BG" | grep -o 'A background task was stopped' | wc -l) -ge 2 ] 2>/dev/null && break; sleep 0.25; done
+ok "the remote page: Stop beside it, said for a screen reader, and it stops it" "grep -q 'LABEL Stop this background task: Run the full test suite' '$T/stoppage.txt' && [ \$(api '/api/thread?id=$BG' | grep -o 'A background task was stopped' | wc -l) -ge 2 ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

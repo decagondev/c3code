@@ -274,7 +274,7 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"amb\",\"description\":\"Claude Code's own housekeeping\",\"ambient\":true}");
                 wr("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[{\"task_id\":\"bg1\",\"task_type\":\"local_bash\",\"description\":\"Run the full test suite\"}]}");
                 wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_bg\",\"content\":\"Command running in background with ID: bg1.\"}]}}");
-                CreateThread(NULL, 0, bg_task, NULL, 0, NULL);
+                InterlockedExchange(&g_bg_stop, 0), CreateThread(NULL, 0, bg_task, NULL, 0, NULL);
             }
             if (getenv("FAKE_REFUSED")) {   /* what was refused or switched (roadmap 43): auto mode refuses a step; a model switch; a warning; FAKE_REFUSED=lost: its writes lost too */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_rm\",\"name\":\"Bash\",\"input\":{\"command\":\"rm -rf ../shared\"}}]}}");

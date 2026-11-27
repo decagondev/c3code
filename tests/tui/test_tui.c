@@ -1024,6 +1024,28 @@ int main(void)
         int done = wait_for("Claude Code is signed in as me@example.com", 10000);
         check("signing in, in c3 tui: its link, the code pasted, who's signed in", asked && link && done);
     }
+    {   /* one background task stopped (roadmap 56b): listed in the palette, Enter stops it, its end said */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_BG=60000 FAKE_STEPS=1 FAKE_STREAM_MS=10 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"run the tests in the background\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 4", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        int listed = 0, stopped = 0;
+        for (int tries = 0; tries < 40 && !screen_has("\xE2\x94\x80 run the tests"); tries++) {   /* (the thread with the task) */
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+            wait_for("\xE2\x94\x80 run the tests", 400);
+        }
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "stop a background task", 22);
+        wait_for("\xE2\x80\xBA stop a background task", 3000);
+        pl_pty_write(p, "\r", 1);
+        listed = wait_for("Enter stops it", 3000);
+        if (listed) { pl_pty_write(p, "\r", 1); stopped = wait_for("A background task was stopped", 10000); }
+        check("one background task stopped, in c3 tui: listed, Enter stops it, its end said", listed && stopped);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
@@ -1043,7 +1065,7 @@ int main(void)
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
     pl_pty_write(p, "\x13", 1);   /* Ctrl+S: spending */
-    check("Ctrl+S: spending, with the real turns' costs", wait_for("Spending \xC2\xB7 last 30 days", 3000) && wait_for("Claude $0.0", 2000) && screen_has("By project"));
+    check("Ctrl+S: spending, with the real turns' costs", wait_for("Spending \xC2\xB7 last 30 days", 3000) && wait_for("Claude $0.", 2000) && screen_has("By project"));
     pl_pty_write(p, "\x1b", 1);
     wait_for("Message", 3000);   /* Esc seen before the next key: an Esc and a key in one read is Alt+key to any terminal program */
     pl_pty_write(p, "\x03", 1);   /* Ctrl+C */

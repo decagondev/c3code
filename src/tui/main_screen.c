@@ -10,13 +10,14 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
-    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 },
+    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
@@ -71,6 +72,7 @@ struct MainScreen {
     PalItem lm_items[64]; char lm_labels[64][160], lm_ep[64][40], lm_model[64][96]; int nlm;   /* local models to pick from */
     int tr_rec, tr_con; char tr_title[120];   /* traces: as they were when asked */
     EngCmd ac[96]; int nac; PalItem ac_items[96]; char ac_label[96][150];   /* the agent's own commands or skills, as last asked (roadmap 48b) */
+    EngTask bt[12]; int nbt; PalItem bt_items[12]; char bt_label[12][260];   /* its background tasks, to stop one (roadmap 56b) */
     char tx_folder[512], tx_title[400], tx_kind[16], tx_region[16]; PalItem tx_items[8]; int tx_act[8], ntx;   /* trace export: for everything ("") or a project */
     EngTool tl[8]; int ntl, tl_i; PalItem tl_items[8];
     int pl_project, pl_tightening, pl_tick, pl_for, pl_trial_n; char pl_title[200];   /* the plain-language mode: which one's level is being chosen; a request being tightened (for thread pl_for) */   /* tracing tools to run locally; the one chosen */
@@ -379,6 +381,9 @@ static void palette_intent(MainScreen *m)   /* the query as a request: pinned fi
     const char *q = m->pal.q.buf ? m->pal.q.buf : "";
     int kind = strchr(q, ' ') ? intent_parse(q, k_agents_lc, 9, NULL, 0, &m->intent) : IN_NONE;
     int ok = kind == IN_NEW_THREAD || kind == IN_REVIEW || kind == IN_OUTLINE || kind == IN_CONTEXT || kind == IN_REWIND || kind == IN_STOP || kind == IN_COMMIT;
+    size_t ql = strlen(q);
+    for (int i = 0; ok && i < m->ncmds; i++)   /* a command's own name, typed: that command, not a request ("stop a background task" isn't "stop") */
+        if (m->cmds[i].label && strlen(m->cmds[i].label) >= ql && !strncasecmp(m->cmds[i].label, q, ql)) ok = 0;
     int n = m->ncmds;
     if (ok && n < (int)(sizeof m->cmds / sizeof m->cmds[0])) {
         snprintf(m->intent_label, sizeof m->intent_label, "\xE2\x86\x92 %s", m->intent.preview);
@@ -893,6 +898,21 @@ static void run_command(MainScreen *m, int c, int *quit)
         palette_open(&m->pal, m->ac_items, n);
         m->pal.title = m->ac[0].insert[0] == '$' ? "Codex's skills" : "Claude Code's commands";
         m->pal_mode = 16;
+        break;
+    }
+    case C_STOP_TASK: {   /* its background tasks: one chosen is stopped, and its end says so (roadmap 56b) */
+        if (!m->cur || !m->e->bg_tasks) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        int n = m->e->bg_tasks(m->e, m->cur, m->bt, 12, err, sizeof err);
+        if (n < 0) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        if (!n) { say(m, "No background task is running in this thread."); break; }
+        m->nbt = n;
+        for (int i = 0; i < n; i++) {
+            snprintf(m->bt_label[i], sizeof m->bt_label[i], "%s%s%s%s", m->bt[i].desc, m->bt[i].kind[0] ? " \xC2\xB7 " : "", m->bt[i].kind, m->bt[i].stopping ? " \xC2\xB7 stopping\xE2\x80\xA6" : "");
+            m->bt_items[i] = (PalItem){ m->bt_label[i], m->bt[i].stopping ? "already stopping" : "Enter stops it", i + 1 };
+        }
+        palette_open(&m->pal, m->bt_items, n);
+        m->pal.title = "Stop a background task";
+        m->pal_mode = 17;
         break;
     }
     case C_TRACES: {   /* each turn as an OpenTelemetry span, on the server (the owner's): recorded or not, with content or not */
@@ -1423,6 +1443,15 @@ int ms_key(MainScreen *m, const TermKey *k)
             snprintf(m->tx_region, sizeof m->tx_region, "%s", (!strcmp(m->tx_kind, "langfuse") ? lfr : lsr)[r - 1 < 5 ? r - 1 : 4]);
             m->pal_mode = 0;
             tx_form(m);
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 17 && r - 1 < m->nbt) {   /* stop it (roadmap 56b) */
+            char se[300], msg[300];
+            m->pal_mode = 0;
+            if (m->bt[r - 1].stopping) { say(m, "It's already stopping."); return 1; }
+            if (!m->e->stop_task(m->e, m->cur, m->bt[r - 1].id, se, sizeof se)) { say(m, se[0] ? se : "Couldn't stop it."); return 1; }
+            snprintf(msg, sizeof msg, "Stopping the background task: %.200s", m->bt[r - 1].desc);
+            say(m, msg);
             return 1;
         }
         if (r >= 1 && m->pal_mode == 16 && r - 1 < m->nac) {   /* one of the agent's own: in the message box, for you to finish (roadmap 48b) */

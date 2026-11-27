@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.87: One background task stopped, part two (round 12, feature 56, slice 56b; plan of record step 48b).
+- c3code-server stops one of Claude Code's background tasks
+  (/api/stop_task); a task says "stopping" until it has.
+- On the remote page, each background task under a thread has a Stop
+  button. In c3 tui: Ctrl+K, then "Stop a background task...", lists
+  them; Enter stops the one chosen.
+- Fixed in c3 tui: typing a command's own name in Ctrl+K picks that
+  command. It used to be read as a request from its first word, so
+  typing "stop a background task" stopped the turn.
+- That finishes feature 56.
+
 v1.86: One background task stopped, part one (round 12, feature 56, slice 56a; plan of record step 48a).
 - Each of Claude Code's background tasks listed under its thread can be
   stopped on its own: click it (it says Stop when the pointer is on it;

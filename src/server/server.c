@@ -494,6 +494,7 @@ static cJSON *tasks_json(const HThread *t)   /* its background tasks still runni
         cJSON_AddStringToObject(o, "description", x->desc);
         if (x->kind[0]) cJSON_AddStringToObject(o, "kind", x->kind);
         cJSON_AddNumberToObject(o, "steps", x->tool_uses);
+        if (x->stopping) cJSON_AddBoolToObject(o, "stopping", 1);   /* (roadmap 56b) */
         cJSON_AddItemToArray(a, o);
     }
     return a;
@@ -4538,6 +4539,11 @@ static void api_main(void *arg)
         else if (t->tn.busy) j->resp = err_reply(409, "the agent is still working: wait, or stop it", &j->resp_len);
         else { t->done_rounds = 0; t->task_failed = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop")) { thread_stop(t); j->resp = ok_reply(&j->resp_len); }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop_task")) {   /* one background task (roadmap 56b): its end says it stopped */
+        const char *task = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "task"));
+        if (!task || !turn_stop_task(&t->tn, task)) j->resp = err_reply(400, "That background task isn't running.", &j->resp_len);
+        else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
+    }
     else if (!strcmp(r->path, "/api/actions")) { cJSON *o = cJSON_CreateObject(); cJSON_AddArrayToObject(o, "actions"); j->resp = reply(200, o, &j->resp_len); }   /* none here yet */
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ask/answer")) {   /* a question, an MCP server's or Claude's: {action: accept|decline|cancel, content: {name: value; several: [values]}} (roadmap 38b, 39b) */
         const char *action = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "action"));
