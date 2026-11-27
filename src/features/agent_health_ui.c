@@ -108,7 +108,7 @@ void agent_health_doctor(char **md, size_t *l, size_t *c)   /* (the doctor's thr
         const char *as = strstr(w, " is signed in as ");
         snprintf(how, sizeof how, "%s)%s%s", a.method[0] ? a.method : "signed in", as ? " as " : "", as ? as + 17 : "");
     } else snprintf(how, sizeof how, "%s)", a.method[0] ? a.method : "signed in");
-    if (st >= AH_SOON) snprintf(line, sizeof line, "- Claude Code's sign-in: **%s**\n\n", m);
+    if (st >= AH_SOON) snprintf(line, sizeof line, "- Claude Code's sign-in: **%s** Or sign in from c3code: Ctrl+K, then Sign in to Claude Code.\n\n", m);
     else if (st == AH_FINE && a.expires) {
         time_t t = (time_t)a.expires;
         struct tm *g = gmtime(&t);

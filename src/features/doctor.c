@@ -47,7 +47,7 @@ static void doctor_codex_account(const char *reply, char *line, size_t cap)
     const cJSON *acct = cJSON_GetObjectItemCaseSensitive(res, "account");
     const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(err, "message"));
     if (!j) snprintf(line, cap, "- Sign-in: unknown (no answer to `account/read` within 20 seconds)\n\n");
-    else if (err) snprintf(line, cap, "- Sign-in: **signed out, or its sign-in couldn't be renewed** (%.*s). Sign in again: `codex logout`, then `codex login`, in a terminal.\n\n", em ? (int)(strlen(em) > 240 ? 240 : strlen(em) - (strlen(em) && em[strlen(em) - 1] == '.')) : 8, em ? em : "an error");
+    else if (err) snprintf(line, cap, "- Sign-in: **signed out, or its sign-in couldn't be renewed** (%.*s). Sign in again: Ctrl+K, then Sign in to Codex (or `codex logout`, then `codex login`, in a terminal).\n\n", em ? (int)(strlen(em) > 240 ? 240 : strlen(em) - (strlen(em) && em[strlen(em) - 1] == '.')) : 8, em ? em : "an error");
     else if (cJSON_IsObject(acct)) {
         const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "type")), *mail = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "email")),
                    *plan = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(acct, "planType"));
@@ -55,7 +55,7 @@ static void doctor_codex_account(const char *reply, char *line, size_t cap)
         else if (ty && !strcmp(ty, "apiKey")) snprintf(line, cap, "- Sign-in: **an API key**\n\n");
         else snprintf(line, cap, "- Sign-in: **signed in** (%.40s)\n\n", ty ? ty : "an account");
     } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "requiresOpenaiAuth")))
-        snprintf(line, cap, "- Sign-in: **signed out**. Sign in: `codex login`, in a terminal.\n\n");
+        snprintf(line, cap, "- Sign-in: **signed out**. Sign in: Ctrl+K, then Sign in to Codex (or `codex login`, in a terminal).\n\n");
     else snprintf(line, cap, "- Sign-in: not needed (its model provider doesn't use an OpenAI sign-in)\n\n");
     cJSON_Delete(j);
 }

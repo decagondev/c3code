@@ -397,6 +397,7 @@ void report_show(const wchar_t *title, const char *md);
 BOOL agent_exe_path(int provider, wchar_t *out);
 void agent_cmdline8(const wchar_t *exe, const char *args, char *out, size_t cap);
 void doctor_run(void);
+void agent_signin(int provider);   /* features/agent_signin_ui.c (roadmap 52a): sign this agent in */
 int agent_health_notice(wchar_t *out, size_t cap);
 int agent_limits_notice(wchar_t *out, size_t cap, int *prov);   /* features/agent_limits_ui.c (roadmap 42a): a limit reached, not yet reset: 1, with what to say */
 extern void (*g_limit_show)(void *thread, const AgentLimit *l, int say);   /* providers/claude_engine.c's hooks, set by features/agent_limits_ui.c (roadmap 42a) */
@@ -406,6 +407,7 @@ void engine_retry(void *c, const char *line);
 extern void (*g_said_show)(void *thread, int kind, const char *text);   /* (roadmap 43a: set by features/agent_say_ui.c) */
 void engine_said(void *c, int kind, const char *text);
 void engine_account(void *c, const char *words);
+void engine_signin_hint(void *c, const char *text);
 void engine_credential(void *c, long long expires, int signed_out);
 extern void (*g_credential_show)(long long expires, int signed_out);   /* (roadmap 53a: set by features/agent_health_ui.c) */
 extern void (*g_mcp_status_show)(void *thread, const McpSt *s, const char *words);   /* (roadmap 45a: set by features/agent_say_ui.c) */

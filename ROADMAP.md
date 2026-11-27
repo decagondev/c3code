@@ -334,7 +334,7 @@ stages M and N.
 | | | *Round 11, signing the agents in, and what their accounts say (written at v1.80, before its work; see "Round 11" below)* | |
 | 46a | v1.82 | *Done.* 53a. Why Claude Code failed, and which account, the core and the desktop: its `error` codes, each with its fix; `credential_expires_at` for the sign-in warning; the account from `initialize` and Codex's `account/read`, said in the thread as its session starts, and in the doctor | 45b |
 | 46b | v1.83 | *Done.* 53b. The same on c3code-server, the remote page and c3 tui | 46a |
-| 47a | v1.84 | 52a. Signing in from c3code, the core and the desktop: "Sign in" where c3code says an agent is signed out; Claude Code through `claude_authenticate` (its link opened), Codex through `account/login/start`, the ACP agents through `authenticate` or their sign-in command | 46b |
+| 47a | v1.84 | *Done.* 52a. Signing in from c3code, the core and the desktop: "Sign in" where c3code says an agent is signed out; Claude Code through `claude_authenticate` (its link opened), Codex through `account/login/start`, the ACP agents through `authenticate` or their sign-in command | 46b |
 | 47b | v1.85 | 52b. The same on c3code-server (Claude Code's link shown and its code pasted back; Codex's device code), the remote page and c3 tui | 47a |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
@@ -405,7 +405,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 49. A conversation that starts again | Done (v1.80-v1.81): work/agent_say says `conversation_reset` (with why); engine/turn and the Claude engine follow its new conversation id, so the next start resumes it; Enter sends a command the "/" menu doesn't list. Said in the thread on the desktop (v1.80), c3code-server, the remote page and c3 tui (v1.81) |
 | 50. What Claude Code recalled, and sign-ins that finished | Done (v1.80-v1.81): work/agent_say says `memory_recall` (which memories, and whose) and `elicitation_complete`; engine/turn answers the open link question for you and closes it. Said on the desktop (v1.80), c3code-server, the remote page and c3 tui (v1.81) |
 | 51. Agents that are signed out, and agents installed with npm (a fix) | Done (v1.79): core/agent_process finds npm installs (npm's native claude.exe; any agent's .cmd, run through cmd.exe), for the doctor and the sign-in check as for the launch; the doctor asks Codex `account/read` (signed in, with which account, or signed out); work/agent_health reads the words of a signed-out agent, and engine/turn says it once a turn with how to sign in, on the desktop, c3code-server, the remote page and c3 tui |
-| 52. Signing in from c3code | Not started |
+| 52. Signing in from c3code | Partly done (v1.84, 52a): work/agent_signin (portable) holds the conversation (Claude Code: `claude_authenticate`, then `claude_oauth_wait_for_completion`; Codex: `initialize`, `account/login/start`, `account/login/completed`, `account/read`); features/agent_signin_ui starts the agent on its own, opens the page, keeps the agent until it ends (ten minutes at most) and says how it went, with the account; the ACP agents' own sign-in command in a console window. Offered in the command palette, in what needs you (Enter signs in), after a signed-out error in a thread and in the doctor. Left: 52b, c3code-server (Claude Code's link shown and its code pasted back; Codex's device code), the remote page and c3 tui |
 | 53. Why Claude Code failed, and which account | Done (v1.82-v1.83): providers/claude_stream reads an assistant message's `error` code (CS_AGENT_ERROR; Claude Code's own words for it not a reply) and a result's `credential_expires_at`; work/agent_health says each code with its fix and names the account (Claude Code's from `initialize`, Codex's from `account/read`); engine/turn says them once a turn, and tells the front end when the sign-in ends or that it's signed out; the desktop says the account as a session starts, feeds the sign-in warning from every turn, and the doctor names Claude Code's account; c3code-server says the account and the codes in the thread, and its sign-in warning (/api/agent_health, /api/me, the remote page, c3 tui) reads the date from every turn (v1.83) |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
@@ -800,6 +800,16 @@ both.
 *Changed at v1.82, before its work:* the account is said in the thread when its session starts (a line beside "session
 started"), not in a header: a desktop thread has no header line to hold it, and c3code-server and c3 tui show the
 thread's lines too.
+
+*Changed at v1.84, before its work (52a):* checked against the agents themselves (Claude Code 2.1.332, Codex 0.164.0,
+signed out, at no cost): `claude_authenticate` answers with both links, and `claude_oauth_wait_for_completion` answers
+when the sign-in ends, either way (an error says why); Codex's `account/login/start` answers with an `authUrl` whose
+callback is on 127.0.0.1:1455, then `account/login/completed`. Both agents' callbacks are on this computer, so the
+process c3code starts for the sign-in stays open until it ends (ten minutes at most). For the ACP agents, c3code opens a
+console window running the agent's own sign-in command (`grok`, `opencode auth login`...) rather than ACP's
+`authenticate`: Grok can't be fetched into this workspace to check which methods it names, and its own sign-in is a
+browser opened from a terminal. "Sign in" is offered in the command palette (one per agent), in what needs you (Enter
+signs in, where it copied `claude auth login`), after a signed-out error in a thread, and in the doctor.
 
 Why this order: 53 is small, and 52 builds on it. 52's "Sign in" goes where 53 says the cause, and the account 53 shows
 is how a person sees that signing in worked.

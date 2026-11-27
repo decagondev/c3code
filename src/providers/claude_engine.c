@@ -46,7 +46,12 @@ static void cle_mode(void *c, const char *id)   /* Claude Code says its mode cha
     ev_publish(EV_CHANGED, t->id, NULL, NULL);   /* (the picker shows it) */
 }
 
-static void cle_error(void *c, const char *x) { emit_c3((Thread *)c, c3_event("error", x)); }   /* (only "signed out" so far: roadmap 51) */
+void engine_signin_hint(void *c, const char *x)   /* after "signed out": signing in from c3code (roadmap 52a) */
+{
+    if (!strstr(x, " is signed out")) return;
+    emit_c3((Thread *)c, c3_event("info", !strncmp(x, "Codex", 5) ? "Or sign in from c3code: Ctrl+K, then Sign in to Codex." : "Or sign in from c3code: Ctrl+K, then Sign in to Claude Code."));
+}
+static void cle_error(void *c, const char *x) { emit_c3((Thread *)c, c3_event("error", x)); engine_signin_hint(c, x); }   /* (Claude Code's errors: roadmaps 51, 53) */
 
 static void cle_begin(Thread *t)
 {

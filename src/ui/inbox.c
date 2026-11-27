@@ -55,10 +55,10 @@ static void inbox_refresh(void)
 static void inbox_act(int which)   /* 0 allow, 1 always, 2 deny, 3 open, 4 allow everywhere it matches + remember */
 {
     int i = (int)SendMessageW(g_inbox_list, LB_GETCURSEL, 0, 0);
-    if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -1) {   /* the sign-in: what to type, on the clipboard */
+    if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -1) {   /* the sign-in: signs in, from c3code (roadmap 52a) */
         if (which == 0 || which == 3) {
-            clipboard_set_utf8("claude auth login");
-            SetWindowTextW(g_inbox, L"Everything that needs you \x2014 copied: claude auth login (paste it in a terminal)");
+            SetWindowTextW(g_inbox, L"Everything that needs you \x2014 signing in to Claude Code in your browser");
+            agent_signin(PROV_CLAUDE);
         }
         return;
     }
@@ -112,7 +112,7 @@ static BOOL inbox_acc_item(HWND h, int i, AccItem *o)   /* for screen readers (u
     (void)h;
     if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -1) {
         agent_health_notice(o->name, 400);
-        wcscpy(o->desc, L"Enter copies claude auth login, to paste in a terminal");
+        wcscpy(o->desc, L"Enter signs in to Claude Code, in your browser");
         return TRUE;
     }
     if (i >= 0 && i < g_inbox_n && g_inbox_kind[i] == -2) {
@@ -178,7 +178,7 @@ static LRESULT CALLBACK inbox_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             wchar_t m[400];
             agent_health_notice(m, 400);
             RECT hr = { d->rcItem.left + S(14), d->rcItem.top + S(6), d->rcItem.right - S(12), d->rcItem.top + S(28) };
-            draw_text(d->hDC, L"Claude Code  \x00B7  its sign-in", &hr, g_ui_bold, C_ATTENTION, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            draw_text(d->hDC, L"Claude Code  \x00B7  its sign-in  \x00B7  Enter signs in", &hr, g_ui_bold, C_ATTENTION, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             wchar_t *when = wcsstr(m, L". It");   /* what to do, then (below) when it ends */
             if (when) when[1] = 0;
             RECT br = { d->rcItem.left + S(14), d->rcItem.top + S(30), d->rcItem.right - S(12), d->rcItem.top + S(50) };

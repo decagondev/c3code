@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.84: Signing in from c3code, part one (round 11, feature 52, slice 52a; plan of record step 47a).
+- Ctrl+K, then "Sign in to Claude Code" or "Sign in to Codex": c3code
+  opens the agent's sign-in page in your browser, waits for it to
+  finish (ten minutes at most), and says when it's done, with the
+  account ("Claude Code is signed in as me@example.com (Claude Max)."),
+  or why it didn't finish. No terminal is needed.
+- In what needs you, Enter on Claude Code's sign-in now signs in (it
+  used to copy claude auth login).
+- After a thread says an agent is signed out, it offers this; the agent
+  doctor does too.
+- The other agents (Grok, OpenCode and the rest): "Sign in to <agent>"
+  opens a terminal running the agent's own sign-in command.
+- The desktop first; c3code-server, its page and c3 tui are next
+  (v1.85, slice 52b).
+
 v1.83: Why Claude Code failed, and which account, part two (round 11, feature 53, slice 53b; plan of record step 46b).
 - c3code-server says each thread's account when its session starts,
   and why Claude Code couldn't answer from its error code, with the

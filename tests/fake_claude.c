@@ -51,6 +51,18 @@ static DWORD WINAPI reader(LPVOID p) {
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
             wr(buf);
             InterlockedExchange(&interrupted, 1);
+        } else if (strstr(line, "\"control_request\"") && (strstr(line, "\"claude_authenticate\"") || strstr(line, "\"claude_oauth_wait_for_completion\""))) {   /* signing in (roadmap 52), as 2.1.332 answers */
+            char id[64] = "?", *q = strstr(line, "\"request_id\":\""), buf[1200];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 63) id[k++] = *q++; id[k] = 0; }
+            { FILE *sf = fopen("fake_claude_signin.txt", "a"); if (sf) { fprintf(sf, "%s\n", strstr(line, "claude_authenticate") ? "authenticate" : "wait"); fclose(sf); } }
+            if (strstr(line, "\"claude_authenticate\""))
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"manualUrl\":\"https://claude.com/cai/oauth/authorize?code=true&fake=manual\",\"automaticUrl\":\"https://claude.com/cai/oauth/authorize?code=true&fake=automatic\"}}}", id);
+            else {
+                Sleep(getenv("FAKE_SIGNIN_MS") ? atoi(getenv("FAKE_SIGNIN_MS")) : 1500);   /* you, in the browser */
+                if (getenv("FAKE_SIGNIN_FAIL")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"%s\"}}", id, getenv("FAKE_SIGNIN_FAIL"));
+                else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"account\":{\"email\":\"me@example.com\",\"subscriptionType\":\"max\"}}}}", id);
+            }
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"initialize\"")) {   /* the Agent SDK's handshake: FAKE_COMMANDS answers with its commands (roadmap 48) */
             if (getenv("FAKE_COMMANDS") || getenv("FAKE_ACCOUNT")) {   /* FAKE_ACCOUNT: the account it's signed in as (roadmap 53), a JSON object */
                 char id[64] = "?", *q = strstr(line, "\"request_id\":\"");

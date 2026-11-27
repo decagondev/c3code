@@ -68,6 +68,12 @@ int main(int argc, char **argv) {
                 "{\"id\":\"gpt-daybreak-blue-latest\",\"model\":\"gpt-daybreak-blue-latest\",\"displayName\":\"Daybreak Blue\",\"description\":\"Cyber defense model\",\"hidden\":true,\"isDefault\":false,\"defaultReasoningEffort\":\"high\",\"availableAccessPrograms\":{\"cyber\":[\"daybreakBlue\"]},\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"medium\",\"description\":\"Balanced\"},{\"reasoningEffort\":\"high\",\"description\":\"Thorough\"}]}"
                 "],\"nextCursor\":null}}", get_id());
             wr(buf);
+        } else if (strstr(line, "\"account/login/start\"")) {   /* signing in (roadmap 52), as 0.164.0 answers: its page, then (you, in the browser) how it went */
+            sprintf(buf, "{\"id\":%d,\"result\":{\"type\":\"chatgpt\",\"loginId\":\"login-1\",\"authUrl\":\"https://auth.openai.com/oauth/authorize?fake=1&redirect_uri=http%%3A%%2F%%2F127.0.0.1%%3A1455%%2Fauth%%2Fcallback\"}}", get_id());
+            wr(buf);
+            Sleep(1500);
+            if (getenv("FAKE_CODEX_SIGNIN_FAIL")) wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":false,\"error\":\"Login was cancelled\"}}");
+            else { wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":true,\"error\":null}}"); static char acc_env[] = "FAKE_CODEX_ACCOUNT=1"; putenv(acc_env); }
         } else if (strstr(line, "\"account/read\"")) {   /* signed in? (roadmap 51): FAKE_CODEX_SIGNED_OUT, as Codex 0.164 says a sign-in it couldn't renew */
             if (getenv("FAKE_CODEX_SIGNED_OUT")) sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32603,\"message\":\"Your access token could not be refreshed. Please log out and sign in again.\"}}", get_id());
             else if (getenv("FAKE_CODEX_ACCOUNT")) sprintf(buf, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}}", get_id());   /* which account (roadmap 53) */

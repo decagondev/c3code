@@ -42,6 +42,7 @@ static void ce_error(void *c, const char *x)
     if (!strncmp(x, "Turn failed:", 12)) return;   /* (shown already, from the turn's end: codex_present) */
     Thread *t = c;
     emit_c3(t, c3_event("error", x));
+    engine_signin_hint(t, x);
     if (!t->tn.busy) { t->session.busy = FALSE; free(t->session.pending_input); t->session.pending_input = NULL; ev_publish(EV_CHANGED, t->id, NULL, NULL); }
 }
 static void ce_response(void *c, int id, const char *line) { codex_response_line(c, id, line); }   /* the model catalogue, a compaction... */

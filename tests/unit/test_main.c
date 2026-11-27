@@ -62,6 +62,7 @@
 #include "work/plain_trial.h"
 #include "work/review_gate.h"
 #include "work/agent_health.h"
+#include "work/agent_signin.h"
 #include "work/agent_limits.h"
 #include "work/agent_say.h"
 #include "work/agent_tasks.h"
@@ -4183,6 +4184,54 @@ static void test_agent_commands(void)
 static void ts_account(void *c, const char *w) { (void)c; char m[500]; snprintf(m, sizeof m, "account %s", w); tw_add(g_te, m); }
 static void ts_cred(void *c, long long x, int so) { (void)c; char m[80]; snprintf(m, sizeof m, "cred %lld %d", x, so); tw_add(g_te, m); }
 
+static void test_agent_signin(void)   /* roadmap 52: signing in, as Claude Code 2.1.332 and Codex 0.164.0 answer */
+{
+    SignIn s;
+    si_start(&s, 0, "1.84");
+    CHECK(strstr(s.out, "\"subtype\":\"claude_authenticate\"") && strstr(s.out, "\"loginWithClaudeAi\":true") && s.out[strlen(s.out) - 1] == '\n');
+    CHECK(si_line(&s, "{\"type\":\"system\",\"subtype\":\"init\"}") == SI_NONE && !s.out[0]);
+    CHECK(si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-signin\",\"response\":{\"manualUrl\":\"https://m\",\"automaticUrl\":\"https://a\"}}}") == SI_URL);
+    CHECK(!strcmp(s.url, "https://a") && strstr(s.out, "claude_oauth_wait_for_completion"));
+    CHECK(si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-signin-wait\",\"response\":{\"account\":{\"email\":\"me@example.com\",\"subscriptionType\":\"max\"}}}}") == SI_DONE);
+    CHECK(!strcmp(s.words, "Claude Code is signed in as me@example.com (Claude Max)."));
+    CHECK(si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-signin-wait\"}}") == SI_NONE);   /* once */
+    si_start(&s, 0, "1.84");
+    si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-signin\",\"response\":{\"manualUrl\":\"https://m\"}}}");
+    CHECK(!strcmp(s.url, "https://m"));   /* (only the manual link: that one) */
+    CHECK(si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-signin-wait\",\"error\":\"proxy refused the connection\"}}") == SI_FAILED);
+    CHECK(!strcmp(s.words, "Signing in to Claude Code didn't finish (proxy refused the connection)"));
+    si_start(&s, 0, "1.84");
+    CHECK(si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-signin\",\"error\":\"Unknown subtype\"}}") == SI_FAILED && !strcmp(s.words, "Claude Code couldn't start signing in (Unknown subtype)"));
+    si_start(&s, 0, "1.84");
+    CHECK(si_gave_up(&s, 1) == SI_FAILED && !strcmp(s.words, "Signing in to Claude Code took more than ten minutes, so c3code stopped waiting"));
+    /* Codex */
+    si_start(&s, 1, "1.84");
+    CHECK(strstr(s.out, "\"method\":\"initialize\"") && strstr(s.out, "\"version\":\"1.84\""));
+    CHECK(si_line(&s, "{\"id\":1,\"result\":{\"userAgent\":\"c3code/0.164.0\"}}") == SI_NONE && strstr(s.out, "\"initialized\"") && strstr(s.out, "account/login/start") && strstr(s.out, "\"type\":\"chatgpt\""));
+    CHECK(si_line(&s, "{\"method\":\"configWarning\",\"params\":{}}") == SI_NONE);
+    CHECK(si_line(&s, "{\"id\":2,\"result\":{\"type\":\"chatgpt\",\"loginId\":\"L1\",\"authUrl\":\"https://auth.openai.com/x\"}}") == SI_URL && !strcmp(s.url, "https://auth.openai.com/x") && !strcmp(s.login_id, "L1"));
+    CHECK(si_line(&s, "{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"L1\",\"success\":true,\"error\":null}}") == SI_NONE && strstr(s.out, "account/read"));
+    CHECK(si_line(&s, "{\"id\":3,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"}}}") == SI_DONE && !strcmp(s.words, "Codex is signed in as me@example.com (ChatGPT Plus)."));
+    si_start(&s, 1, "1.84");
+    si_line(&s, "{\"id\":1,\"result\":{}}");
+    si_line(&s, "{\"id\":2,\"result\":{\"type\":\"chatgpt\",\"loginId\":\"L1\",\"authUrl\":\"https://x\"}}");
+    CHECK(si_line(&s, "{\"method\":\"account/login/completed\",\"params\":{\"success\":false,\"error\":\"Login was cancelled\"}}") == SI_FAILED && !strcmp(s.words, "Signing in to Codex didn't finish (Login was cancelled)"));
+    si_start(&s, 1, "1.84");
+    si_line(&s, "{\"id\":1,\"result\":{}}");
+    CHECK(si_line(&s, "{\"id\":2,\"error\":{\"code\":-32600,\"message\":\"login already in progress\"}}") == SI_FAILED && strstr(s.words, "login already in progress"));
+    CHECK(si_gave_up(&s, 0) == SI_FAILED);
+    si_start(&s, 1, "1.84");
+    CHECK(si_gave_up(&s, 0) == SI_FAILED && !strcmp(s.words, "Codex stopped before it was signed in"));
+    /* an ACP agent: its command, from what c3code says when it isn't signed in */
+    char c[100];
+    si_terminal_command("Sign in first: run  grok  once in a terminal (it opens a browser sign-in), then try again.", c, sizeof c);
+    CHECK(!strcmp(c, "grok"));
+    si_terminal_command("Sign in first: run  opencode auth login  in a terminal, then try again.", c, sizeof c);
+    CHECK(!strcmp(c, "opencode auth login"));
+    si_terminal_command("Sign in with your browser.", c, sizeof c);
+    CHECK(!c[0]);
+}
+
 static void test_agent_account(void)   /* roadmap 53: why Claude Code failed, as a code; when its sign-in ends; which account */
 {
     char w[800];
@@ -4448,7 +4497,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;
