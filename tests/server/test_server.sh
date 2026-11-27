@@ -1075,5 +1075,43 @@ export FAKE_AGENT_ERROR=billing_error; start; unset FAKE_AGENT_ERROR FAKE_AUTH_J
 api /api/send "{\"id\":$AC,\"text\":\"again\"}" >/dev/null; wait_idle $AC >/dev/null
 ok "an error code: said with its fix, once; Claude Code's own words for it not a reply" "said $AC 'Claude Code couldn.t bill its account (a payment, a plan or its credit), so it didn.t answer. Check the account.s billing' && [ \$(api '/api/thread?id=$AC' | grep -o 'bill its account' | wc -l) = 1 ] && [ \$(api '/api/thread?id=$AC' | grep -o 'credit balance is too low' | wc -l) = 1 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- signing an agent in (roadmap 52b): the agents run here, where no browser opens: Claude Code's manual link, and its code pasted back; Codex's device code ---
+export FAKE_SIGNIN_CODE=GOODCODE FAKE_SIGNIN_MS=1500; start
+api /api/signin '{"agent":"claude"}' >/dev/null
+for i in $(seq 1 40); do api /api/signin | grep -q '"needs_code":true' && break; sleep 0.25; done
+ok "Claude Code: its manual link, waiting for the code its page shows" "api /api/signin | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o['state']=='waiting' and o['agent']=='claude' and 'fake=manual' in o['url'] and o['needs_code'] else 1)\""
+api /api/signin/code '{"code":" GOODCODE#ST1 "}' >/dev/null
+for i in $(seq 1 40); do api /api/signin | grep -q '"state":"done"' && break; sleep 0.25; done
+ok "its code pasted back: signed in, said with the account" "api /api/signin | grep -q 'Claude Code is signed in as me@example.com (Claude Max).' && grep -q 'c3code-server: Claude Code is signed in as me@example.com' '$T/out.txt'"
+ok "and a code isn't taken once it's done" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"code\":\"x\"}' http://127.0.0.1:$PORT/api/signin/code) = 400 ]"
+api /api/signin '{"agent":"claude"}' >/dev/null
+for i in $(seq 1 40); do api /api/signin | grep -q '"needs_code":true' && break; sleep 0.25; done
+api /api/signin/code '{"code":"WRONG#ST1"}' >/dev/null
+for i in $(seq 1 40); do api /api/signin | grep -q '"state":"failed"' && break; sleep 0.25; done
+ok "a wrong code: said, with why" "api /api/signin | grep -q 'Signing in to Claude Code didn.t finish (Invalid authorization code)'"
+api /api/signin '{"agent":"codex"}' >/dev/null
+for i in $(seq 1 40); do api /api/signin | grep -q '"code":"WXYZ-1234"' && break; sleep 0.25; done
+ok "Codex: its device code, and where to type it" "api /api/signin | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o['agent']=='codex' and o['code']=='WXYZ-1234' and o['url']=='https://auth.openai.com/codex/device' and not o['needs_code'] else 1)\""
+for i in $(seq 1 40); do api /api/signin | grep -q '"state":"done"' && break; sleep 0.25; done
+ok "and when it's done, said, with the account" "api /api/signin | grep -q 'Codex is signed in as me@example.com (ChatGPT Plus).'"
+cat > "$T/sipage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-si=claude]", timeout=8000)
+    pg.click("[data-si=claude]"); pg.wait_for_selector("#sicode", timeout=8000)
+    print("LINK", pg.get_attribute("#signin a", "href"))
+    pg.fill("#sicode", "GOODCODE#ST1"); pg.click("#sigo")
+    for i in range(40):
+        pg.wait_for_timeout(500)
+        if pg.query_selector("#siwords"): break
+        pg.evaluate("held()")
+    print("WORDS", pg.inner_text("#siwords")); b.close()
+PY
+python3 "$T/sipage.py" > "$T/sipage.txt" 2>&1
+ok "the remote page: Sign in, its link, the code pasted, and who's signed in" "grep -q 'LINK https://claude.com/cai/oauth/authorize?code=true&fake=manual' '$T/sipage.txt' && grep -q 'WORDS Claude Code is signed in as me@example.com (Claude Max).' '$T/sipage.txt'"
+ok "which agent: asked" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"agent\":\"gemini\"}' http://127.0.0.1:$PORT/api/signin) = 400 ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+unset FAKE_SIGNIN_CODE FAKE_SIGNIN_MS
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

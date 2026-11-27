@@ -37,6 +37,7 @@ static DWORD WINAPI bg_task(LPVOID p) {   /* FAKE_BG (roadmap 44): the backgroun
     wr("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[]}");
     return 0;
 }
+static char g_signin_wait[64];   /* the wait for a sign-in, until its code comes (roadmap 52b) */
 static DWORD WINAPI reader(LPVOID p) {
     (void)p;
     char line[1 << 16];
@@ -51,12 +52,27 @@ static DWORD WINAPI reader(LPVOID p) {
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
             wr(buf);
             InterlockedExchange(&interrupted, 1);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"claude_oauth_callback\"")) {   /* the code pasted back (roadmap 52b): FAKE_SIGNIN_CODE is the right one */
+            char id[64] = "?", *q = strstr(line, "\"request_id\":\""), buf[900];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 63) id[k++] = *q++; id[k] = 0; }
+            { FILE *sf = fopen("fake_claude_signin.txt", "a"); if (sf) { fprintf(sf, "%s\n", line); fclose(sf); } }
+            int good = getenv("FAKE_SIGNIN_CODE") && strstr(line, getenv("FAKE_SIGNIN_CODE")) && strstr(line, "\"state\":\"ST1\"");
+            snprintf(buf, sizeof buf, good ? "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{}}}"
+                                           : "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Invalid authorization code\"}}", id);
+            wr(buf);
+            if (g_signin_wait[0]) {
+                if (good) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"account\":{\"email\":\"me@example.com\",\"subscriptionType\":\"max\"}}}}", g_signin_wait);
+                else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Invalid authorization code\"}}", g_signin_wait);
+                wr(buf);
+                g_signin_wait[0] = 0;
+            }
         } else if (strstr(line, "\"control_request\"") && (strstr(line, "\"claude_authenticate\"") || strstr(line, "\"claude_oauth_wait_for_completion\""))) {   /* signing in (roadmap 52), as 2.1.332 answers */
             char id[64] = "?", *q = strstr(line, "\"request_id\":\""), buf[1200];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 63) id[k++] = *q++; id[k] = 0; }
             { FILE *sf = fopen("fake_claude_signin.txt", "a"); if (sf) { fprintf(sf, "%s\n", strstr(line, "claude_authenticate") ? "authenticate" : "wait"); fclose(sf); } }
             if (strstr(line, "\"claude_authenticate\""))
-                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"manualUrl\":\"https://claude.com/cai/oauth/authorize?code=true&fake=manual\",\"automaticUrl\":\"https://claude.com/cai/oauth/authorize?code=true&fake=automatic\"}}}", id);
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"manualUrl\":\"https://claude.com/cai/oauth/authorize?code=true&fake=manual&state=ST1\",\"automaticUrl\":\"https://claude.com/cai/oauth/authorize?code=true&fake=automatic\"}}}", id);
+            else if (getenv("FAKE_SIGNIN_CODE")) { snprintf(g_signin_wait, sizeof g_signin_wait, "%s", id); continue; }   /* (remote: it waits for the code) */
             else {
                 Sleep(getenv("FAKE_SIGNIN_MS") ? atoi(getenv("FAKE_SIGNIN_MS")) : 1500);   /* you, in the browser */
                 if (getenv("FAKE_SIGNIN_FAIL")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"%s\"}}", id, getenv("FAKE_SIGNIN_FAIL"));

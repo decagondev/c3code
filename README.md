@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.85: Signing in from c3code, part two (round 11, feature 52, slice 52b; plan of record step 47b).
+- c3code-server signs its own agents in, though no browser opens where
+  they run. For Claude Code it shows its sign-in link; sign in on any
+  device, then paste back the code the page shows. For Codex it shows a
+  link and a code to type there. It says when it's done, with the
+  account.
+- On the remote page, Sign in: Claude Code or Codex; the link, the code
+  and a box for Claude Code's code show there. In c3 tui: Ctrl+K, then
+  "Sign in to Claude Code (on the server)" or "... Codex ...".
+- Only the server's owner can sign its agents in (/api/signin).
+- That finishes feature 52, and round 11.
+
 v1.84: Signing in from c3code, part one (round 11, feature 52, slice 52a; plan of record step 47a).
 - Ctrl+K, then "Sign in to Claude Code" or "Sign in to Codex": c3code
   opens the agent's sign-in page in your browser, waits for it to

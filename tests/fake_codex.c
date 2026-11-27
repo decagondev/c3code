@@ -69,9 +69,10 @@ int main(int argc, char **argv) {
                 "],\"nextCursor\":null}}", get_id());
             wr(buf);
         } else if (strstr(line, "\"account/login/start\"")) {   /* signing in (roadmap 52), as 0.164.0 answers: its page, then (you, in the browser) how it went */
-            sprintf(buf, "{\"id\":%d,\"result\":{\"type\":\"chatgpt\",\"loginId\":\"login-1\",\"authUrl\":\"https://auth.openai.com/oauth/authorize?fake=1&redirect_uri=http%%3A%%2F%%2F127.0.0.1%%3A1455%%2Fauth%%2Fcallback\"}}", get_id());
+            if (strstr(line, "chatgptDeviceCode")) sprintf(buf, "{\"id\":%d,\"result\":{\"type\":\"chatgptDeviceCode\",\"loginId\":\"login-1\",\"verificationUrl\":\"https://auth.openai.com/codex/device\",\"userCode\":\"WXYZ-1234\"}}", get_id());
+            else sprintf(buf, "{\"id\":%d,\"result\":{\"type\":\"chatgpt\",\"loginId\":\"login-1\",\"authUrl\":\"https://auth.openai.com/oauth/authorize?fake=1&redirect_uri=http%%3A%%2F%%2F127.0.0.1%%3A1455%%2Fauth%%2Fcallback\"}}", get_id());
             wr(buf);
-            Sleep(1500);
+            Sleep(getenv("FAKE_SIGNIN_MS") ? atoi(getenv("FAKE_SIGNIN_MS")) : 1500);
             if (getenv("FAKE_CODEX_SIGNIN_FAIL")) wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":false,\"error\":\"Login was cancelled\"}}");
             else { wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":true,\"error\":null}}"); static char acc_env[] = "FAKE_CODEX_ACCOUNT=1"; putenv(acc_env); }
         } else if (strstr(line, "\"account/read\"")) {   /* signed in? (roadmap 51): FAKE_CODEX_SIGNED_OUT, as Codex 0.164 says a sign-in it couldn't renew */

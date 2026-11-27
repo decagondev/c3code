@@ -4222,6 +4222,26 @@ static void test_agent_signin(void)   /* roadmap 52: signing in, as Claude Code 
     CHECK(si_gave_up(&s, 0) == SI_FAILED);
     si_start(&s, 1, "1.84");
     CHECK(si_gave_up(&s, 0) == SI_FAILED && !strcmp(s.words, "Codex stopped before it was signed in"));
+    /* remote (52b): Claude Code's manual link, and its code pasted back (with the state its link carries); Codex's device code */
+    si_start_remote(&s, 0, "1.85");
+    CHECK(si_code(&s, "abc") == 0);   /* (not waiting for one yet) */
+    CHECK(si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-signin\",\"response\":{\"manualUrl\":\"https://claude.com/cai/oauth/authorize?code=true&state=ST1&x=1\",\"automaticUrl\":\"https://a\"}}}") == SI_URL);
+    CHECK(!strcmp(s.url, "https://claude.com/cai/oauth/authorize?code=true&state=ST1&x=1") && s.needs_code && !strcmp(s.state, "ST1") && strstr(s.out, "claude_oauth_wait_for_completion"));
+    CHECK(si_code(&s, "   ") == 0 && s.needs_code);
+    CHECK(si_code(&s, "  CODE9#ST2 \n") == 1 && strstr(s.out, "\"subtype\":\"claude_oauth_callback\"") && strstr(s.out, "\"authorizationCode\":\"CODE9\"") && strstr(s.out, "\"state\":\"ST2\"") && !s.needs_code);
+    CHECK(si_code(&s, "again") == 0);   /* once */
+    CHECK(si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-signin-code\"}}") == SI_NONE);
+    CHECK(si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-signin-wait\",\"response\":{}}}") == SI_DONE && !strcmp(s.words, "Claude Code is signed in."));
+    si_start_remote(&s, 0, "1.85");
+    si_line(&s, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-signin\",\"response\":{\"manualUrl\":\"https://c/a?state=ST1\"}}}");
+    CHECK(si_code(&s, "JUSTCODE") == 1 && strstr(s.out, "\"authorizationCode\":\"JUSTCODE\"") && strstr(s.out, "\"state\":\"ST1\""));   /* the code alone: the link's state */
+    si_start_remote(&s, 1, "1.85");
+    si_line(&s, "{\"id\":1,\"result\":{}}");
+    CHECK(strstr(s.out, "\"type\":\"chatgptDeviceCode\"") != NULL);
+    CHECK(si_line(&s, "{\"id\":2,\"result\":{\"type\":\"chatgptDeviceCode\",\"loginId\":\"L2\",\"verificationUrl\":\"https://auth.openai.com/codex/device\",\"userCode\":\"ABCD-1234\"}}") == SI_URL && !strcmp(s.url, "https://auth.openai.com/codex/device") && !strcmp(s.code, "ABCD-1234") && !s.needs_code);
+    si_start_remote(&s, 1, "1.85");
+    si_line(&s, "{\"id\":1,\"result\":{}}");
+    CHECK(si_line(&s, "{\"error\":{\"code\":-32603,\"message\":\"failed to request device code: error sending request\"},\"id\":2}") == SI_FAILED && !strcmp(s.words, "Codex couldn't start signing in (failed to request device code: error sending request)"));   /* (as 0.164.0 says it, offline) */
     /* an ACP agent: its command, from what c3code says when it isn't signed in */
     char c[100];
     si_terminal_command("Sign in first: run  grok  once in a terminal (it opens a browser sign-in), then try again.", c, sizeof c);

@@ -13,10 +13,10 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
-    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 },
+    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
@@ -85,8 +85,9 @@ struct MainScreen {
     int races_view, nrc, rcsel, atsel, races_tick, race_agents, agsel, asking_task, picking; EngRace *rc; TextInput taskin;
     int race_tick[9]; Modal pk_modal; char pk_body[500];
     int asking_pack; TextInput packin; int pack_asking; Modal pk_ask; char pk_text[1400];   /* a team pack: where (1) or its name (2); then "Add it?" */
-    int asking_note; TextInput notein;   /* a comment (1), a teammate's name (2), the take-over's folder (3), who a handoff is for (4), an agent team's goal (5) */
+    int asking_note; TextInput notein;   /* a comment (1), a teammate's name (2), the take-over's folder (3), who a handoff is for (4), an agent team's goal (5), Claude Code's sign-in code (6) */
     char person_msg[300]; Modal person_modal; int person_shown;
+    int si_poll, si_tick, si_shown; EngSignin si; char si_body[3200]; Modal si_modal;   /* signing an agent in on the server (roadmap 52b): its link, its code */
     int asking_mem; TextInput memin;   /* a search of the project's past threads (work/memory_rank, on the server) */
     EngPlugCmd *pcmd; int npcmd, plug_asking; Modal pg_modal; char pg_q[2400];   /* plugins' commands (on the server), the trust question */
     int asking_flow; TextInput flowin;   /* the commit message for commit + push (+ a pull request): 1 push, 2 pr */
@@ -402,6 +403,33 @@ static void do_rewind(MainScreen *m)
 int ms_tick(MainScreen *m)
 {
     if (m->rewind_pending) { m->rewind_pending = 0; do_rewind(m); return 1; }   /* the screen already says "Rewinding..." */
+    if (m->si_poll && ++m->si_tick % 4 == 0 && m->e->signin) {   /* a sign-in under way (roadmap 52b): where it's at */
+        char err[300];
+        EngSignin si;
+        if (!m->e->signin(m->e, NULL, NULL, &si, err, sizeof err)) return 0;
+        const char *who = !strcmp(si.agent, "codex") ? "Codex" : "Claude Code";
+        if (!strcmp(si.state, "done") || !strcmp(si.state, "failed") || !strcmp(si.state, "none")) {
+            m->si_poll = 0; m->si_shown = 0;
+            if (m->asking_note == 6) m->asking_note = 0;
+            say(m, si.words[0] ? si.words : "The sign-in ended.");
+            m->si = si;
+            return 1;
+        }
+        if (!strcmp(si.state, "waiting") && strcmp(si.url, m->si.url)) {   /* its link (and code): once */
+            m->si = si;
+            if (si.needs_code) {
+                snprintf(m->si_body, sizeof m->si_body, "Open this link (or Sign in on the remote page, where it can be clicked), sign in, then paste the code it shows below:\n%s\n", si.url);
+                input_set(&m->notein, "");
+                m->asking_note = 6;
+            } else {
+                snprintf(m->si_body, sizeof m->si_body, "Open %s (or see Sign in on the remote page) and type this code: %s\nc3code waits for it to finish.", si.url, si.code);
+                m->si_modal = (Modal){ !strcmp(si.agent, "codex") ? "Sign in to Codex" : "Sign in to Claude Code", m->si_body, { "OK" }, 1, 0 };
+                m->si_shown = 1;
+            }
+            (void)who;
+            return 1;
+        }
+    }
     if (m->loops_view && ++m->loops_tick % 4 == 0 && m->e->loops) {   /* the loops move on: look again */
         free(m->lp);
         m->lp = NULL;
@@ -622,6 +650,14 @@ static void run_command(MainScreen *m, int c, int *quit)
         palette_open(&m->pal, levels, 5);
         m->pal.title = "Share this thread";
         m->pal_mode = 4;
+        break;
+    }
+    case C_SIGNIN_CLAUDE: case C_SIGNIN_CODEX: {   /* sign the server's agent in (roadmap 52b): its link and code, shown as they come */
+        if (!m->e->signin) { say(m, "Signing in needs c3code-server."); break; }
+        if (!m->e->signin(m->e, c == C_SIGNIN_CODEX ? "codex" : "claude", NULL, &m->si, err, sizeof err)) { say(m, err[0] ? err : "Couldn't start signing in."); break; }
+        m->si_poll = 1;
+        m->si_tick = 0;
+        say(m, c == C_SIGNIN_CODEX ? "Signing in to Codex\xE2\x80\xA6" : "Signing in to Claude Code\xE2\x80\xA6");
         break;
     }
     case C_COMMENT: case C_PERSON_ADD: case C_TAKEOVER:
@@ -1112,6 +1148,7 @@ int ms_key(MainScreen *m, const TermKey *k)
         }
         return 1;
     }
+    if (m->si_shown) { if (modal_key(&m->si_modal, k) != -1) m->si_shown = 0; return 1; }   /* the sign-in's link and code (roadmap 52b) */
     if (m->person_shown) {   /* a teammate's link, shown once */
         if (modal_key(&m->person_modal, k) != -1) m->person_shown = 0;
         return 1;
@@ -1119,7 +1156,11 @@ int ms_key(MainScreen *m, const TermKey *k)
     if (m->asking_note) {   /* a comment; a teammate's name */
         if (k->key == K_ESC) { m->asking_note = 0; return 1; }
         if (input_key(&m->notein, k) == 2 && (m->asking_note == 4 || (m->notein.buf && *m->notein.buf))) {
-            if (m->asking_note == 5) {   /* the goal: the planner starts */
+            if (m->asking_note == 6) {   /* the code Claude Code's page showed (roadmap 52b) */
+                EngSignin si;
+                if (m->e->signin(m->e, NULL, m->notein.buf, &si, err, sizeof err)) { m->asking_note = 0; say(m, "Checking the code\xE2\x80\xA6"); }
+                else say(m, err[0] ? err : "Couldn't send the code.");
+            } else if (m->asking_note == 5) {   /* the goal: the planner starts */
                 if (m->e->team_plan(m->e, m->cur, m->notein.buf ? m->notein.buf : "", err, sizeof err)) { m->asking_note = 0; team_open(m); }
                 else say(m, err[0] ? err : "Couldn't start planning.");
             } else if (m->asking_note == 4) {   /* "" is fine: whoever picks it up */
@@ -2020,8 +2061,9 @@ void ms_draw(MainScreen *m, Screen *s)
         input_draw(&m->flowin, s, fr, th, 1, NULL);
     }
     if (m->asking_note) {   /* a comment, a teammate's name */
-        Modal q = { m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : "Take over this thread here",
-                    m->asking_note == 1 ? "Your comment: in the thread, for the team (not sent to the agent). Enter to post, Esc to cancel"
+        Modal q = { m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : "Take over this thread here",
+                    m->asking_note == 6 ? m->si_body
+                    : m->asking_note == 1 ? "Your comment: in the thread, for the team (not sent to the agent). Enter to post, Esc to cancel"
                     : m->asking_note == 5 ? "The goal: an agent plans it as tasks for the agents here, each in its own worktree; you see the plan first. Enter to plan it, Esc to cancel"
                     : m->asking_note == 4 ? "Who's it for? A teammate's name, or nothing for whoever picks it up (you, next week). Enter to write it, Esc to cancel"
                     : m->asking_note == 2 ? "Their name, as the team will see it. Enter to add (you'll get their token), Esc to cancel"
@@ -2029,10 +2071,17 @@ void ms_draw(MainScreen *m, Screen *s)
         modal_draw(&q, s, th);
         int w = W > 70 ? 60 : W - 4;
         Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
+        if (m->asking_note == 6) {   /* a long text (the sign-in's link): the box's last free row, as modal_draw sizes it */
+            int lines = 1 + (w > 6 ? (int)utf8_columns(q.body) / (w - 6) : 0);
+            for (const char *b = q.body; (b = strchr(b, '\n')); b++) lines++;
+            int h = lines + 5;
+            fr.y = (H - h) / 2 + h - 3;
+        }
         screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
         input_draw(&m->notein, s, fr, th, 1, NULL);
     }
     if (m->person_shown) modal_draw(&m->person_modal, s, th);
+    if (m->si_shown) modal_draw(&m->si_modal, s, th);
     if (m->asking_pack) {   /* where the pack is; which to remove */
         Modal q = { m->asking_pack == 1 ? "Add a team pack" : "Remove a team pack",
                     m->asking_pack == 1 ? "Where it is: a git repository's address (or its folder on the server's computer). Enter to fetch, Esc to cancel"

@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 static const char *js(const cJSON *o, const char *k) { return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k)); }
 
@@ -25,6 +26,52 @@ void si_start(SignIn *s, int codex, const char *version)
     s->step = 1;
 }
 
+void si_start_remote(SignIn *s, int codex, const char *version)
+{
+    si_start(s, codex, version);
+    s->remote = 1;
+}
+
+static void url_state(const char *url, char *out, size_t cap)   /* its state= (the manual link's), or "" */
+{
+    if (cap) out[0] = 0;
+    const char *a = url ? strstr(url, "state=") : NULL;
+    if (!a || (a[-1] != '?' && a[-1] != '&')) return;
+    a += 6;
+    size_t n = strcspn(a, "&#");
+    if (n >= cap) n = cap - 1;
+    memcpy(out, a, n);
+    out[n] = 0;
+}
+
+int si_code(SignIn *s, const char *pasted)
+{
+    s->out[0] = 0;
+    if (!s->needs_code || s->step != 2 || !pasted) return 0;
+    while (*pasted == ' ' || *pasted == '\t' || *pasted == '\n' || *pasted == '\r') pasted++;
+    char code[600], state[200];
+    snprintf(code, sizeof code, "%s", pasted);
+    size_t n = strlen(code);
+    while (n && (code[n - 1] == ' ' || code[n - 1] == '\n' || code[n - 1] == '\r' || code[n - 1] == '\t')) code[--n] = 0;
+    if (!n) return 0;
+    char *h = strchr(code, '#');   /* "code#state", as its page shows it */
+    if (h) { *h = 0; snprintf(state, sizeof state, "%s", h + 1); }
+    else snprintf(state, sizeof state, "%s", s->state);
+    cJSON *o = cJSON_CreateObject(), *rq;
+    cJSON_AddStringToObject(o, "type", "control_request");
+    cJSON_AddStringToObject(o, "request_id", "c3-signin-code");
+    rq = cJSON_AddObjectToObject(o, "request");
+    cJSON_AddStringToObject(rq, "subtype", "claude_oauth_callback");
+    cJSON_AddStringToObject(rq, "authorizationCode", code);
+    cJSON_AddStringToObject(rq, "state", state);
+    char *line = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    put(s, line);
+    free(line);
+    s->needs_code = 0;   /* (once: the wait says how it went) */
+    return 1;
+}
+
 static int fail(SignIn *s, const char *what, const char *why)
 {
     snprintf(s->words, sizeof s->words, "%s%s%.400s%s", what, why && *why ? " (" : "", why && *why ? why : "", why && *why ? ")" : "");
@@ -41,14 +88,16 @@ static int claude_line(SignIn *s, const cJSON *j)
     int ok = sub && !strcmp(sub, "success");
     const cJSON *body = cJSON_GetObjectItemCaseSensitive(r, "response");
     if (rid && !strcmp(rid, "c3-signin") && s->step == 1) {
-        const char *u = js(body, "automaticUrl") ? js(body, "automaticUrl") : js(body, "manualUrl");
+        const char *u = s->remote ? js(body, "manualUrl") : js(body, "automaticUrl") ? js(body, "automaticUrl") : js(body, "manualUrl");
         if (!ok || !u) return fail(s, "Claude Code couldn't start signing in", js(r, "error"));
         snprintf(s->url, sizeof s->url, "%s", u);
+        if (s->remote) { s->needs_code = 1; url_state(u, s->state, sizeof s->state); }   /* its page shows a code, to paste back */
         put(s, "{\"type\":\"control_request\",\"request_id\":\"c3-signin-wait\",\"request\":{\"subtype\":\"claude_oauth_wait_for_completion\"}}");
         s->step = 2;
         return SI_URL;
     }
     if (rid && !strcmp(rid, "c3-signin-wait") && s->step == 2) {
+        s->needs_code = 0;
         if (!ok) return fail(s, "Signing in to Claude Code didn't finish", js(r, "error"));
         char w[400];
         const cJSON *acct = cJSON_GetObjectItemCaseSensitive(body, "account");
@@ -68,13 +117,15 @@ static int codex_line(SignIn *s, const cJSON *j)
     if (id == 1 && s->step == 1) {
         if (err) return fail(s, "Codex couldn't start signing in", js(err, "message"));
         put(s, "{\"method\":\"initialized\"}");
-        put(s, "{\"id\":2,\"method\":\"account/login/start\",\"params\":{\"type\":\"chatgpt\"}}");
+        put(s, s->remote ? "{\"id\":2,\"method\":\"account/login/start\",\"params\":{\"type\":\"chatgptDeviceCode\"}}"   /* (a code to type at its page: 52b) */
+                         : "{\"id\":2,\"method\":\"account/login/start\",\"params\":{\"type\":\"chatgpt\"}}");
         s->step = 2;
         return SI_NONE;
     }
     if (id == 2 && s->step == 2) {
-        const char *u = js(res, "authUrl");
+        const char *u = s->remote ? js(res, "verificationUrl") : js(res, "authUrl");
         if (err || !u) return fail(s, "Codex couldn't start signing in", err ? js(err, "message") : "no sign-in page");
+        if (s->remote && js(res, "userCode")) snprintf(s->code, sizeof s->code, "%s", js(res, "userCode"));
         snprintf(s->url, sizeof s->url, "%s", u);
         if (js(res, "loginId")) snprintf(s->login_id, sizeof s->login_id, "%s", js(res, "loginId"));
         s->step = 3;

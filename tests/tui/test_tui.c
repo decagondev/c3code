@@ -1007,6 +1007,23 @@ int main(void)
         }
         check("which account, in c3 tui: said as the session starts", said);
     }
+    {   /* signing an agent in on the server (roadmap 52b): Claude Code's link, its code pasted, who's signed in */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_SIGNIN_CODE=GOODCODE FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1", dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 2000);
+        pl_pty_write(p, "sign in to claude", 17);
+        wait_for("Sign in to Claude Code", 2000);
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Sign in to Claude Code", 8000) && wait_for("paste the", 3000), link = asked && screen_has("https://claude.com/cai/oauth");
+        pl_pty_write(p, "GOODCODE#ST1", 12);
+        pl_pty_write(p, "\r", 1);
+        int done = wait_for("Claude Code is signed in as me@example.com", 10000);
+        check("signing in, in c3 tui: its link, the code pasted, who's signed in", asked && link && done);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

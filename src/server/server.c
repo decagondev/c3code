@@ -52,6 +52,7 @@
 #include "work/mcp_ask.h"
 #include "git/risk_rules.h"
 #include "core/version.h"
+#include "work/agent_signin.h"
 #include "work/pack_core.h"
 #include "git/git_core.h"
 #include "core/http.h"
@@ -3029,6 +3030,77 @@ static cJSON *sauth_json(void)
     return o;
 }
 
+/* ---- signing an agent in (roadmap 52b): the agents run here, where no browser opens. Claude Code: its manual link, whose
+ * page shows a code to paste back (POST /api/signin/code); Codex: its device code, typed at its page. GET /api/signin says
+ * where it's at, so the remote page and c3 tui show the link and the code; ten minutes at most ---- */
+static SignIn g_ssi;
+static PlProc *g_ssi_proc;
+static int g_ssi_agent = -1, g_ssi_gen, g_ssi_state;   /* 0 Claude Code, 1 Codex; state: 0 none, 1 starting, 2 waiting for you, 3 done, 4 failed */
+static time_t g_ssi_started;
+typedef struct { int gen; char *line; } SsiLine;
+static void ssi_write(void) { if (g_ssi_proc && g_ssi.out[0]) pl_proc_write(g_ssi_proc, g_ssi.out, strlen(g_ssi.out)); }
+static void ssi_event(int ev)
+{
+    ssi_write();
+    if (ev == SI_URL) g_ssi_state = 2;
+    else if (ev == SI_DONE || ev == SI_FAILED) {
+        g_ssi_state = ev == SI_DONE ? 3 : 4;
+        fprintf(stderr, "c3code-server: %s\n", g_ssi.words);
+        if (g_ssi_proc) { pl_proc_kill(g_ssi_proc); pl_proc_finish(g_ssi_proc, 2000); g_ssi_proc = NULL; }
+        g_ssi_gen++;
+        if (g_ssi_agent == 0) sauth_check();   /* its sign-in's state, now */
+    }
+}
+static void ssi_line_main(void *arg)
+{
+    SsiLine *l = arg;
+    if (l->gen == g_ssi_gen && g_ssi_state && g_ssi_state < 3) ssi_event(si_line(&g_ssi, l->line));
+    free(l->line);
+    free(l);
+}
+static void ssi_on_line(void *ctx, const char *line)
+{
+    SsiLine *l = malloc(sizeof *l);
+    l->gen = (int)(intptr_t)ctx;
+    l->line = strdup(line);
+    if (!pl_post_main(ssi_line_main, l)) { free(l->line); free(l); }
+}
+static void ssi_end_main(void *arg) { if ((int)(intptr_t)arg == g_ssi_gen && g_ssi_state && g_ssi_state < 3) ssi_event(si_gave_up(&g_ssi, 0)); }
+static void ssi_on_done(void *ctx) { pl_post_main(ssi_end_main, ctx); }
+static void ssi_tick(void)   /* (the main loop) ten minutes at most */
+{
+    long most = getenv("C3CODE_SIGNIN_MS") ? atol(getenv("C3CODE_SIGNIN_MS")) / 1000 : 600;
+    if (g_ssi_state && g_ssi_state < 3 && time(NULL) - g_ssi_started > most) ssi_event(si_gave_up(&g_ssi, 1));
+}
+static int ssi_start(int agent, char *err, size_t cap)
+{
+    if (g_ssi_state && g_ssi_state < 3) return 1;   /* one at a time: the one under way */
+    char cmd[1200];
+    if (agent == 0) snprintf(cmd, sizeof cmd, "\"%s\" -p --input-format stream-json --output-format stream-json --verbose", g_claude);
+    else snprintf(cmd, sizeof cmd, "\"%s\" app-server", g_codex);
+    g_ssi_gen++;
+    si_start_remote(&g_ssi, agent == 1, C3_VERSION);
+    g_ssi_proc = pl_proc_start(cmd, NULL, NULL, ssi_on_line, ssi_on_done, (void *)(intptr_t)g_ssi_gen, err, cap);
+    if (!g_ssi_proc) return 0;
+    g_ssi_agent = agent;
+    g_ssi_state = 1;
+    g_ssi_started = time(NULL);
+    ssi_write();
+    return 1;
+}
+static cJSON *ssi_json(void)
+{
+    static const char *k[] = { "none", "starting", "waiting", "done", "failed" };
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "state", k[g_ssi_state]);
+    if (g_ssi_agent >= 0) cJSON_AddStringToObject(o, "agent", g_ssi_agent ? "codex" : "claude");
+    if (g_ssi_state >= 2 && g_ssi.url[0]) cJSON_AddStringToObject(o, "url", g_ssi.url);
+    if (g_ssi.code[0] && g_ssi_state == 2) cJSON_AddStringToObject(o, "code", g_ssi.code);   /* Codex: what to type at its page */
+    cJSON_AddBoolToObject(o, "needs_code", g_ssi_state == 2 && g_ssi.needs_code);           /* Claude Code: the code its page shows, to paste here */
+    if (g_ssi_state >= 3) cJSON_AddStringToObject(o, "words", g_ssi.words);
+    return o;
+}
+
 static void strial_tick(void)   /* (the main loop) both sides quiet for a few seconds: the report */
 {
     static unsigned long long last;
@@ -3170,7 +3242,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -3198,6 +3270,16 @@ static void api_main(void *arg)
         const AgentLimit *rl = slim_reached();
         if (rl) { char lm[400]; al_words(rl, (long long)time(NULL), lm, sizeof lm); cJSON_AddStringToObject(o, "limit", lm); }   /* a usage limit reached (roadmap 42b) */
         j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/signin/code") && !strcmp(r->method, "POST")) {   /* Claude Code's code, pasted back (roadmap 52b) */
+        const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "code"));
+        if (!c || !si_code(&g_ssi, c)) j->resp = err_reply(400, "No sign-in is waiting for a code.", &j->resp_len);
+        else { g_ssi_state = 2; ssi_write(); j->resp = reply(200, ssi_json(), &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/signin")) {   /* signing an agent in (roadmap 52b); POST {"agent":"claude"|"codex"} starts it */
+        char e[300] = "";
+        const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));
+        if (!strcmp(r->method, "POST") && (!a || (strcmp(a, "claude") && strcmp(a, "codex")))) j->resp = err_reply(400, "Which agent? \"claude\" or \"codex\".", &j->resp_len);
+        else if (!strcmp(r->method, "POST") && !ssi_start(!strcmp(a, "codex"), e, sizeof e)) { char m[400]; snprintf(m, sizeof m, "Couldn't start the agent to sign in (%s).", e); j->resp = err_reply(500, m, &j->resp_len); }
+        else j->resp = reply(200, ssi_json(), &j->resp_len);
     } else if (!strcmp(r->path, "/api/agent_health")) {   /* the agents' sign-ins (roadmap 32); POST: check again now */
         if (!strcmp(r->method, "POST")) sauth_check();
         cJSON *hj = sauth_json();
@@ -5085,7 +5167,7 @@ int main(int argc, char **argv)
     printf("Keep the link private. No encryption: across the internet, use a private network (Tailscale, WireGuard).\n");
     fflush(stdout);
     pl_thread_start(accept_loop, NULL);
-    while (g_run) { pl_run_posted(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
+    while (g_run) { pl_run_posted(); ssi_tick(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
     save_index();
     pl_sock_close(g_listener);
