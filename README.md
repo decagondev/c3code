@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.83: Why Claude Code failed, and which account, part two (round 11, feature 53, slice 53b; plan of record step 46b).
+- c3code-server says each thread's account when its session starts,
+  and why Claude Code couldn't answer from its error code, with the
+  fix, as the desktop does since v1.82.
+- Its sign-in warning (/api/agent_health, /api/me, the remote page and
+  c3 tui) reads when Claude Code's sign-in ends from every turn too, and
+  a turn that answers clears a "signed out".
+- That finishes feature 53.
+
 v1.82: Why Claude Code failed, and which account, part one (round 11, feature 53, slice 53a; plan of record step 46a).
 - When Claude Code can't answer, c3code says why from its own error
   code, with what fixes it: signed out, billing, an account on hold or

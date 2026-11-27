@@ -2218,15 +2218,17 @@ static void sk_step(void *c, const TurnToolStep *st)   /* an edit's diff, under 
     add_entry(c, "diff", st->body, 1);
 }
 static void sk_plan(void *c, const char *lines) { add_entry(c, "plan", lines, 1); }   /* the agent's checklist */
-static void sk_notice(void *c, const char *x) { add_entry(c, "info", x, 1); }   /* "Couldn't resume...: a new thread" (the engine recovered) */
+static void sk_notice(void *c, const char *x) { add_entry(c, "info", x, 1); }
+static void sk_credential(void *c, long long expires, int signed_out);
+static void sk_account(void *c, const char *x) { add_entry(c, "info", x, 1); }   /* which account (roadmap 53b), as its session starts */   /* "Couldn't resume...: a new thread" (the engine recovered) */
 
 static void sk_error(void *c, const char *x)
 {
     HThread *t = c;
-    char m[400];
+    char m[1000];   /* (an error code's words, with Claude Code's own: roadmap 53b) */
     const char *nm = t->tn.kind == TK_CODEX ? "Codex" : agent_name(t);
-    if (!strncmp(x, nm, strlen(nm))) snprintf(m, sizeof m, "%.390s", x);   /* it names the agent already */
-    else snprintf(m, sizeof m, "%s: %.300s", nm, x);
+    if (!strncmp(x, nm, strlen(nm)) || !strncmp(x, "The model this thread", 21)) snprintf(m, sizeof m, "%.990s", x);   /* it names the agent already */
+    else snprintf(m, sizeof m, "%s: %.900s", nm, x);
     add_entry(t, "error", m, 1);
 }
 
@@ -2523,7 +2525,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
@@ -2967,15 +2969,31 @@ static int strial_settled(const HThread *t) { return t && !t->tn.busy && t->ne &
 static AhAuth g_auth;
 static int g_auth_read, g_auth_busy, g_auth_said = -1;
 static time_t g_auth_checked;
-static void sauth_deliver(void *arg)
+static void sauth_changed(void)   /* said on stderr once per change */
 {
-    char *out = arg, msg[400];
-    g_auth_read = agent_auth_parse(out, &g_auth);
+    char msg[400];
     int st = agent_auth_state(&g_auth, (long long)time(NULL), msg, sizeof msg);
     if (st != g_auth_said && msg[0]) fprintf(stderr, "c3code-server: %s\n", msg);
     g_auth_said = st;
+}
+static void sauth_deliver(void *arg)
+{
+    char *out = arg;
+    AhAuth was = g_auth;
+    g_auth_read = agent_auth_parse(out, &g_auth);
+    if (g_auth_read && !g_auth.expires && was.expires && g_auth.logged_in > 0) g_auth.expires = was.expires;   /* (a date its turns gave stays: roadmap 53b) */
+    sauth_changed();
     g_auth_busy = 0;
     free(out);
+}
+static void sk_credential(void *c, long long expires, int signed_out)   /* Claude Code's turns say when its sign-in ends, or that it's signed out (roadmap 53b) */
+{
+    (void)c;
+    if (signed_out) { g_auth.logged_in = 0; g_auth_read = 1; }
+    else if (expires) { g_auth.logged_in = 1; g_auth.expires = expires; g_auth_read = 1; }
+    else if (g_auth_read && g_auth.logged_in == 0) g_auth.logged_in = 1;   /* it answered: signed in again */
+    else return;
+    sauth_changed();
 }
 static void sauth_worker(void *arg)
 {

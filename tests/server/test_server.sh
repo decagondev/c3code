@@ -1059,5 +1059,21 @@ SX=$(api /api/new "{\"folder\":\"$T/so\",\"agent\":\"codex\"}" | num id)
 api /api/send "{\"id\":$SX,\"text\":\"read it\"}" >/dev/null; wait_idle $SX >/dev/null
 ok "Codex signed out: its error, and said, with how to sign in" "said $SX 'Turn failed: unexpected status 401' && said $SX 'Codex is signed out (its sign-in ended and couldn.t be renewed). Sign in again: codex logout, then codex login'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- which account, and why Claude Code failed (roadmap 53b): the account said as a session starts; when its sign-in ends, from its turns; an error code with its fix ---
+mkdir -p "$T/acct"
+EXP=$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=5)).strftime('%Y-%m-%dT%H:%M:%S.000Z'))")
+export FAKE_AUTH_JSON='{"loggedIn": true, "authMethod": "claude.ai"}' FAKE_ACCOUNT='{"email":"me@example.com","subscriptionType":"max","organization":"Acme"}' FAKE_CRED_EXPIRES="$EXP" FAKE_CODEX_ACCOUNT=1; start; unset FAKE_ACCOUNT FAKE_CRED_EXPIRES FAKE_CODEX_ACCOUNT
+AC=$(api /api/new "{\"folder\":\"$T/acct\"}" | num id)
+api /api/send "{\"id\":$AC,\"text\":\"tidy up\"}" >/dev/null; wait_idle $AC >/dev/null
+ok "Claude Code's account: said as its session starts" "said $AC 'Claude Code is signed in as me@example.com (Claude Max, Acme)'"
+ok "when its sign-in ends, from its turns (auth status gave no date): said by /api/agent_health and /api/me" "for i in \$(seq 1 40); do api /api/agent_health | grep -q '\"soon\"' && break; sleep 0.25; done && api /api/me | grep -q '\"notice\":\"Sign in to Claude Code again soon'"
+AX=$(api /api/new "{\"folder\":\"$T/acct\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$AX,\"text\":\"read it\"}" >/dev/null; wait_idle $AX >/dev/null
+ok "Codex's account: said as its session starts" "said $AX 'Codex is signed in as me@example.com (ChatGPT Plus)'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_AGENT_ERROR=billing_error; start; unset FAKE_AGENT_ERROR FAKE_AUTH_JSON
+api /api/send "{\"id\":$AC,\"text\":\"again\"}" >/dev/null; wait_idle $AC >/dev/null
+ok "an error code: said with its fix, once; Claude Code's own words for it not a reply" "said $AC 'Claude Code couldn.t bill its account (a payment, a plan or its credit), so it didn.t answer. Check the account.s billing' && [ \$(api '/api/thread?id=$AC' | grep -o 'bill its account' | wc -l) = 1 ] && [ \$(api '/api/thread?id=$AC' | grep -o 'credit balance is too low' | wc -l) = 1 ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

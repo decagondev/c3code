@@ -993,6 +993,20 @@ int main(void)
         }
         check("an agent that is signed out, in c3 tui: said", said);
     }
+    {   /* which account (roadmap 53b): said as the session starts */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_ACCOUNT='{\"email\":\"me@example.com\",\"subscriptionType\":\"max\"}' FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"which account\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 2", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        int said = 0;
+        for (int tries = 0; tries < 40 && !said; tries++) {
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+            said = wait_for("signed in as me@example.com", 500);
+        }
+        check("which account, in c3 tui: said as the session starts", said);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
