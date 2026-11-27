@@ -675,18 +675,29 @@ static void model_flush(Turn *t)
 {
     if (t->pend_flags & 1) { snprintf(t->req_model, sizeof t->req_model, "%s", t->pend_model); put(t, cs_set_model(t->pend_model)); }
     if (t->pend_flags & 2) { snprintf(t->req_effort, sizeof t->req_effort, "%s", t->pend_effort); put(t, cs_set_effort(t->pend_effort)); put(t, cs_get_settings()); }
+    if (t->pend_flags & 4) { snprintf(t->req_mode, sizeof t->req_mode, "%s", t->pend_mode); put(t, cs_set_mode(t->pend_mode)); }
     t->pend_flags = 0;
 }
 
 static void model_answer(Turn *t, const char *rid, const char *body)
 {
     if (rid && !strncmp(rid, "c3-mcp-", 7)) { cJSON *mj = body ? cJSON_Parse(body) : NULL; mcp_answer(t, rid, mj); cJSON_Delete(mj); return; }   /* (roadmap 54) */
-    if (!rid || (strcmp(rid, "c3-set-model") && strcmp(rid, "c3-get-settings"))) return;
+    if (!rid || (strcmp(rid, "c3-set-model") && strcmp(rid, "c3-get-settings") && strcmp(rid, "c3-set-mode"))) return;
     cJSON *j = body ? cJSON_Parse(body) : NULL;
     const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype"));
     int ok = sub && !strcmp(sub, "success");
     char w[700];
-    if (!strcmp(rid, "c3-set-model")) {
+    if (!strcmp(rid, "c3-set-mode")) {   /* (roadmap 57) */
+        const char *lb = t->mode_label[0] ? t->mode_label : t->req_mode;
+        if (ok) {
+            snprintf(t->live_mode, sizeof t->live_mode, "%s", t->req_mode);
+            snprintf(w, sizeof w, "Claude Code is in %s mode now, in place: the session goes on, with no restart.", lb);
+        } else {
+            const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "error"));
+            snprintf(w, sizeof w, "Claude Code didn't switch to %s mode%s%.300s%s It stays in the mode it had.", lb, er ? " (" : ".", er ? er : "", er ? ")." : "");
+        }
+        if (t->sink.switched) t->sink.switched(t->sink.ctx, 3, ok, w);
+    } else if (!strcmp(rid, "c3-set-model")) {
         if (ok) {
             snprintf(t->live_model, sizeof t->live_model, "%s", t->req_model);
             snprintf(w, sizeof w, "Claude Code switched to %s in place: the session goes on, with no restart.", t->req_model[0] ? t->req_model : "its default model");
@@ -723,6 +734,35 @@ int turn_set_model(Turn *t, const char *model, const char *effort)
     if (!t->busy) model_flush(t);
     return 1;
 }
+
+int turn_set_mode(Turn *t, const char *mode, const char *approval, const char *sandbox, const char *label)
+{
+    if (!t->sink.write) return 0;
+    snprintf(t->mode_label, sizeof t->mode_label, "%s", label && *label ? label : mode ? mode : "");
+    if (t->kind == TK_CLAUDE) {
+        if (!mode || !*mode) return 0;
+        if (!strcmp(mode, t->live_mode) && !(t->pend_flags & 4)) return 1;
+        snprintf(t->pend_mode, sizeof t->pend_mode, "%s", mode);
+        t->pend_flags |= 4;
+        if (!t->busy) model_flush(t);
+        return 1;
+    }
+    if (t->kind == TK_CODEX) {
+        if (!approval || !*approval || !sandbox || !*sandbox) return 0;
+        if (!strcmp(approval, t->o_approval) && !strcmp(sandbox, t->o_sandbox)) return 1;
+        snprintf(t->o_approval, sizeof t->o_approval, "%s", approval);   /* (a new session starts with it too) */
+        snprintf(t->o_sandbox, sizeof t->o_sandbox, "%s", sandbox);
+        snprintf(t->cx.next_approval, sizeof t->cx.next_approval, "%s", approval);
+        snprintf(t->cx.next_sandbox, sizeof t->cx.next_sandbox, "%s", sandbox);
+        char w[300];
+        snprintf(w, sizeof w, "Codex works in %s mode from your next message, in place: the session goes on, with no restart.", t->mode_label);
+        if (t->sink.switched) t->sink.switched(t->sink.ctx, 3, 1, w);
+        return 1;
+    }
+    return 0;
+}
+
+void turn_session_mode(Turn *t, const char *mode) { snprintf(t->live_mode, sizeof t->live_mode, "%s", mode ? mode : ""); }
 
 void turn_session_model(Turn *t, const char *model, const char *effort)
 {
@@ -846,7 +886,7 @@ static void claude_line(Turn *t, const char *line)
             if (t->sink.ask) t->sink.ask(t->sink.ctx, &t->ask);
             else put(t, cs_elicit_answer(t->ask.id, "cancel", NULL)), clear_ask(t);   /* a front end that can't ask: dismissed, not left hanging */
             break;
-        case CS_MODE: if (t->sink.mode) t->sink.mode(t->sink.ctx, ev[i].mode); break;   /* Claude Code's mode, as it says (roadmap 40) */
+        case CS_MODE: snprintf(t->live_mode, sizeof t->live_mode, "%s", ev[i].mode); if (t->sink.mode) t->sink.mode(t->sink.ctx, ev[i].mode); break;   /* Claude Code's mode, as it says (roadmap 40) */
         case CS_AGENT_ERROR: {   /* why it failed, as a code (roadmap 53) */
             char w[800];
             if (agent_error_words(ev[i].err, ev[i].text, ev[i].synthetic, w, sizeof w) && t->sink.error && !t->signout_said) {

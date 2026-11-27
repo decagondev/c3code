@@ -368,6 +368,8 @@ static void show_acp_mode_menu(Thread *t)
     update_controls();
 }
 
+void (*g_mode_switch)(Thread *t);
+
 void show_mode_menu(void)
 {
     if (!g_cur) return;
@@ -384,6 +386,7 @@ void show_mode_menu(void)
         g_cur->mode = cmd - IDM_MODE_BASE;
         save_index();
         update_controls();
+        if (g_mode_switch) g_mode_switch(g_cur);   /* a running session switches in place (ui/model_menus.c: roadmap 57) */
     }
 }
 

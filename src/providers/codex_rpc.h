@@ -25,7 +25,8 @@ typedef struct {
 } CxEvent;
 
 typedef struct { int next, rpc_init, rpc_thread, rpc_turn, rpc_interrupt; const char *item_id, *item_text;
-                 char skill_name[64], skill_path[400]; } CxConn;   /* skill_*: the next turn names one of Codex's skills (roadmap 48): sent with it, then cleared */   /* request ids in flight, per connection; the latest item (an approval may name only it) */
+                 char skill_name[64], skill_path[400];
+                 char next_approval[24], next_sandbox[32]; } CxConn;   /* next_*: a mode switched in place (roadmap 57): the next turn/start carries it, then cleared */   /* skill_*: the next turn names one of Codex's skills (roadmap 48): sent with it, then cleared */   /* request ids in flight, per connection; the latest item (an approval may name only it) */
 
 typedef struct {                  /* a turn's extras (any may be NULL / 0) */
     const char *model, *effort, *cyber;   /* per-turn overrides; they become the thread's defaults */

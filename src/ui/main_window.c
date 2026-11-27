@@ -37,7 +37,7 @@ void update_controls(void)
     SetWindowTextW(g_send, !g_cur->session.busy ? L"Send" : g_cur->session.interrupt_tick ? L"Stopping\x2026" : L"Stop");
     InvalidateRect(g_send, NULL, TRUE);
     EnableWindow(g_browse, !running);
-    EnableWindow(g_mode, !running || IS_ACP(g_cur->provider));
+    EnableWindow(g_mode, TRUE);   /* (a running session switches in place: roadmap 57) */
     EnableWindow(g_prov, !running && !g_cur->has_messages);   /* fixed once a conversation exists */
     wchar_t ml[200];
     model_label(g_cur, ml, 200);

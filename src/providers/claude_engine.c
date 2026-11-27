@@ -66,6 +66,9 @@ static void cle_begin(Thread *t)
     TurnOpts o = { .name = "Claude" };
     turn_set_options(&t->tn, &o);
     turn_session_model(&t->tn, t->model_sel, t->effort_sel);   /* what it starts with (its command line): a switch is from these (roadmap 55) */
+    char *m8 = wide_to_utf8(mode_name(PROV_CLAUDE, t->mode));
+    turn_session_mode(&t->tn, m8 ? m8 : "default");   /* (roadmap 57) */
+    free(m8);
     thread_trace_on(t);
     turn_opened(&t->tn);
 }
@@ -122,7 +125,11 @@ static void cle_switched(void *c, int what, int ok, const char *words)   /* how 
     Thread *t = c;
     log_c3(t, ok ? "info" : "error", words);
     if (ok && what == 1) { snprintf(t->model, sizeof t->model, "%s", t->tn.live_model); save_index(); }   /* (shown as chosen, until it names it itself) */
-    if (!ok) {
+    if (!ok && what == 3) {   /* a mode refused: the picker goes back (roadmap 57) */
+        int m = claude_mode_index(t->tn.live_mode);
+        if (m >= 0) t->mode = m;
+        save_index();
+    } else if (!ok) {
         if (what == 1) snprintf(t->model_sel, sizeof t->model_sel, "%s", t->tn.live_model);
         else snprintf(t->effort_sel, sizeof t->effort_sel, "%s", t->tn.live_effort);
         save_index();

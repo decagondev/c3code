@@ -3565,6 +3565,65 @@ static void test_turn_engine(void)
 
 static void ts_switched(void *c, int what, int ok, const char *w) { (void)c; char m[800]; snprintf(m, sizeof m, "switched %d %d %s", what, ok, w); tw_add(g_te, m); }
 
+static void test_mode_in_place(void)   /* roadmap 57: the mode switched in a running session, as Claude Code 2.1.332 and Codex 0.164-0.172 take it */
+{
+    char *l = cs_set_mode("acceptEdits");
+    CHECK(l && !strcmp(l, "{\"type\":\"control_request\",\"request_id\":\"c3-set-mode\",\"request\":{\"subtype\":\"set_permission_mode\",\"mode\":\"acceptEdits\"}}"));
+    free(l);
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.switched = ts_switched;
+    g_tw[0] = g_te[0] = 0;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_session_mode(&t, "default");
+    turn_opened(&t);
+    g_tw[0] = 0;
+    CHECK(turn_set_mode(&t, "default", NULL, NULL, "default") && !g_tw[0]);   /* nothing changed: nothing sent */
+    CHECK(turn_set_mode(&t, "acceptEdits", NULL, NULL, "accept edits") && strstr(g_tw, "\"set_permission_mode\",\"mode\":\"acceptEdits\""));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-set-mode\",\"response\":{\"mode\":\"acceptEdits\"}}}");
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"acceptEdits\",\"uuid\":\"u\",\"session_id\":\"s1\"}");
+    CHECK(strstr(g_te, "switched 3 1 Claude Code is in accept edits mode now, in place: the session goes on, with no restart.") && !strcmp(t.live_mode, "acceptEdits"));
+    g_te[0] = 0;
+    turn_set_mode(&t, "bogus", NULL, NULL, "bogus");
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-set-mode\",\"error\":\"Cannot set permission mode: must be one of acceptEdits, auto, bypassPermissions, default, dontAsk, plan\",\"error_code\":\"invalid_mode\"}}");
+    CHECK(strstr(g_te, "switched 3 0 Claude Code didn't switch to bogus mode (Cannot set permission mode: must be one of") && strstr(g_te, "It stays in the mode it had.") && !strcmp(t.live_mode, "acceptEdits"));
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"plan\",\"uuid\":\"u\",\"session_id\":\"s1\"}");
+    CHECK(!strcmp(t.live_mode, "plan"));   /* (a mode it switched to itself) */
+    turn_send(&t, "go");   /* during a turn: sent when it ends */
+    g_tw[0] = 0;
+    CHECK(turn_set_mode(&t, "auto", NULL, NULL, "auto") && !strstr(g_tw, "set_permission_mode"));
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"s1\"}");
+    CHECK(strstr(g_tw, "\"set_permission_mode\",\"mode\":\"auto\"") != NULL);
+    turn_free(&t);
+    /* Codex: on its next turn/start */
+    g_tw[0] = g_te[0] = 0;
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    TurnOpts o = { .approval = "on-request", .sandbox = "workspace-write", .name = "Codex" };
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    g_te[0] = 0;
+    CHECK(turn_set_mode(&t, "auto", "on-request", "workspace-write", "auto") && !g_te[0]);   /* as it is */
+    CHECK(turn_set_mode(&t, "read-only", "on-request", "read-only", "read-only") && strstr(g_te, "switched 3 1 Codex works in read-only mode from your next message, in place"));
+    g_tw[0] = 0;
+    turn_send(&t, "look");
+    CHECK(strstr(g_tw, "\"method\":\"turn/start\"") && strstr(g_tw, "\"approvalPolicy\":\"on-request\"") && strstr(g_tw, "\"sandboxPolicy\":{\"type\":\"readOnly\"}"));
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"t1\",\"status\":\"completed\"}}}");
+    g_tw[0] = 0;
+    turn_send(&t, "again");
+    CHECK(strstr(g_tw, "turn/start") && !strstr(g_tw, "sandboxPolicy"));   /* (once: it's the thread's from then on) */
+    turn_set_mode(&t, "full-access", "never", "danger-full-access", "full-access");
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"t2\",\"status\":\"completed\"}}}");
+    g_tw[0] = 0;
+    turn_send(&t, "go on");
+    CHECK(strstr(g_tw, "\"approvalPolicy\":\"never\"") && strstr(g_tw, "\"sandboxPolicy\":{\"type\":\"dangerFullAccess\"}"));
+    turn_free(&t);
+    turn_init(&t, TK_ACP, "/w", NULL, NULL, NULL, sk);
+    CHECK(!turn_set_mode(&t, "x", NULL, NULL, "x"));   /* ACP: its own modes, as before */
+    turn_free(&t);
+}
+
 static void test_model_in_place(void)   /* roadmap 55: a model or an effort switched in Claude Code's running session, as 2.1.332 takes it */
 {
     char *l = cs_set_model("claude-sonnet-5-5");
@@ -4696,7 +4755,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

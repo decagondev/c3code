@@ -182,7 +182,7 @@ static void intent_run(Thread *t)
     switch (g_intent.kind) {
     case IN_SWITCH_AGENT: if (t) set_provider(t, g_intent.agent); break;
     case IN_MODE:
-        for (int m = 0; t && m < g_nmode_alias; m++) if (!strcmp(g_mode_alias[m], g_intent.arg)) { t->mode = m; save_index(); update_controls(); }
+        for (int m = 0; t && m < g_nmode_alias; m++) if (!strcmp(g_mode_alias[m], g_intent.arg)) { t->mode = m; mode_changed(t); }
         break;
     case IN_COMMIT: if (t) commit_open_with(t, g_intent.arg); break;
     case IN_NEW_THREAD:

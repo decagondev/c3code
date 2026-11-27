@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.92: The mode switched in place (round 13, feature 57, slice 57a; plan of record step 51a).
+- The mode picker isn't locked while an agent runs. In a Claude
+  thread, a new mode goes to the running session (set_permission_mode)
+  and is said, with no restart; during a turn, it's sent when the turn
+  ends. If Claude Code refuses it, that's said and the picker goes back.
+- In a Codex thread, the new mode's approval and sandbox go with your
+  next message (turn/start takes them), said at once.
+
 v1.91: MCP servers fixed from c3code, part two (round 12, feature 54, slice 54b; plan of record step 50b). Round 12 is done.
 - c3code-server: the thread says which MCP servers are in trouble and
   how to fix each; /api/mcp_fix signs one in, starts it again, or turns

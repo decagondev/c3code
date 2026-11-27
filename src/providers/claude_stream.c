@@ -361,6 +361,13 @@ char *cs_set_model(const char *model)
     if (model && *model) cJSON_AddStringToObject(r, "model", model);   /* (none: its default) */
     return control("c3-set-model", r);
 }
+char *cs_set_mode(const char *mode)
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "set_permission_mode");
+    cJSON_AddStringToObject(r, "mode", mode ? mode : "default");
+    return control("c3-set-mode", r);
+}
 char *cs_set_effort(const char *effort)
 {
     cJSON *r = cJSON_CreateObject(), *st = cJSON_CreateObject();

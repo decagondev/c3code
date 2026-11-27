@@ -132,6 +132,37 @@ BOOL prompt_text(const wchar_t *title, const wchar_t *hint, wchar_t *io, int cap
 }
 
 /* A model or effort changed: record it and make it take effect. */
+static void mode_switch(Thread *t)   /* a running session switches in place (roadmap 57), else its next start has the mode */
+{
+    if (!t || !t->session.agent.running || IS_ACP(t->provider)) return;
+    static const char *k_claude_words[] = { "default", "accept edits", "plan", "bypass permissions", "auto" };
+    int m = t->mode >= 0 && t->mode < mode_count(t->provider) ? t->mode : 0;
+    char *id = wide_to_utf8(mode_name(t->provider, m));
+    const char *label = t->provider == PROV_CLAUDE ? k_claude_words[m] : id ? id : "";
+    int cm = t->provider == PROV_CODEX && m < 4 ? m : 0;
+    if (turn_set_mode(&t->tn, id, k_codex_approval[cm], k_codex_sandbox[cm], label)) {
+        if (t->provider == PROV_CLAUDE && t->session.busy) {
+            char msg[200];
+            snprintf(msg, sizeof msg, "Switching to %s mode when this turn ends, in place: no restart.", label);
+            log_c3(t, "info", msg);
+        }
+    } else {
+        char msg[200];
+        snprintf(msg, sizeof msg, "The %s mode applies from the agent's next session.", label);
+        log_c3(t, "info", msg);
+    }
+    free(id);
+}
+
+void mode_changed(Thread *t)   /* the mode picked: saved, shown, and switched in place */
+{
+    save_index();
+    update_controls();
+    invalidate_chrome();
+    mode_switch(t);
+}
+__attribute__((constructor)) static void mode_switch_register(void) { g_mode_switch = mode_switch; }
+
 void model_changed(Thread *t)
 {
     wchar_t label[200];

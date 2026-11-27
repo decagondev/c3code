@@ -95,6 +95,17 @@ static DWORD WINAPI reader(LPVOID p) {
                 snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
             } else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"effective\":{},\"applied\":{\"model\":\"claude-opus-5-5\",\"effort\":%s%s%s}}}}", id, effort[0] ? "\"" : "", effort[0] ? effort : "null", effort[0] ? "\"" : "");
             wr(buf);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"set_permission_mode\"")) {   /* the mode in place (roadmap 57): as 2.1.332 answers, then its status */
+            char id[96] = "?", mode[40] = "", *q = strstr(line, "\"request_id\":\""), *m = strstr(line, "\"mode\":\""), buf[600];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            if (m) { m += 8; int k = 0; while (*m && *m != '"' && k < 39) mode[k++] = *m++; mode[k] = 0; }
+            static const char *ok_modes[] = { "acceptEdits", "auto", "bypassPermissions", "default", "dontAsk", "plan" };
+            int known = 0;
+            for (int k = 0; k < 6; k++) if (!strcmp(mode, ok_modes[k])) known = 1;
+            if (!known) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Cannot set permission mode: must be one of acceptEdits, auto, bypassPermissions, default, dontAsk, plan\",\"error_code\":\"invalid_mode\"}}", id);
+            else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"mode\":\"%s\"}}}", id, mode);
+            wr(buf);
+            if (known) { snprintf(buf, sizeof buf, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"%s\",\"uuid\":\"u-pm\",\"session_id\":\"sess-fake\"}", mode); wr(buf); }
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"stop_task\"")) {   /* one background task (roadmap 56): as 2.1.332 answers, then its notification */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[300];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }

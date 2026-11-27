@@ -107,7 +107,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*tasks)(void *ctx, const AtList *l, int ended);       /* its tasks changed (roadmap 44b: work/agent_tasks); ended: the one that just ended, or -1 */
     void (*account)(void *ctx, const char *words);              /* which account the agent uses (roadmap 53): "Claude Code is signed in as ...", once a session; set it and Codex is asked */
     void (*credential)(void *ctx, long long expires, int signed_out);   /* Claude Code's sign-in (roadmap 53): when it ends (seconds since 1970, from each result; 0: it answered, so it's signed in, no date), or signed out now */
-    void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1) or an effort (2) switched in place, or refused, with what to say (roadmap 55) */
+    void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1), an effort (2) or a mode (3, roadmap 57) switched in place, or refused, with what to say (roadmap 55) */
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
 } TurnSink;
 
@@ -144,7 +144,8 @@ typedef struct {
     int account_rid, account_said;  /* Codex's account/read (roadmap 53); the account said this session */
     char live_model[96], live_effort[24];   /* what the running session uses (roadmap 55): set at its start, then by each switch */
     char pend_model[96], pend_effort[24], req_model[96], req_effort[24];
-    int pend_flags;                         /* 1 a model, 2 an effort: asked for during the turn, sent when it ends */
+    char live_mode[24], pend_mode[24], req_mode[24], mode_label[60];   /* Claude: the session's permission mode, one asked for (roadmap 57) */
+    int pend_flags;                         /* 1 a model, 2 an effort, 4 a mode: asked for during the turn, sent when it ends */
     char mcp_wait[80]; int mcp_wait_ticks, mcp_wait_most;   /* an MCP server being fixed (roadmap 54): asked about until it's connected */
     int cx_mcp_login_rid, cx_mcp_reload_rid; char cx_mcp_login[80];
 } Turn;
@@ -167,6 +168,11 @@ void turn_tick(Turn *t);   /* each second (roadmap 54: an MCP server being signe
 /* A model or an effort for Claude Code's running session, in place (roadmap 55): 1 if it goes that way (now, or when the
  * turn ends; sink.switched says how it went), 0 if only a new session can (another agent; back to the default effort) */
 int  turn_set_model(Turn *t, const char *model, const char *effort);
+/* A mode switched in place (roadmap 57): Claude Code's permission mode (set_permission_mode, when the turn ends; sink.switched,
+ * 3, says how it went), or Codex's approval and sandbox, on its next turn/start (said at once). label: the mode as said
+ * ("accept edits"). 1 if it's switched in place, 0 if only a new session can (ACP; no session). */
+int  turn_set_mode(Turn *t, const char *mode, const char *approval, const char *sandbox, const char *label);
+void turn_session_mode(Turn *t, const char *mode);   /* Claude: the mode it starts in (its command line) */
 void turn_session_model(Turn *t, const char *model, const char *effort);   /* what a new session starts with */   /* stop one of Claude Code's background tasks (roadmap 56): 1 if it was running and asked */
 int  turn_send(Turn *t, const char *text);   /* a message: now, or when the session is ready. 1 if it's on its way */
 int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */

@@ -163,6 +163,7 @@ void set_provider(Thread *t, int pv);
 void model_label(const Thread *t, wchar_t *out, int n);
 BOOL prompt_text(const wchar_t *title, const wchar_t *hint, wchar_t *io, int cap);
 void model_changed(Thread *t);
+void mode_changed(Thread *t);   /* ui/model_menus.c (roadmap 57): saved; in place in a running session */
 void show_model_menu(void);
 void interrupt_turn(Thread *t);
 void interrupt_watchdog(Thread *t);
@@ -409,6 +410,7 @@ void engine_said(void *c, int kind, const char *text);
 void engine_account(void *c, const char *words);
 void engine_signin_hint(void *c, const char *text);
 void engine_mcp_fix(void *c, const char *server, int ev, const char *text);
+extern void (*g_mode_switch)(Thread *t);   /* core/folders.c; set by ui/model_menus.c (roadmap 57) */
 extern void (*g_mcp_fix_show)(void *thread, const char *server, int ev, const char *text);
 void engine_credential(void *c, long long expires, int signed_out);
 extern void (*g_credential_show)(long long expires, int signed_out);   /* (roadmap 53a: set by features/agent_health_ui.c) */

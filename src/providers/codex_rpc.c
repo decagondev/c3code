@@ -99,6 +99,12 @@ char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, con
     if (o && o->effort && *o->effort) cJSON_AddStringToObject(p, "effort", o->effort);
     if (o && o->cyber && *o->cyber) cJSON_AddStringToObject(p, "cyberAccessProgram", o->cyber);
     if (o && o->summary && *o->summary) cJSON_AddStringToObject(p, "summary", o->summary);
+    if (c && c->next_approval[0]) cJSON_AddStringToObject(p, "approvalPolicy", c->next_approval);   /* a mode switched in place (roadmap 57): this turn on */
+    if (c && c->next_sandbox[0]) {   /* (turn/start takes the policy itself, not thread/start's name for it) */
+        cJSON *sp = cJSON_AddObjectToObject(p, "sandboxPolicy");
+        cJSON_AddStringToObject(sp, "type", !strcmp(c->next_sandbox, "read-only") ? "readOnly" : !strcmp(c->next_sandbox, "danger-full-access") ? "dangerFullAccess" : "workspaceWrite");
+    }
+    if (c) c->next_approval[0] = c->next_sandbox[0] = 0;
     return request(c, "turn/start", p, &c->rpc_turn);
 }
 
