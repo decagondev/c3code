@@ -75,7 +75,7 @@ typedef struct {   /* providers/provider_ops.c: what each agent does (NULL: it d
     void (*reset)(struct Thread *t);                       /* a new session starts: clear the protocol's own state */
 } ProviderOps;
 
-enum { MODEL_NEXT_MESSAGE, MODEL_APPLIED, MODEL_RESTART };
+enum { MODEL_NEXT_MESSAGE, MODEL_APPLIED, MODEL_RESTART, MODEL_IN_PLACE };   /* MODEL_IN_PLACE: switched in the running session, its answer said when it comes (roadmap 55) */
 
 #define IS_ACP(p) ((p) >= PROV_GROK && (p) < PROV_COUNT)   /* every agent after Codex speaks ACP */
 

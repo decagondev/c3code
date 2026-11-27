@@ -53,15 +53,17 @@ void engine_signin_hint(void *c, const char *x)   /* after "signed out": signing
 }
 static void cle_error(void *c, const char *x) { emit_c3((Thread *)c, c3_event("error", x)); engine_signin_hint(c, x); }   /* (Claude Code's errors: roadmaps 51, 53) */
 
+static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
     TurnOpts o = { .name = "Claude" };
     turn_set_options(&t->tn, &o);
+    turn_session_model(&t->tn, t->model_sel, t->effort_sel);   /* what it starts with (its command line): a switch is from these (roadmap 55) */
     thread_trace_on(t);
     turn_opened(&t->tn);
 }
@@ -107,7 +109,24 @@ static void cle_interrupt(Thread *t)
 
 static BOOL cle_can_compact(const Thread *t) { return t->session.cl.can_compact; }   /* the CLI listed /compact */
 static void cle_compact(Thread *t) { snprintf(t->tn.session, sizeof t->tn.session, "%s", t->session.id); turn_send(&t->tn, "/compact"); }
-static int cle_apply_model(Thread *t) { return t->session.agent.running ? MODEL_RESTART : MODEL_NEXT_MESSAGE; }   /* launch flags: a relaunch */
+static int cle_apply_model(Thread *t)   /* in the running session (roadmap 55), else its next start; back to the default effort, or a local model: a relaunch */
+{
+    if (!t->session.agent.running) return MODEL_NEXT_MESSAGE;
+    if (!t->local_ep[0] && turn_set_model(&t->tn, t->model_sel, t->effort_sel)) return MODEL_IN_PLACE;
+    return MODEL_RESTART;
+}
+static void cle_switched(void *c, int what, int ok, const char *words)   /* how a switch in place went; refused: back to what the session uses */
+{
+    Thread *t = c;
+    log_c3(t, ok ? "info" : "error", words);
+    if (ok && what == 1) { snprintf(t->model, sizeof t->model, "%s", t->tn.live_model); save_index(); }   /* (shown as chosen, until it names it itself) */
+    if (!ok) {
+        if (what == 1) snprintf(t->model_sel, sizeof t->model_sel, "%s", t->tn.live_model);
+        else snprintf(t->effort_sel, sizeof t->effort_sel, "%s", t->tn.live_effort);
+        save_index();
+    }
+    ev_publish(EV_CHANGED, t->id, NULL, NULL);   /* the model and effort controls show it */
+}
 static void cle_reset(Thread *t) { turn_free(&t->tn); memset(&t->tn, 0, sizeof t->tn); }
 
 static void cle_answer(Thread *t, int choice) { turn_answer(&t->tn, choice); }

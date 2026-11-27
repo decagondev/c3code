@@ -12,7 +12,7 @@ typedef struct {
     char *text;                   /* text, a tool's short summary, a tool result (cut short), the result's text (new strings) */
     char session[128];            /* CS_INIT: the session id (resume uses it) */
     char tool[64];                /* CS_TOOL: the tool's name */
-    char id[96];                  /* CS_TOOL: its id; CS_TOOL_RESULT: the tool it answers (to pair them: traces) */
+    char id[96];                  /* CS_TOOL: its id; CS_TOOL_RESULT: the tool it answers (to pair them: traces); CS_CONTROL: an answer's request_id, the answer in input (roadmap 55) */
     char model[96];               /* CS_INIT: the model it runs */
     long long in_tokens, out_tokens, cache_read_tokens;   /* CS_RESULT: what the turn used, if it said */
     double cost, duration_ms;     /* CS_RESULT */
@@ -60,7 +60,12 @@ char *cs_user_message(const char *text, const char *session);
 typedef struct { const char *media, *data; } CsImage;   /* "image/png", base64 */
 char *cs_user_message_images(const char *text, const char *session, const CsImage *im, int n);   /* images first, then the text */
 char *cs_interrupt(const char *request_id);
-char *cs_stop_task(const char *task_id);   /* stop one background task (roadmap 56) */
+char *cs_stop_task(const char *task_id);
+/* A model or an effort, in a running session (roadmap 55): set_model (model NULL or "": the default), apply_flag_settings
+ * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */
+char *cs_set_model(const char *model);
+char *cs_set_effort(const char *effort);
+char *cs_get_settings(void);   /* stop one background task (roadmap 56) */
 char *cs_initialize(const char *request_id);   /* the handshake the Agent SDK sends first: its reply lists the commands (roadmap 48) */
 /* the answer to a CS_PERMISSION (roadmap 36): choice 0 allow, 1 always (with its suggested rules), 2 deny (a new string) */
 char *cs_permission_answer(const char *request_id, int choice, const char *input_json, const char *suggest_json);

@@ -107,6 +107,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*tasks)(void *ctx, const AtList *l, int ended);       /* its tasks changed (roadmap 44b: work/agent_tasks); ended: the one that just ended, or -1 */
     void (*account)(void *ctx, const char *words);              /* which account the agent uses (roadmap 53): "Claude Code is signed in as ...", once a session; set it and Codex is asked */
     void (*credential)(void *ctx, long long expires, int signed_out);   /* Claude Code's sign-in (roadmap 53): when it ends (seconds since 1970, from each result; 0: it answered, so it's signed in, no date), or signed out now */
+    void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1) or an effort (2) switched in place, or refused, with what to say (roadmap 55) */
 } TurnSink;
 
 typedef struct {
@@ -140,6 +141,9 @@ typedef struct {
     AtList tasks;              /* Claude's tasks: background ones go on across turns (roadmap 44b) */
     int signout_said;             /* "signed out" said this turn (roadmap 51) */
     int account_rid, account_said;  /* Codex's account/read (roadmap 53); the account said this session */
+    char live_model[96], live_effort[24];   /* what the running session uses (roadmap 55): set at its start, then by each switch */
+    char pend_model[96], pend_effort[24], req_model[96], req_effort[24];
+    int pend_flags;                         /* 1 a model, 2 an effort: asked for during the turn, sent when it ends */
 } Turn;
 
 /* mode: Codex's approval mode ("on-request", "never", "read-only"); acp_auth: an auth method to use when asked (Cursor's
@@ -148,7 +152,11 @@ void turn_init(Turn *t, TurnKind kind, const char *folder, const char *mode, con
 void turn_set_options(Turn *t, const TurnOpts *o);   /* before turn_opened */
 void turn_opened(Turn *t);                   /* the agent's process started: the handshake begins */
 void turn_line(Turn *t, const char *line);   /* a line from the agent */
-int  turn_stop_task(Turn *t, const char *task_id);   /* stop one of Claude Code's background tasks (roadmap 56): 1 if it was running and asked */
+int  turn_stop_task(Turn *t, const char *task_id);
+/* A model or an effort for Claude Code's running session, in place (roadmap 55): 1 if it goes that way (now, or when the
+ * turn ends; sink.switched says how it went), 0 if only a new session can (another agent; back to the default effort) */
+int  turn_set_model(Turn *t, const char *model, const char *effort);
+void turn_session_model(Turn *t, const char *model, const char *effort);   /* what a new session starts with */   /* stop one of Claude Code's background tasks (roadmap 56): 1 if it was running and asked */
 int  turn_send(Turn *t, const char *text);   /* a message: now, or when the session is ready. 1 if it's on its way */
 int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */
 void turn_stop(Turn *t);                     /* stop the turn (the agent says when it has) */

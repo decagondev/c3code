@@ -174,6 +174,29 @@ int agent_error_words(const char *code, const char *text, int synthetic, char *o
     return 1;
 }
 
+int agent_model_words(const char *model, const char *code, const char *error, char *out, size_t cap)
+{
+    char m[120];
+    snprintf(m, sizeof m, "%s", model && *model ? model : "its default model");
+    const char *c = code ? code : "";
+    if (!strcmp(c, "not_found") || !strcmp(c, "catalog_unknown") || !strcmp(c, "not_offered"))
+        snprintf(out, cap, "Claude Code didn't switch to %s: there's no such model for it%s. It stays on the model it had.", m, !strcmp(c, "not_offered") ? " in this version (an update may offer it)" : "");
+    else if (!strcmp(c, "restricted_by_org") || !strcmp(c, "unavailable_for_account") || !strcmp(c, "oauth_org_not_allowed"))
+        snprintf(out, cap, "Claude Code didn't switch to %s: this account or its organization can't use it. It stays on the model it had.", m);
+    else if (!strcmp(c, "credits_required"))
+        snprintf(out, cap, "Claude Code didn't switch to %s: it needs credits on the account. It stays on the model it had.", m);
+    else if (!strcmp(c, "auth_failed"))
+        snprintf(out, cap, "Claude Code didn't switch to %s: it's signed out. Sign in again (Ctrl+K, then Sign in to Claude Code), then choose it again.", m);
+    else if (!strcmp(c, "rate_limit") || !strncmp(c, "check_", 6))
+        snprintf(out, cap, "Claude Code couldn't check %s just now, so it didn't switch. Choose it again in a while.", m);
+    else if (!strcmp(c, "blocked_by_hook"))
+        snprintf(out, cap, "A hook kept Claude Code from switching to %s. It stays on the model it had.", m);
+    else if (!strncmp(c, "alias_1m", 8))
+        snprintf(out, cap, "Claude Code didn't switch to %s: the 1M-token context isn't available here. It stays on the model it had.", m);
+    else snprintf(out, cap, "Claude Code didn't switch to %s%s%.300s%s It stays on the model it had.", m, error && *error ? " (" : ".", error && *error ? error : "", error && *error ? ")." : "");
+    return 1;
+}
+
 static void account_line(const char *who, const char *email, const char *plan, const char *org, const char *how, char *out, size_t cap)
 {
     char extra[300] = "";

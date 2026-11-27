@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.88: A model or an effort switched in place, part one (round 12, feature 55, slice 55a; plan of record step 49a).
+- In a Claude thread whose session is running, a model or an effort
+  chosen (Ctrl+M) switches in that session, with no restart: Claude
+  Code takes it and goes on. It's said in the thread ("Claude Code
+  switched to sonnet in place").
+- During a turn, the switch waits for the turn to end.
+- Model routing in a staged loop (the quick model for Execute, the deep
+  one around it) switches the same way, where it used to start the
+  session again.
+- A model Claude Code refuses is said with why (no such model, not for
+  this account, signed out...), and the thread stays on the model it had.
+- Back to the default effort, Ultra Code, or a local model still start
+  the session again, as before.
+- The desktop first; c3code-server and c3 tui are next (v1.89, slice
+  55b).
+
 v1.87: One background task stopped, part two (round 12, feature 56, slice 56b; plan of record step 48b).
 - c3code-server stops one of Claude Code's background tasks
   (/api/stop_task); a task says "stopping" until it has.

@@ -3563,6 +3563,67 @@ static void test_turn_engine(void)
     turn_free(&t);
 }
 
+static void ts_switched(void *c, int what, int ok, const char *w) { (void)c; char m[800]; snprintf(m, sizeof m, "switched %d %d %s", what, ok, w); tw_add(g_te, m); }
+
+static void test_model_in_place(void)   /* roadmap 55: a model or an effort switched in Claude Code's running session, as 2.1.332 takes it */
+{
+    char *l = cs_set_model("claude-sonnet-5-5");
+    CHECK(l && !strcmp(l, "{\"type\":\"control_request\",\"request_id\":\"c3-set-model\",\"request\":{\"subtype\":\"set_model\",\"model\":\"claude-sonnet-5-5\"}}"));
+    free(l);
+    l = cs_set_model("");
+    CHECK(l && strstr(l, "\"subtype\":\"set_model\"}") != NULL);   /* the default: no model named */
+    free(l);
+    l = cs_set_effort("high");
+    CHECK(l && strstr(l, "\"subtype\":\"apply_flag_settings\",\"settings\":{\"effortLevel\":\"high\"}"));   /* (this session only) */
+    free(l);
+    char w[700];
+    agent_model_words("nope-1", "not_found", "Model 'nope-1' not found", w, sizeof w);
+    CHECK(!strcmp(w, "Claude Code didn't switch to nope-1: there's no such model for it. It stays on the model it had."));
+    agent_model_words("opus", "auth_failed", NULL, w, sizeof w);
+    CHECK(strstr(w, "signed out") && strstr(w, "Sign in to Claude Code"));
+    agent_model_words("opus", "check_unreachable", NULL, w, sizeof w);
+    CHECK(strstr(w, "couldn't check opus just now"));
+    agent_model_words("opus", "weird_new", "Something", w, sizeof w);
+    CHECK(!strcmp(w, "Claude Code didn't switch to opus (Something). It stays on the model it had."));
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.switched = ts_switched;
+    g_tw[0] = g_te[0] = 0;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_session_model(&t, "claude-opus-5-5", "");
+    turn_opened(&t);
+    g_tw[0] = 0;
+    CHECK(turn_set_model(&t, "claude-opus-5-5", "") && !g_tw[0]);   /* nothing changed: nothing sent */
+    CHECK(turn_set_model(&t, "claude-sonnet-5-5", "") && strstr(g_tw, "\"set_model\",\"model\":\"claude-sonnet-5-5\""));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-set-model\",\"response\":{\"model\":\"claude-sonnet-5-5\"}}}");
+    CHECK(strstr(g_te, "switched 1 1 Claude Code switched to claude-sonnet-5-5 in place: the session goes on, with no restart.") && !strcmp(t.live_model, "claude-sonnet-5-5"));
+    g_tw[0] = g_te[0] = 0;
+    CHECK(turn_set_model(&t, "nope-1", ""));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-set-model\",\"error\":\"Model 'nope-1' not found\",\"error_code\":\"not_found\"}}");
+    CHECK(strstr(g_te, "switched 1 0 Claude Code didn't switch to nope-1") && !strcmp(t.live_model, "claude-sonnet-5-5"));   /* refused: it stays */
+    g_tw[0] = g_te[0] = 0;
+    CHECK(turn_set_model(&t, "claude-sonnet-5-5", "high") && strstr(g_tw, "\"effortLevel\":\"high\"") && strstr(g_tw, "\"get_settings\"") && !strstr(g_tw, "set_model"));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-set-effort\"}}");
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-get-settings\",\"response\":{\"applied\":{\"model\":\"claude-sonnet-5-5\",\"effort\":\"high\"}}}}");
+    CHECK(strstr(g_te, "switched 2 1 Claude Code's effort is high now, in place") && !strcmp(t.live_effort, "high"));
+    g_te[0] = 0;
+    turn_set_model(&t, "claude-sonnet-5-5", "ludicrous");
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-get-settings\",\"response\":{\"applied\":{\"effort\":\"high\"}}}}");
+    CHECK(strstr(g_te, "switched 2 0 Claude Code didn't take the effort ludicrous (it's on high). It stays as it was.") && !strcmp(t.live_effort, "high"));   /* (it says nothing: what it applied does) */
+    CHECK(!turn_set_model(&t, "claude-sonnet-5-5", ""));   /* back to the default effort: only a new session */
+    CHECK(!turn_set_model(&t, "claude-sonnet-5-5", "ultracode"));   /* (a mode too) */
+    g_tw[0] = 0;   /* during a turn: sent when it ends */
+    turn_send(&t, "go");
+    g_tw[0] = 0;
+    CHECK(turn_set_model(&t, "claude-haiku-5-5", "high") && !strstr(g_tw, "set_model"));
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"s1\"}");
+    CHECK(strstr(g_tw, "\"set_model\",\"model\":\"claude-haiku-5-5\"") != NULL);
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    CHECK(!turn_set_model(&t, "gpt-6", ""));   /* Codex takes a model per turn already */
+    turn_free(&t);
+}
+
 static void test_stop_task(void)   /* roadmap 56: one background task stopped, as Claude Code 2.1.332 takes it */
 {
     char *l = cs_stop_task("bg1");
@@ -4548,7 +4609,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "model_in_place", test_model_in_place }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

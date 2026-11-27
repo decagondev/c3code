@@ -26,6 +26,8 @@ int agent_error_words(const char *code, const char *text, int synthetic, char *o
 typedef struct cJSON cJSON;
 int agent_account_claude(const cJSON *account, char *out, size_t cap);
 int agent_account_codex(const cJSON *result, char *out, size_t cap);
+/* Claude Code refused set_model (roadmap 55): its error_code (and words) as what to say, with the fix. */
+int agent_model_words(const char *model, const char *code, const char *error, char *out, size_t cap);
 
 enum { AH_UNKNOWN, AH_FINE, AH_SOON, AH_ENDED, AH_SIGNED_OUT };   /* the sign-in */
 

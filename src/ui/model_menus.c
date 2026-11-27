@@ -139,7 +139,10 @@ void model_changed(Thread *t)
     char *ul = wide_to_utf8(label), msg[300];
     const ProviderOps *ops = provider_ops(t->provider);
     int how = ops->apply_model ? ops->apply_model(t) : MODEL_NEXT_MESSAGE;   /* providers/provider_ops.c */
-    if (how == MODEL_APPLIED) {
+    if (how == MODEL_IN_PLACE) {   /* (its answer says how it went) */
+        if (t->session.busy) snprintf(msg, sizeof msg, "Switching to %s when this turn ends, in place: no restart", ul ? ul : "");
+        else msg[0] = 0;
+    } else if (how == MODEL_APPLIED) {
         snprintf(msg, sizeof msg, "Switched to %s \xE2\x80\x94 applies from your next message", ul ? ul : "");
     } else if (how == MODEL_RESTART) {   /* relaunch between turns and resume the session */
         snprintf(msg, sizeof msg, "Switched to %s \xE2\x80\x94 %s will resume with it %s", ul ? ul : "", ops->name,

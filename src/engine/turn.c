@@ -512,6 +512,67 @@ static void codex_line(Turn *t, const char *line)
 
 /* ---- Claude ---- */
 
+/* ---- a model or an effort switched in a running session (roadmap 55): set_model, apply_flag_settings then get_settings
+ * (which says what it applied); asked for during a turn, sent when the turn ends ---- */
+static void model_flush(Turn *t)
+{
+    if (t->pend_flags & 1) { snprintf(t->req_model, sizeof t->req_model, "%s", t->pend_model); put(t, cs_set_model(t->pend_model)); }
+    if (t->pend_flags & 2) { snprintf(t->req_effort, sizeof t->req_effort, "%s", t->pend_effort); put(t, cs_set_effort(t->pend_effort)); put(t, cs_get_settings()); }
+    t->pend_flags = 0;
+}
+
+static void model_answer(Turn *t, const char *rid, const char *body)
+{
+    if (!rid || (strcmp(rid, "c3-set-model") && strcmp(rid, "c3-get-settings"))) return;
+    cJSON *j = body ? cJSON_Parse(body) : NULL;
+    const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype"));
+    int ok = sub && !strcmp(sub, "success");
+    char w[700];
+    if (!strcmp(rid, "c3-set-model")) {
+        if (ok) {
+            snprintf(t->live_model, sizeof t->live_model, "%s", t->req_model);
+            snprintf(w, sizeof w, "Claude Code switched to %s in place: the session goes on, with no restart.", t->req_model[0] ? t->req_model : "its default model");
+        } else agent_model_words(t->req_model, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "error_code")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "error")), w, sizeof w);
+        if (t->sink.switched) t->sink.switched(t->sink.ctx, 1, ok, w);
+    } else {
+        const cJSON *ap = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "response"), "applied");
+        const char *eff = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ap, "effort"));
+        int took = ok && eff && !strcmp(eff, t->req_effort);
+        if (took) {
+            snprintf(t->live_effort, sizeof t->live_effort, "%s", t->req_effort);
+            snprintf(w, sizeof w, "Claude Code's effort is %s now, in place: the session goes on, with no restart.", t->req_effort);
+        } else snprintf(w, sizeof w, "Claude Code didn't take the effort %s%s%s%s. It stays as it was.", t->req_effort, eff ? " (it's on " : "", eff ? eff : "", eff ? ")" : "");
+        if (t->sink.switched) t->sink.switched(t->sink.ctx, 2, took, w);
+    }
+    cJSON_Delete(j);
+}
+
+int turn_set_model(Turn *t, const char *model, const char *effort)
+{
+    if (t->kind != TK_CLAUDE || !t->sink.write) return 0;
+    model = model ? model : "";
+    effort = effort ? effort : "";
+    int f = 0;
+    if (strcmp(model, t->live_model)) f |= 1;
+    if (strcmp(effort, t->live_effort)) {   /* (back to its default effort, or to or from Ultra Code, a mode too: only a new session does that) */
+        if (!*effort || !strcmp(effort, "ultracode") || !strcmp(t->live_effort, "ultracode")) return 0;
+        f |= 2;
+    }
+    if (!f) return 1;
+    if (f & 1) snprintf(t->pend_model, sizeof t->pend_model, "%s", model);
+    if (f & 2) snprintf(t->pend_effort, sizeof t->pend_effort, "%s", effort);
+    t->pend_flags |= f;
+    if (!t->busy) model_flush(t);
+    return 1;
+}
+
+void turn_session_model(Turn *t, const char *model, const char *effort)
+{
+    snprintf(t->live_model, sizeof t->live_model, "%s", model ? model : "");
+    snprintf(t->live_effort, sizeof t->live_effort, "%s", effort ? effort : "");
+    t->pend_flags = 0;
+}
+
 static void claude_line(Turn *t, const char *line)
 {
     CsEvent ev[16];
@@ -642,10 +703,12 @@ static void claude_line(Turn *t, const char *line)
             if (ev[i].is_error) signed_out_say(t, ev[i].text);   /* "Failed to authenticate: OAuth session expired..." (roadmap 51) */
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
             end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0); break;
+        case CS_CONTROL: model_answer(t, ev[i].id, ev[i].input); break;   /* a model or an effort switched in place (roadmap 55) */
         default: break;
         }
     }
     cs_free(ev, n);
+    if (!t->busy && t->pend_flags) model_flush(t);   /* (a switch asked for during the turn: now) */
 }
 
 void turn_line(Turn *t, const char *line)

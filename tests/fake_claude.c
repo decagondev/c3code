@@ -53,6 +53,22 @@ static DWORD WINAPI reader(LPVOID p) {
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
             wr(buf);
             InterlockedExchange(&interrupted, 1);
+        } else if (strstr(line, "\"control_request\"") && (strstr(line, "\"set_model\"") || strstr(line, "\"apply_flag_settings\"") || strstr(line, "\"get_settings\""))) {   /* in place (roadmap 55), as 2.1.332 answers */
+            static char effort[32] = "";
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[600];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            if (strstr(line, "\"set_model\"")) {
+                char model[96] = "", *m = strstr(line, "\"model\":\"");
+                if (m) { m += 9; int k = 0; while (*m && *m != '"' && k < 95) model[k++] = *m++; model[k] = 0; }
+                if (strstr(model, "nope")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Model '%s' not found\",\"error_code\":\"not_found\"}}", id, model);
+                else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}", id, model);
+            } else if (strstr(line, "\"apply_flag_settings\"")) {
+                char *e = strstr(line, "\"effortLevel\":\"");
+                if (e) { e += 15; int k = 0; while (*e && *e != '"' && k < 31) effort[k++] = *e++; effort[k] = 0; }
+                if (!strcmp(effort, "ludicrous")) effort[0] = 0;   /* (taken without a word, and not applied: as 2.1.332 does) */
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\"}}", id);
+            } else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"effective\":{},\"applied\":{\"model\":\"claude-opus-5-5\",\"effort\":%s%s%s}}}}", id, effort[0] ? "\"" : "", effort[0] ? effort : "null", effort[0] ? "\"" : "");
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"stop_task\"")) {   /* one background task (roadmap 56): as 2.1.332 answers, then its notification */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[300];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }

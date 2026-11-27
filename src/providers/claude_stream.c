@@ -286,6 +286,11 @@ int cs_parse(const char *line, CsEvent *ev, int max)
     } else if (type && (!strcmp(type, "control_response") || !strcmp(type, "control_request")) && n < max) {
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_CONTROL;
+        const cJSON *rs = cJSON_GetObjectItemCaseSensitive(j, "response");
+        if (!strcmp(type, "control_response") && str(rs, "request_id")) {   /* an answer: which request, and the answer (roadmap 55) */
+            snprintf(ev[n].id, sizeof ev[n].id, "%s", str(rs, "request_id"));
+            ev[n].input = cJSON_PrintUnformatted(rs);
+        }
         n++;
     }
     cJSON_Delete(j);
@@ -328,6 +333,38 @@ char *cs_user_message_images(const char *text, const char *session, const CsImag
     char *s = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return s;
+}
+
+static char *control(const char *rid, cJSON *r)   /* a control_request around r (taken) */
+{
+    cJSON *m = cJSON_CreateObject();
+    cJSON_AddStringToObject(m, "type", "control_request");
+    cJSON_AddStringToObject(m, "request_id", rid);
+    cJSON_AddItemToObject(m, "request", r);
+    char *s = cJSON_PrintUnformatted(m);
+    cJSON_Delete(m);
+    return s;
+}
+char *cs_set_model(const char *model)
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "set_model");
+    if (model && *model) cJSON_AddStringToObject(r, "model", model);   /* (none: its default) */
+    return control("c3-set-model", r);
+}
+char *cs_set_effort(const char *effort)
+{
+    cJSON *r = cJSON_CreateObject(), *st = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "apply_flag_settings");   /* (for this session only: update_settings writes a settings file) */
+    cJSON_AddStringToObject(st, "effortLevel", effort ? effort : "");
+    cJSON_AddItemToObject(r, "settings", st);
+    return control("c3-set-effort", r);
+}
+char *cs_get_settings(void)
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "get_settings");
+    return control("c3-get-settings", r);
 }
 
 char *cs_stop_task(const char *task_id)   /* one background task stopped (roadmap 56): its task_notification says it ended */
