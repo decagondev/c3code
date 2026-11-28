@@ -307,7 +307,23 @@ static char *h_md(Engine *e, const char *what, int id)   /* a GET that answers {
     cJSON_Delete(o);
     return r;
 }
-static char *h_context(Engine *e, int id) { return h_md(e, "context", id); }
+static char *h_context(Engine *e, int id)   /* with Claude Code's session running, it's asked: a moment later, its own count (roadmap 59b) */
+{
+    char p[96];
+    snprintf(p, sizeof p, "/api/context?id=%d", id);
+    char *r = NULL;
+    for (int tries = 0; tries < 12; tries++) {
+        cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+        const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "markdown"));
+        int asking = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "asking"));
+        if (md && (!asking || tries == 11)) { size_t L = strlen(md); r = malloc(L + 1); if (r) memcpy(r, md, L + 1); }
+        cJSON_Delete(o);
+        if (r || !md) break;
+        struct timespec ts = { 0, 250 * 1000000 };
+        nanosleep(&ts, NULL);
+    }
+    return r;
+}
 static char *h_outline(Engine *e, int id) { return h_md(e, "outline", id); }
 
 static char *h_explain(Engine *e, int id)

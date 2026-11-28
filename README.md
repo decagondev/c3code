@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.97: What's in the context, from Claude Code, part two (round 13, feature 59, slice 59b; plan of record step 53b).
+- c3code-server: GET /api/context, for a Claude thread whose session
+  runs, asks Claude Code: it answers "asking" with c3code's estimate,
+  and asked again a moment later, Claude Code's own count ("own").
+- The remote page: "What's in the context?" under the thread.
+- c3 tui: "What's in the context?" waits a moment for Claude Code's own
+  count.
+
 v1.96: What's in the context, from Claude Code (round 13, feature 59, slice 59a; plan of record step 53a).
 - In a Claude thread whose session runs, Ctrl+K, "What's in the
   agent's context?" now says Claude Code's own count

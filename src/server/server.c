@@ -100,6 +100,7 @@ typedef struct {
     int task_failed;             /* a background task failed: it needs you until your next message (roadmap 44b) */
     int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
+    char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;   /* Claude Code's own account of its context, as last asked (roadmap 59b) */
     char tout_task[64]; char *tout_text; long long tout_total; int tout_ok, tout_trunc, tout_seq;   /* a background task's output, as last asked (roadmap 60b) */
     char mcp_link_srv[80], mcp_link[1200];               /* a sign-in's page, shown (its callback is on this computer: paste back where the browser ended) */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
@@ -529,6 +530,15 @@ static void sk_task_output(void *c, const char *task, int ok, const char *text, 
     free(t->tout_text);
     t->tout_text = strdup(text ? text : "");
     t->tout_ok = ok; t->tout_total = total; t->tout_trunc = truncated; t->tout_seq++;
+    t->ev_known = 0;
+}
+static void sk_context(void *c, int ok, const char *json)   /* Claude Code's own account of its context (roadmap 59b): kept for /api/context */
+{
+    HThread *t = c;
+    free(t->ctx_md); free(t->ctx_why);
+    t->ctx_md = ok ? context_claude_markdown(json) : NULL;
+    t->ctx_why = t->ctx_md ? NULL : strdup(ok ? "its answer wasn't one c3code knows" : json ? json : "no answer");
+    t->ctx_at = time(NULL);
     t->ev_known = 0;
 }
 static cJSON *tasks_json(const HThread *t)   /* its background tasks still running */
@@ -2583,7 +2593,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -4845,7 +4855,17 @@ static void api_main(void *arg)
         cJSON_AddStringToObject(o, "markdown", md);
         free(md);
         j->resp = reply(200, o, &j->resp_len);
-    } else if (!strcmp(r->path, "/api/context")) {   /* what's in the agent's context, as far as c3code knows (work/context_report) */
+    } else if (!strcmp(r->path, "/api/context") && t->proc && t->tn.kind == TK_CLAUDE && t->ctx_md && time(NULL) - t->ctx_at <= 10) {   /* Claude Code's own count, just asked (roadmap 59b) */
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "markdown", t->ctx_md);
+        cJSON_AddBoolToObject(o, "own", 1);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/context")) {   /* what's in the agent's context, as far as c3code knows (work/context_report); with Claude Code's session running, it's asked: "asking", and again shortly gives its own */
+        int asking = 0, cant = t->proc && t->tn.kind == TK_CLAUDE && t->ctx_why && time(NULL) - t->ctx_at <= 10;
+        if (t->proc && t->tn.kind == TK_CLAUDE && !cant) {
+            if (time(NULL) - t->ctx_asked > 3) { turn_context(&t->tn); t->ctx_asked = time(NULL); }
+            asking = 1;
+        }
         CtxReport cr;
         memset(&cr, 0, sizeof cr);
         const char *a = t->agent;
@@ -4869,8 +4889,14 @@ static void api_main(void *arg)
         if (said) context_add(&cr, CK_CONVERSATION, "Your messages and its replies", NULL, said, 0);
         if (t->carry) context_add(&cr, CK_ADDED, "Context carried from a rewind (goes with your next message)", NULL, strlen(t->carry), 0);
         char *md = context_markdown(&cr);
+        if (cant) {
+            size_t L = strlen(md) + strlen(t->ctx_why) + 200;
+            char *w = malloc(L);
+            if (w) { snprintf(w, L, "Claude Code couldn't say (%s), so this is c3code's estimate.\n\n%s", t->ctx_why, md); free(md); md = w; }
+        }
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "markdown", md);
+        if (asking) cJSON_AddBoolToObject(o, "asking", 1);   /* (Claude Code is asked: again in a moment, for its own count) */
         free(md);
         j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/explain")) {   /* the last turn's changes, explained (work/explain): nothing invented */

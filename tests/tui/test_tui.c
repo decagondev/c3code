@@ -1109,6 +1109,18 @@ int main(void)
         if (!(listed && done)) printf("    (57b: listed %d done %d)\n", listed, done);
         check("the mode switched in place, in c3 tui: its modes listed, one picked, said", listed && done);
     }
+    {   /* what's in the context, from Claude Code (roadmap 59b): its own count, in the thread's running session */
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "what's in the context", 21);
+        wait_for("\xE2\x80\xBA what's in the context", 3000);
+        pl_pty_write(p, "\r", 1);
+        int own = wait_for("Claude Code's own count", 8000) && wait_for("33k of 1M tokens in use", 2000);
+        pl_pty_write(p, "\x1b", 1);
+        wait_for("Message", 3000);
+        check("what's in the context, in c3 tui: Claude Code's own count", own);
+    }
     {   /* a background task's output (roadmap 60b): listed in the palette, its output shown, asked again as it runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_BG=60000 FAKE_STEPS=1 FAKE_STREAM_MS=10 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

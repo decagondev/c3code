@@ -1234,5 +1234,27 @@ PY
 python3 "$T/toutpage.py" > "$T/toutpage.txt" 2>&1
 ok "the remote page: Output beside it, its output shown, and asked again as it runs" "grep -q 'BTN Show the output of Run the full test suite' '$T/toutpage.txt' && python3 -c \"import re,sys; t=open('$T/toutpage.txt').read(); m=re.search(r'FIRST (\\d+) LATER (\\d+) HEAD (.*)', t); sys.exit(0 if m and int(m.group(2)) > int(m.group(1)) and m.group(3).startswith('Output of Run the full test suite') else 1)\" || { cat '$T/toutpage.txt' | tail -5; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- what's in the context, from Claude Code (roadmap 59b): with its session running, /api/context asks it, then says its own count; Codex: c3code's estimate; the page's button ---
+mkdir -p "$T/ctxc" "$T/ctxx"
+rm -f "$T/in.log"; start
+CC=$(api /api/new "{\"folder\":\"$T/ctxc\"}" | num id)
+CX=$(api /api/new "{\"folder\":\"$T/ctxx\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$CC,\"text\":\"hello\"}" >/dev/null; wait_idle $CC >/dev/null
+api /api/send "{\"id\":$CX,\"text\":\"edit the file\"}" >/dev/null; wait_idle $CX >/dev/null
+ok "asked: Claude Code is asked, the estimate meanwhile" "api '/api/context?id=$CC' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o.get('asking') and 'own' not in o else 1)\" && grep -q '\"subtype\":\"get_context_usage\",\"detail\":\"summary\"' '$T/in.log'"
+sleep 1
+ok "a moment later: its own count" "api '/api/context?id=$CC' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o.get('own') and o['markdown'].startswith('**Claude Code\\'s own count: 33k of 1M tokens in use** (3%), on claude-opus-5-5.') and '- github: 9.4k tokens' in o['markdown'] else 1)\""
+ok "Codex: c3code's estimate, not asked" "api '/api/context?id=$CX' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if not o.get('asking') and not o.get('own') and 'Instructions it reads' in o['markdown'] else 1)\""
+cat > "$T/ctxpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CC']", timeout=8000); pg.click("[data-id='$CC']")
+    pg.wait_for_timeout(11000)   # (the last count is old: it's asked again)
+    pg.click("#ctxbtn"); pg.wait_for_selector("#ctxtext", timeout=8000); print("CTX", pg.inner_text("#ctxtext").replace("\n", " | ")); b.close()
+PY
+python3 "$T/ctxpage.py" > "$T/ctxpage.txt" 2>&1
+ok "the remote page: What's in the context?, Claude Code's own count" "grep -qE 'CTX What.{1,3}s in the context Close.*Claude Code.s own count: 33k of 1M tokens in use \\(3%\\), on claude-opus-5-5\\..*github: 9.4k tokens' '$T/ctxpage.txt' || { tail -3 '$T/ctxpage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
