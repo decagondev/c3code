@@ -417,6 +417,11 @@ static void sk_ask(void *c, const TurnAsk *q)   /* an MCP server asks you (roadm
     ((HThread *)c)->ask_claude = q->claude;
     add_entry(c, "info", m, 1);
 }
+static const char *const *server_modes(const HThread *t)   /* the modes c3code switches for this agent (roadmap 57b), or NULL (ACP: its own) */
+{
+    static const char *const claude[] = { "default", "acceptEdits", "plan", "bypassPermissions", "auto", NULL }, *const codex[] = { "untrusted", "on-request", "never", "read-only", NULL };
+    return is_codex(t) ? codex : is_acp(t) ? NULL : claude;
+}
 static void sk_mode(void *c, const char *id)   /* Claude Code says its mode changed (an approved plan's, roadmap 40b): the thread's follows */
 {
     HThread *t = c;
@@ -2256,11 +2261,12 @@ static void sk_plan(void *c, const char *lines) { add_entry(c, "plan", lines, 1)
 static void sk_notice(void *c, const char *x) { add_entry(c, "info", x, 1); }
 static void sk_credential(void *c, long long expires, int signed_out);
 static void sk_account(void *c, const char *x) { add_entry(c, "info", x, 1); }
-static void sk_switched(void *c, int what, int ok, const char *x)   /* a model switched in place, or refused: then back to what the session uses (roadmap 55b) */
+static void sk_switched(void *c, int what, int ok, const char *x)   /* a model or a mode switched in place, or refused: then back to what the session uses (roadmap 55b, 57b) */
 {
     HThread *t = c;
     add_entry(t, ok ? "info" : "error", x, 1);
     if (!ok && what == 1) { snprintf(t->model, sizeof t->model, "%s", t->tn.live_model); save_index(); }
+    if (!ok && what == 3 && t->tn.live_mode[0]) { snprintf(t->mode, sizeof t->mode, "%s", t->tn.live_mode); save_index(); }
     t->ev_known = 0;
 }   /* which account (roadmap 53b), as its session starts */   /* "Couldn't resume...: a new thread" (the engine recovered) */
 
@@ -2576,6 +2582,7 @@ static int agent_start(HThread *t)
     TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp };
     turn_set_options(&t->tn, &topts);
     turn_session_model(&t->tn, t->model, "");   /* what it starts with: a switch in place is from it (roadmap 55b) */
+    turn_session_mode(&t->tn, t->mode);   /* (roadmap 57b) */
     free(mcp);
     turn_trace_on(&t->tn, g_trace_on, g_trace_content, t->agent, t->uid, t->folder, C3_VERSION, g_hostname);
     char *saved[8] = { 0 };   /* a local model's environment: set for the agent as it starts, then as it was */
@@ -4186,6 +4193,8 @@ static void api_main(void *arg)
             }
             cJSON_AddBoolToObject(o, "mcp_can_off", t->tn.kind == TK_CLAUDE);
         }
+        cJSON_AddStringToObject(o, "mode", t->mode);   /* and those to switch to (roadmap 57b) */
+        { const char *const *ms = server_modes(t); if (ms) { cJSON *a = cJSON_AddArrayToObject(o, "modes"); for (int k = 0; ms[k]; k++) cJSON_AddItemToArray(a, cJSON_CreateString(ms[k])); } }
         cJSON_AddStringToObject(o, "owner", t->owner);   /* whose, how it's shared, and what you may do (work/share_core) */
         cJSON_AddStringToObject(o, "share", share_level_name(t->share));
         cJSON_AddStringToObject(o, "share_words", share_level_words(t->share));
@@ -4621,6 +4630,30 @@ static void api_main(void *arg)
         const char *task = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "task"));
         if (!task || !turn_stop_task(&t->tn, task)) j->resp = err_reply(400, "That background task isn't running.", &j->resp_len);
         else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/mode")) {   /* the mode (roadmap 57b): in place in a running session, else from its next start */
+        const char *mo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "mode"));
+        int k = -1;
+        const char *const *ms = server_modes(t);
+        for (int i = 0; ms && mo && ms[i]; i++) if (!strcmp(ms[i], mo)) k = i;
+        if (!ms) j->resp = err_reply(400, "This agent has modes of its own: c3code doesn't switch them here.", &j->resp_len);
+        else if (k < 0) j->resp = err_reply(400, is_codex(t) ? "Which mode: untrusted, on-request, never or read-only." : "Which mode: default, acceptEdits, plan, bypassPermissions or auto.", &j->resp_len);
+        else if (!strcmp(t->mode, mo)) j->resp = ok_reply(&j->resp_len);
+        else {
+            snprintf(t->mode, sizeof t->mode, "%s", mo);
+            int never = !strcmp(mo, "never"), ro = !strcmp(mo, "read-only");
+            const char *lb = is_codex(t) ? mo : !strcmp(mo, "acceptEdits") ? "accept edits" : !strcmp(mo, "bypassPermissions") ? "bypass permissions" : mo;
+            if (t->proc && turn_set_mode(&t->tn, mo, never ? "never" : !strcmp(mo, "untrusted") ? "untrusted" : "on-request", never ? "danger-full-access" : ro ? "read-only" : "workspace-write", lb)) {
+                if (t->tn.busy && !is_codex(t)) add_entry(t, "info", "Switching the mode when this turn ends, in place: no restart.", 1);
+            } else {
+                char m[200];
+                snprintf(m, sizeof m, "This thread works in %s mode from its next message.", lb);
+                add_entry(t, "info", m, 1);
+            }
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
+        }
     }
     else if (!strcmp(r->path, "/api/actions")) { cJSON *o = cJSON_CreateObject(); cJSON_AddArrayToObject(o, "actions"); j->resp = reply(200, o, &j->resp_len); }   /* none here yet */
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ask/answer")) {   /* a question, an MCP server's or Claude's: {action: accept|decline|cancel, content: {name: value; several: [values]}} (roadmap 38b, 39b) */

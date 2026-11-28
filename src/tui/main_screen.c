@@ -14,10 +14,10 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
-    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 },
+    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
@@ -74,7 +74,8 @@ struct MainScreen {
     EngCmd ac[96]; int nac; PalItem ac_items[96]; char ac_label[96][150];   /* the agent's own commands or skills, as last asked (roadmap 48b) */
     EngTask bt[12]; int nbt; PalItem bt_items[12]; char bt_label[12][260];   /* its background tasks, to stop one (roadmap 56b) */
     EngMcp mf[8]; int nmf, mf_n, mf_what[24], mf_srv[24]; PalItem mf_items[24]; char mf_label[24][200];   /* MCP servers to fix (roadmap 54b): the choices */
-    char mf_wait[80], mf_body[1600]; int mf_tick;   /* a sign-in: waiting for its link, then its address pasted back */
+    char mf_wait[80], mf_body[1600]; int mf_tick;
+    char mdl[8][24], md_label[8][80]; int nmd; PalItem md_items[8];   /* the modes to switch to (roadmap 57b) */   /* a sign-in: waiting for its link, then its address pasted back */
     char tx_folder[512], tx_title[400], tx_kind[16], tx_region[16]; PalItem tx_items[8]; int tx_act[8], ntx;   /* trace export: for everything ("") or a project */
     EngTool tl[8]; int ntl, tl_i; PalItem tl_items[8];
     int pl_project, pl_tightening, pl_tick, pl_for, pl_trial_n; char pl_title[200];   /* the plain-language mode: which one's level is being chosen; a request being tightened (for thread pl_for) */   /* tracing tools to run locally; the one chosen */
@@ -924,6 +925,23 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->pal_mode = 16;
         break;
     }
+    case C_MODE: {   /* the thread's mode (roadmap 57b): in place in a running session */
+        if (!m->cur || !m->e->modes) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        char curm[24];
+        int n = m->e->modes(m->e, m->cur, m->mdl, 8, curm, sizeof curm, err, sizeof err);
+        if (n < 0) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        if (!n) { say(m, "This agent has modes of its own: c3code doesn't switch them here."); break; }
+        m->nmd = n;
+        for (int i = 0; i < n; i++) {
+            const char *w = !strcmp(m->mdl[i], "acceptEdits") ? "accept edits" : !strcmp(m->mdl[i], "bypassPermissions") ? "bypass permissions" : m->mdl[i];
+            snprintf(m->md_label[i], sizeof m->md_label[i], "%s%s", w, !strcmp(m->mdl[i], curm) ? " (now)" : "");
+            m->md_items[i] = (PalItem){ m->md_label[i], NULL, i + 1 };
+        }
+        palette_open(&m->pal, m->md_items, n);
+        m->pal.title = "Switch this thread's mode";
+        m->pal_mode = 19;
+        break;
+    }
     case C_MCP_FIX: {   /* an MCP server in trouble: the fixes (roadmap 54b) */
         if (!m->cur || !m->e->mcp_list) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
         int can_off = 0, n = m->e->mcp_list(m->e, m->cur, m->mf, 8, &can_off, err, sizeof err);
@@ -1491,6 +1509,13 @@ int ms_key(MainScreen *m, const TermKey *k)
             snprintf(m->tx_region, sizeof m->tx_region, "%s", (!strcmp(m->tx_kind, "langfuse") ? lfr : lsr)[r - 1 < 5 ? r - 1 : 4]);
             m->pal_mode = 0;
             tx_form(m);
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 19 && r - 1 < m->nmd) {   /* a mode chosen (roadmap 57b): the server says how it went, in the thread */
+            char fe[300];
+            m->pal_mode = 0;
+            if (!m->e->set_mode(m->e, m->cur, m->mdl[r - 1], fe, sizeof fe)) say(m, fe[0] ? fe : "Couldn't ask the server.");
+            else say(m, "Switching the mode\xE2\x80\xA6");
             return 1;
         }
         if (r >= 1 && m->pal_mode == 18 && r - 1 < m->mf_n) {   /* an MCP server fixed (roadmap 54b) */

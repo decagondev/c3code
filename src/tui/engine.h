@@ -160,6 +160,8 @@ struct Engine {
     int (*stop_task)(Engine *e, int thread, const char *task, char *err, unsigned errcap);         /* stop one: 1 if asked (its end says it stopped) */
     int (*mcp_list)(Engine *e, int thread, EngMcp *out, int max, int *can_off, char *err, unsigned errcap);   /* its MCP servers in trouble (roadmap 54b): how many, or -1 */
     int (*mcp_fix)(Engine *e, int thread, const char *server, const char *what, const char *url, char *err, unsigned errcap);   /* signin, restart, off, callback (url) */
+    int (*modes)(Engine *e, int thread, char (*out)[24], int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* the modes to switch to (roadmap 57b): how many, or -1; cur: its mode */
+    int (*set_mode)(Engine *e, int thread, const char *mode, char *err, unsigned errcap);   /* in place in a running session, else from its next message */
     /* trace export (roadmap 22, the server owner's): where a project's traces go (folder NULL: everything's), set it, a
      * test trace (msg: whether it arrived, in words; 1 if it did) */
     int (*trace_export_get)(Engine *e, const char *folder, EngTraceExport *out);

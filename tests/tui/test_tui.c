@@ -1091,6 +1091,24 @@ int main(void)
         if (!(listed && asked && done)) printf("    (54b: listed %d asked %d done %d)\n", listed, asked, done);
         check("an MCP server fixed, in c3 tui: listed, its sign-in's address pasted, connected", listed && asked && done);
     }
+    {   /* the mode switched in place (roadmap 57b): the thread's modes in the palette, one picked, said */
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "switch this thread's mode", 25);
+        wait_for("\xE2\x80\xBA switch this thread's mode", 3000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("accept edits (now)", 3000) && screen_has("bypass permissions");
+        int done = 0;
+        if (listed) {
+            pl_pty_write(p, "plan", 4);
+            wait_for("\xE2\x80\xBA plan", 2000);
+            pl_pty_write(p, "\r", 1);
+            done = wait_for("in plan mode now", 10000);
+        }
+        if (!(listed && done)) printf("    (57b: listed %d done %d)\n", listed, done);
+        check("the mode switched in place, in c3 tui: its modes listed, one picked, said", listed && done);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

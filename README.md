@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.93: The mode switched in place, part two (round 13, feature 57, slice 57b; plan of record step 51b).
+- c3code-server: POST /api/thread/mode switches a thread's mode, in
+  place when its session runs (Claude Code: set_permission_mode; Codex:
+  with your next message), else from its next message. The thread says
+  its mode and the modes to switch to.
+- The remote page: a Mode picker under the thread.
+- c3 tui: Ctrl+K, "Switch this thread's mode..." lists the modes, the
+  current one marked; Enter switches.
+
 v1.92: The mode switched in place (round 13, feature 57, slice 57a; plan of record step 51a).
 - The mode picker isn't locked while an agent runs. In a Claude
   thread, a new mode goes to the running session (set_permission_mode)

@@ -1178,5 +1178,34 @@ for i in $(seq 1 40); do said $MF 'db is connected now' && break; sleep 0.25; do
 ok "the remote page: the server, its fixes; Start it again, then connected" "grep -qE 'BOX The MCP server db didn.{1,3}t start (\\|  )?\\| Start it again Turn it off for this session' '$T/mcppage.txt' && said $MF 'The MCP server db is connected now'"
 ok "what isn't a fix: refused" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$MF',\"server\":\"db\",\"what\":\"explode\"}' http://127.0.0.1:$PORT/api/mcp_fix) = 400 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- the mode switched in place (roadmap 57b): Claude Code's running session takes set_permission_mode; Codex's next turn/start carries the policy; the page's picker ---
+mkdir -p "$T/mdc" "$T/mdx"
+rm -f "$T/in.log"; start
+MC=$(api /api/new "{\"folder\":\"$T/mdc\"}" | num id)
+api /api/send "{\"id\":$MC,\"text\":\"hello\"}" >/dev/null; wait_idle $MC >/dev/null
+ok "the thread says its mode and those to switch to" "api '/api/thread?id=$MC' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if t['mode']=='acceptEdits' and t['modes']==['default','acceptEdits','plan','bypassPermissions','auto'] else 1)\""
+api /api/thread/mode "{\"id\":$MC,\"mode\":\"default\"}" >/dev/null
+for i in $(seq 1 40); do said $MC 'in default mode now' && break; sleep 0.25; done
+ok "a mode chosen: set_permission_mode to the running session, said" "grep -q '\"subtype\":\"set_permission_mode\",\"mode\":\"default\"' '$T/in.log' && said $MC 'Claude Code is in default mode now, in place: the session goes on, with no restart.'"
+ok "one that isn't a mode: refused" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$MC',\"mode\":\"yolo\"}' http://127.0.0.1:$PORT/api/thread/mode) = 400 ]"
+cat > "$T/modepage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$MC']", timeout=8000); pg.click("[data-id='$MC']")
+    pg.wait_for_selector("#modesel", timeout=8000); print("SEL", pg.eval_on_selector("#modesel", "s => s.value + ' | ' + [...s.options].map(o => o.text).join(',')"), "LABEL", pg.inner_text("label[for=modesel]"))
+    pg.select_option("#modesel", "plan"); pg.wait_for_timeout(3000); b.close()
+PY
+python3 "$T/modepage.py" > "$T/modepage.txt" 2>&1
+for i in $(seq 1 40); do said $MC 'in plan mode now' && break; sleep 0.25; done
+ok "the remote page: the mode, named, and picked from there" "grep -q 'SEL default | default,accept edits,plan,bypass permissions,auto LABEL Mode' '$T/modepage.txt' && said $MC 'Claude Code is in plan mode now'"
+api /api/send "{\"id\":$MC,\"text\":\"and now\"}" >/dev/null; wait_idle $MC >/dev/null
+ok "no restart: one initialize, and the next message in the same session" "[ \$(grep -c '\"subtype\":\"initialize\"' '$T/in.log') = 1 ] && grep -q 'and now' '$T/in.log'"
+MX=$(api /api/new "{\"folder\":\"$T/mdx\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$MX,\"text\":\"edit the file\"}" >/dev/null; wait_idle $MX >/dev/null
+api /api/thread/mode "{\"id\":$MX,\"mode\":\"read-only\"}" >/dev/null
+api /api/send "{\"id\":$MX,\"text\":\"look again\"}" >/dev/null; wait_idle $MX >/dev/null
+ok "Codex: said at once; its next turn/start carries the policy" "said $MX 'Codex works in read-only mode from your next message' && grep -q '\"sandboxPolicy\":{\"type\":\"readOnly\"}' '$T/mdx/fake_codex_log.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
