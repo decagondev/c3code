@@ -163,7 +163,8 @@ struct Engine {
     int (*mcp_fix)(Engine *e, int thread, const char *server, const char *what, const char *url, char *err, unsigned errcap);   /* signin, restart, off, callback (url) */
     int (*modes)(Engine *e, int thread, char (*out)[24], int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* the modes to switch to (roadmap 57b): how many, or -1; cur: its mode */
     int (*set_mode)(Engine *e, int thread, const char *mode, char *err, unsigned errcap);
-    int (*task_output)(Engine *e, int thread, const char *task, char *err, unsigned errcap);   /* ask for a background task's output (roadmap 60b) */
+    int (*task_output)(Engine *e, int thread, const char *task, char *err, unsigned errcap);
+    int (*plans)(Engine *e, char *out, unsigned cap, int *asking);   /* how much of each plan is used (roadmap 58b): 1 if the server could say; asking: still asking the agents */   /* ask for a background task's output (roadmap 60b) */
     int (*task_output_get)(Engine *e, int thread, EngTaskOut *out, char *err, unsigned errcap);   /* its answer, as last asked: 1 if there's one */   /* in place in a running session, else from its next message */
     /* trace export (roadmap 22, the server owner's): where a project's traces go (folder NULL: everything's), set it, a
      * test trace (msg: whether it arrived, in words; 1 if it did) */

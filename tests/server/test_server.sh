@@ -1256,5 +1256,22 @@ PY
 python3 "$T/ctxpage.py" > "$T/ctxpage.txt" 2>&1
 ok "the remote page: What's in the context?, Claude Code's own count" "grep -qE 'CTX What.{1,3}s in the context Close.*Claude Code.s own count: 33k of 1M tokens in use \\(3%\\), on claude-opus-5-5\\..*github: 9.4k tokens' '$T/ctxpage.txt' || { tail -3 '$T/ctxpage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- how much of each plan is used (roadmap 58b): /api/plans asks Claude Code and Codex, each in a short process of its own; said once they answer; the page's Your plans ---
+start
+api /api/plans >/dev/null
+for i in $(seq 1 60); do api /api/plans | grep -q '"asking":false' && break; sleep 0.25; done
+ok "asked: each agent's plan, each window, how much is used and when it resets" "api /api/plans | python3 -c \"import json,sys; p={x['agent']:x for x in json.load(sys.stdin)['plans']}; c=p['claude'].get('words',''); x=p['codex'].get('words',''); sys.exit(0 if p['claude']['state']=='said' and c.startswith('Claude Code, on the Max plan:\n- The 5-hour window: 42% used, resets in 2 h 10 min.') and 'Fable, the week: 30% used' in c and x.startswith('Codex, on the Plus plan:\n- The 5-hour window: 12% used, resets in 1 h 5 min.') else 1)\""
+ok "asked again within a minute: what they said, not asked again" "api /api/plans | grep -q '\"asking\":false'"
+cat > "$T/planspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#plansbtn", timeout=8000); pg.click("#plansbtn")
+    pg.wait_for_function("document.getElementById('plansbox') && document.getElementById('plansbox').innerText.includes('Codex, on the Plus plan')", timeout=12000)
+    print("PLANS", pg.inner_text("#plansbox").replace("\n", " | ")); b.close()
+PY
+python3 "$T/planspage.py" > "$T/planspage.txt" 2>&1
+ok "the remote page: Your plans, on the home view" "grep -q 'PLANS Your plans' '$T/planspage.txt' && grep -q 'Claude Code, on the Max plan:' '$T/planspage.txt' && grep -q 'The week: 40% used, resets in 4 days.' '$T/planspage.txt' || { tail -3 '$T/planspage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

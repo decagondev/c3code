@@ -1144,6 +1144,20 @@ int main(void)
         if (!(listed && shown && more)) printf("    (60b: listed %d shown %d more %d)\n", listed, shown, more);
         check("a background task's output, in c3 tui: listed, shown, and asked again as it runs", listed && shown && more);
     }
+    {   /* how much of each plan is used (roadmap 58b): in the spending view, once the agents answer */
+        { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }   /* (an Esc just before: seen on its own, not as Alt with the next key) */
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        int palok = wait_for("Type to find a command", 10000); if (!palok) printf("    (58b: no palette)\n");
+        pl_pty_write(p, "spending", 8);
+        wait_for("\xE2\x80\xBA spending", 3000);
+        pl_pty_write(p, "\r", 1);
+        int a = wait_for("Your plans", 4000), b = a && wait_for("Claude Code, on the Max plan:", 12000), c = b && wait_for("Codex, on the Plus plan:", 4000), shown = c && screen_has("42% used");
+        if (!shown) { printf("    (58b: %d %d %d %d; spending %d)\n", a, b, c, shown, screen_has("Spending")); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "\x1b", 1);
+        wait_for("Message", 3000);
+        check("how much of each plan is used, in c3 tui: in the spending view", shown);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

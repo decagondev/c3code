@@ -53,6 +53,7 @@
 #include "git/risk_rules.h"
 #include "core/version.h"
 #include "work/agent_signin.h"
+#include "work/plan_usage.h"
 #include "work/pack_core.h"
 #include "git/git_core.h"
 #include "core/http.h"
@@ -3158,6 +3159,76 @@ static int ssi_start(int agent, char *err, size_t cap)
     ssi_write();
     return 1;
 }
+/* ---- how much of each plan is used (roadmap 58b): Claude Code and Codex asked, each in a short process of its own ---- */
+static PlanAsk g_sp[2];
+static PlProc *g_sp_proc[2];
+static int g_sp_state[2], g_sp_gen[2];   /* 0 not asked, 1 asking, 2 said, 3 couldn't say */
+static time_t g_sp_at[2];
+typedef struct { int k, gen; char *line; } SpLine;
+static void sp_end(int k, int st)
+{
+    g_sp_state[k] = st;
+    g_sp_at[k] = time(NULL);
+    if (g_sp_proc[k]) { pl_proc_kill(g_sp_proc[k]); pl_proc_finish(g_sp_proc[k], 2000); g_sp_proc[k] = NULL; }
+    g_sp_gen[k]++;
+}
+static void sp_line_main(void *arg)
+{
+    SpLine *l = arg;
+    int k = l->k;
+    if (l->gen == g_sp_gen[k] && g_sp_state[k] == 1) {
+        int r = pu_line(&g_sp[k], l->line);
+        if (g_sp[k].out[0] && g_sp_proc[k]) pl_proc_write(g_sp_proc[k], g_sp[k].out, strlen(g_sp[k].out));
+        if (r != PU_NONE) sp_end(k, r == PU_DONE ? 2 : 3);
+    }
+    free(l->line);
+    free(l);
+}
+static void sp_on_line(void *ctx, const char *line)
+{
+    SpLine *l = malloc(sizeof *l);
+    if (!l) return;
+    l->k = (int)((intptr_t)ctx >> 16); l->gen = (int)((intptr_t)ctx & 0xFFFF); l->line = strdup(line);
+    if (!pl_post_main(sp_line_main, l)) { free(l->line); free(l); }
+}
+static void sp_end_main(void *arg) { int k = (int)((intptr_t)arg >> 16), gen = (int)((intptr_t)arg & 0xFFFF); if (gen == g_sp_gen[k] && g_sp_state[k] == 1) { snprintf(g_sp[k].words, sizeof g_sp[k].words, "%s stopped before it said how much of your plan is used.", k ? "Codex" : "Claude Code"); sp_end(k, 3); } }
+static void sp_on_done(void *ctx) { pl_post_main(sp_end_main, ctx); }
+static void sp_ask(void)   /* both, unless they're being asked or said so in the last minute */
+{
+    for (int k = 0; k < 2; k++) {
+        if (g_sp_state[k] == 1 || (g_sp_state[k] >= 2 && time(NULL) - g_sp_at[k] < 60)) continue;
+        char cmd[1200], err[300];
+        if (k == 0) snprintf(cmd, sizeof cmd, "\"%s\" -p --input-format stream-json --output-format stream-json --verbose", g_claude);
+        else snprintf(cmd, sizeof cmd, "\"%s\" app-server", g_codex);
+        g_sp_gen[k] = (g_sp_gen[k] + 1) & 0xFFFF;
+        pu_start(&g_sp[k], k, C3_VERSION, (long long)time(NULL));
+        g_sp_proc[k] = pl_proc_start(cmd, NULL, NULL, sp_on_line, sp_on_done, (void *)(((intptr_t)k << 16) | g_sp_gen[k]), err, sizeof err);
+        if (!g_sp_proc[k]) { snprintf(g_sp[k].words, sizeof g_sp[k].words, "%s couldn't be started (%s).", k ? "Codex" : "Claude Code", err); g_sp_state[k] = 3; g_sp_at[k] = time(NULL); continue; }
+        g_sp_state[k] = 1;
+        g_sp_at[k] = time(NULL);
+        pl_proc_write(g_sp_proc[k], g_sp[k].out, strlen(g_sp[k].out));
+    }
+}
+static void sp_tick(void)   /* (the main loop) 25 seconds at most */
+{
+    for (int k = 0; k < 2; k++) if (g_sp_state[k] == 1 && time(NULL) - g_sp_at[k] > 25) { snprintf(g_sp[k].words, sizeof g_sp[k].words, "%s didn't say how much of your plan is used (no answer within 25 seconds).", k ? "Codex" : "Claude Code"); sp_end(k, 3); }
+}
+static cJSON *sp_json(void)
+{
+    static const char *st[] = { "none", "asking", "said", "failed" };
+    cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "plans");
+    int asking = 0;
+    for (int k = 0; k < 2; k++) {
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddStringToObject(x, "agent", k ? "codex" : "claude");
+        cJSON_AddStringToObject(x, "state", st[g_sp_state[k]]);
+        if (g_sp_state[k] >= 2) cJSON_AddStringToObject(x, "words", g_sp[k].words);
+        cJSON_AddItemToArray(a, x);
+        asking |= g_sp_state[k] == 1;
+    }
+    cJSON_AddBoolToObject(o, "asking", asking);
+    return o;
+}
 static cJSON *ssi_json(void)
 {
     static const char *k[] = { "none", "starting", "waiting", "done", "failed" };
@@ -3321,7 +3392,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -3353,6 +3424,9 @@ static void api_main(void *arg)
         const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "code"));
         if (!c || !si_code(&g_ssi, c)) j->resp = err_reply(400, "No sign-in is waiting for a code.", &j->resp_len);
         else { g_ssi_state = 2; ssi_write(); j->resp = reply(200, ssi_json(), &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/plans")) {   /* how much of each plan is used (roadmap 58b): asked when you look (both agents, a minute at most between), said once they answer */
+        sp_ask();
+        j->resp = reply(200, sp_json(), &j->resp_len);
     } else if (!strcmp(r->path, "/api/signin")) {   /* signing an agent in (roadmap 52b); POST {"agent":"claude"|"codex"} starts it */
         char e[300] = "";
         const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));
@@ -5337,7 +5411,7 @@ int main(int argc, char **argv)
     printf("Keep the link private. No encryption: across the internet, use a private network (Tailscale, WireGuard).\n");
     fflush(stdout);
     pl_thread_start(accept_loop, NULL);
-    while (g_run) { pl_run_posted(); ssi_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
+    while (g_run) { pl_run_posted(); ssi_tick(); sp_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
     save_index();
     pl_sock_close(g_listener);

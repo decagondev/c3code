@@ -76,6 +76,7 @@ struct MainScreen {
     EngMcp mf[8]; int nmf, mf_n, mf_what[24], mf_srv[24]; PalItem mf_items[24]; char mf_label[24][200];   /* MCP servers to fix (roadmap 54b): the choices */
     char mf_wait[80], mf_body[1600]; int mf_tick;
     char mdl[8][24], md_label[8][80]; int nmd; PalItem md_items[8];
+    char plans[3600]; int plans_ok, plans_asking, plans_tick;   /* how much of each plan is used, in the spending view (roadmap 58b) */
     char to_task[64], to_title[260], to_body[9000]; int to_shown, to_tick, to_seq, to_end; Modal to_modal; EngTaskOut to;   /* a background task's output, shown (roadmap 60b) */   /* the modes to switch to (roadmap 57b) */   /* a sign-in: waiting for its link, then its address pasted back */
     char tx_folder[512], tx_title[400], tx_kind[16], tx_region[16]; PalItem tx_items[8]; int tx_act[8], ntx;   /* trace export: for everything ("") or a project */
     EngTool tl[8]; int ntl, tl_i; PalItem tl_items[8];
@@ -428,6 +429,10 @@ int ms_tick(MainScreen *m)
         }
         if (n >= 0 && !found) m->mf_wait[0] = 0;   /* (fixed, or gone) */
         if (m->mf_tick > 120) m->mf_wait[0] = 0;
+    }
+    if (m->spending && m->plans_asking && ++m->plans_tick % 4 == 0 && m->e->plans) {   /* the plans, once the agents answer (roadmap 58b) */
+        m->plans_ok = m->e->plans(m->e, m->plans, sizeof m->plans, &m->plans_asking);
+        if (!m->plans_asking || m->plans_tick > 160) { m->plans_asking = 0; return 1; }
     }
     if (m->to_shown && ++m->to_tick % 4 == 0 && m->e->task_output_get) {   /* a background task's output, shown: its latest; asked again while it runs (roadmap 60b) */
         char err[300];
@@ -1123,7 +1128,8 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->pal_mode = 2;
         break;
     }
-    case C_SPENDING: m->sp_ok = m->e->spending && m->e->spending(m->e, &m->sp); m->spending = 1; break;
+    case C_SPENDING: m->sp_ok = m->e->spending && m->e->spending(m->e, &m->sp); m->spending = 1;
+        m->plans_ok = m->e->plans && m->e->plans(m->e, m->plans, sizeof m->plans, &m->plans_asking); m->plans_tick = 0; break;   /* (asked: they answer in a moment, roadmap 58b) */
     case C_REVIEW: if (m->cur) { m->review = 1; m->rlv.sel = 0; review_load(m); } else say(m, "Open a thread first."); break;
     }
 }
@@ -1700,7 +1706,7 @@ int ms_key(MainScreen *m, const TermKey *k)
     }
     if (m->spending) {   /* the spending view: Esc goes back, r looks again */
         if (k->key == K_ESC) m->spending = 0;
-        else if (k->key == K_CHAR && !k->mods && k->ch == 'r') m->sp_ok = m->e->spending && m->e->spending(m->e, &m->sp);
+        else if (k->key == K_CHAR && !k->mods && k->ch == 'r') { m->sp_ok = m->e->spending && m->e->spending(m->e, &m->sp); m->plans_ok = m->e->plans && m->e->plans(m->e, m->plans, sizeof m->plans, &m->plans_asking); }
         return 1;
     }
     if (m->review) {   /* the review: files, their diffs, revert, commit */
@@ -1803,7 +1809,9 @@ static void draw_spending(MainScreen *m, Screen *s, int W, int H)   /* 30 days a
     if (!m->sp_ok) { screen_text(s, in.x + 2, in.y + 1, "The engine couldn't say what was spent.", th->dim, in.w - 4); return; }
     double peak = 0;
     for (int d = 0; d < 30; d++) { double v = 0; for (int a = 0; a < m->sp.nagents; a++) v += m->sp.day[d][a]; if (v > peak) peak = v; }
-    int ch = in.h - 8 - (m->sp.nproj > 4 ? 4 : m->sp.nproj);
+    int pl = 0;   /* the plans' lines, under the projects (roadmap 58b): the bars make room */
+    if (m->plans_ok) { pl = 2 + (m->plans_asking && !m->plans[0]); for (const char *c = m->plans; *c; c++) pl += *c == '\n'; if (m->plans[0]) pl++; }
+    int ch = in.h - 8 - (m->sp.nproj > 4 ? 4 : m->sp.nproj) - pl;
     if (ch > 14) ch = 14;
     if (ch < 3) ch = 3;
     int bw = (in.w - 12) / 30;
@@ -1839,11 +1847,23 @@ static void draw_spending(MainScreen *m, Screen *s, int W, int H)   /* 30 days a
     }
     y += 2;
     if (m->sp.nproj) screen_text(s, in.x + 2, y++, "By project", th->heading, in.w - 4);
-    for (int p = 0; p < m->sp.nproj && y < in.y + in.h; p++, y++) {
+    for (int p = 0; p < m->sp.nproj && y < in.y + in.h - pl; p++, y++) {
         char v[32];
         snprintf(v, sizeof v, "$%.2f", m->sp.proj_cost[p]);
         screen_text(s, in.x + 2, y, m->sp.proj[p], th->text, 30);
         screen_text(s, in.x + 34, y, v, th->dim, 12);
+    }
+    if (!m->plans_ok || y + 2 >= in.y + in.h) return;   /* how much of each plan is used (roadmap 58b) */
+    y++;
+    screen_text(s, in.x + 2, y++, "Your plans", th->heading, in.w - 4);
+    if (m->plans_asking && !m->plans[0]) screen_text(s, in.x + 2, y++, "Asking Claude Code and Codex\xE2\x80\xA6", th->dim, in.w - 4);
+    for (const char *l = m->plans; *l && y < in.y + in.h; y++) {
+        const char *e = strchr(l, '\n');
+        size_t n = e ? (size_t)(e - l) : strlen(l);
+        char line[400];
+        snprintf(line, sizeof line, "%.*s", (int)(n < 399 ? n : 399), l);
+        screen_text(s, in.x + 2, y, line, line[0] == '-' ? th->text : th->heading, in.w - 4);
+        l += n + (e ? 1 : 0);
     }
 }
 

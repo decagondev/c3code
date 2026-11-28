@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.99: How much of your plan is used, part two (round 13, feature 58, slice 58b; plan of record step 54b). Round 13 is done.
+- c3code-server: GET /api/plans (the owner's) asks Claude Code and
+  Codex, each in a short process of its own, and says each once it
+  answers.
+- The remote page: "Your plans" on its home view, with "How much is
+  used?".
+- c3 tui: the spending view (Ctrl+S) ends with your plans.
+- Round 14 is planned in ROADMAP: the agents' warnings about their own
+  setup, which hooks run, and a message while it works.
+
 v1.98: How much of your plan is used (round 13, feature 58, slice 58a; plan of record step 54a).
 - Usage (in the command palette) now ends with "Your plans": for
   Claude Code and Codex, each window (five hours, the week, per model),
