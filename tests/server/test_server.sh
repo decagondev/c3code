@@ -1292,5 +1292,29 @@ PY
 python3 "$T/swpage.py" > "$T/swpage.txt" 2>&1
 ok "the remote page: in the conversation" "grep -q 'safety checks warn: This thread asked to read files outside the project' '$T/swpage.txt' && grep -q 'sandbox can.t protect folders' '$T/swpage.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- which hooks run (roadmap 62b): /api/hooks asks the thread's agent, then says its list; the page's button ---
+mkdir -p "$T/hkc" "$T/hkx"
+start
+HC=$(api /api/new "{\"folder\":\"$T/hkc\"}" | num id)
+HX=$(api /api/new "{\"folder\":\"$T/hkx\",\"agent\":\"codex\"}" | num id)
+ok "no session yet: said" "api '/api/hooks?id=$HC' | grep -q 'send a message first'"
+api /api/send "{\"id\":$HC,\"text\":\"hello\"}" >/dev/null; wait_idle $HC >/dev/null
+api /api/send "{\"id\":$HX,\"text\":\"edit the file\"}" >/dev/null; wait_idle $HX >/dev/null
+ok "asked: Claude Code is asked" "api '/api/hooks?id=$HC' | grep -q '\"asking\":true'"
+api "/api/hooks?id=$HX" >/dev/null
+sleep 1
+ok "a moment later: Claude Code's list" "api '/api/hooks?id=$HC' | python3 -c \"import json,sys; m=json.load(sys.stdin).get('markdown',''); sys.exit(0 if m.startswith('**Claude Code runs 1 hook here** (and some that are off).') and './scripts/check.sh' in m else 1)\""
+ok "and Codex's, for the thread: one not trusted yet" "api '/api/hooks?id=$HX' | python3 -c \"import json,sys; m=json.load(sys.stdin).get('markdown',''); sys.exit(0 if m.startswith('**Codex runs 2 hooks here**') and 'not trusted yet' in m else 1)\""
+cat > "$T/hookspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$HC']", timeout=8000); pg.click("[data-id='$HC']")
+    pg.wait_for_timeout(11000)   # (the last list is old: it's asked again)
+    pg.click("#hooksbtn"); pg.wait_for_selector("#hookstext", timeout=8000); print("HOOKS", pg.inner_text("#hookstext").replace("\n", " | ")); b.close()
+PY
+python3 "$T/hookspage.py" > "$T/hookspage.txt" 2>&1
+ok "the remote page: Which hooks run here?, the agent's list" "grep -q 'HOOKS Which hooks run here Close' '$T/hookspage.txt' && grep -q 'Claude Code runs 1 hook here' '$T/hookspage.txt' || { tail -3 '$T/hookspage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

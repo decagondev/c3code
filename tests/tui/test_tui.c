@@ -1172,6 +1172,32 @@ int main(void)
         }
         check("the agents' warnings about their own setup, in c3 tui: said in the conversation", said);
     }
+    {   /* which hooks run (roadmap 62b): the agent's own list, in the document view */
+        { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }
+        pump();
+        {   /* (its session running, and the thread on screen) */
+            char cmd2[600];
+            snprintf(cmd2, sizeof cmd2, "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"and the hooks\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 3", dir);
+            if (system(cmd2)) {}
+            pump();
+            for (int tries = 0; tries < 40 && !screen_has("and the hooks"); tries++) {
+                pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+                wait_for("and the hooks", 400);
+            }
+            pump();
+        }
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "which hooks run", 15);
+        wait_for("\xE2\x80\xBA which hooks run", 3000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Claude Code runs 1 hook here", 8000) && screen_has("./scripts/check.sh");
+        if (!listed) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "\x1b", 1);
+        wait_for("Message", 3000);
+        { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }
+        check("which hooks run, in c3 tui: the agent's own list", listed);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

@@ -2,6 +2,12 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.03: Which hooks run, part two (round 14, feature 62, slice 62b; plan of record step 56b).
+- c3code-server: GET /api/hooks asks the thread's agent, and a moment
+  later says its list.
+- The remote page: "Which hooks run here?" under the thread.
+- c3 tui: "Which hooks run here?" in the palette.
+
 v2.02: Which hooks run (round 14, feature 62, slice 62a; plan of record step 56a).
 - Ctrl+K, "Which hooks run here?" asks the thread's agent (Claude Code's
   get_hooks_listing, Codex's hooks/list) and says its list in the

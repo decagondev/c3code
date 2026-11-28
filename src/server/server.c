@@ -54,6 +54,7 @@
 #include "core/version.h"
 #include "work/agent_signin.h"
 #include "work/plan_usage.h"
+#include "work/hooks_list.h"
 #include "work/pack_core.h"
 #include "git/git_core.h"
 #include "core/http.h"
@@ -101,7 +102,8 @@ typedef struct {
     int task_failed;             /* a background task failed: it needs you until your next message (roadmap 44b) */
     int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
-    char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;   /* Claude Code's own account of its context, as last asked (roadmap 59b) */
+    char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;
+    char *hooks_md; time_t hooks_at, hooks_asked;   /* which hooks run, as last asked (roadmap 62b): the list, or why not */   /* Claude Code's own account of its context, as last asked (roadmap 59b) */
     char tout_task[64]; char *tout_text; long long tout_total; int tout_ok, tout_trunc, tout_seq;   /* a background task's output, as last asked (roadmap 60b) */
     char mcp_link_srv[80], mcp_link[1200];               /* a sign-in's page, shown (its callback is on this computer: paste back where the browser ended) */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
@@ -531,6 +533,19 @@ static void sk_task_output(void *c, const char *task, int ok, const char *text, 
     free(t->tout_text);
     t->tout_text = strdup(text ? text : "");
     t->tout_ok = ok; t->tout_total = total; t->tout_trunc = truncated; t->tout_seq++;
+    t->ev_known = 0;
+}
+static void sk_hooks(void *c, int codex, int ok, const char *json)   /* which hooks run (roadmap 62b): kept for /api/hooks */
+{
+    HThread *t = c;
+    free(t->hooks_md);
+    t->hooks_md = ok ? (codex ? hooks_codex_markdown(json) : hooks_claude_markdown(json)) : NULL;
+    if (!t->hooks_md) {
+        char m[600];
+        snprintf(m, sizeof m, "%s couldn't list its hooks (%.400s).", codex ? "Codex" : "Claude Code", ok ? "its answer wasn't one c3code knows" : json ? json : "no answer");
+        t->hooks_md = strdup(m);
+    }
+    t->hooks_at = time(NULL);
     t->ev_known = 0;
 }
 static void sk_context(void *c, int ok, const char *json)   /* Claude Code's own account of its context (roadmap 59b): kept for /api/context */
@@ -2594,7 +2609,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -4928,6 +4943,15 @@ static void api_main(void *arg)
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "markdown", md);
         free(md);
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/hooks")) {   /* which hooks run (roadmap 62b): the agent is asked; asked again shortly, its list */
+        cJSON *o = cJSON_CreateObject();
+        if (!t->proc || (t->tn.kind != TK_CLAUDE && t->tn.kind != TK_CODEX)) cJSON_AddStringToObject(o, "markdown", t->proc ? "This agent doesn't list its hooks." : "Its session isn't running: send a message first, then ask which hooks run.");
+        else if (t->hooks_md && time(NULL) - t->hooks_at <= 10 && t->hooks_at >= t->hooks_asked) cJSON_AddStringToObject(o, "markdown", t->hooks_md);
+        else {
+            if (time(NULL) - t->hooks_asked > 3 && turn_hooks(&t->tn)) t->hooks_asked = time(NULL);
+            cJSON_AddBoolToObject(o, "asking", 1);
+        }
         j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/context") && t->proc && t->tn.kind == TK_CLAUDE && t->ctx_md && time(NULL) - t->ctx_at <= 10) {   /* Claude Code's own count, just asked (roadmap 59b) */
         cJSON *o = cJSON_CreateObject();
