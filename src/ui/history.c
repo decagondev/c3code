@@ -173,7 +173,14 @@ void send_prompt(void)
 
     BOOL done;
     if (!t->session.busy && t->nqueue) t->queue_paused = FALSE;   /* a new message resumes the paused queue, behind it */
-    if (t->session.busy || t->nqueue) {
+    if (t->session.busy && !t->nqueue && !nimg && !ctx && (t->provider == PROV_CLAUDE || t->provider == PROV_CODEX) && t->session.agent.running && turn_steer(&t->tn, text)) {
+        /* working: into the running turn (roadmap 61a): it takes it at its next step */
+        log_c3(t, "user", text);
+        log_c3(t, "info", "Sent while it works: it takes it at its next step.");
+        hist_add(t, text);
+        done = TRUE;
+        invalidate_chrome();
+    } else if (t->session.busy || t->nqueue) {
         /* working: queue it, send automatically when the turn ends */
         if (t->nqueue >= 8) {
             log_c3(t, "info", "The queue is full (8 messages). Wait for the current turn, or interrupt it and press Esc to discard the queue.");
@@ -218,3 +225,17 @@ void send_prompt(void)
     }
     free(text);
 }
+
+static void steer_failed(void *thread, const char *text, const char *why)   /* Codex didn't take a message while it worked (its turn had ended): it goes as the next one (roadmap 61a) */
+{
+    Thread *t = thread;
+    (void)why;
+    if (!t || !text || !*text || t->nqueue >= 8) return;
+    t->qimgs[t->nqueue] = NULL;
+    t->qctx[t->nqueue] = NULL;
+    t->queue[t->nqueue++] = xstrdup(text);
+    log_c3(t, "info", "That turn had just ended, so it goes as your next message.");
+    invalidate_chrome();
+    dispatch_queue(t);
+}
+__attribute__((constructor)) static void steer_register(void) { g_steer_failed = steer_failed; }

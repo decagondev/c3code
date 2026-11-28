@@ -124,6 +124,21 @@ int main(int argc, char **argv) {
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"failed\",\"error\":{\"message\":\"unexpected status 401 Unauthorized: Provided authentication token is expired. Please try signing in again. auth error code: token_expired\"}}}}", turn); wr(buf);
                 continue;
             }
+            if (strstr(line, "work slowly")) {   /* a message while it works (roadmap 61): it waits for turn/steer, takes it (or, FAKE_CODEX_STEER_FAIL, says its turn ended), then ends */
+                while (rd() && !strstr(line, "\"turn/steer\"") && !strstr(line, "turn/interrupt")) ;
+                char said[200] = "";
+                const char *tx = strstr(line, "\"text\":\"");
+                if (tx) { snprintf(said, sizeof said, "%.150s", tx + 8); char *e = strchr(said, '"'); if (e) *e = 0; }
+                if (strstr(line, "turn/steer") && getenv("FAKE_CODEX_STEER_FAIL")) {
+                    sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+                    sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"no active turn to steer\"}}", get_id()); wr(buf);
+                    continue;
+                }
+                if (strstr(line, "turn/steer")) { sprintf(buf, "{\"id\":%d,\"result\":{\"turnId\":\"turn_%d\"}}", get_id(), turn); wr(buf); }
+                snprintf(buf, sizeof buf, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"ms\",\"text\":\"Taking that into account: %s\"}}}", said); wr(buf);
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+                continue;
+            }
             if (getenv("FAKE_CODEX_PLAN")) {   /* its plan as it goes (roadmap 46): three steps, then the first done */
                 wr("{\"method\":\"turn/plan/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"explanation\":null,\"plan\":[{\"step\":\"Read the failing test\",\"status\":\"inProgress\"},{\"step\":\"Fix the port parsing\",\"status\":\"pending\"},{\"step\":\"Run the tests\",\"status\":\"pending\"}]}}");
                 wr("{\"method\":\"turn/plan/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"explanation\":\"The test reads PORT as a string\",\"plan\":[{\"step\":\"Read the failing test\",\"status\":\"completed\"},{\"step\":\"Fix the port parsing\",\"status\":\"inProgress\"},{\"step\":\"Run the tests\",\"status\":\"pending\"}]}}");

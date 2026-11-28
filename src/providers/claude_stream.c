@@ -312,6 +312,20 @@ char *cs_user_message(const char *text, const char *session)
     return s;
 }
 
+char *cs_user_message_next(const char *text, const char *session)
+{
+    cJSON *root = cJSON_CreateObject(), *msg = cJSON_AddObjectToObject(root, "message");
+    cJSON_AddStringToObject(root, "type", "user");
+    cJSON_AddStringToObject(msg, "role", "user");
+    cJSON_AddStringToObject(msg, "content", text ? text : "");
+    cJSON_AddNullToObject(root, "parent_tool_use_id");
+    cJSON_AddStringToObject(root, "session_id", session && *session ? session : "default");
+    cJSON_AddStringToObject(root, "priority", "next");
+    char *s = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return s;
+}
+
 char *cs_user_message_images(const char *text, const char *session, const CsImage *im, int n)
 {
     if (n <= 0) return cs_user_message(text, session);

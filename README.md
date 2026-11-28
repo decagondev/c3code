@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.04: A message while it works (round 14, feature 61, slice 61a; plan of record step 57a).
+- While a Claude or Codex thread works, Enter now sends your message
+  into the running turn, instead of queueing it for after: Claude Code
+  takes it at its next step (priority "next"), Codex by turn/steer.
+  The thread says so: "Sent while it works: it takes it at its next
+  step."
+- If Codex's turn had just ended, the message goes as your next one.
+- ACP agents, and messages with images or a command's output, queue
+  as before.
+- Fixed: when Codex refused "Which hooks run here?", the thread didn't
+  say why.
+
 v2.03: Which hooks run, part two (round 14, feature 62, slice 62b; plan of record step 56b).
 - c3code-server: GET /api/hooks asks the thread's agent, and a moment
   later says its list.

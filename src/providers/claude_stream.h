@@ -60,6 +60,7 @@ char *cs_user_message(const char *text, const char *session);
 typedef struct { const char *media, *data; } CsImage;   /* "image/png", base64 */
 char *cs_user_message_images(const char *text, const char *session, const CsImage *im, int n);   /* images first, then the text */
 char *cs_interrupt(const char *request_id);
+char *cs_user_message_next(const char *text, const char *session);   /* a message while it works (roadmap 61): priority "next", taken at its next step */
 char *cs_stop_task(const char *task_id);
 /* A model or an effort, in a running session (roadmap 55): set_model (model NULL or "": the default), apply_flag_settings
  * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */

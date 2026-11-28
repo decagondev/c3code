@@ -108,7 +108,8 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*account)(void *ctx, const char *words);              /* which account the agent uses (roadmap 53): "Claude Code is signed in as ...", once a session; set it and Codex is asked */
     void (*credential)(void *ctx, long long expires, int signed_out);   /* Claude Code's sign-in (roadmap 53): when it ends (seconds since 1970, from each result; 0: it answered, so it's signed in, no date), or signed out now */
     void (*context)(void *ctx, int ok, const char *json);
-    void (*hooks)(void *ctx, int codex, int ok, const char *json);   /* which hooks run, as asked (roadmap 62): the answer's JSON (Claude Code's response, Codex's result), or why not */   /* Claude Code's own account of its context, as asked (roadmap 59): get_context_usage's answer (JSON), or why not */
+    void (*hooks)(void *ctx, int codex, int ok, const char *json);
+    void (*steer_failed)(void *ctx, const char *text, const char *why);   /* a message sent while it worked that the agent didn't take (Codex: its turn had ended): the front end sends it as the next one (roadmap 61) */   /* which hooks run, as asked (roadmap 62): the answer's JSON (Claude Code's response, Codex's result), or why not */   /* Claude Code's own account of its context, as asked (roadmap 59): get_context_usage's answer (JSON), or why not */
     void (*task_output)(void *ctx, const char *task, int ok, const char *text, long long total, int truncated);   /* a background task's output, as asked (roadmap 60): its end (ok), or why not (text) */
     void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1), an effort (2) or a mode (3, roadmap 57) switched in place, or refused, with what to say (roadmap 55) */
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
@@ -148,7 +149,8 @@ typedef struct {
     char live_model[96], live_effort[24];   /* what the running session uses (roadmap 55): set at its start, then by each switch */
     char pend_model[96], pend_effort[24], req_model[96], req_effort[24];
     char live_mode[24], pend_mode[24], req_mode[24], mode_label[60];   /* Claude: the session's permission mode, one asked for (roadmap 57) */
-    int hooks_rid;                          /* Codex: hooks/list asked (roadmap 62) */
+    int hooks_rid, steer_rid; char *steer_text;   /* Codex: hooks/list asked (roadmap 62); a turn/steer and its message, until it answers (61) */
+                             /* Codex: hooks/list asked (roadmap 62) */
     int pend_flags;                         /* 1 a model, 2 an effort, 4 a mode: asked for during the turn, sent when it ends */
     char mcp_wait[80]; int mcp_wait_ticks, mcp_wait_most;   /* an MCP server being fixed (roadmap 54): asked about until it's connected */
     int cx_mcp_login_rid, cx_mcp_reload_rid; char cx_mcp_login[80];
@@ -182,7 +184,10 @@ int  turn_task_output(Turn *t, const char *task_id);
 /* Claude Code's own account of its context (roadmap 59), through sink.context. 1 if asked. */
 int  turn_context(Turn *t);
 /* Which hooks run (roadmap 62): Claude Code's get_hooks_listing, Codex's hooks/list for the thread; through sink.hooks. 1 if asked. */
-int  turn_hooks(Turn *t);   /* Claude: the mode it starts in (its command line) */
+int  turn_hooks(Turn *t);
+/* A message while it works (roadmap 61): into the running turn (Claude Code: priority "next"; Codex: turn/steer). 1 if sent
+ * (Codex may still refuse it: sink.steer_failed), 0 if not (not working; another agent): send it as the next one. */
+int  turn_steer(Turn *t, const char *text);   /* Claude: the mode it starts in (its command line) */
 void turn_session_model(Turn *t, const char *model, const char *effort);   /* what a new session starts with */   /* stop one of Claude Code's background tasks (roadmap 56): 1 if it was running and asked */
 int  turn_send(Turn *t, const char *text);   /* a message: now, or when the session is ready. 1 if it's on its way */
 int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */

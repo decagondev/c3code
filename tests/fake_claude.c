@@ -22,6 +22,7 @@ static unsigned long my_pid(void) { return (unsigned long)getpid(); }
 static CRITICAL_SECTION out_lock;
 static HANDLE have_msg;
 static volatile LONG interrupted, pending_msgs;
+static char g_steer[160];   /* a message while it works (roadmap 61) */
 static char g_last_text[256];   /* the last user message's text, roughly (roadmap 48: /usage) */
 static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
 static char g_answer[4096];
@@ -212,6 +213,13 @@ static DWORD WINAPI reader(LPVOID p) {
                         { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); if (tx) fprintf(lf, "  text: %.300s\n", tx); }
                         fclose(lf); } }
             { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); snprintf(g_last_text, sizeof g_last_text, "%.200s", tx ? tx : ""); }   /* (what it was asked last) */
+            if (strstr(line, "\"priority\":\"next\"")) {   /* a message while it works (roadmap 61): taken into this turn, as the SDK says */
+                const char *tx = strstr(line, "\"content\":\"");
+                snprintf(g_steer, sizeof g_steer, "%.150s", tx ? tx + 11 : "");
+                char *e = strchr(g_steer, '"');
+                if (e) *e = 0;
+                continue;
+            }
             InterlockedIncrement(&pending_msgs);
             SetEvent(have_msg);
         }
@@ -494,6 +502,12 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 }
             }
             done_turn:
+            if (g_steer[0]) {   /* (what it was told while it worked: answered in this turn, roadmap 61) */
+                char sb[400];
+                snprintf(sb, sizeof sb, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Taking that into account: %s\"}]}}", g_steer);
+                g_steer[0] = 0;
+                wr(sb);
+            }
             if (stopped) wr("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"duration_ms\":1500}");
             else if (getenv("FAKE_CRED_EXPIRES")) {   /* when its sign-in ends (roadmap 53) */
                 char rb[600];

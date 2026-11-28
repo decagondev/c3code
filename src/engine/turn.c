@@ -338,6 +338,18 @@ static void signed_out_say(Turn *t, const char *words);
 static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recover where the desktop always has */
 {
     char m[600];
+    if (e->rid && e->rid == t->steer_rid) {   /* a message while it worked, not taken (roadmap 61): back to the front end, as the next one */
+        t->steer_rid = 0;
+        if (t->sink.steer_failed) t->sink.steer_failed(t->sink.ctx, t->steer_text ? t->steer_text : "", e->text);
+        free(t->steer_text);
+        t->steer_text = NULL;
+        return;
+    }
+    if (e->rid && e->rid == t->hooks_rid) {   /* which hooks run (roadmap 62): why not */
+        t->hooks_rid = 0;
+        if (t->sink.hooks) t->sink.hooks(t->sink.ctx, 1, 0, e->text ? e->text : "an error");
+        return;
+    }
     if (e->rid && e->rid == t->cx.rpc_thread && t->o_fork[0] && !t->session[0]) {   /* couldn't fork: start fresh, not stuck */
         snprintf(m, sizeof m, "Couldn't fork the Codex thread (%.400s). Starting a new one instead.", e->text);
         if (t->sink.notice) t->sink.notice(t->sink.ctx, m);
@@ -507,6 +519,16 @@ static void codex_line(Turn *t, const char *line)
                 t->skills_rid = 0;
                 cJSON *j = cJSON_Parse(e->body);
                 if (ac_from_codex(&t->cmds, cJSON_GetObjectItemCaseSensitive(j, "result")) && t->sink.commands) t->sink.commands(t->sink.ctx, &t->cmds);
+                cJSON_Delete(j);
+                break;
+            }
+            if (e->rid && e->rid == t->steer_rid) {   /* a message while it worked (roadmap 61): taken, or back to you as the next one */
+                t->steer_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *er = cJSON_GetObjectItemCaseSensitive(j, "error");
+                if (er && t->sink.steer_failed) t->sink.steer_failed(t->sink.ctx, t->steer_text ? t->steer_text : "", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message")));
+                free(t->steer_text);
+                t->steer_text = NULL;
                 cJSON_Delete(j);
                 break;
             }
@@ -962,6 +984,26 @@ void turn_line(Turn *t, const char *line)
     else claude_line(t, line);
 }
 
+int turn_steer(Turn *t, const char *text)
+{
+    if (!t->busy || !t->sink.write || !text || !*text) return 0;
+    if (t->kind == TK_CLAUDE) { put(t, cs_user_message_next(text, t->session)); return 1; }
+    if (t->kind != TK_CODEX || !t->session[0] || !t->turn_id[0] || t->steer_rid) return 0;
+    cJSON *p = cJSON_CreateObject(), *in = cJSON_AddArrayToObject(p, "input"), *it = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", t->session);
+    cJSON_AddStringToObject(p, "expectedTurnId", t->turn_id);
+    cJSON_AddStringToObject(it, "type", "text");
+    cJSON_AddStringToObject(it, "text", text);
+    cJSON_AddItemToArray(in, it);
+    char *ps = cJSON_PrintUnformatted(p);
+    cJSON_Delete(p);
+    free(t->steer_text);
+    t->steer_text = dup(text);
+    put(t, cx_call(&t->cx, "turn/steer", ps, &t->steer_rid));
+    free(ps);
+    return 1;
+}
+
 int turn_hooks(Turn *t)
 {
     if (!t->sink.write) return 0;
@@ -1125,4 +1167,4 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
 
 void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
-void turn_free(Turn *t) { free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); t->pending = t->chunk = t->thinking = t->mcp_json = NULL; }
+void turn_free(Turn *t) { free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = NULL; }
