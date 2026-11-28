@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.98: How much of your plan is used (round 13, feature 58, slice 58a; plan of record step 54a).
+- Usage (in the command palette) now ends with "Your plans": for
+  Claude Code and Codex, each window (five hours, the week, per model),
+  how much is used and when it resets. c3code asks the agents
+  themselves (Claude Code's get_usage, Codex's account/rateLimits/read),
+  each in a short process of its own: no session needed, no tokens.
+- The agent doctor says the same under each agent.
+- An API key, or a cloud provider: "no plan limits apply here".
+
 v1.97: What's in the context, from Claude Code, part two (round 13, feature 59, slice 59b; plan of record step 53b).
 - c3code-server: GET /api/context, for a Claude thread whose session
   runs, asks Claude Code: it answers "asking" with c3code's estimate,

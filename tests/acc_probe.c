@@ -121,7 +121,7 @@ static BOOL CALLBACK each_list(HWND h, LPARAM lp)   /* a window's list boxes, by
     wchar_t cls[80], key[200];
     GetClassNameW(h, cls, 80);
     if (IsWindowVisible(h) && !_wcsicmp(cls, L"ListBox")) { _snwprintf(key, 199, L"%ls/list", g_top_cls); dump_one(key, h); }
-    if (IsWindowVisible(h) && !_wcsicmp(cls, L"Edit")) {   /* a window's text box, and its text: "C3TaskOutput/text" (roadmap 60a) */
+    if (IsWindowVisible(h) && (!_wcsicmp(cls, L"Edit") || !_wcsicmp(cls, L"RICHEDIT50W"))) {   /* a window's text box, and its text: "C3TaskOutput/text" (roadmap 60a); a report's (58a) */
         _snwprintf(key, 199, L"%ls/text", g_top_cls);
         dump_one(key, h);
         static wchar_t tx[8192];

@@ -106,6 +106,17 @@ static DWORD WINAPI reader(LPVOID p) {
             else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"mode\":\"%s\"}}}", id, mode);
             wr(buf);
             if (known) { snprintf(buf, sizeof buf, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"%s\",\"uuid\":\"u-pm\",\"session_id\":\"sess-fake\"}", mode); wr(buf); }
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_usage\"")) {   /* how much of the plan is used (roadmap 58): as the SDK's types say; FAKE_PLAN=apikey: none */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2000], r5[40], r7[40];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            time_t a = time(NULL) + 2 * 3600 + 10 * 60 + 20, b = time(NULL) + 3 * 86400 + 30;
+            strftime(r5, sizeof r5, "%Y-%m-%dT%H:%M:%SZ", gmtime(&a));
+            strftime(r7, sizeof r7, "%Y-%m-%dT%H:%M:%SZ", gmtime(&b));
+            if (getenv("FAKE_PLAN") && !strcmp(getenv("FAKE_PLAN"), "apikey"))
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"session\":{\"total_cost_usd\":0,\"total_api_duration_ms\":0,\"total_duration_ms\":812,\"total_lines_added\":0,\"total_lines_removed\":0,\"model_usage\":{}},\"subscription_type\":null,\"rate_limits_available\":false,\"rate_limits\":null,\"behaviors\":null}}}", id);
+            else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"session\":{\"total_cost_usd\":0,\"total_api_duration_ms\":0,\"total_duration_ms\":812,\"total_lines_added\":0,\"total_lines_removed\":0,\"model_usage\":{}},\"subscription_type\":\"max\",\"rate_limits_available\":true,"
+                "\"rate_limits\":{\"five_hour\":{\"utilization\":42,\"resets_at\":\"%s\"},\"seven_day\":{\"utilization\":18,\"resets_at\":\"%s\"},\"seven_day_opus\":null,\"model_scoped\":[{\"display_name\":\"Fable\",\"utilization\":30,\"resets_at\":\"%s\"}],\"extra_usage\":{\"is_enabled\":false,\"monthly_limit\":null,\"used_credits\":null,\"utilization\":null}},\"behaviors\":null}}}", id, r5, r7, r7);
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_context_usage\"")) {   /* its own account of its context (roadmap 59): as 2.1.332 answers the summary */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }

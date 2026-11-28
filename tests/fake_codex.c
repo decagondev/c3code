@@ -1,3 +1,4 @@
+#include <time.h>
 /* Scripted stand-in for `codex app-server`: speaks the JSON-RPC flow c3code uses. */
 #include <stdio.h>
 #include <string.h>
@@ -75,6 +76,11 @@ int main(int argc, char **argv) {
             Sleep(getenv("FAKE_SIGNIN_MS") ? atoi(getenv("FAKE_SIGNIN_MS")) : 1500);
             if (getenv("FAKE_CODEX_SIGNIN_FAIL")) wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":false,\"error\":\"Login was cancelled\"}}");
             else { wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":true,\"error\":null}}"); static char acc_env[] = "FAKE_CODEX_ACCOUNT=1"; putenv(acc_env); }
+        } else if (strstr(line, "\"account/rateLimits/read\"")) {   /* how much of the plan is used (roadmap 58): as GetAccountRateLimitsResponse says */
+            long long now = (long long)time(NULL);
+            sprintf(buf, "{\"id\":%d,\"result\":{\"rateLimits\":{\"limitId\":\"codex\",\"limitName\":null,\"planType\":\"plus\",\"primary\":{\"usedPercent\":12,\"windowDurationMins\":300,\"resetsAt\":%lld},"
+                         "\"secondary\":{\"usedPercent\":40,\"windowDurationMins\":10080,\"resetsAt\":%lld},\"credits\":{\"hasCredits\":false,\"unlimited\":false,\"balance\":null}},\"rateLimitsByLimitId\":null}}", get_id(), now + 65 * 60 + 20, now + 4 * 86400 + 30);
+            wr(buf);
         } else if (strstr(line, "\"account/read\"")) {   /* signed in? (roadmap 51): FAKE_CODEX_SIGNED_OUT, as Codex 0.164 says a sign-in it couldn't renew */
             if (getenv("FAKE_CODEX_SIGNED_OUT")) sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32603,\"message\":\"Your access token could not be refreshed. Please log out and sign in again.\"}}", get_id());
             else if (getenv("FAKE_CODEX_ACCOUNT")) sprintf(buf, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}}", get_id());   /* which account (roadmap 53) */

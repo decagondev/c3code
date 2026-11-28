@@ -36,6 +36,7 @@
 #include "work/rewind.h"
 #include "work/sandbox_policy.h"
 #include "work/context_report.h"
+#include "work/plan_usage.h"
 #include "work/onboarding.h"
 #include "work/focus.h"
 #include "work/outline.h"
@@ -3565,6 +3566,37 @@ static void test_turn_engine(void)
 
 static void ts_switched(void *c, int what, int ok, const char *w) { (void)c; char m[800]; snprintf(m, sizeof m, "switched %d %d %s", what, ok, w); tw_add(g_te, m); }
 
+static void test_plan_usage(void)   /* roadmap 58: how much of the plan is used, as Claude Code's get_usage and Codex's account/rateLimits/read say */
+{
+    char w[1700], r[60];
+    long long now = pu_iso_time("2026-11-28T12:00:00Z");
+    CHECK(now == 1795867200LL && pu_iso_time("2026-11-28T14:00:00+02:00") == now && pu_iso_time("nope") == 0);
+    pu_resets(now + 7800, now, r, sizeof r); CHECK(!strcmp(r, "in 2 h 10 min"));
+    pu_resets(now + 3600, now, r, sizeof r); CHECK(!strcmp(r, "in 1 h"));
+    pu_resets(now + 600, now, r, sizeof r); CHECK(!strcmp(r, "in 10 min"));
+    pu_resets(now + 3 * 86400, now, r, sizeof r); CHECK(!strcmp(r, "in 3 days"));
+    pu_resets(now, now, r, sizeof r); CHECK(!strcmp(r, "now"));
+    CHECK(pu_claude_words("{\"session\":{},\"subscription_type\":\"max\",\"rate_limits_available\":true,\"rate_limits\":{\"five_hour\":{\"utilization\":42,\"resets_at\":\"2026-11-28T14:10:00Z\"},"
+                          "\"seven_day\":{\"utilization\":18.4,\"resets_at\":\"2026-12-01T12:00:00Z\"},\"seven_day_opus\":null,\"model_scoped\":[{\"display_name\":\"Fable\",\"utilization\":30,\"resets_at\":\"2026-12-01T12:00:00Z\"}],"
+                          "\"extra_usage\":{\"is_enabled\":true,\"monthly_limit\":50,\"used_credits\":6,\"utilization\":12}}}", now, w, sizeof w));
+    CHECK(!strcmp(w, "Claude Code, on the Max plan:\n- The 5-hour window: 42% used, resets in 2 h 10 min.\n- The week: 18% used, resets in 3 days.\n- Fable, the week: 30% used, resets in 3 days.\n- Extra usage: on, 12% of its monthly limit used."));
+    CHECK(pu_claude_words("{\"subscription_type\":null,\"rate_limits_available\":false,\"rate_limits\":null}", now, w, sizeof w) && strstr(w, "no plan limits apply here (an API key, or a cloud provider)"));
+    CHECK(!pu_claude_words("{\"x\":1}", now, w, sizeof w));
+    CHECK(pu_codex_words("{\"rateLimits\":{\"limitId\":\"codex\",\"planType\":\"plus\",\"primary\":{\"usedPercent\":12,\"windowDurationMins\":300,\"resetsAt\":1795871100},\"secondary\":{\"usedPercent\":40,\"windowDurationMins\":10080,\"resetsAt\":1796212800},"
+                         "\"credits\":{\"hasCredits\":true,\"unlimited\":false,\"balance\":\"$4.20\"}},\"rateLimitsByLimitId\":{\"codex_other\":{\"limitId\":\"codex_other\",\"limitName\":\"GPT-5.5 Spark\",\"primary\":{\"usedPercent\":5,\"windowDurationMins\":300,\"resetsAt\":null}}}}", now, w, sizeof w));
+    CHECK(!strcmp(w, "Codex, on the Plus plan:\n- The 5-hour window: 12% used, resets in 1 h 5 min.\n- The week: 40% used, resets in 4 days.\n- GPT-5.5 Spark, the 5-hour window: 5% used.\n- Credits: $4.20 left."));
+    CHECK(pu_codex_words("{\"primary\":{\"usedPercent\":3,\"windowDurationMins\":300},\"planType\":\"unknown\"}", now, w, sizeof w) && !strcmp(w, "Codex:\n- The 5-hour window: 3% used."));   /* (a snapshot itself) */
+    PlanAsk p;
+    pu_start(&p, 0, "1.98", now);
+    CHECK(strstr(p.out, "\"subtype\":\"initialize\"") && strstr(p.out, "\"subtype\":\"get_usage\",\"skip_behaviors\":true"));
+    CHECK(pu_line(&p, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-usage-init\",\"response\":{}}}") == PU_NONE);
+    CHECK(pu_line(&p, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-usage\",\"response\":{\"subscription_type\":null,\"rate_limits_available\":false,\"rate_limits\":null}}}") == PU_DONE && strstr(p.words, "no plan limits"));
+    pu_start(&p, 1, "1.98", now);
+    CHECK(strstr(p.out, "\"method\":\"initialize\""));
+    CHECK(pu_line(&p, "{\"id\":1,\"result\":{\"userAgent\":\"x\"}}") == PU_NONE && strstr(p.out, "\"initialized\"") && strstr(p.out, "\"id\":2,\"method\":\"account/rateLimits/read\""));
+    CHECK(pu_line(&p, "{\"id\":2,\"error\":{\"code\":-32600,\"message\":\"not signed in\"}}") == PU_FAILED && !strcmp(p.words, "Codex couldn't say how much of your plan is used (not signed in)."));
+}
+
 static char g_ctxj[3000]; static int g_ctxok = -1;
 static void ts_ctx(void *c, int ok, const char *j) { (void)c; g_ctxok = ok; snprintf(g_ctxj, sizeof g_ctxj, "%s", j); }
 static void test_context_claude(void)   /* roadmap 59: Claude Code's own account of its context, as 2.1.332 answers get_context_usage */
@@ -4816,7 +4848,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

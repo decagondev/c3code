@@ -59,7 +59,14 @@ static void usage_worker(void *arg)   /* a background thread (platform/pl_thread
         }
         free(all);
     }
+    UsageJob *u2 = malloc(sizeof *u2);   /* the same, once the agents say how much of each plan is used (roadmap 58a) */
+    if (u2) { *u2 = *u; u2->th = malloc((size_t)(u->n ? u->n : 1) * sizeof *u->th); if (u2->th) memcpy(u2->th, u->th, (size_t)u->n * sizeof *u->th); else { free(u2); u2 = NULL; } }
     if (!pl_post_main(usage_show_deliver, u)) { free(u->th); free(u); }
+    if (!u2) return;
+    u2->plans = 1;
+    plan_usage_sync(PROV_CLAUDE, u2->plan[0], sizeof u2->plan[0]);
+    plan_usage_sync(PROV_CODEX, u2->plan[1], sizeof u2->plan[1]);
+    if (!pl_post_main(usage_show_deliver, u2)) { free(u2->th); free(u2); }
     return;
 }
 
@@ -114,6 +121,7 @@ LRESULT CALLBACK report_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
 static void usage_show(UsageJob *u)
 {
+    if (u->plans && !g_usagewin) { free(u->th); free(u); return; }   /* (closed meanwhile: not opened again) */
     char *b = NULL;
     size_t l = 0, c = 0;
     char line[512], a[3][32], k[3][32];
@@ -173,6 +181,9 @@ static void usage_show(UsageJob *u)
                        "charged, not what you pay. Codex reports tokens only; Grok and OpenCode report cost when the agent provides it.");
     if (u->undated) md_add(&b, &l, &c, " Turns from before timestamps were added have no date, so they only count in All time.");
     md_add(&b, &l, &c, "*\n");
+    md_add(&b, &l, &c, "\n## Your plans\n\n");   /* how much of each is used, as the agents say (roadmap 58a) */
+    if (!u->plans) md_add(&b, &l, &c, "Asking Claude Code and Codex\xE2\x80\xA6\n");
+    else for (int k = 0; k < 2; k++) { if (u->plan[k][0]) { md_add(&b, &l, &c, u->plan[k]); md_add(&b, &l, &c, "\n\n"); } }
 
     if (!g_usagewin) {
         static BOOL reg;
@@ -215,8 +226,10 @@ static void usage_show(UsageJob *u)
     SendMessageW(g_usageedit, WM_VSCROLL, SB_TOP, 0);
     g_output = keep;
     free(b);
+    int update = u->plans;
     free(u->th);
     free(u);
+    if (update) return;   /* (the plans, added to the window that's open: it stays where it is) */
     ShowWindow(g_usagewin, SW_SHOWNORMAL);
     SetForegroundWindow(g_usagewin);
     SetFocus(g_usageedit);

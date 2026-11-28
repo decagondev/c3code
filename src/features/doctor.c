@@ -60,6 +60,24 @@ static void doctor_codex_account(const char *reply, char *line, size_t cap)
     cJSON_Delete(j);
 }
 
+static void doctor_plan(int p, char **md, size_t *l, size_t *c)   /* how much of its plan is used (roadmap 58a): its first line, then each window under it */
+{
+    char w[1700], line[1900];
+    plan_usage_sync(p, w, sizeof w);
+    char *nl = strchr(w, '\n');
+    if (nl) *nl = 0;
+    snprintf(line, sizeof line, "- Your plan: %s\n", w);
+    md_put(md, l, c, line);
+    for (char *s = nl ? nl + 1 : NULL; s && *s; ) {
+        char *e = strchr(s, '\n');
+        if (e) *e = 0;
+        snprintf(line, sizeof line, "  %s\n", s);
+        md_put(md, l, c, line);
+        s = e ? e + 1 : NULL;
+    }
+    md_put(md, l, c, "\n");
+}
+
 static void doctor_agent(int p, char **md, size_t *l, size_t *c)
 {
     wchar_t exe[MAX_PATH];
@@ -80,7 +98,7 @@ static void doctor_agent(int p, char **md, size_t *l, size_t *c)
     free(v);
     snprintf(line, sizeof line, "- Found: `%s`\n- Version: %s\n", e8, ver[0] ? ver : "(it didn't say)");
     md_put(md, l, c, line);
-    if (p == PROV_CLAUDE) md_put(md, l, c, "- Handshake: not tried (Claude Code can only be checked with a real turn, which costs tokens)\n\n");
+    if (p == PROV_CLAUDE) { md_put(md, l, c, "- Handshake: not tried (Claude Code can only be checked with a real turn, which costs tokens)\n"); doctor_plan(p, md, l, c); }
     else {   /* a real handshake, through the shared protocol cores */
         Probe pr = { pl_sem_new(), NULL, 0, 0 };
         char err[120];
@@ -107,7 +125,11 @@ static void doctor_agent(int p, char **md, size_t *l, size_t *c)
                 char *ask = cx_call(&cc, "account/read", "{\"refreshToken\":true}", &rid);
                 r = probe_ask(proc, &pr, ask, rid, 20000);
                 doctor_codex_account(r, line, sizeof line);
+                size_t L = strlen(line);
+                while (L && line[L - 1] == '\n') line[--L] = 0;   /* (its plan goes under it: roadmap 58a) */
                 md_put(md, l, c, line);
+                md_put(md, l, c, "\n");
+                if (!strstr(line, "signed out")) doctor_plan(p, md, l, c); else md_put(md, l, c, "\n");
             }
             else if (n && ev[0].kind == CX_ERROR) { snprintf(line, sizeof line, "- Handshake: **refused**: %.300s\n\n", ev[0].text); md_put(md, l, c, line); }
             else md_put(md, l, c, "- Handshake: **no answer** within 15 seconds (an old version without `app-server`?)\n\n");

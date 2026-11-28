@@ -308,6 +308,8 @@ typedef struct {
     int turns[3];
     double day_cost[14], day_tokens[14];   /* index 0 = today */
     BOOL undated;
+    int plans;                  /* how much of each plan is used (roadmap 58a): 0 not asked yet (the window says it's asking), 1 asked */
+    char plan[2][1700];         /* Claude Code's, Codex's: in words */
 } UsageJob;
 
 typedef struct Snap { int tid, n; BOOL after, ok; char head[48], ckpt[48], since[48]; char **path; int *add, *del, *tadd, *tdel; unsigned long long *hash; wchar_t folder[MAX_PATH]; } Snap;
