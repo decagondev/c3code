@@ -121,6 +121,18 @@ static BOOL CALLBACK each_list(HWND h, LPARAM lp)   /* a window's list boxes, by
     wchar_t cls[80], key[200];
     GetClassNameW(h, cls, 80);
     if (IsWindowVisible(h) && !_wcsicmp(cls, L"ListBox")) { _snwprintf(key, 199, L"%ls/list", g_top_cls); dump_one(key, h); }
+    if (IsWindowVisible(h) && !_wcsicmp(cls, L"Edit")) {   /* a window's text box, and its text: "C3TaskOutput/text" (roadmap 60a) */
+        _snwprintf(key, 199, L"%ls/text", g_top_cls);
+        dump_one(key, h);
+        static wchar_t tx[8192];
+        tx[0] = 0;
+        SendMessageW(h, WM_GETTEXT, 8192, (LPARAM)tx);   /* (across processes: GetWindowTextW gives only its caption) */
+        fprintf(g_out, ",\n  ");
+        _snwprintf(key, 199, L"%ls/text/value", g_top_cls);
+        js(key);
+        fprintf(g_out, ": ");
+        js(tx);
+    }
     return TRUE;
 }
 static BOOL CALLBACK each_top(HWND h, LPARAM lp)   /* c3code's other windows: the board, the inbox, the trace viewer... */

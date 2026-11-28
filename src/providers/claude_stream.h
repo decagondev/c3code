@@ -65,7 +65,8 @@ char *cs_stop_task(const char *task_id);
  * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */
 char *cs_set_model(const char *model);
 char *cs_set_effort(const char *effort);
-char *cs_set_mode(const char *mode);   /* set_permission_mode, in a running session (roadmap 57) */
+char *cs_set_mode(const char *mode);
+char *cs_task_output(const char *task_id);   /* get_task_output (roadmap 60) */   /* set_permission_mode, in a running session (roadmap 57) */
 char *cs_get_settings(void);
 /* An MCP server's (roadmap 54): mcp_authenticate, mcp_reconnect, mcp_toggle (enabled 0/1; -1: none), mcp_status (server NULL) */
 char *cs_mcp(const char *rid, const char *subtype, const char *server, int enabled);   /* stop one background task (roadmap 56) */

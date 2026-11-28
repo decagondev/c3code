@@ -681,6 +681,17 @@ static void model_flush(Turn *t)
 
 static void model_answer(Turn *t, const char *rid, const char *body)
 {
+    if (rid && !strncmp(rid, "c3-out-", 7)) {   /* a background task's output (roadmap 60) */
+        cJSON *oj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(oj, "subtype"));
+        const cJSON *r = cJSON_GetObjectItemCaseSensitive(oj, "response");
+        int ok = sub && !strcmp(sub, "success");
+        const cJSON *tb = cJSON_GetObjectItemCaseSensitive(r, "total_bytes");
+        const char *txt = ok ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "output")) : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(oj, "error"));
+        if (t->sink.task_output) t->sink.task_output(t->sink.ctx, rid + 7, ok, txt ? txt : "", cJSON_IsNumber(tb) ? (long long)tb->valuedouble : 0, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "truncated")));
+        cJSON_Delete(oj);
+        return;
+    }
     if (rid && !strncmp(rid, "c3-mcp-", 7)) { cJSON *mj = body ? cJSON_Parse(body) : NULL; mcp_answer(t, rid, mj); cJSON_Delete(mj); return; }   /* (roadmap 54) */
     if (!rid || (strcmp(rid, "c3-set-model") && strcmp(rid, "c3-get-settings") && strcmp(rid, "c3-set-mode"))) return;
     cJSON *j = body ? cJSON_Parse(body) : NULL;
@@ -916,6 +927,13 @@ void turn_line(Turn *t, const char *line)
     if (t->kind == TK_CODEX) codex_line(t, line);
     else if (t->kind == TK_ACP) acp_line(t, line);
     else claude_line(t, line);
+}
+
+int turn_task_output(Turn *t, const char *task_id)
+{
+    if (t->kind != TK_CLAUDE || !t->sink.write || !task_id || !*task_id) return 0;
+    put(t, cs_task_output(task_id));
+    return 1;
 }
 
 int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's background tasks (roadmap 56) */

@@ -2,6 +2,13 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.94: A background task's output (round 13, feature 60, slice 60a; plan of record step 52a).
+- While one of Claude Code's background tasks runs in a thread, Ctrl+K,
+  "Show the output of Run the full test suite" opens a window with the
+  end of what it wrote (get_task_output: the last 8 KB). c3code asks
+  again every three seconds while it runs, and once more when it ends.
+- Escape closes it. Its text box is named for a screen reader.
+
 v1.93: The mode switched in place, part two (round 13, feature 57, slice 57b; plan of record step 51b).
 - c3code-server: POST /api/thread/mode switches a thread's mode, in
   place when its session runs (Claude Code: set_permission_mode; Codex:

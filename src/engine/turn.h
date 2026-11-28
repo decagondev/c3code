@@ -107,6 +107,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*tasks)(void *ctx, const AtList *l, int ended);       /* its tasks changed (roadmap 44b: work/agent_tasks); ended: the one that just ended, or -1 */
     void (*account)(void *ctx, const char *words);              /* which account the agent uses (roadmap 53): "Claude Code is signed in as ...", once a session; set it and Codex is asked */
     void (*credential)(void *ctx, long long expires, int signed_out);   /* Claude Code's sign-in (roadmap 53): when it ends (seconds since 1970, from each result; 0: it answered, so it's signed in, no date), or signed out now */
+    void (*task_output)(void *ctx, const char *task, int ok, const char *text, long long total, int truncated);   /* a background task's output, as asked (roadmap 60): its end (ok), or why not (text) */
     void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1), an effort (2) or a mode (3, roadmap 57) switched in place, or refused, with what to say (roadmap 55) */
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
 } TurnSink;
@@ -172,7 +173,9 @@ int  turn_set_model(Turn *t, const char *model, const char *effort);
  * 3, says how it went), or Codex's approval and sandbox, on its next turn/start (said at once). label: the mode as said
  * ("accept edits"). 1 if it's switched in place, 0 if only a new session can (ACP; no session). */
 int  turn_set_mode(Turn *t, const char *mode, const char *approval, const char *sandbox, const char *label);
-void turn_session_mode(Turn *t, const char *mode);   /* Claude: the mode it starts in (its command line) */
+void turn_session_mode(Turn *t, const char *mode);
+/* One of Claude Code's background tasks: the end of its output (roadmap 60), through sink.task_output. 1 if asked. */
+int  turn_task_output(Turn *t, const char *task_id);   /* Claude: the mode it starts in (its command line) */
 void turn_session_model(Turn *t, const char *model, const char *effort);   /* what a new session starts with */   /* stop one of Claude Code's background tasks (roadmap 56): 1 if it was running and asked */
 int  turn_send(Turn *t, const char *text);   /* a message: now, or when the session is ready. 1 if it's on its way */
 int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */

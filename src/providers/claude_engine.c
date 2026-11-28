@@ -27,7 +27,9 @@ void (*g_said_show)(void *thread, int kind, const char *text);
 void engine_said(void *c, int kind, const char *text) { if (g_said_show) g_said_show(c, kind, text); }
 void (*g_mcp_status_show)(void *thread, const McpSt *s, const char *words);
 void engine_mcp(void *c, const McpSt *s, const char *words) { if (g_mcp_status_show) g_mcp_status_show(c, s, words); }   /* (the feature that shows the question sets these: NULL, it's dismissed) */
-void (*g_mcp_fix_show)(void *thread, const char *server, int ev, const char *text);   /* (features/mcp_fix_ui.c: roadmap 54a) */
+void (*g_mcp_fix_show)(void *thread, const char *server, int ev, const char *text);
+void (*g_task_output_show)(void *thread, const char *task, int ok, const char *text, long long total, int truncated);   /* (features/task_output_ui.c: roadmap 60a) */
+static void cle_task_output(void *c, const char *task, int ok, const char *text, long long total, int truncated) { if (g_task_output_show) g_task_output_show(c, task, ok, text, total, truncated); }   /* (features/mcp_fix_ui.c: roadmap 54a) */
 void engine_mcp_fix(void *c, const char *server, int ev, const char *text) { if (g_mcp_fix_show) g_mcp_fix_show(c, server, ev, text); }
 void engine_account(void *c, const char *words) { emit_c3((Thread *)c, c3_event("info", words)); }   /* which account (roadmap 53), as its session starts */
 void (*g_credential_show)(long long expires, int signed_out);
@@ -59,7 +61,7 @@ static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);

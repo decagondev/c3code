@@ -383,6 +383,21 @@ char *cs_get_settings(void)
     return control("c3-get-settings", r);
 }
 
+char *cs_task_output(const char *task_id)   /* the end of a background task's output (roadmap 60): the last 8 KiB, running or ended */
+{
+    cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();
+    char rid[96];
+    snprintf(rid, sizeof rid, "c3-out-%.80s", task_id ? task_id : "");
+    cJSON_AddStringToObject(m, "type", "control_request");
+    cJSON_AddStringToObject(m, "request_id", rid);
+    cJSON_AddStringToObject(r, "subtype", "get_task_output");
+    cJSON_AddStringToObject(r, "task_id", task_id ? task_id : "");
+    cJSON_AddItemToObject(m, "request", r);
+    char *s = cJSON_PrintUnformatted(m);
+    cJSON_Delete(m);
+    return s;
+}
+
 char *cs_stop_task(const char *task_id)   /* one background task stopped (roadmap 56): its task_notification says it ended */
 {
     cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();

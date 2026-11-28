@@ -106,6 +106,17 @@ static DWORD WINAPI reader(LPVOID p) {
             else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"mode\":\"%s\"}}}", id, mode);
             wr(buf);
             if (known) { snprintf(buf, sizeof buf, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"%s\",\"uuid\":\"u-pm\",\"session_id\":\"sess-fake\"}", mode); wr(buf); }
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_task_output\"")) {   /* a background task's output (roadmap 60): as 2.1.332 answers; it grows as the task runs */
+            static int asked;
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[1200];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            if (strstr(line, "\"task_id\":\"bg1\"")) {
+                asked++;
+                char out[700] = "> app@1.0.0 test\\n> jest\\n";
+                for (int k = 0; k < asked && k < 6; k++) { char l[80]; snprintf(l, sizeof l, "PASS test/part%d.test.js\\n", k + 1); strcat(out, l); }
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"output\":\"%s\",\"total_bytes\":%d,\"truncated\":false}}}", id, out, 30 + 25 * asked);
+            } else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"get_task_output: no shell or Monitor task with that task_id in this session\"}}", id);
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"stop_task\"")) {   /* one background task (roadmap 56): as 2.1.332 answers, then its notification */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[300];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }

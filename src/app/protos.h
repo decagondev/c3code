@@ -411,6 +411,7 @@ void engine_account(void *c, const char *words);
 void engine_signin_hint(void *c, const char *text);
 void engine_mcp_fix(void *c, const char *server, int ev, const char *text);
 extern void (*g_mode_switch)(Thread *t);   /* core/folders.c; set by ui/model_menus.c (roadmap 57) */
+extern void (*g_task_output_show)(void *thread, const char *task, int ok, const char *text, long long total, int truncated);   /* providers/claude_engine.c; set by features/task_output_ui.c (roadmap 60a) */
 extern void (*g_mcp_fix_show)(void *thread, const char *server, int ev, const char *text);
 void engine_credential(void *c, long long expires, int signed_out);
 extern void (*g_credential_show)(long long expires, int signed_out);   /* (roadmap 53a: set by features/agent_health_ui.c) */
