@@ -74,7 +74,8 @@ enum { ENG_CHANGED_LIST = 1, ENG_CHANGED_THREAD = 2, ENG_LOST = 4 };   /* what p
 
 typedef struct { char state[16], agent[16], url[2400], code[64], words[700]; int needs_code; } EngSignin;
 typedef struct { char id[64], desc[200], kind[40]; int steps, stopping; } EngTask;
-typedef struct { char name[80], state[16], link[1200]; } EngMcp;   /* an MCP server in trouble, to fix from here (roadmap 54b) */   /* a background task still running (roadmap 56b) */   /* (roadmap 52b) "none", "starting", "waiting", "done", "failed" */
+typedef struct { char name[80], state[16], link[1200]; } EngMcp;
+typedef struct { char task[64]; int ok, truncated, running, seq; long long total; char text[8400]; } EngTaskOut;   /* a background task's output, as last asked (roadmap 60b) */   /* an MCP server in trouble, to fix from here (roadmap 54b) */   /* a background task still running (roadmap 56b) */   /* (roadmap 52b) "none", "starting", "waiting", "done", "failed" */
 typedef struct Engine Engine;
 struct Engine {
     void *self;
@@ -161,7 +162,9 @@ struct Engine {
     int (*mcp_list)(Engine *e, int thread, EngMcp *out, int max, int *can_off, char *err, unsigned errcap);   /* its MCP servers in trouble (roadmap 54b): how many, or -1 */
     int (*mcp_fix)(Engine *e, int thread, const char *server, const char *what, const char *url, char *err, unsigned errcap);   /* signin, restart, off, callback (url) */
     int (*modes)(Engine *e, int thread, char (*out)[24], int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* the modes to switch to (roadmap 57b): how many, or -1; cur: its mode */
-    int (*set_mode)(Engine *e, int thread, const char *mode, char *err, unsigned errcap);   /* in place in a running session, else from its next message */
+    int (*set_mode)(Engine *e, int thread, const char *mode, char *err, unsigned errcap);
+    int (*task_output)(Engine *e, int thread, const char *task, char *err, unsigned errcap);   /* ask for a background task's output (roadmap 60b) */
+    int (*task_output_get)(Engine *e, int thread, EngTaskOut *out, char *err, unsigned errcap);   /* its answer, as last asked: 1 if there's one */   /* in place in a running session, else from its next message */
     /* trace export (roadmap 22, the server owner's): where a project's traces go (folder NULL: everything's), set it, a
      * test trace (msg: whether it arrived, in words; 1 if it did) */
     int (*trace_export_get)(Engine *e, const char *folder, EngTraceExport *out);

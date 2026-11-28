@@ -14,10 +14,10 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
-    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 },
+    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
@@ -75,7 +75,8 @@ struct MainScreen {
     EngTask bt[12]; int nbt; PalItem bt_items[12]; char bt_label[12][260];   /* its background tasks, to stop one (roadmap 56b) */
     EngMcp mf[8]; int nmf, mf_n, mf_what[24], mf_srv[24]; PalItem mf_items[24]; char mf_label[24][200];   /* MCP servers to fix (roadmap 54b): the choices */
     char mf_wait[80], mf_body[1600]; int mf_tick;
-    char mdl[8][24], md_label[8][80]; int nmd; PalItem md_items[8];   /* the modes to switch to (roadmap 57b) */   /* a sign-in: waiting for its link, then its address pasted back */
+    char mdl[8][24], md_label[8][80]; int nmd; PalItem md_items[8];
+    char to_task[64], to_title[260], to_body[9000]; int to_shown, to_tick, to_seq, to_end; Modal to_modal; EngTaskOut to;   /* a background task's output, shown (roadmap 60b) */   /* the modes to switch to (roadmap 57b) */   /* a sign-in: waiting for its link, then its address pasted back */
     char tx_folder[512], tx_title[400], tx_kind[16], tx_region[16]; PalItem tx_items[8]; int tx_act[8], ntx;   /* trace export: for everything ("") or a project */
     EngTool tl[8]; int ntl, tl_i; PalItem tl_items[8];
     int pl_project, pl_tightening, pl_tick, pl_for, pl_trial_n; char pl_title[200];   /* the plain-language mode: which one's level is being chosen; a request being tightened (for thread pl_for) */   /* tracing tools to run locally; the one chosen */
@@ -427,6 +428,24 @@ int ms_tick(MainScreen *m)
         }
         if (n >= 0 && !found) m->mf_wait[0] = 0;   /* (fixed, or gone) */
         if (m->mf_tick > 120) m->mf_wait[0] = 0;
+    }
+    if (m->to_shown && ++m->to_tick % 4 == 0 && m->e->task_output_get) {   /* a background task's output, shown: its latest; asked again while it runs (roadmap 60b) */
+        char err[300];
+        int changed = 0;
+        if (m->e->task_output_get(m->e, m->cur, &m->to, err, sizeof err) && !strcmp(m->to.task, m->to_task) && m->to.seq != m->to_seq) {
+            m->to_seq = m->to.seq;
+            size_t k = 0;
+            if (m->to.ok && m->to.truncated) k += (size_t)snprintf(m->to_body, sizeof m->to_body, "(The end of it: the last 8 KB of %lld KB.)\n", (m->to.total + 1023) / 1024);
+            snprintf(m->to_body + k, sizeof m->to_body - k, "%s%s", m->to.ok ? "" : "Claude Code couldn't show it: ", m->to.ok && !m->to.text[0] ? "(Nothing yet.)" : m->to.text);
+            size_t L = strlen(m->to_body);
+            while (L && m->to_body[L - 1] == '\n') m->to_body[--L] = 0;
+            int nl = 0;   /* its last 12 lines: the box fits the screen */
+            for (size_t i = L; i > 0; i--) if (m->to_body[i - 1] == '\n' && ++nl == 12) { memmove(m->to_body, m->to_body + i, L - i + 1); break; }
+            changed = 1;
+        }
+        if (!m->to.running && m->to_end < 2) { if (!m->to_end) { size_t L = strlen(m->to_title); snprintf(m->to_title + L, sizeof m->to_title - L, " (ended)"); } m->to_end++; if (m->to_end == 2) m->e->task_output(m->e, m->cur, m->to_task, err, sizeof err); }   /* once more, for its last words */
+        else if (m->to.running && m->to_tick % 12 == 0) m->e->task_output(m->e, m->cur, m->to_task, err, sizeof err);
+        if (changed) return 1;
     }
     if (m->si_poll && ++m->si_tick % 4 == 0 && m->e->signin) {   /* a sign-in under way (roadmap 52b): where it's at */
         char err[300];
@@ -960,6 +979,21 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->pal_mode = 18;
         break;
     }
+    case C_TASK_OUT: {   /* its background tasks: one chosen, its output shown, asked again while it runs (roadmap 60b) */
+        if (!m->cur || !m->e->bg_tasks || !m->e->task_output) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        int n = m->e->bg_tasks(m->e, m->cur, m->bt, 12, err, sizeof err);
+        if (n < 0) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        if (!n) { say(m, "No background task is running in this thread."); break; }
+        m->nbt = n;
+        for (int i = 0; i < n; i++) {
+            snprintf(m->bt_label[i], sizeof m->bt_label[i], "%s%s%s", m->bt[i].desc, m->bt[i].kind[0] ? " \xC2\xB7 " : "", m->bt[i].kind);
+            m->bt_items[i] = (PalItem){ m->bt_label[i], "Enter shows its output", i + 1 };
+        }
+        palette_open(&m->pal, m->bt_items, n);
+        m->pal.title = "Show a background task's output";
+        m->pal_mode = 20;
+        break;
+    }
     case C_STOP_TASK: {   /* its background tasks: one chosen is stopped, and its end says so (roadmap 56b) */
         if (!m->cur || !m->e->bg_tasks) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
         int n = m->e->bg_tasks(m->e, m->cur, m->bt, 12, err, sizeof err);
@@ -1228,7 +1262,8 @@ int ms_key(MainScreen *m, const TermKey *k)
         }
         return 1;
     }
-    if (m->si_shown) { if (modal_key(&m->si_modal, k) != -1) m->si_shown = 0; return 1; }   /* the sign-in's link and code (roadmap 52b) */
+    if (m->si_shown) { if (modal_key(&m->si_modal, k) != -1) m->si_shown = 0; return 1; }
+    if (m->to_shown) { if (k->key == K_ESC || modal_key(&m->to_modal, k) != -1) m->to_shown = 0; return 1; }   /* a background task's output (roadmap 60b) */   /* the sign-in's link and code (roadmap 52b) */
     if (m->person_shown) {   /* a teammate's link, shown once */
         if (modal_key(&m->person_modal, k) != -1) m->person_shown = 0;
         return 1;
@@ -1509,6 +1544,17 @@ int ms_key(MainScreen *m, const TermKey *k)
             snprintf(m->tx_region, sizeof m->tx_region, "%s", (!strcmp(m->tx_kind, "langfuse") ? lfr : lsr)[r - 1 < 5 ? r - 1 : 4]);
             m->pal_mode = 0;
             tx_form(m);
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 20 && r - 1 < m->nbt) {   /* its output, shown (roadmap 60b) */
+            char fe[300];
+            m->pal_mode = 0;
+            snprintf(m->to_task, sizeof m->to_task, "%s", m->bt[r - 1].id);
+            snprintf(m->to_title, sizeof m->to_title, "Output of %.200s", m->bt[r - 1].desc);
+            if (!m->e->task_output(m->e, m->cur, m->to_task, fe, sizeof fe)) { say(m, fe[0] ? fe : "Couldn't ask the server."); return 1; }
+            snprintf(m->to_body, sizeof m->to_body, "Asking Claude Code\xE2\x80\xA6");
+            m->to_modal = (Modal){ m->to_title, m->to_body, { "Close" }, 1, 0 };
+            m->to_shown = 1; m->to_tick = 0; m->to_seq = -1; m->to_end = 0;
             return 1;
         }
         if (r >= 1 && m->pal_mode == 19 && r - 1 < m->nmd) {   /* a mode chosen (roadmap 57b): the server says how it went, in the thread */
@@ -2203,6 +2249,7 @@ void ms_draw(MainScreen *m, Screen *s)
     }
     if (m->person_shown) modal_draw(&m->person_modal, s, th);
     if (m->si_shown) modal_draw(&m->si_modal, s, th);
+    if (m->to_shown) modal_draw(&m->to_modal, s, th);
     if (m->asking_pack) {   /* where the pack is; which to remove */
         Modal q = { m->asking_pack == 1 ? "Add a team pack" : "Remove a team pack",
                     m->asking_pack == 1 ? "Where it is: a git repository's address (or its folder on the server's computer). Enter to fetch, Esc to cancel"

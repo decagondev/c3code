@@ -100,6 +100,7 @@ typedef struct {
     int task_failed;             /* a background task failed: it needs you until your next message (roadmap 44b) */
     int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
+    char tout_task[64]; char *tout_text; long long tout_total; int tout_ok, tout_trunc, tout_seq;   /* a background task's output, as last asked (roadmap 60b) */
     char mcp_link_srv[80], mcp_link[1200];               /* a sign-in's page, shown (its callback is on this computer: paste back where the browser ended) */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
@@ -520,6 +521,15 @@ static void sk_tasks(void *c, const AtList *l, int ended)   /* its background wo
         if (l->t[ended].state == AT_FAILED) t->task_failed = 1;
     }
     t->ev_known = 0;   /* (the thread's event says what's running) */
+}
+static void sk_task_output(void *c, const char *task, int ok, const char *text, long long total, int truncated)   /* a background task's output (roadmap 60b): kept for the thread's JSON */
+{
+    HThread *t = c;
+    snprintf(t->tout_task, sizeof t->tout_task, "%s", task);
+    free(t->tout_text);
+    t->tout_text = strdup(text ? text : "");
+    t->tout_ok = ok; t->tout_total = total; t->tout_trunc = truncated; t->tout_seq++;
+    t->ev_known = 0;
 }
 static cJSON *tasks_json(const HThread *t)   /* its background tasks still running */
 {
@@ -2573,7 +2583,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -4180,6 +4190,16 @@ static void api_main(void *arg)
         if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);   /* it retries an API error (roadmap 42b) */
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
+        if (t->tout_text) {   /* a background task's output, as last asked (roadmap 60b) */
+            cJSON *x = cJSON_AddObjectToObject(o, "task_output");
+            cJSON_AddStringToObject(x, "task", t->tout_task);
+            cJSON_AddBoolToObject(x, "ok", t->tout_ok);
+            cJSON_AddStringToObject(x, t->tout_ok ? "output" : "error", t->tout_text);
+            cJSON_AddNumberToObject(x, "total_bytes", (double)t->tout_total);
+            cJSON_AddBoolToObject(x, "truncated", t->tout_trunc);
+            cJSON_AddNumberToObject(x, "seq", t->tout_seq);
+            { int run = 0; for (int k = 0; k < t->tn.tasks.n; k++) if (!strcmp(t->tn.tasks.t[k].id, t->tout_task) && t->tn.tasks.t[k].state == AT_RUNNING) run = 1; cJSON_AddBoolToObject(x, "running", run); }
+        }
         if (t->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
         if (t->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);   /* an MCP server didn't start (roadmap 45b) */
         if (t->nmcp_bad) {   /* which, and how: to fix from here (roadmap 54b) */
@@ -4630,6 +4650,13 @@ static void api_main(void *arg)
         const char *task = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "task"));
         if (!task || !turn_stop_task(&t->tn, task)) j->resp = err_reply(400, "That background task isn't running.", &j->resp_len);
         else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/task_output")) {   /* a background task's output (roadmap 60b): asked; the thread's "task_output" has the answer */
+        const char *task = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "task"));
+        if (!task || !*task) j->resp = err_reply(400, "Which task: its id, as the thread's tasks say.", &j->resp_len);
+        else if (!t->proc) j->resp = err_reply(409, "Its session isn't running.", &j->resp_len);
+        else if (!turn_task_output(&t->tn, task)) j->resp = err_reply(400, "Only Claude Code shows a background task's output.", &j->resp_len);
+        else j->resp = ok_reply(&j->resp_len);
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/mode")) {   /* the mode (roadmap 57b): in place in a running session, else from its next start */
         const char *mo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "mode"));

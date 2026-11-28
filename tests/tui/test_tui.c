@@ -1109,6 +1109,29 @@ int main(void)
         if (!(listed && done)) printf("    (57b: listed %d done %d)\n", listed, done);
         check("the mode switched in place, in c3 tui: its modes listed, one picked, said", listed && done);
     }
+    {   /* a background task's output (roadmap 60b): listed in the palette, its output shown, asked again as it runs */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_BG=60000 FAKE_STEPS=1 FAKE_STREAM_MS=10 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"run the tests in the background\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 4", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "show a background task", 22);
+        wait_for("\xE2\x80\xBA show a background task", 3000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Enter shows its output", 3000), shown = 0, more = 0;
+        if (listed) {
+            pl_pty_write(p, "\r", 1);
+            shown = wait_for("PASS test/part1.test.js", 8000) && screen_has("Output of Run the full test suite");
+            more = shown && wait_for("PASS test/part3.test.js", 12000);
+            pl_pty_write(p, "\x1b", 1);
+            wait_for("Message", 3000);
+        }
+        if (!(listed && shown && more)) printf("    (60b: listed %d shown %d more %d)\n", listed, shown, more);
+        check("a background task's output, in c3 tui: listed, shown, and asked again as it runs", listed && shown && more);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

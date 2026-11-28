@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.95: A background task's output, part two (round 13, feature 60, slice 60b; plan of record step 52b).
+- c3code-server: POST /api/task_output asks Claude Code for a
+  background task's output; the thread's "task_output" has the answer.
+- The remote page: Output beside each background task's Stop. Its
+  output shows under the thread, asked again every three seconds while
+  the task runs, and once more when it ends.
+- c3 tui: Ctrl+K, "Show a background task's output..." lists them; the
+  one chosen shows its last lines in a box, asked again as it runs. Esc
+  closes it.
+
 v1.94: A background task's output (round 13, feature 60, slice 60a; plan of record step 52a).
 - While one of Claude Code's background tasks runs in a thread, Ctrl+K,
   "Show the output of Run the full test suite" opens a window with the

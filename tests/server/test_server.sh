@@ -1207,5 +1207,32 @@ api /api/thread/mode "{\"id\":$MX,\"mode\":\"read-only\"}" >/dev/null
 api /api/send "{\"id\":$MX,\"text\":\"look again\"}" >/dev/null; wait_idle $MX >/dev/null
 ok "Codex: said at once; its next turn/start carries the policy" "said $MX 'Codex works in read-only mode from your next message' && grep -q '\"sandboxPolicy\":{\"type\":\"readOnly\"}' '$T/mdx/fake_codex_log.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a background task's output (roadmap 60b): asked from here; the thread's "task_output" has the end of it; asked again, what it wrote since; the page's Output ---
+mkdir -p "$T/tout"
+export FAKE_BG=60000; start; unset FAKE_BG
+TO=$(api /api/new "{\"folder\":\"$T/tout\"}" | num id)
+api /api/send "{\"id\":$TO,\"text\":\"run the tests in the background\"}" >/dev/null; wait_idle $TO >/dev/null
+api /api/task_output "{\"id\":$TO,\"task\":\"bg1\"}" >/dev/null
+for i in $(seq 1 40); do api "/api/thread?id=$TO" | grep -q '"task_output"' && break; sleep 0.25; done
+ok "asked: the end of its output, in the thread" "api '/api/thread?id=$TO' | python3 -c \"import json,sys; o=json.load(sys.stdin)['task_output']; sys.exit(0 if o['task']=='bg1' and o['ok'] and 'PASS test/part1.test.js' in o['output'] and o['running'] and not o['truncated'] else 1)\""
+api /api/task_output "{\"id\":$TO,\"task\":\"bg1\"}" >/dev/null
+for i in $(seq 1 40); do api "/api/thread?id=$TO" | grep -q 'part2' && break; sleep 0.25; done
+ok "asked again: what it wrote since" "api '/api/thread?id=$TO' | grep -q 'PASS test/part2.test.js'"
+api /api/task_output "{\"id\":$TO,\"task\":\"zz\"}" >/dev/null
+for i in $(seq 1 40); do api "/api/thread?id=$TO" | grep -q 'no shell or Monitor task' && break; sleep 0.25; done
+ok "one Claude Code doesn't have: why, said" "api '/api/thread?id=$TO' | python3 -c \"import json,sys; o=json.load(sys.stdin)['task_output']; sys.exit(0 if not o['ok'] and 'no shell or Monitor task' in o['error'] else 1)\""
+ok "no task named: refused" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$TO'}' http://127.0.0.1:$PORT/api/task_output) = 400 ]"
+cat > "$T/toutpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$TO']", timeout=8000); pg.click("[data-id='$TO']")
+    pg.wait_for_selector("[data-tout=bg1]", timeout=8000); print("BTN", pg.get_attribute("[data-tout=bg1]", "aria-label"))
+    pg.click("[data-tout=bg1]"); pg.wait_for_selector("#touttext", timeout=8000); first = pg.inner_text("#touttext")
+    pg.wait_for_timeout(7500); print("FIRST", first.count("PASS"), "LATER", pg.inner_text("#touttext").count("PASS"), "HEAD", pg.inner_text("#tout").split("\n")[0]); b.close()
+PY
+python3 "$T/toutpage.py" > "$T/toutpage.txt" 2>&1
+ok "the remote page: Output beside it, its output shown, and asked again as it runs" "grep -q 'BTN Show the output of Run the full test suite' '$T/toutpage.txt' && python3 -c \"import re,sys; t=open('$T/toutpage.txt').read(); m=re.search(r'FIRST (\\d+) LATER (\\d+) HEAD (.*)', t); sys.exit(0 if m and int(m.group(2)) > int(m.group(1)) and m.group(3).startswith('Output of Run the full test suite') else 1)\" || { cat '$T/toutpage.txt' | tail -5; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
