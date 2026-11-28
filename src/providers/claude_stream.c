@@ -383,6 +383,12 @@ char *cs_get_settings(void)
     return control("c3-get-settings", r);
 }
 
+char *cs_hooks_listing(void)   /* which hooks run (roadmap 62) */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "get_hooks_listing");
+    return control("c3-hooks", r);
+}
 char *cs_context_usage(void)   /* Claude Code's own account of its context (roadmap 59): the summary (no token-count calls) */
 {
     cJSON *r = cJSON_CreateObject();

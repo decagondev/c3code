@@ -76,6 +76,12 @@ int main(int argc, char **argv) {
             Sleep(getenv("FAKE_SIGNIN_MS") ? atoi(getenv("FAKE_SIGNIN_MS")) : 1500);
             if (getenv("FAKE_CODEX_SIGNIN_FAIL")) wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":false,\"error\":\"Login was cancelled\"}}");
             else { wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":true,\"error\":null}}"); static char acc_env[] = "FAKE_CODEX_ACCOUNT=1"; putenv(acc_env); }
+        } else if (strstr(line, "\"hooks/list\"")) {   /* which hooks run (roadmap 62): as HooksListResponse says */
+            sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[{\"cwd\":\"C:\\\\proj\",\"hooks\":["
+                         "{\"key\":\"h1\",\"eventName\":\"preToolUse\",\"matcher\":\"shell\",\"handlerType\":\"command\",\"command\":\"python lint.py\",\"source\":\"project\",\"sourcePath\":\"C:\\\\proj\\\\.codex\\\\hooks.json\",\"enabled\":true,\"trustStatus\":\"untrusted\",\"isManaged\":false,\"displayOrder\":1,\"timeoutSec\":60,\"currentHash\":\"x\"},"
+                         "{\"key\":\"h2\",\"eventName\":\"stop\",\"matcher\":null,\"handlerType\":\"command\",\"command\":\"echo done\",\"source\":\"user\",\"sourcePath\":\"C:\\\\Users\\\\tom\\\\.codex\\\\hooks.json\",\"enabled\":true,\"trustStatus\":\"trusted\",\"isManaged\":false,\"displayOrder\":2,\"timeoutSec\":60,\"currentHash\":\"y\"}],"
+                         "\"errors\":[{\"path\":\"C:\\\\proj\\\\.codex\\\\bad.json\",\"message\":\"expected a list of hooks\"}],\"warnings\":[]}]}}", get_id());
+            wr(buf);
         } else if (strstr(line, "\"account/rateLimits/read\"")) {   /* how much of the plan is used (roadmap 58): as GetAccountRateLimitsResponse says */
             long long now = (long long)time(NULL);
             sprintf(buf, "{\"id\":%d,\"result\":{\"rateLimits\":{\"limitId\":\"codex\",\"limitName\":null,\"planType\":\"plus\",\"primary\":{\"usedPercent\":12,\"windowDurationMins\":300,\"resetsAt\":%lld},"

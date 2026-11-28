@@ -67,7 +67,8 @@ char *cs_set_model(const char *model);
 char *cs_set_effort(const char *effort);
 char *cs_set_mode(const char *mode);
 char *cs_task_output(const char *task_id);
-char *cs_context_usage(void);   /* get_context_usage, summary (roadmap 59) */   /* get_task_output (roadmap 60) */   /* set_permission_mode, in a running session (roadmap 57) */
+char *cs_context_usage(void);
+char *cs_hooks_listing(void);   /* get_hooks_listing (roadmap 62) */   /* get_context_usage, summary (roadmap 59) */   /* get_task_output (roadmap 60) */   /* set_permission_mode, in a running session (roadmap 57) */
 char *cs_get_settings(void);
 /* An MCP server's (roadmap 54): mcp_authenticate, mcp_reconnect, mcp_toggle (enabled 0/1; -1: none), mcp_status (server NULL) */
 char *cs_mcp(const char *rid, const char *subtype, const char *server, int enabled);   /* stop one background task (roadmap 56) */

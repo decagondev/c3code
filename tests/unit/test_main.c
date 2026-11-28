@@ -37,6 +37,7 @@
 #include "work/sandbox_policy.h"
 #include "work/context_report.h"
 #include "work/plan_usage.h"
+#include "work/hooks_list.h"
 #include "work/onboarding.h"
 #include "work/focus.h"
 #include "work/outline.h"
@@ -4204,6 +4205,49 @@ static char g_as_text[800]; static int g_as_kind, g_as_n;
 static void as_sink(void *c, int kind, const char *text) { (void)c; g_as_n++; g_as_kind = kind; snprintf(g_as_text, sizeof g_as_text, "%s", text); }
 static char g_as_trace[20000];
 static void as_trace(void *c, const char *j) { (void)c; snprintf(g_as_trace, sizeof g_as_trace, "%s", j); }
+static char g_hooksj[3000]; static int g_hooksok = -1, g_hookscx = -1;
+static void ts_hooks(void *c, int cx, int ok, const char *j) { (void)c; g_hookscx = cx; g_hooksok = ok; snprintf(g_hooksj, sizeof g_hooksj, "%s", j); }
+static void test_hooks_list(void)   /* roadmap 62: which hooks run, as Claude Code's get_hooks_listing and Codex's hooks/list say */
+{
+    char *md = hooks_claude_markdown("{\"events\":[],\"hooks\":[{\"event\":\"PreToolUse\",\"matcher\":\"Bash\",\"sourceLabel\":\"Project settings\",\"type\":\"command\",\"displayText\":\"./c.sh\",\"commandText\":\"./c.sh\",\"timeout\":30},"
+                                     "{\"event\":\"Stop\",\"matcher\":\"\",\"sourceLabel\":\"User settings\",\"type\":\"command\",\"commandText\":\"notify-send done\",\"disabled\":true}],\"eventCatalog\":[]}");
+    CHECK(md && strstr(md, "**Claude Code runs 1 hook here** (and some that are off).") && strstr(md, "### PreToolUse\n\n- `Bash`: `./c.sh` \xC2\xB7 Project settings \xC2\xB7 times out after 30 s\n") && strstr(md, "### Stop\n\n- `notify-send done` \xC2\xB7 User settings \xC2\xB7 **off**\n"));
+    free(md);
+    md = hooks_claude_markdown("{\"hooks\":[]}");
+    CHECK(md && strstr(md, "**No hooks run here**"));
+    free(md);
+    CHECK(!hooks_claude_markdown("{}") && !hooks_codex_markdown("{}"));
+    md = hooks_codex_markdown("{\"data\":[{\"cwd\":\"/w\",\"hooks\":[{\"eventName\":\"preToolUse\",\"matcher\":\"shell\",\"handlerType\":\"command\",\"command\":\"python lint.py\",\"source\":\"project\",\"sourcePath\":\"/w/.codex/hooks.json\",\"enabled\":true,\"trustStatus\":\"untrusted\"},"
+                              "{\"eventName\":\"stop\",\"handlerType\":\"mcpTool\",\"server\":\"gh\",\"tool\":\"notify\",\"source\":\"user\",\"enabled\":false,\"trustStatus\":\"trusted\"}],\"errors\":[{\"path\":\"/w/bad.json\",\"message\":\"expected a list\"}],\"warnings\":[\"Hooks are experimental\"]}]}");
+    CHECK(md && strstr(md, "**Codex runs 1 hook here** (and some that are off).") && strstr(md, "- `shell`: `python lint.py` \xC2\xB7 the project's settings (`/w/.codex/hooks.json`) \xC2\xB7 **not trusted yet: it doesn't run until you trust it**\n"));
+    CHECK(md && strstr(md, "- `gh.notify (an MCP tool)` \xC2\xB7 your settings \xC2\xB7 **off**\n") && strstr(md, "**Couldn't read** `/w/bad.json`: expected a list") && strstr(md, "Hooks are experimental"));
+    free(md);
+    char *l = cs_hooks_listing();
+    CHECK(l && !strcmp(l, "{\"type\":\"control_request\",\"request_id\":\"c3-hooks\",\"request\":{\"subtype\":\"get_hooks_listing\"}}"));
+    free(l);
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.hooks = ts_hooks;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_opened(&t);
+    CHECK(turn_hooks(&t));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-hooks\",\"response\":{\"hooks\":[]}}}");
+    CHECK(g_hooksok == 1 && g_hookscx == 0 && strstr(g_hooksj, "\"hooks\":[]"));
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&t);
+    CHECK(!turn_hooks(&t));   /* (no thread yet) */
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    g_tw[0] = 0;
+    CHECK(turn_hooks(&t) && strstr(g_tw, "\"method\":\"hooks/list\"") && strstr(g_tw, "\"threadId\":\"th_1\""));
+    char resp[200];
+    snprintf(resp, sizeof resp, "{\"id\":%d,\"result\":{\"data\":[]}}", t.hooks_rid);
+    turn_line(&t, resp);
+    CHECK(g_hooksok == 1 && g_hookscx == 1 && strstr(g_hooksj, "\"data\":[]"));
+    turn_free(&t);
+}
+
 static void test_setup_warnings(void)   /* roadmap 63: the agents' warnings about their own setup, in words */
 {
     char w[900];
@@ -4876,7 +4920,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

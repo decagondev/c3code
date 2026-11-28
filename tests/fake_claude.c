@@ -106,6 +106,15 @@ static DWORD WINAPI reader(LPVOID p) {
             else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"mode\":\"%s\"}}}", id, mode);
             wr(buf);
             if (known) { snprintf(buf, sizeof buf, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"%s\",\"uuid\":\"u-pm\",\"session_id\":\"sess-fake\"}", mode); wr(buf); }
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_hooks_listing\"")) {   /* which hooks run (roadmap 62): as the SDK's types say */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{"
+                "\"events\":[{\"name\":\"PreToolUse\",\"summary\":\"Before a tool runs\",\"supportsMatcher\":true,\"hookCount\":1},{\"name\":\"Stop\",\"summary\":\"When it stops\",\"supportsMatcher\":false,\"hookCount\":1}],"
+                "\"hooks\":[{\"event\":\"PreToolUse\",\"matcher\":\"Bash\",\"source\":\"projectSettings\",\"sourceLabel\":\"Project settings\",\"type\":\"command\",\"displayText\":\"./scripts/check.sh\",\"commandText\":\"./scripts/check.sh\",\"contentLabel\":\"Command\",\"timeout\":30},"
+                "{\"event\":\"Stop\",\"matcher\":\"\",\"source\":\"userSettings\",\"sourceLabel\":\"User settings\",\"type\":\"command\",\"displayText\":\"notify-send done\",\"commandText\":\"notify-send done\",\"contentLabel\":\"Command\",\"disabled\":true}],"
+                "\"eventCatalog\":[]}}}", id);
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_usage\"")) {   /* how much of the plan is used (roadmap 58): as the SDK's types say; FAKE_PLAN=apikey: none */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2000], r5[40], r7[40];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }

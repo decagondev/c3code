@@ -510,6 +510,17 @@ static void codex_line(Turn *t, const char *line)
                 cJSON_Delete(j);
                 break;
             }
+            if (e->rid && e->rid == t->hooks_rid) {   /* which hooks run (roadmap 62) */
+                t->hooks_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *er = cJSON_GetObjectItemCaseSensitive(j, "error");
+                char *r = res ? cJSON_PrintUnformatted(res) : NULL;
+                const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message"));
+                if (t->sink.hooks) t->sink.hooks(t->sink.ctx, 1, r != NULL, r ? r : em ? em : "no answer");
+                free(r);
+                cJSON_Delete(j);
+                break;
+            }
             if (e->rid && (e->rid == t->cx_mcp_login_rid || e->rid == t->cx_mcp_reload_rid)) {   /* an MCP server, fixed from c3code (roadmap 54) */
                 cJSON *j = cJSON_Parse(e->body);
                 const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *er = cJSON_GetObjectItemCaseSensitive(j, "error");
@@ -681,6 +692,17 @@ static void model_flush(Turn *t)
 
 static void model_answer(Turn *t, const char *rid, const char *body)
 {
+    if (rid && !strcmp(rid, "c3-hooks")) {   /* which hooks run (roadmap 62) */
+        cJSON *hj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "subtype"));
+        int ok = sub && !strcmp(sub, "success");
+        char *r = ok ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(hj, "response")) : NULL;
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "error"));
+        if (t->sink.hooks) t->sink.hooks(t->sink.ctx, 0, ok && r, r ? r : er ? er : "no answer");
+        free(r);
+        cJSON_Delete(hj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-context")) {   /* Claude Code's own account of its context (roadmap 59) */
         cJSON *cj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cj, "subtype"));
@@ -938,6 +960,20 @@ void turn_line(Turn *t, const char *line)
     if (t->kind == TK_CODEX) codex_line(t, line);
     else if (t->kind == TK_ACP) acp_line(t, line);
     else claude_line(t, line);
+}
+
+int turn_hooks(Turn *t)
+{
+    if (!t->sink.write) return 0;
+    if (t->kind == TK_CLAUDE) { put(t, cs_hooks_listing()); return 1; }
+    if (t->kind != TK_CODEX || !t->session[0]) return 0;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", t->session);
+    char *ps = cJSON_PrintUnformatted(p);
+    cJSON_Delete(p);
+    put(t, cx_call(&t->cx, "hooks/list", ps, &t->hooks_rid));
+    free(ps);
+    return 1;
 }
 
 int turn_context(Turn *t)
