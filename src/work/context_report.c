@@ -1,5 +1,6 @@
 /* c3code work: what's in an agent's context (see context_report.h). */
 #include "work/context_report.h"
+#include "cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,7 +37,7 @@ void context_add(CtxReport *r, int kind, const char *name, const char *path, siz
 
 size_t context_tokens(size_t bytes) { return (bytes + 3) / 4; }
 
-static void k(char *b, size_t cap, double t) { if (t >= 10000) snprintf(b, cap, "%.0fk", t / 1000); else if (t >= 1000) snprintf(b, cap, "%.1fk", t / 1000); else snprintf(b, cap, "%.0f", t); }
+static void k(char *b, size_t cap, double t) { if (t >= 1000000) { snprintf(b, cap, "%.1fM", t / 1000000); char *d = strstr(b, ".0M"); if (d) memmove(d, d + 2, 2); } else if (t >= 10000) snprintf(b, cap, "%.0fk", t / 1000); else if (t >= 1000) snprintf(b, cap, "%.1fk", t / 1000); else snprintf(b, cap, "%.0f", t); }
 
 char *context_markdown(const CtxReport *r)
 {
@@ -68,5 +69,61 @@ char *context_markdown(const CtxReport *r)
         else len += (size_t)snprintf(m + len, cap - len, "\n**Accounted for:** about %s (the estimates are rough: about four bytes a token).\n", a);
         if (r->window > 0 && r->used / r->window > 0.7) len += (size_t)snprintf(m + len, cap - len, "\nIt's over 70%% full: compacting (Ctrl+K > Compact) keeps the important parts and frees room.\n");
     }
+    return m;
+}
+
+char *context_claude_markdown(const char *response_json)   /* (roadmap 59) */
+{
+    cJSON *j = response_json ? cJSON_Parse(response_json) : NULL;
+    const cJSON *cats = cJSON_GetObjectItemCaseSensitive(j, "categories"), *x;
+    if (!cJSON_IsArray(cats)) { cJSON_Delete(j); return NULL; }
+    size_t cap = 4096 + (size_t)cJSON_GetArraySize(cats) * 200, len = 0;
+    const cJSON *mf = cJSON_GetObjectItemCaseSensitive(j, "memoryFiles"), *mt = cJSON_GetObjectItemCaseSensitive(j, "mcpTools");
+    cap += (size_t)cJSON_GetArraySize(mf) * 700 + (size_t)cJSON_GetArraySize(mt) * 120;
+    char *m = malloc(cap), a[32], b[32];
+    if (!m) { cJSON_Delete(j); return NULL; }
+    m[0] = 0;
+    const cJSON *tt = cJSON_GetObjectItemCaseSensitive(j, "totalTokens"), *mx = cJSON_GetObjectItemCaseSensitive(j, "maxTokens"), *pc = cJSON_GetObjectItemCaseSensitive(j, "percentage");
+    const char *model = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "model"));
+    double used = cJSON_IsNumber(tt) ? tt->valuedouble : 0, win = cJSON_IsNumber(mx) ? mx->valuedouble : 0, pct = cJSON_IsNumber(pc) ? pc->valuedouble : (win > 0 ? 100 * used / win : 0);
+    k(a, sizeof a, used); k(b, sizeof b, win);
+    len += (size_t)snprintf(m + len, cap - len, "**Claude Code's own count: %s of %s tokens in use** (%.0f%%)%s%s.\n", a, b, pct, model && *model ? ", on " : "", model && *model ? model : "");
+    static const char *kinds[] = { "used", "deferred", "buffer", "free" }, *heads[] = { "What's in it", "Loaded only when it's used", "Kept free", "Room left" };
+    for (int g = 0; g < 4; g++) {
+        int any = 0;
+        cJSON_ArrayForEach(x, cats) {
+            const char *kd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "kind")), *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "name"));
+            const cJSON *tk = cJSON_GetObjectItemCaseSensitive(x, "tokens");
+            if (!kd || strcmp(kd, kinds[g]) || !nm) continue;
+            if (!any) { len += (size_t)snprintf(m + len, cap - len, "\n### %s\n\n", heads[g]); any = 1; }
+            k(a, sizeof a, cJSON_IsNumber(tk) ? tk->valuedouble : 0);
+            len += (size_t)snprintf(m + len, cap - len, "- %.100s: %s tokens%s\n", nm, a, g == 2 ? " (room for compacting)" : "");
+        }
+    }
+    if (cJSON_GetArraySize(mf)) {
+        len += (size_t)snprintf(m + len, cap - len, "\n### Memory files\n\n");
+        cJSON_ArrayForEach(x, mf) {
+            const char *p = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "path"));
+            const cJSON *tk = cJSON_GetObjectItemCaseSensitive(x, "tokens");
+            k(a, sizeof a, cJSON_IsNumber(tk) ? tk->valuedouble : 0);
+            len += (size_t)snprintf(m + len, cap - len, "- `%.500s`: %s tokens\n", p ? p : "?", a);
+        }
+    }
+    if (cJSON_GetArraySize(mt)) {   /* the MCP tools, by server */
+        char srv[16][80]; double tok[16]; int ns = 0;
+        cJSON_ArrayForEach(x, mt) {
+            const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "serverName"));
+            const cJSON *tk = cJSON_GetObjectItemCaseSensitive(x, "tokens");
+            if (!s) continue;
+            int i = 0;
+            while (i < ns && strcmp(srv[i], s)) i++;
+            if (i == ns) { if (ns == 16) continue; snprintf(srv[ns], sizeof srv[ns], "%s", s); tok[ns++] = 0; }
+            tok[i] += cJSON_IsNumber(tk) ? tk->valuedouble : 0;
+        }
+        if (ns) len += (size_t)snprintf(m + len, cap - len, "\n### MCP tools, by server\n\n");
+        for (int i = 0; i < ns; i++) { k(a, sizeof a, tok[i]); len += (size_t)snprintf(m + len, cap - len, "- %s: %s tokens\n", srv[i], a); }
+    }
+    if (win > 0 && used / win > 0.7) len += (size_t)snprintf(m + len, cap - len, "\nIt's over 70%% full: compacting (Ctrl+K > Compact) keeps the important parts and frees room.\n");
+    cJSON_Delete(j);
     return m;
 }

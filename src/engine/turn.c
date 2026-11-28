@@ -681,6 +681,17 @@ static void model_flush(Turn *t)
 
 static void model_answer(Turn *t, const char *rid, const char *body)
 {
+    if (rid && !strcmp(rid, "c3-context")) {   /* Claude Code's own account of its context (roadmap 59) */
+        cJSON *cj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cj, "subtype"));
+        int ok = sub && !strcmp(sub, "success");
+        char *r = ok ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(cj, "response")) : NULL;
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cj, "error"));
+        if (t->sink.context) t->sink.context(t->sink.ctx, ok && r, r ? r : er ? er : "no answer");
+        free(r);
+        cJSON_Delete(cj);
+        return;
+    }
     if (rid && !strncmp(rid, "c3-out-", 7)) {   /* a background task's output (roadmap 60) */
         cJSON *oj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(oj, "subtype"));
@@ -927,6 +938,13 @@ void turn_line(Turn *t, const char *line)
     if (t->kind == TK_CODEX) codex_line(t, line);
     else if (t->kind == TK_ACP) acp_line(t, line);
     else claude_line(t, line);
+}
+
+int turn_context(Turn *t)
+{
+    if (t->kind != TK_CLAUDE || !t->sink.write) return 0;
+    put(t, cs_context_usage());
+    return 1;
 }
 
 int turn_task_output(Turn *t, const char *task_id)

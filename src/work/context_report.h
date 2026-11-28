@@ -15,5 +15,8 @@ int context_instruction_files(int agent, const char **project, int max, const ch
 void context_add(CtxReport *r, int kind, const char *name, const char *path, size_t bytes, int count);
 size_t context_tokens(size_t bytes);   /* a rough estimate: about four bytes a token */
 char *context_markdown(const CtxReport *r);   /* the report (a new string) */
+/* Claude Code's own account of its context (roadmap 59): get_context_usage's answer (the response's JSON) as the report
+ * (a new string), or NULL if it isn't one. */
+char *context_claude_markdown(const char *response_json);
 
 #endif

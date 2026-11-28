@@ -383,6 +383,14 @@ char *cs_get_settings(void)
     return control("c3-get-settings", r);
 }
 
+char *cs_context_usage(void)   /* Claude Code's own account of its context (roadmap 59): the summary (no token-count calls) */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "get_context_usage");
+    cJSON_AddStringToObject(r, "detail", "summary");
+    return control("c3-context", r);
+}
+
 char *cs_task_output(const char *task_id)   /* the end of a background task's output (roadmap 60): the last 8 KiB, running or ended */
 {
     cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();

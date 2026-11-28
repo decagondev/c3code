@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v1.96: What's in the context, from Claude Code (round 13, feature 59, slice 59a; plan of record step 53a).
+- In a Claude thread whose session runs, Ctrl+K, "What's in the
+  agent's context?" now says Claude Code's own count
+  (get_context_usage): how much of its window is in use, on which
+  model; each part (system prompt, tools, memory files, messages...);
+  what loads only when it's used; what's kept free for compacting; the
+  room left; the memory files; the MCP tools by server.
+- Otherwise (no session yet, or Codex) it's c3code's estimate, as
+  before. If Claude Code can't say, the estimate says why.
+
 v1.95: A background task's output, part two (round 13, feature 60, slice 60b; plan of record step 52b).
 - c3code-server: POST /api/task_output asks Claude Code for a
   background task's output; the thread's "task_output" has the answer.

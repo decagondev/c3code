@@ -8,7 +8,7 @@ static int agent_kind(int p) { return p == PROV_CLAUDE ? CA_CLAUDE : p == PROV_C
 
 static size_t file_size(const char *path) { size_t n = 0; char *b = pl_read_file(path, &n); free(b); return b ? n : 0; }
 
-static void context_show(Thread *t)
+static void context_show(Thread *t, const char *why)   /* c3code's estimate; why: why Claude Code's own count isn't here, or NULL */
 {
     CtxReport r;
     memset(&r, 0, sizeof r);
@@ -75,10 +75,29 @@ static void context_show(Thread *t)
         free(mcp);
     }
     char *md = context_markdown(&r);
+    if (why) {
+        size_t L = strlen(md) + strlen(why) + 200;
+        char *w = malloc(L);
+        if (w) { snprintf(w, L, "Claude Code couldn't say (%s), so this is c3code's estimate.\n\n%s", why, md); free(md); md = w; }
+    }
+    emit_c3(t, c3_event("context", md));
+    free(md);
+}
+
+static void context_answer(void *thread, int ok, const char *json)   /* Claude Code's own count (roadmap 59a) */
+{
+    Thread *t = thread;
+    char *md = ok ? context_claude_markdown(json) : NULL;
+    if (!md) { context_show(t, ok ? "its answer wasn't one c3code knows" : json); return; }
     emit_c3(t, c3_event("context", md));
     free(md);
 }
 
 static BOOL cmd_context_when(Thread *t) { return t != NULL; }
-static void cmd_context_run(Thread *t) { context_show(t); }
+static void cmd_context_run(Thread *t)   /* Claude Code's own count when its session runs (roadmap 59a); else c3code's estimate */
+{
+    if (t->provider == PROV_CLAUDE && t->session.agent.running && turn_context(&t->tn)) return;   /* (its answer shows it) */
+    context_show(t, NULL);
+}
+__attribute__((constructor)) static void context_register(void) { g_context_show = context_answer; }
 CMD(k_cmd_context, 69, L"What's in the agent's context?", L"its instruction files, the conversation, what c3code added: sizes, and what c3code can't see", NULL, NULL, NULL, cmd_context_when, cmd_context_run)
