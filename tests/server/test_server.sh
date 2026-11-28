@@ -1273,5 +1273,24 @@ PY
 python3 "$T/planspage.py" > "$T/planspage.txt" 2>&1
 ok "the remote page: Your plans, on the home view" "grep -q 'PLANS Your plans' '$T/planspage.txt' && grep -q 'Claude Code, on the Max plan:' '$T/planspage.txt' && grep -q 'The week: 40% used, resets in 4 days.' '$T/planspage.txt' || { tail -3 '$T/planspage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- the agents' warnings about their own setup (roadmap 63b): said in the thread, as on the desktop; and on the page ---
+mkdir -p "$T/swc" "$T/swx"
+export FAKE_WARNINGS=1; start; unset FAKE_WARNINGS
+WC=$(api /api/new "{\"folder\":\"$T/swc\"}" | num id)
+WX=$(api /api/new "{\"folder\":\"$T/swx\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$WC,\"text\":\"hello\"}" >/dev/null; wait_idle $WC >/dev/null
+api /api/send "{\"id\":$WX,\"text\":\"edit the file\"}" >/dev/null; wait_idle $WX >/dev/null
+ok "Claude Code's notices: a low one as it is, a high one as a warning" "said $WC 'Claude Code 2.1.333 is available.' && said $WC 'Claude warns: Your settings.json has an invalid permissions rule and it was skipped.'"
+ok "Codex's: its settings (the file, the line), the folders its sandbox can't protect, its safety checks" "said $WX 'Codex.s settings: Unknown key .sandbox_mod. in config (in C:' && said $WX 'line 4). Did you mean' && said $WX 'Codex.s sandbox can.t protect folders' && said $WX 'Codex.s safety checks warn: This thread asked to read files outside the project.' && ! said $WX 'Codex warns: Codex'"
+cat > "$T/swpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$WX']", timeout=8000); pg.click("[data-id='$WX']")
+    pg.wait_for_timeout(2500); print("CONV", pg.inner_text("#conv").replace("\n", " | ")); b.close()
+PY
+python3 "$T/swpage.py" > "$T/swpage.txt" 2>&1
+ok "the remote page: in the conversation" "grep -q 'safety checks warn: This thread asked to read files outside the project' '$T/swpage.txt' && grep -q 'sandbox can.t protect folders' '$T/swpage.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

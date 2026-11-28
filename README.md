@@ -2,6 +2,11 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.01: The agents' warnings about their own setup, part two (round 14, feature 63, slice 63b; plan of record step 55b).
+- c3code-server says them in the thread, as the desktop does (the same
+  core), and the remote page and c3 tui show them in the conversation.
+  This release adds the checks for that; the code came with v2.00.
+
 v2.00: The agents' warnings about their own setup (round 14, feature 63, slice 63a; plan of record step 55a).
 - Codex's warnings are said in the thread as they come: a settings file
   it couldn't read (which file, which line, and its advice), folders
