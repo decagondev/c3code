@@ -353,7 +353,7 @@ stages M and N.
 | 54a | v1.98 | *Done.* 58a. How much of your plan is used, the core and the desktop: Claude Code's `get_usage` and Codex's `account/rateLimits/read`, asked when you look (Spending, the agent doctor) | 53b |
 | 54b | v1.99 | *Done.* 58b. The same on c3code-server, the remote page and c3 tui | 54a |
 | | | *Round 14, the agents' own words and steering a turn (written at v1.99, before its work; see "Round 14" below)* | |
-| 55a | v2.00 | 63a. The agents' warnings about their own setup, the core and the desktop: Codex's `configWarning`, `windows/worldWritableWarning` and `guardianWarning`; Claude Code's `notification` messages | 54b |
+| 55a | v2.00 | *Done.* 63a. The agents' warnings about their own setup, the core and the desktop: Codex's `configWarning`, `windows/worldWritableWarning` and `guardianWarning`; Claude Code's `notification` messages | 54b |
 | 55b | v2.01 | 63b. The same on c3code-server, the remote page and c3 tui | 55a |
 | 56a | v2.02 | 62a. Which hooks run, the core and the desktop: Claude Code's `get_hooks_listing`, Codex's `hooks/list`, in a list from the command palette | 55b |
 | 56b | v2.03 | 62b. The same on c3code-server, the remote page and c3 tui | 56a |
@@ -439,7 +439,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 60. A background task's output | Done (v1.94-v1.95): providers/claude_stream writes `get_task_output`; engine/turn's `turn_task_output` asks and its answer goes to the sink (the output, its size, whether it's only the end; or why not); on the desktop, "Show the output of X" in the command palette (features/task_output_ui), for the first background task running in the thread, opens a window with it, asked again every three seconds while the task runs and once more when it ends. 60b (v1.95): c3code-server's POST /api/task_output asks, and the thread's "task_output" has the answer (the task, its output or why not, its size, whether it's only the end); the remote page has Output beside each task's Stop, its output shown under the thread and asked again every three seconds while it runs; c3 tui has "Show a background task's output..." in its palette, its last lines in a box, asked again as it runs. |
 | 61. A message while it works | Not started (57a-57b) |
 | 62. Which hooks run | Not started (56a-56b) |
-| 63. The agents' warnings about their own setup | Not started (55a-55b) |
+| 63. The agents' warnings about their own setup | Partly done (v2.00, 63a): providers/codex_rpc passes on `configWarning`, `windows/worldWritableWarning` and `guardianWarning`, and providers/claude_stream Claude Code's `notification`; work/agent_say words them (the settings file and its line, and Codex's advice; the folders its sandbox can't protect; its safety checks' warning; Claude Code's text, `high` and `immediate` as warnings); the desktop says each in the thread, without the agent's name twice, and announces warnings for a screen reader. Left: 63b, c3code-server, the remote page and c3 tui |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1005,8 +1005,10 @@ Considered, not in this round: Codex's `review/start` (c3code's review gate alre
 
 **63. The agents' warnings about their own setup (S).** Said in the thread as they come, as 43's are: Codex's
 `configWarning` with its file and line, `windows/worldWritableWarning` with the folders and what it means,
-`guardianWarning`; Claude Code's `notification` (its text; `high` and `immediate` ones also in what needs you). The
-desktop first (63a); c3code-server, its page and c3 tui next (63b).
+`guardianWarning`; Claude Code's `notification` (its text; `high` and `immediate` ones as warnings). The desktop first
+(63a); c3code-server, its page and c3 tui next (63b). (Changed at v2.00, before the work: these aren't put in what
+needs you, as first written. What needs you is for what you must act on, and a notice may not be; a warning is said in
+the thread, as 43's are, and announced for a screen reader.)
 
 **62. Which hooks run (S).** "Which hooks run here?" in the command palette: for a Claude thread with its session
 running, `get_hooks_listing`; for Codex, `hooks/list` for the thread; each hook with its event, matcher, command and

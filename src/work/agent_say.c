@@ -66,6 +66,13 @@ int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap)
         }
         return AS_SWITCHED;
     }
+    if (!strcmp(st, "notification")) {   /* its own notices (roadmap 63): high and immediate ones, as warnings */
+        plain_(s_(msg, "text"), out, cap);
+        if (!out[0]) return AS_NONE;
+        end_(out, cap);
+        const char *pr = s_(msg, "priority");
+        return pr && (!strcmp(pr, "high") || !strcmp(pr, "immediate")) ? AS_WARNING : AS_NOTICE;
+    }
     if (!strcmp(st, "informational")) {
         plain_(s_(msg, "content"), out, cap);
         if (!out[0]) return AS_NONE;
@@ -158,6 +165,38 @@ int as_codex(const char *method, const cJSON *params, char *out, size_t cap)
         snprintf(out, cap, "A Codex %s hook %s%s%s", ev ? ev : "", !strcmp(st, "blocked") ? "blocked a step" : "failed", outp[0] ? ": " : "", outp);
         end_(out, cap);
         return AS_HOOK;
+    }
+    if (!strcmp(method, "configWarning")) {   /* its settings (roadmap 63): what, in which file, where */
+        char sum[300], path[300] = "";
+        plain_(s_(params, "summary"), sum, sizeof sum);
+        plain_(s_(params, "details"), why, sizeof why);
+        if (!sum[0]) return AS_NONE;
+        const cJSON *ln = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(params, "range"), "start"), "line");
+        if (s_(params, "path")) snprintf(path, sizeof path, " (in %.200s%s%.0d)", s_(params, "path"), cJSON_IsNumber(ln) ? ", line " : "", cJSON_IsNumber(ln) ? (int)ln->valuedouble : 0);
+        while (*sum && strchr(".", sum[strlen(sum) - 1])) sum[strlen(sum) - 1] = 0;
+        snprintf(out, cap, "Codex's settings: %s%s.%s%s", sum, path, why[0] ? " " : "", why);
+        end_(out, cap);
+        return AS_WARNING;
+    }
+    if (!strcmp(method, "windows/worldWritableWarning")) {   /* (roadmap 63) */
+        const cJSON *x;
+        size_t L = 0;
+        char list[600] = "";
+        int n = 0;
+        cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(params, "samplePaths")) if (cJSON_GetStringValue(x) && L + 4 < sizeof list) { L += (size_t)snprintf(list + L, sizeof list - L, "%s%.160s", n++ ? ", " : "", x->valuestring); }
+        const cJSON *ex = cJSON_GetObjectItemCaseSensitive(params, "extraCount");
+        int more = cJSON_IsNumber(ex) ? (int)ex->valuedouble : 0;
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(params, "failedScan")) && !n) snprintf(out, cap, "Codex couldn't check which folders anyone on this computer can write to, so its sandbox may not protect all of them.");
+        else if (!n) return AS_NONE;
+        else snprintf(out, cap, "Codex's sandbox can't protect folders that anyone on this computer can write to: %s%s%.0d%s. Make them writable only by you (their Properties, Security).", list, more ? ", and " : "", more, more ? " more" : "");
+        return AS_WARNING;
+    }
+    if (!strcmp(method, "guardianWarning")) {   /* (roadmap 63) */
+        plain_(s_(params, "message"), why, sizeof why);
+        if (!why[0]) return AS_NONE;
+        snprintf(out, cap, "Codex's safety checks warn: %s", why);
+        end_(out, cap);
+        return AS_WARNING;
     }
     if (!strcmp(method, "deprecationNotice")) {
         char sum[300];

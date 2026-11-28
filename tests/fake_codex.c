@@ -104,6 +104,11 @@ int main(int argc, char **argv) {
         } else if (strstr(line, "\"thread/start\"") || strstr(line, "\"thread/resume\"")) {
             sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fake123\"},\"model\":\"gpt-5-codex\"}}", get_id()); wr(buf);
             wr("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"th_fake123\"}}}");
+            if (getenv("FAKE_WARNINGS")) {   /* its warnings about its own setup (roadmap 63): as the schema says */
+                wr("{\"method\":\"configWarning\",\"params\":{\"summary\":\"Unknown key `sandbox_mod` in config\",\"details\":\"Did you mean `sandbox_mode`?\",\"path\":\"C:\\\\Users\\\\tom\\\\.codex\\\\config.toml\",\"range\":{\"start\":{\"line\":4,\"column\":1},\"end\":{\"line\":4,\"column\":12}}}}");
+                wr("{\"method\":\"windows/worldWritableWarning\",\"params\":{\"samplePaths\":[\"C:\\\\proj\\\\build\",\"C:\\\\tools\"],\"extraCount\":2,\"failedScan\":false}}");
+                wr("{\"method\":\"guardianWarning\",\"params\":{\"message\":\"This thread asked to read files outside the project\",\"threadId\":\"th_fake123\"}}");
+            }
         } else if (strstr(line, "\"turn/start\"")) {
             static int turn = 0; turn++;
             if (strstr(line, "\"type\":\"skill\"")) { FILE *sf = fopen("fake_codex_skills.txt", "a"); if (sf) { const char *q = strstr(line, "\"type\":\"skill\""); fprintf(sf, "%.200s\n", q); fclose(sf); } }   /* a skill sent with the turn (roadmap 48) */

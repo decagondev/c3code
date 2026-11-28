@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.00: The agents' warnings about their own setup (round 14, feature 63, slice 63a; plan of record step 55a).
+- Codex's warnings are said in the thread as they come: a settings file
+  it couldn't read (which file, which line, and its advice), folders
+  that anyone on the computer can write to (its sandbox can't protect
+  them), and its safety checks' warnings.
+- Claude Code's own notices are said too; its high-priority ones as
+  warnings, announced for a screen reader.
+
 v1.99: How much of your plan is used, part two (round 13, feature 58, slice 58b; plan of record step 54b). Round 13 is done.
 - c3code-server: GET /api/plans (the owner's) asks Claude Code and
   Codex, each in a short process of its own, and says each once it

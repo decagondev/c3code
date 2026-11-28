@@ -331,7 +331,8 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         CxEvent *e = NEW(CX_MCP);
         e->body = cJSON_PrintUnformatted(params);
         n++;
-    } else if (method && (!strcmp(method, "model/rerouted") || !strcmp(method, "warning") || !strcmp(method, "deprecationNotice") || !strcmp(method, "hook/completed")) && max > 0) {   /* roadmap 43 */
+    } else if (method && (!strcmp(method, "model/rerouted") || !strcmp(method, "warning") || !strcmp(method, "deprecationNotice") || !strcmp(method, "hook/completed")
+                          || !strcmp(method, "configWarning") || !strcmp(method, "windows/worldWritableWarning") || !strcmp(method, "guardianWarning")) && max > 0) {   /* roadmap 43; its warnings about its own setup, 63 */
         CxEvent *e = NEW(CX_NOTE);
         cJSON *b = cJSON_CreateObject();
         cJSON_AddStringToObject(b, "method", method);

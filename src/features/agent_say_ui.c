@@ -10,8 +10,11 @@ static void said_show(void *thread, int kind, const char *text)
     Thread *t = thread;
     if (kind == AS_WARNING) {
         char m[800];
-        snprintf(m, sizeof m, "%s warns: %s", k_prov_names_a[t->provider], text);
+        const char *nm = k_prov_names_a[t->provider];
+        if (!strncmp(text, nm, strlen(nm))) snprintf(m, sizeof m, "%s", text);   /* (it names the agent already: roadmap 63a) */
+        else snprintf(m, sizeof m, "%s warns: %s", nm, text);
         log_c3(t, "info", m);
+        acc_announce_a(m);
         return;
     }
     if (kind == AS_LOCAL) {   /* a local command's answer (/usage...: roadmap 48a), as it said it: its lines kept (Markdown would join them) */

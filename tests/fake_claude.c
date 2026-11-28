@@ -239,6 +239,10 @@ int main(void) {
         wr("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-fake\",\"model\":\"claude-opus-5-5\",\"mcp_servers\":[{\"name\":\"github\",\"status\":\"needs-auth\"},{\"name\":\"db\",\"status\":\"failed\",\"error\":\"spawn psql-mcp ENOENT\"},{\"name\":\"docs\",\"status\":\"connected\"}]}");
     else
     wr("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"sess-fake\",\"model\":\"claude-opus-5-5\"}");
+    if (getenv("FAKE_WARNINGS")) {   /* its own notices (roadmap 63): as the SDK's types say */
+        wr("{\"type\":\"system\",\"subtype\":\"notification\",\"key\":\"update\",\"text\":\"Claude Code 2.1.333 is available\",\"priority\":\"low\",\"uuid\":\"n1\",\"session_id\":\"sess-fake\"}");
+        wr("{\"type\":\"system\",\"subtype\":\"notification\",\"key\":\"settings\",\"text\":\"Your settings.json has an invalid permissions rule and it was skipped\",\"priority\":\"high\",\"uuid\":\"n2\",\"session_id\":\"sess-fake\"}");
+    }
     CreateThread(NULL, 0, reader, NULL, 0, NULL);
     int n = 0;
     for (;;) {
