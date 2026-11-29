@@ -1198,6 +1198,24 @@ int main(void)
         { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }
         check("which hooks run, in c3 tui: the agent's own list", listed);
     }
+    {   /* a message while it works (roadmap 61b): the composer says Enter sends it in now; sent, it's taken in that turn */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=600 FAKE_STEPS=4 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"a long one\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        for (int tries = 0; tries < 40 && !screen_has("a long one"); tries++) {
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+            wait_for("a long one", 300);
+        }
+        int says = wait_for("Enter sends it in now", 3000);
+        pl_pty_write(p, "use port 8080", 13);
+        pl_pty_write(p, "\r", 1);
+        int taken = wait_for("Sent while it works", 4000) && wait_for("Taking that into account: use port 8080", 12000);
+        if (!(says && taken)) printf("    (61b: says %d taken %d)\n", says, taken);
+        check("a message while it works, in c3 tui: said, sent into the turn, taken", says && taken);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

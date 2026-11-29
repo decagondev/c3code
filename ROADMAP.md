@@ -352,13 +352,19 @@ stages M and N.
 | 53b | v1.97 | *Done.* 59b. The same on c3code-server, the remote page and c3 tui | 53a |
 | 54a | v1.98 | *Done.* 58a. How much of your plan is used, the core and the desktop: Claude Code's `get_usage` and Codex's `account/rateLimits/read`, asked when you look (Spending, the agent doctor) | 53b |
 | 54b | v1.99 | *Done.* 58b. The same on c3code-server, the remote page and c3 tui | 54a |
-| | | *Round 14, the agents' own words and steering a turn (written at v1.99, before its work; see "Round 14" below)* | |
+| | | *Round 14, the agents' own words and steering a turn (written at v1.99, before its work; see "Round 14" below; done at v2.05)* | |
 | 55a | v2.00 | *Done.* 63a. The agents' warnings about their own setup, the core and the desktop: Codex's `configWarning`, `windows/worldWritableWarning` and `guardianWarning`; Claude Code's `notification` messages | 54b |
 | 55b | v2.01 | *Done.* 63b. The same on c3code-server, the remote page and c3 tui | 55a |
 | 56a | v2.02 | *Done.* 62a. Which hooks run, the core and the desktop: Claude Code's `get_hooks_listing`, Codex's `hooks/list`, in a list from the command palette | 55b |
 | 56b | v2.03 | *Done.* 62b. The same on c3code-server, the remote page and c3 tui | 56a |
 | 57a | v2.04 | *Done.* 61a. A message while it works, the core and the desktop: Claude Code takes a user message mid-turn (`priority: "next"`); Codex's `turn/steer` | 56b |
-| 57b | v2.05 | 61b. The same on c3code-server, the remote page and c3 tui | 57a |
+| 57b | v2.05 | *Done.* 61b. The same on c3code-server, the remote page and c3 tui | 57a |
+| | | *Round 15, the sandbox, what's allowed, and what's running (written at v2.05, before its work; see "Round 15" below)* | |
+| 58a | v2.06 | 64a. Codex's sandbox on Windows, the core and the desktop: `windowsSandbox/readiness` when a Codex thread starts; set up from the thread, the palette and the agent doctor (`windowsSandbox/setupStart`, `windowsSandbox/setupCompleted`). The whole of 64 (64b dropped at v2.05, see 64 below) | 57b |
+| 59a | v2.07 | 65a. What the agent may do here, the core and the desktop: Claude Code's `list_permission_rules`, Codex's `config/read` (its approval policy and sandbox, and where each is set), in a list from the command palette | 58a |
+| 59b | v2.08 | 65b. The same on c3code-server, the remote page and c3 tui | 59a |
+| 60a | v2.09 | 66a. What's running now, the core and the desktop: a step's time while it runs (Claude Code's `tool_progress`), a Codex command's output as it comes (`item/commandExecution/outputDelta`), a hook while it runs (`hook_started`, `hook/started`) | 59b |
+| 60b | v2.10 | 66b. The same on c3code-server, the remote page and c3 tui | 60a |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -437,9 +443,12 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 58. How much of your plan is used | Done (v1.98-v1.99): work/plan_usage (portable) holds the conversation (Claude Code: `initialize`, then `get_usage` with `skip_behaviors`; Codex: `initialize`, then `account/rateLimits/read`) and words the answers: each window (five hours, the week, per model), how much is used and when it resets; Claude Code's extra usage; Codex's credits; an API key, no plan limits. On the desktop, features/plan_usage_ui asks each agent in a short process of its own (as signing in does, so it works with no session running; no tokens), and the Usage window (where c3code's Spending is on the desktop) shows "Your plans" once they answer; the agent doctor says each under the agent. 58b (v1.99): c3code-server's GET /api/plans (the owner's) asks both agents, each in a short process of its own (a minute at most between asks), and says each once it answers ("asking" until then); the remote page has "Your plans" on its home view; c3 tui's spending view ends with them. Round 13 is done. |
 | 59. What's in the context, from Claude Code | Done (v1.96-v1.97): providers/claude_stream writes `get_context_usage` (`summary`); engine/turn's `turn_context` asks, and the answer goes to the sink; work/context_report's `context_claude_markdown` words it (in use of the window, on which model; each part; what loads only when used; what's kept free for compacting; the room left; the memory files; the MCP tools by server); on the desktop, "What's in the agent's context?" says Claude Code's own count when its session runs, else c3code's estimate as before, and when Claude Code can't say, the estimate with why. 59b (v1.97): c3code-server's /api/context, for a Claude thread whose session runs, asks Claude Code and answers "asking" with c3code's estimate meanwhile; asked again within ten seconds, Claude Code's own count ("own"), or the estimate with why it couldn't say; the remote page has "What's in the context?" under the thread; c3 tui's "What's in the context?" waits a moment for Claude Code's own count. |
 | 60. A background task's output | Done (v1.94-v1.95): providers/claude_stream writes `get_task_output`; engine/turn's `turn_task_output` asks and its answer goes to the sink (the output, its size, whether it's only the end; or why not); on the desktop, "Show the output of X" in the command palette (features/task_output_ui), for the first background task running in the thread, opens a window with it, asked again every three seconds while the task runs and once more when it ends. 60b (v1.95): c3code-server's POST /api/task_output asks, and the thread's "task_output" has the answer (the task, its output or why not, its size, whether it's only the end); the remote page has Output beside each task's Stop, its output shown under the thread and asked again every three seconds while it runs; c3 tui has "Show a background task's output..." in its palette, its last lines in a box, asked again as it runs. |
-| 61. A message while it works | Partly done (v2.04, 61a): providers/claude_stream writes a user message with `priority: "next"`; engine/turn's `turn_steer` sends it into Claude Code's running turn, or Codex's `turn/steer` (its thread, its turn's id, one at a time), and a refusal goes to the sink (`steer_failed`); on the desktop, Enter while a Claude or Codex thread works sends it in, said ("Sent while it works: it takes it at its next step"); if Codex says its turn had just ended, it's queued and goes as the next message; ACP agents, and a message with images or a command's output, queue as before. Also: a Codex error answer to "Which hooks run here?" is said (62a missed it). Left: 61b, c3code-server, the remote page and c3 tui |
+| 61. A message while it works | Done (v2.04, 61a; v2.05, 61b): providers/claude_stream writes a user message with `priority: "next"`; engine/turn's `turn_steer` sends it into Claude Code's running turn, or Codex's `turn/steer` (its thread, its turn's id, one at a time), and a refusal goes to the sink (`steer_failed`); on the desktop, Enter while a Claude or Codex thread works sends it in, said ("Sent while it works: it takes it at its next step"); if Codex says its turn had just ended, it's queued and goes as the next message; ACP agents, and a message with images or a command's output, queue as before. Also: a Codex error answer to "Which hooks run here?" is said (62a missed it). 61b: c3code-server's POST /api/send sends it into the running turn (`while_working`), and says it, or that it goes as the next message; the remote page's message box and c3 tui's say Enter sends it in while the agent works |
 | 62. Which hooks run | Done (v2.02-v2.03): providers/claude_stream writes `get_hooks_listing`; engine/turn's `turn_hooks` asks it, or Codex's `hooks/list` for the thread, and passes the answer to the sink; work/hooks_list (portable) words each list (each hook's event, matcher, what it runs and where it's set, how long it may take; those off; Codex's not trusted yet, or changed since; the files it couldn't read, its warnings); on the desktop, "Which hooks run here?" in the command palette (features/hooks_view) says it in the thread. 62b (v2.03): c3code-server's GET /api/hooks asks the thread's agent ("asking"), and asked again a moment later says its list (work/hooks_list); the remote page has "Which hooks run here?" under the thread; c3 tui has it in its palette, in the document view. |
 | 63. The agents' warnings about their own setup | Done (v2.00-v2.01): providers/codex_rpc passes on `configWarning`, `windows/worldWritableWarning` and `guardianWarning`, and providers/claude_stream Claude Code's `notification`; work/agent_say words them (the settings file and its line, and Codex's advice; the folders its sandbox can't protect; its safety checks' warning; Claude Code's text, `high` and `immediate` as warnings); the desktop says each in the thread, without the agent's name twice, and announces warnings for a screen reader. 63b (v2.01): c3code-server says them in the thread from the same core (work/agent_say), without the agent's name twice; the remote page and c3 tui show them in the conversation, as the thread's other entries. Nothing on the server, the page or c3 tui needed changing beyond that: this release adds their checks. |
+| 64. Codex's sandbox on Windows | Not started. Left: 64a, the core and the desktop (the whole of it: 64b was dropped at v2.05, see Round 15) |
+| 65. What the agent may do here | Not started. Left: 65a, the core and the desktop; 65b, c3code-server, the remote page and c3 tui |
+| 66. What's running now | Not started. Left: 66a, the core and the desktop; 66b, c3code-server, the remote page and c3 tui |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -980,7 +989,7 @@ two agents, and a process of its own when no session runs.
 How the testing goes: as in rounds 10 to 12. The fakes answer each request as the agents do, checked against the
 agents first.
 
-## Round 14: the agents' own words, and steering a turn (written at v1.99, before its work)
+## Round 14: the agents' own words, and steering a turn (written at v1.99, before its work; done at v2.05)
 
 Research on 28 November 2026. The builds are the same as round 13 (Claude Code 2.1.332, its Agent SDK 0.3.332, Codex
 0.172.0; Codex 0.164.0, the one you run, has the same requests used here, from its own generated schema). What's left
@@ -1025,6 +1034,68 @@ the SDK's types: the message is taken, and the turn goes on).
 Why this order: 63 and 62 are small, and only say things. 61 changes what Enter does while an agent works.
 
 How the testing goes: as in rounds 10 to 13.
+
+## Round 15: the sandbox, what's allowed, and what's running (written at v2.05, before its work)
+
+Research on 29 November 2026. The builds are the same as rounds 13 and 14 (Claude Code 2.1.332, its Agent SDK 0.3.332,
+Codex 0.172.0, the newest on npm today; Codex 0.164.0, the one you run, has the same requests used here, from its own
+generated schema). Each agent's requests and messages were listed against c3code's sources; of those c3code doesn't
+use, these are the ones you would notice:
+
+- **Codex's sandbox on Windows.** Codex's sandbox on Windows needs setting up once (and again after some updates).
+  c3code runs on Windows, but you can't see whether it's set up, and setting it up needs Codex's own terminal UI.
+  `windowsSandbox/readiness` says `ready`, `notConfigured` or `updateRequired`; `windowsSandbox/setupStart` (`mode`:
+  `unelevated`, or `elevated`, which asks Windows for an administrator; `cwd`) starts it, and
+  `windowsSandbox/setupCompleted` says how it went (`success`, `error`).
+- **What the agent may do here.** c3code shows the mode (57), but not the rules under it. Claude Code's
+  `list_permission_rules` gives the session's rules (allow, ask or deny; the rule and a plain-language reading; where
+  each is set; whether it's saved, for this session, or managed), the extra folders it may use and any settings file it
+  skipped (`errors`). Codex's `config/read` (with `cwd`) gives its `approval_policy`, `sandbox_mode` and
+  `sandbox_workspace_write` (writable folders, network) and, in `origins`, the file each comes from.
+- **What's running now.** While a step runs, c3code shows that it started; a long one looks stuck. Claude Code sends
+  `tool_progress` (the tool and its seconds so far) and `hook_started`; Codex sends
+  `item/commandExecution/outputDelta` (a command's output as it comes) and `hook/started`. c3code reads none of them.
+
+Considered, not in this round: changing permission rules (Claude Code changes them only in an answer to an approval,
+which c3code already sends with "always allow", or through `update_settings`, which merges keys and can't remove a rule
+safely; kept for later), Codex's guardian reviews (`item/autoApprovalReview/*`, `thread/approveGuardianDeniedAction`;
+marked unstable in its schema, "expected to change soon"), `cancel_async_message` (taking back a message sent while it
+works: Claude Code takes it at its next step, so there's rarely time), `session_state_changed` (c3code knows when a
+turn runs and when it needs you), and the requests for other front ends (`thread/realtime/*`, `fs/*`, `plugin/share/*`,
+Remote Control).
+
+**64. Codex's sandbox on Windows (S).** When a Codex thread starts on Windows, c3code asks `windowsSandbox/readiness`.
+If it isn't `ready`, the thread says so once, with what the sandbox is for (it keeps Codex's commands to the folders
+and network its mode allows) and how to set it up: two commands in the palette, "Set up Codex's sandbox as an
+administrator" (Windows asks; the stronger one, Codex's own docs say) and "Set up Codex's sandbox as you" (the weaker
+one, for when an administrator's setup is blocked), each sending `windowsSandbox/setupStart` and saying the result from
+`windowsSandbox/setupCompleted`. (Written so at v2.05, before the work: Codex's docs don't say what its commands do
+while the sandbox isn't set up, so c3code doesn't say either; and they call the administrator's setup the preferred
+one, so it isn't offered as an equal choice.) The agent doctor checks it too. Not on other systems. On the desktop only (64a). (Changed at v2.05, before the work:
+64b, the same on c3code-server, its page and c3 tui, is dropped, and the later steps' releases move up by one.
+c3code-server is built only for Linux and macOS, and c3 tui works through it, so the Codex they run never has a
+Windows sandbox to set up; the desktop's own remote page shows what the thread says, the sandbox's words with it.) *To check:* what `readiness` answers off Windows (the fake follows the
+schema; c3code asks only on Windows).
+
+**65. What the agent may do here (S).** "What may the agent do here?" in the command palette asks the thread's agent
+and says the answer as a list, as 62's does: for Claude Code, its rules by allow, ask and deny (the rule, its reading,
+where it's set), the extra folders, and the settings files it skipped and why; for Codex, its approval policy and
+sandbox in words, its writable folders and network, and the file each is set in. Read-only. (Written so at v2.05,
+before the work: c3code opens each Codex thread with its own mode's approval policy and sandbox, which win over
+Codex's settings files, so the answer says the thread's first, from c3code's mode, and then what Codex's settings
+say, with where; network and writable folders come only from its settings.) The desktop first (65a);
+c3code-server, its page and c3 tui next (65b). *To check:* the rest of `origins`' fields.
+
+**66. What's running now (M).** A step that runs says so as it goes: after a few seconds, how long so far (Claude
+Code's `tool_progress`, each step's own); a Codex command's last lines of output as they come (kept short; the whole
+output when it ends, as now); a hook while it runs ("Running the PreToolUse hook: lint"), gone when it ends, unless it
+failed or blocked (47). For a screen reader, a step's time isn't announced (it would talk over everything); its end is,
+as now. The desktop first (66a); c3code-server, its page and c3 tui next (66b). *To check:* how often Claude Code sends
+`tool_progress` (the fake sends one each second).
+
+Why this order: 64 is Windows' own and small; 65 is a list, as 62 was; 66 changes how a running step is drawn.
+
+How the testing goes: as in rounds 10 to 14.
 
 ## Rules against drift
 

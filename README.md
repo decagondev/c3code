@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.05: A message while it works, part two (round 14, feature 61, slice 61b; plan of record step 57b).
+- c3code-server: a message sent while a Claude or Codex thread works
+  goes into the running turn (POST /api/send answers
+  "while_working": true), and the thread says "Sent while it works: it
+  takes it at its next step." If Codex's turn had just ended, it goes
+  as the next message, said.
+- The remote page: while the agent works, the message box says
+  "Message while it works: it takes it at its next step".
+- c3 tui: while the agent works, the message box's title says "Enter
+  sends it in now".
+- Round 14 is done.
+
 v2.04: A message while it works (round 14, feature 61, slice 61a; plan of record step 57a).
 - While a Claude or Codex thread works, Enter now sends your message
   into the running turn, instead of queueing it for after: Claude Code

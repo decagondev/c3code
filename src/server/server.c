@@ -535,6 +535,17 @@ static void sk_task_output(void *c, const char *task, int ok, const char *text, 
     t->tout_ok = ok; t->tout_total = total; t->tout_trunc = truncated; t->tout_seq++;
     t->ev_known = 0;
 }
+static int thread_send(HThread *t, const char *shown);
+static void sk_steer_failed(void *c, const char *text, const char *why)   /* Codex didn't take a message while it worked (its turn had ended): it goes as the next one (roadmap 61b) */
+{
+    HThread *t = c;
+    (void)why;
+    if (!text || !*text) return;
+    if (t->tn.busy) { add_entry(t, "info", "It wasn't taken while it worked: send it again when it's done.", 1); return; }
+    add_entry(t, "info", "That turn had just ended, so it goes as your next message.", 1);
+    char *x = strdup(text);
+    if (x) { thread_send(t, x); free(x); }
+}
 static void sk_hooks(void *c, int codex, int ok, const char *json)   /* which hooks run (roadmap 62b): kept for /api/hooks */
 {
     HThread *t = c;
@@ -2609,7 +2620,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .steer_failed = sk_steer_failed };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -4286,6 +4297,7 @@ static void api_main(void *arg)
         cJSON_AddNumberToObject(o, "id", t->id);
         cJSON_AddStringToObject(o, "title", t->title[0] ? t->title : "New thread");
         cJSON_AddBoolToObject(o, "busy", t->tn.busy);
+        cJSON_AddStringToObject(o, "agent", t->agent);   /* (a message while it works, roadmap 61b) */
         if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);   /* it retries an API error (roadmap 42b) */
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
@@ -4733,6 +4745,14 @@ static void api_main(void *arg)
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/send")) {
         const char *text = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")) : NULL;
         if (!text || !*text) j->resp = err_reply(400, "no text", &j->resp_len);
+        else if (t->tn.busy && t->proc && turn_steer(&t->tn, text)) {   /* a message while it works (roadmap 61b): into the running turn */
+            add_entry(t, "user", text, 1);
+            add_entry(t, "info", "Sent while it works: it takes it at its next step.", 1);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "ok", 1);
+            cJSON_AddBoolToObject(o, "while_working", 1);
+            j->resp = reply(200, o, &j->resp_len);
+        }
         else if (t->tn.busy) j->resp = err_reply(409, "the agent is still working: wait, or stop it", &j->resp_len);
         else { t->done_rounds = 0; t->task_failed = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop")) { thread_stop(t); j->resp = ok_reply(&j->resp_len); }

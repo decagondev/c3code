@@ -1316,5 +1316,23 @@ PY
 python3 "$T/hookspage.py" > "$T/hookspage.txt" 2>&1
 ok "the remote page: Which hooks run here?, the agent's list" "grep -q 'HOOKS Which hooks run here Close' '$T/hookspage.txt' && grep -q 'Claude Code runs 1 hook here' '$T/hookspage.txt' || { tail -3 '$T/hookspage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a message while it works (roadmap 61b): into the running turn (Claude Code: priority next; Codex: turn/steer); Codex's turn just ended: the next message ---
+mkdir -p "$T/stc" "$T/stx"
+rm -f "$T/in.log"; export FAKE_STREAM_MS=400 FAKE_STEPS=3; start; unset FAKE_STREAM_MS FAKE_STEPS
+SC=$(api /api/new "{\"folder\":\"$T/stc\"}" | num id)
+SX=$(api /api/new "{\"folder\":\"$T/stx\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$SC,\"text\":\"hello\"}" >/dev/null; sleep 1
+ok "Claude: sent while it works, taken" "api /api/send '{\"id\":'$SC',\"text\":\"use port 8080\"}' | grep -q '\"while_working\":true'"
+wait_idle $SC >/dev/null
+ok "with priority next, said, and answered in that turn" "grep -q '\"priority\":\"next\"' '$T/in.log' && said $SC 'Sent while it works: it takes it at its next step.' && said $SC 'Taking that into account: use port 8080'"
+api /api/send "{\"id\":$SX,\"text\":\"work slowly\"}" >/dev/null; sleep 2
+api /api/send "{\"id\":$SX,\"text\":\"also the docs\"}" >/dev/null; wait_idle $SX >/dev/null
+ok "Codex: turn/steer with its turn's id, taken in that turn" "grep -q '\"method\":\"turn/steer\"' '$T/stx/fake_codex_log.txt' && said $SX 'Taking that into account: also the docs'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_CODEX_STEER_FAIL=1; start; unset FAKE_CODEX_STEER_FAIL
+api /api/send "{\"id\":$SX,\"text\":\"work slowly\"}" >/dev/null; sleep 2
+api /api/send "{\"id\":$SX,\"text\":\"and the tests\"}" >/dev/null; sleep 2; wait_idle $SX >/dev/null
+ok "its turn had just ended: said, and it goes as the next message" "said $SX 'That turn had just ended, so it goes as your next message.' && [ \$(grep -c '\"text\":\"and the tests\"' '$T/stx/fake_codex_log.txt') -ge 2 ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
