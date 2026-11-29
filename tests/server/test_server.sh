@@ -121,7 +121,8 @@ ok "rewind: the files back as they were before the second request" "[ \"\$(cat '
 ok "rewind: a new thread with the first request, not the second" "api '/api/thread?id=$NID' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if [q['text'] for q in t['requests']]==['first request'] and 'Rewound to before' in t['markdown'] else 1)\""
 rm -f "$T/rw/fake_claude_msgs.txt"
 api /api/send "{\"id\":$NID,\"text\":\"second request, changed\"}" > /dev/null; wait_idle $NID
-ok "rewind: the agent got the conversation so far with the new request" "grep -q 'Earlier in this conversation' '$T/rw/fake_claude_msgs.txt' && grep -q 'You: first request' '$T/rw/fake_claude_msgs.txt'"
+ok "rewind: the agent went on from its own session, up to there (roadmap 67b), not from an account of it" "grep -q -- '--fork-session --resume-session-at fake-a-' '$T/rw/fake_claude_args.txt' && grep -q -- '--resume-drops-turn ' '$T/rw/fake_claude_args.txt' && ! grep -q 'Earlier in this conversation' '$T/rw/fake_claude_msgs.txt' && api '/api/thread?id=$NID' | grep -q 'Claude Code went on from its own session, up to there'"
+ok "rewind: each turn's own ids kept, out of sight" "api '/api/thread?id=$WID' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if 'turn_ids' not in t['markdown'] and 'fake-a-' not in t['markdown'] else 1)\""
 
 # --- sandbox: the project's policy, through each agent's own sandbox (Linux: Claude's and Codex's are real) ---
 mkdir -p "$T/sb/.c3code" "$T/sbs/.c3code" && printf '{"files":"project","network":false}' > "$T/sb/.c3code/sandbox.json" && printf '{"strict":true}' > "$T/sbs/.c3code/sandbox.json"
@@ -1399,5 +1400,23 @@ PY
 python3 "$T/modelpage.py" > "$T/modelpage.txt" 2>&1
 ok "the remote page: a Model picker with its models" "grep -q 'MODELS Default model | Opus 5.5 | Fable 5.2' '$T/modelpage.txt' || { tail -3 '$T/modelpage.txt'; false; }"
 ok "and one chosen there: the thread's model" "api '/api/thread?id=$CM' | grep -q '\"model\":\"fable\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a rewind the agent remembers, refused (roadmap 67b): Claude Code's fork up to there, and Codex's cut; each starts afresh, said, with the conversation so far ---
+mkdir -p "$T/rr" "$T/rx"
+export FAKE_RESUME_REFUSE=1 FAKE_REVERT_FAIL=1; start; unset FAKE_RESUME_REFUSE FAKE_REVERT_FAIL
+RR=$(api /api/new "{\"folder\":\"$T/rr\"}" | num id)
+RX=$(api /api/new "{\"folder\":\"$T/rx\",\"agent\":\"codex\"}" | num id)
+for q in "one" "two"; do api /api/send "{\"id\":$RR,\"text\":\"question $q\"}" >/dev/null; wait_idle $RR >/dev/null; done
+for q in "edit the file" "edit the file again"; do api /api/send "{\"id\":$RX,\"text\":\"$q\"}" >/dev/null; wait_idle $RX >/dev/null; done
+E=$(api "/api/thread?id=$RR" | python3 -c "import json,sys; print(json.load(sys.stdin)['requests'][1]['entry'])")
+NR=$(api /api/rewind "{\"id\":$RR,\"entry\":$E}" | num id)
+E=$(api "/api/thread?id=$RX" | python3 -c "import json,sys; print(json.load(sys.stdin)['requests'][1]['entry'])")
+NX=$(api /api/rewind "{\"id\":$RX,\"entry\":$E}" | num id)
+ok "rewound: said which (its own session, up to there)" "api '/api/thread?id=$NR' | grep -q 'Claude Code goes on from its own session, up to there' && api '/api/thread?id=$NX' | grep -q 'Codex goes on from its own thread, up to there'"
+rm -f "$T/rr/fake_claude_msgs.txt"
+api /api/send "{\"id\":$NR,\"text\":\"question two, changed\"}" >/dev/null; sleep 4; wait_idle $NR >/dev/null
+api /api/send "{\"id\":$NX,\"text\":\"edit the file once more\"}" >/dev/null; sleep 4; wait_idle $NX >/dev/null
+ok "refused (Claude Code): said, why, and the message again with the conversation so far" "api '/api/thread?id=$NR' | grep -q 'Claude Code couldn.t go on from its own session up to there (Resume rejected by --resume-drops-turn:' && grep -q 'Earlier in this conversation' '$T/rr/fake_claude_msgs.txt'"
+ok "refused (Codex): the fork cut before that turn, refused, said, and afresh" "grep -q 'thread/revert' '$T/rx/fake_codex_log.txt' && api '/api/thread?id=$NX' | grep -q 'Codex couldn.t go on from its own thread up to there (no such turn in this thread)'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

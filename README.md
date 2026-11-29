@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.14: A rewind the agent remembers, part two (round 16, feature 67, slice 67b; plan of record step 62b).
+- c3code-server: each turn's own ids are kept with the thread (out of
+  sight); POST /api/rewind forks the agent's own session up to there,
+  as the desktop does, and says which in the new thread. If the agent
+  refuses, the thread starts afresh with the conversation so far, said,
+  and the message goes again.
+- The remote page and c3 tui: their rewinds say how the agent goes on.
+- Round 16 is done.
+
 v2.13: A rewind the agent remembers (round 16, feature 67, slice 67a; plan of record step 62a).
 - A rewind's "Rewound:" thread now goes on from the agent's own session,
   up to there, instead of starting afresh with an account of the

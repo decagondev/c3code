@@ -80,6 +80,8 @@ typedef struct {
     int done_state, done_rounds, done_running, done_sending;   /* the definition of done: 0 none, 1 met, 2 not; fix rounds */
     char done_print[65];         /* the repository's state when the checks last ran (they run again when it changes) */
     char *carry;                 /* context for the next message to the agent (a rewound thread's earlier conversation) */
+    char fork_from[128], fork_at[64], fork_drops[64], fork_revert[128], cl_uuid[64];   /* a rewind the agent remembers (roadmap 67b): the session it forks, up to there; Claude Code's last entry, kept */
+    char *rw_carry, *rw_msg; int rw_afresh;   /* ...and if it refuses: the conversation so far and the message, to start afresh with */
     char turn_ckpt[48], redo[48];
     char wt_main[1024], wt_branch[96], wt_base[96];   /* a worktree thread: the main working copy, its branch, where it started */   /* the files as the last turn started (its change summary, undo); after an undo, as they were before it */
     int sandbox;                 /* -1 no policy; else SBX_NONE / SBX_PARTIAL / SBX_ENFORCED for its session */
@@ -236,6 +238,8 @@ static void save_index(void)
         cJSON_AddStringToObject(o, "mode", t->mode);
         if (t->model[0]) cJSON_AddStringToObject(o, "model", t->model);
         if (t->local_ep[0]) cJSON_AddStringToObject(o, "local_ep", t->local_ep);
+        if (t->fork_from[0]) { cJSON_AddStringToObject(o, "fork_from", t->fork_from); cJSON_AddStringToObject(o, "fork_at", t->fork_at); cJSON_AddStringToObject(o, "fork_drops", t->fork_drops); cJSON_AddStringToObject(o, "fork_revert", t->fork_revert); }   /* (roadmap 67b) */
+        { const char *cu = t->tn.cl_last_uuid[0] ? t->tn.cl_last_uuid : t->cl_uuid; if (*cu) cJSON_AddStringToObject(o, "cl_uuid", cu); }
         if (t->plain_own) cJSON_AddStringToObject(o, "plain", plain_level_name(t->plain_own - 1));
         cJSON_AddStringToObject(o, "agent", t->agent);
         if (t->wt_branch[0]) { cJSON_AddStringToObject(o, "wt_main", t->wt_main); cJSON_AddStringToObject(o, "wt_branch", t->wt_branch); cJSON_AddStringToObject(o, "wt_base", t->wt_base); }
@@ -311,6 +315,7 @@ static void load_all(void)
         const cJSON *v;
         #define GS(k, dst) if ((v = cJSON_GetObjectItemCaseSensitive(o, k)) && cJSON_IsString(v)) snprintf(dst, sizeof dst, "%s", v->valuestring)
         GS("uid", t->uid); GS("title", t->title); GS("folder", t->folder); GS("session", t->session); GS("mode", t->mode); GS("agent", t->agent); GS("wt_main", t->wt_main); GS("wt_branch", t->wt_branch); GS("wt_base", t->wt_base); GS("owner", t->owner); GS("model", t->model); GS("local_ep", t->local_ep);
+        GS("fork_from", t->fork_from); GS("fork_at", t->fork_at); GS("fork_drops", t->fork_drops); GS("fork_revert", t->fork_revert); GS("cl_uuid", t->cl_uuid);   /* (roadmap 67b) */
         { const char *pv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "plain")); if (plain_level_parse(pv) >= 0) t->plain_own = plain_level_parse(pv) + 1; }
         if (!t->agent[0]) strcpy(t->agent, "claude");
         #undef GS
@@ -400,7 +405,38 @@ static const char *agent_name(const void *t)
 /* ---- the server's side of the turn engine (engine/turn): each event, as the conversation's entries ---- */
 
 static void sk_write(void *c, const char *line) { HThread *t = c; if (t->proc) { pl_proc_write(t->proc, line, strlen(line)); pl_proc_write(t->proc, "\n", 1); } }
-static void sk_session(void *c, const char *id) { HThread *t = c; snprintf(t->session, sizeof t->session, "%s", id); save_index(); }
+static void sk_session(void *c, const char *id) { HThread *t = c; snprintf(t->session, sizeof t->session, "%s", id); t->fork_from[0] = 0; save_index(); }   /* (a fork's own id: from now on it's its own session) */
+static void sk_turn_ids(void *c, const char *session, const char *before, const char *prompt, const char *turn)   /* the agent's own ids for the turn, kept, not shown (roadmap 67b): what a rewind forks from */
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "session", session);
+    if (before) cJSON_AddStringToObject(o, "before", before);
+    if (prompt) cJSON_AddStringToObject(o, "prompt", prompt);
+    if (turn) cJSON_AddStringToObject(o, "turn", turn);
+    char *js = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    add_entry(c, "turn_ids", js, 1);
+    free(js);
+}
+static void sk_rewind_result(void *c, int ok, const char *why)   /* a rewind's fork, up to there: taken, or refused (roadmap 67b) */
+{
+    HThread *t = c;
+    const char *nm = is_codex(t) ? "Codex" : "Claude Code", *what = is_codex(t) ? "thread" : "session";
+    char m[700];
+    t->fork_at[0] = t->fork_drops[0] = t->fork_revert[0] = 0;
+    if (ok) {
+        free(t->rw_carry); free(t->rw_msg); t->rw_carry = t->rw_msg = NULL;
+        snprintf(m, sizeof m, "%s went on from its own %s, up to there: it remembers the conversation as it was.", nm, what);
+        add_entry(t, "info", m, 1);
+    } else {
+        t->fork_from[0] = 0;
+        snprintf(m, sizeof m, "%s couldn't go on from its own %s up to there (%.400s), so it starts afresh, with the conversation so far, and your message goes again.", nm, what, why && *why ? why : "it didn't say why");
+        add_entry(t, "info", m, 1);
+        t->rw_afresh = 1;   /* (the main loop: its session goes, and the message again) */
+    }
+    t->ev_known = 0;
+    save_index();
+}
 static void sk_text(void *c, const char *x) { add_entry(c, "assistant", x, 1); }
 static void sk_tool(void *c, const char *x) { add_entry(c, "tool", x, 1); }
 static void sk_tool_error(void *c, const char *x) { add_entry(c, "error", x, 1); }
@@ -2680,7 +2716,7 @@ static int agent_start(HThread *t)
     else {   /* engine/agent_cmd: as the desktop builds it (the project's MCP servers included) */
         char mcpp[1200];
         char *probe = smcp(t->folder, mcpp, sizeof mcpp);   /* the project's MCP servers, the team packs' too */
-        AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL,
+        AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL,
                         .model = t->model[0] ? t->model : NULL };
         free(probe);
         if (!agent_cmd_claude(&ac, args, sizeof args)) { add_entry(t, "error", "Claude's command line would be too long, so it wasn't started.", 1); return 0; }
@@ -2690,14 +2726,16 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .claude_models = sk_claude_models, .steer_failed = sk_steer_failed };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .steer_failed = sk_steer_failed };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
-    TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp };
+    TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp, .fork_from = !t->session[0] && t->fork_from[0] ? t->fork_from : NULL,   /* (a rewind the agent remembers, roadmap 67b) */
+                       .fork_at = t->fork_at[0] ? t->fork_at : NULL, .revert_before = t->fork_revert[0] ? t->fork_revert : NULL };
     turn_set_options(&t->tn, &topts);
+    turn_seed_uuid(&t->tn, t->cl_uuid);
     turn_session_model(&t->tn, t->model, "");   /* what it starts with: a switch in place is from it (roadmap 55b) */
     turn_session_mode(&t->tn, t->mode);   /* (roadmap 57b) */
     free(mcp);
@@ -2741,6 +2779,7 @@ static int thread_send(HThread *t, const char *shown)
         t->carry = NULL;
     }
     const char *text = with_carry ? with_carry : shown;
+    if (t->fork_from[0] && t->rw_carry && !t->rw_msg) t->rw_msg = strdup(shown);   /* a rewind's fork: the message, kept, in case it starts afresh (roadmap 67b) */
     if (!t->title[0]) { snprintf(t->title, sizeof t->title, "%.80s", shown); for (char *c = t->title; *c; c++) if (*c == '\n') *c = ' '; }
     if (!t->proc && !agent_start(t)) { free(with_carry); return 0; }
     char *with_plain = NULL;   /* the plain-language mode: its rules (or a reminder) before it; not for c3code's helpers, whose answers it reads */
@@ -3347,6 +3386,24 @@ static void stick_threads(void)   /* (the main loop) each second: an MCP server 
     for (int i = 0; i < g_nt; i++) if (g_t[i] && g_t[i]->proc) turn_tick(&g_t[i]->tn);
 }
 
+static void srewind_tick(void)   /* (the main loop) a rewind's fork refused: its session goes, and the message goes again with the conversation so far (roadmap 67b) */
+{
+    for (int i = 0; i < g_nt; i++) {
+        HThread *t = g_t[i];
+        if (!t || !t->rw_afresh) continue;
+        t->rw_afresh = 0;
+        if (t->proc) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); }
+        t->session[0] = 0;
+        free(t->carry);
+        t->carry = t->rw_carry;
+        t->rw_carry = NULL;
+        char *msg = t->rw_msg;
+        t->rw_msg = NULL;
+        if (msg) thread_send(t, msg);
+        free(msg);
+        save_index();
+    }
+}
 static void strial_tick(void)   /* (the main loop) both sides quiet for a few seconds: the report */
 {
     static unsigned long long last;
@@ -3424,7 +3481,7 @@ static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the 
     b[0] = 0;
     for (int i = t->ne > 40 ? t->ne - 40 : 0; i < t->ne; i++) {
         const Entry *e = &t->e[i];
-        if (!strcmp(e->role, "checkpoint")) continue;   /* bookkeeping (a turn's starting point), not conversation */
+        if (!strcmp(e->role, "checkpoint") || !strcmp(e->role, "turn_ids")) continue;   /* bookkeeping (a turn's starting point; the agent's own ids for it, roadmap 67b), not conversation */
         char by[64] = "";
         int other = e->who[0] && strcmp(e->who, g_actor);   /* someone else did it */
         if (!strcmp(e->role, "comment")) {   /* a teammate's comment */
@@ -4997,17 +5054,42 @@ static void api_main(void *arg)
                         cJSON_Delete(o);
                     }
                 }
-                char *ctx = rewind_context(lines, nl, 24000);
+                char *ctx = rewind_context(lines, nl, 24000), *carry = NULL;
                 for (int i = 0; i < nl; i++) free(lines[i]);
                 free(lines);
                 if (ctx) {
                     size_t L = strlen(ctx) + 100;
-                    n->carry = malloc(L);
-                    snprintf(n->carry, L, "Earlier in this conversation (for context; the files are as they were then):\n\n%s", ctx);
+                    carry = malloc(L);
+                    snprintf(carry, L, "Earlier in this conversation (for context; the files are as they were then):\n\n%s", ctx);
                     free(ctx);
                 }
-                add_entry(n, "info", restored ? "Rewound to before your request: the files are back as they were then. Change the request, or send it as it is."
-                                              : commit ? "Rewound the conversation; the files couldn't be put back." : "Rewound the conversation (no checkpoint: the files weren't changed).", 1);
+                RewindPoint rp;   /* the agent's own ids for that turn (roadmap 67b): its entries, as log lines for rewind_point */
+                char **all = calloc((size_t)t->ne + 1, sizeof *all);
+                for (int i = 0; i < t->ne; i++) {
+                    cJSON *o = !strcmp(t->e[i].role, "turn_ids") ? cJSON_Parse(t->e[i].text) : NULL;
+                    if (!o) o = cJSON_CreateObject();
+                    cJSON_AddStringToObject(o, "c3", !strcmp(t->e[i].role, "turn_ids") ? "turn_ids" : t->e[i].role);
+                    if (!strcmp(t->e[i].role, "user")) cJSON_AddStringToObject(o, "text", t->e[i].text);
+                    if (!strcmp(t->e[i].role, "checkpoint")) cJSON_AddStringToObject(o, "commit", t->e[i].text);
+                    all[i] = cJSON_PrintUnformatted(o);
+                    cJSON_Delete(o);
+                }
+                int own = rewind_point(all, t->ne, u, &rp) && rp.session[0] && ((is_codex(t) && rp.turn[0]) || (!strcmp(t->agent, "claude") && rp.before[0]));
+                for (int i = 0; i < t->ne; i++) free(all[i]);
+                free(all);
+                if (own) {   /* the agent goes on from its own session, up to there; the conversation so far only if it can't */
+                    snprintf(n->fork_from, sizeof n->fork_from, "%s", rp.session);
+                    snprintf(n->fork_at, sizeof n->fork_at, "%s", is_codex(t) ? "" : rp.before);
+                    snprintf(n->fork_drops, sizeof n->fork_drops, "%s", is_codex(t) ? "" : rp.prompt);
+                    snprintf(n->fork_revert, sizeof n->fork_revert, "%s", is_codex(t) ? rp.turn : "");
+                    n->rw_carry = carry;
+                } else n->carry = carry;
+                rewind_free(&rp);
+                char rm[600];
+                snprintf(rm, sizeof rm, "%s %s", restored ? "Rewound to before your request: the files are back as they were then." : commit ? "Rewound the conversation; the files couldn't be put back." : "Rewound the conversation (no checkpoint: the files weren't changed).",
+                         own ? (is_codex(t) ? "Codex goes on from its own thread, up to there. Change the request, or send it as it is." : "Claude Code goes on from its own session, up to there. Change the request, or send it as it is.")
+                             : "The agent starts afresh, with the conversation so far. Change the request, or send it as it is.");
+                add_entry(n, "info", rm, 1);
                 save_index();
                 cJSON *o = cJSON_CreateObject();
                 cJSON_AddNumberToObject(o, "id", n->id);
@@ -5543,7 +5625,7 @@ int main(int argc, char **argv)
     printf("Keep the link private. No encryption: across the internet, use a private network (Tailscale, WireGuard).\n");
     fflush(stdout);
     pl_thread_start(accept_loop, NULL);
-    while (g_run) { pl_run_posted(); ssi_tick(); sp_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
+    while (g_run) { pl_run_posted(); ssi_tick(); sp_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); srewind_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
     save_index();
     pl_sock_close(g_listener);
