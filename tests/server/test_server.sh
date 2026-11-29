@@ -1442,4 +1442,24 @@ PY
 python3 "$T/supage.py" > "$T/supage.txt" 2>&1
 ok "the remote page: Set Codex up like Claude Code, a checklist" "grep -q 'SETUP 4 3 What Codex found of Claude Code' '$T/supage.txt' || { tail -3 '$T/supage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a Codex skill turned off or on (roadmap 70b): its skills, on and off; one turned off, said, and not offered; the page's list ---
+mkdir -p "$T/sk"
+export FAKE_CODEX_SKILLS=1; start; unset FAKE_CODEX_SKILLS
+SK=$(api /api/new "{\"folder\":\"$T/sk\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$SK,\"text\":\"edit the file\"}" >/dev/null; wait_idle $SK >/dev/null; sleep 0.5
+ok "its skills, on and off (all=1)" "api '/api/commands?id=$SK&all=1' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if [(c['name'], c['on']) for c in o['commands']]==[('pdf-reader', True), ('old-skill', False)] else 1)\""
+ok "one turned off" "api /api/skill '{\"id\":'$SK',\"name\":\"pdf-reader\",\"enabled\":false}' | grep -q '\"ok\":true'"
+sleep 1
+ok "what took effect, said; it isn't offered" "api '/api/thread?id=$SK' | grep -q 'Codex turned the skill pdf-reader off' && ! api '/api/commands?id=$SK' | grep -q pdf-reader"
+cat > "$T/skpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$SK']", timeout=8000); pg.click("[data-id='$SK']")
+    pg.wait_for_timeout(1500); pg.click("#skillsbtn"); pg.wait_for_selector("#skillsbox", timeout=8000)
+    print("SKILLS", pg.inner_text("#skillsbox").replace("\n", " | ")); b.close()
+PY
+python3 "$T/skpage.py" > "$T/skpage.txt" 2>&1
+ok "the remote page: Codex's skills, each on or off, with a button to turn it the other way" "grep -q 'pdf-reader · off Turn on' '$T/skpage.txt' && grep -q 'old-skill · off Turn on' '$T/skpage.txt' || { tail -3 '$T/skpage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

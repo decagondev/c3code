@@ -420,6 +420,14 @@ static void sk_turn_ids(void *c, const char *session, const char *before, const 
     add_entry(c, "turn_ids", js, 1);
     free(js);
 }
+static void sk_skill_set(void *c, const char *name, int ok, int enabled, const char *why)   /* a Codex skill turned off or on (roadmap 70b): what took effect, in the thread */
+{
+    char m[600];
+    if (ok) snprintf(m, sizeof m, "Codex turned the skill %s %s.", name, enabled ? "on" : "off: it isn't offered until you turn it on again");
+    else snprintf(m, sizeof m, "Codex couldn't turn the skill %s off or on (%.400s).", name, why && *why ? why : "it didn't say why");
+    add_entry(c, ok ? "info" : "error", m, 1);
+    ((HThread *)c)->ev_known = 0;
+}
 static void sk_ext_import(void *c, int what, int ok, const char *json)   /* Codex takes on Claude Code's setup (roadmap 69b): what it found, kept for /api/setup_from_claude; how it went, in the thread */
 {
     HThread *t = c;
@@ -2746,7 +2754,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .steer_failed = sk_steer_failed };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -4429,14 +4437,17 @@ static void api_main(void *arg)
     else if (!strcmp(r->path, "/api/commands")) {   /* the agent's own commands (Claude) or skills (Codex), as it last said them (roadmap 48b) */
         cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "commands");
         cJSON_AddBoolToObject(o, "skills", t->tn.cmds.skills);
+        char aq[8];
+        int all = http_query_get(r->query, "all", aq, sizeof aq) && aq[0] == '1';   /* (all=1: a skill turned off too, marked, to turn it on again: roadmap 70b) */
         for (int i = 0; i < t->tn.cmds.n; i++) {
             const AcCmd *c = &t->tn.cmds.c[i];
-            if (c->off) continue;   /* (a Codex skill turned off isn't offered, roadmap 70a) */
+            if (c->off && !all) continue;   /* (a Codex skill turned off isn't offered, roadmap 70a) */
             cJSON *x = cJSON_CreateObject();
             cJSON_AddStringToObject(x, "name", c->name);
             cJSON_AddStringToObject(x, "description", c->desc);
             if (c->hint[0]) cJSON_AddStringToObject(x, "hint", c->hint);
             cJSON_AddStringToObject(x, "insert", t->tn.cmds.skills ? "$" : "/");
+            if (t->tn.cmds.skills) cJSON_AddBoolToObject(x, "on", !c->off);
             cJSON_AddItemToArray(a, x);
         }
         j->resp = reply(200, o, &j->resp_len);
@@ -5141,6 +5152,13 @@ static void api_main(void *arg)
         cJSON_AddStringToObject(o, "markdown", md);
         free(md);
         j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/skill")) {   /* a Codex skill turned off or on (roadmap 70b): {"id", "name", "enabled"}; what took effect is said in the thread */
+        const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name"));
+        int k = nm ? ac_find(&t->tn.cmds, nm) : -1;
+        if (!is_codex(t) || !t->tn.cmds.skills) j->resp = err_reply(400, "only a Codex thread's skills turn off or on", &j->resp_len);
+        else if (k < 0) j->resp = err_reply(404, "no such skill (GET /api/commands?all=1)", &j->resp_len);
+        else if (!turn_skill_set(&t->tn, t->tn.cmds.c[k].name, t->tn.cmds.c[k].path, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "enabled")))) j->resp = err_reply(409, "Codex's session isn't running, or it's still answering the last one", &j->resp_len);
+        else j->resp = ok_reply(&j->resp_len);
     } else if (!strcmp(r->method, "GET") && !strcmp(r->path, "/api/setup_from_claude")) {   /* what Codex finds of Claude Code's setup (roadmap 69b): asked; asked again shortly, its items */
         cJSON *o = cJSON_CreateObject();
         if (!is_codex(t)) cJSON_AddStringToObject(o, "error", "Only a Codex thread takes on Claude Code's setup.");

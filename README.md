@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.18: A Codex skill turned off or on, part two (round 17, feature 70, slice 70b; plan of record step 64b).
+- c3code-server: GET /api/commands?all=1 lists a Codex thread's skills,
+  on and off; POST /api/skill turns one off or on, and what took
+  effect is said in the thread.
+- The remote page: "Turn a Codex skill off or on..." under a Codex
+  thread: each skill, on or off, with a button to turn it the other way.
+- c3 tui: "Turn a Codex skill off or on..." in the palette.
+- Round 17 is done.
+
 v2.17: A Codex skill turned off or on (round 17, feature 70, slice 70a; plan of record step 64a).
 - Ctrl+K, "Turn a Codex skill off or on..." lists the thread's Codex
   skills, with a check by the ones that are on; one chosen is turned
