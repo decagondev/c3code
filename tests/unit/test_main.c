@@ -40,6 +40,7 @@
 #include "work/hooks_list.h"
 #include "work/win_sandbox.h"
 #include "work/perm_rules.h"
+#include "work/running_now.h"
 #include "work/onboarding.h"
 #include "work/focus.h"
 #include "work/outline.h"
@@ -4381,6 +4382,74 @@ static void test_perm_rules(void)   /* roadmap 65: what the agent may do here, a
     turn_free(&t);
 }
 
+static RunNow g_rn; static int g_rnn;
+static void ts_running(void *c, const RunNow *r) { (void)c; g_rn = *r; g_rnn++; }
+static void test_running_now(void)   /* roadmap 66: what's running now, as tool_progress, hook_started and a command's output say */
+{
+    RunNow r; char w[400];
+    rn_clear(&r);
+    CHECK(!rn_words(&r, 1000, w, sizeof w) && !w[0]);
+    rn_step(&r, "t1", "Bash npm test", 1000);
+    CHECK(!rn_words(&r, 2500, w, sizeof w));   /* (under 3 seconds: nothing to say yet) */
+    CHECK(rn_words(&r, 43000, w, sizeof w) && !strcmp(w, "Running Bash npm test: 42 s so far"));
+    CHECK(rn_words(&r, 1000 + 125000, w, sizeof w) && !strcmp(w, "Running Bash npm test: 2 min 05 s so far"));
+    rn_progress(&r, "t1", "Bash", 20, 5000);   /* Claude Code counts: 20 s so far, as of 5 s */
+    CHECK(rn_words(&r, 6000, w, sizeof w) && !strcmp(w, "Running Bash npm test: 21 s so far"));
+    rn_output(&r, "t1", "PASS a.test.js\n\x1b[32mPASS\x1b[0m b.test.js\n\n");
+    CHECK(rn_words(&r, 6000, w, sizeof w) && !strcmp(w, "Running Bash npm test: PASS b.test.js"));
+    rn_output(&r, "other", "x\n");
+    CHECK(!strcmp(r.out, "PASS b.test.js"));
+    rn_hook(&r, "PreToolUse", "lint");
+    CHECK(rn_words(&r, 6000, w, sizeof w) && !strcmp(w, "Running the PreToolUse hook (lint)"));
+    rn_hook(&r, NULL, NULL);
+    rn_step_done(&r, "other");
+    CHECK(r.step[0]);
+    rn_step_done(&r, "t1");
+    CHECK(!rn_words(&r, 99000, w, sizeof w));
+    rn_progress(&r, "t9", "WebFetch", 4, 10000);   /* (its tool_use not seen: its name) */
+    CHECK(rn_words(&r, 10000, w, sizeof w) && !strcmp(w, "Running WebFetch: 4 s so far"));
+    rn_hook(&r, "Stop", NULL);
+    CHECK(rn_words(&r, 10000, w, sizeof w) && !strcmp(w, "Running the Stop hook"));
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.running = ts_running;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_opened(&t);
+    turn_send(&t, "go");
+    g_rnn = 0;
+    turn_line(&t, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"Bash\",\"input\":{\"command\":\"npm test\"}}]}}");
+    CHECK(g_rnn == 1 && !strcmp(g_rn.step, "Bash npm test") && !strcmp(g_rn.step_id, "tu1"));
+    turn_line(&t, "{\"type\":\"tool_progress\",\"tool_use_id\":\"tu1\",\"tool_name\":\"Bash\",\"parent_tool_use_id\":null,\"elapsed_time_seconds\":12,\"uuid\":\"u\",\"session_id\":\"s\"}");
+    CHECK(g_rnn == 2 && rn_words(&g_rn, g_rn.step_since + 12000, w, sizeof w) && !strcmp(w, "Running Bash npm test: 12 s so far"));
+    turn_line(&t, "{\"type\":\"tool_progress\",\"tool_use_id\":\"sub1\",\"tool_name\":\"Read\",\"parent_tool_use_id\":\"tu0\",\"elapsed_time_seconds\":3,\"uuid\":\"u\",\"session_id\":\"s\"}");
+    CHECK(!strcmp(g_rn.step_id, "tu1"));   /* (a subagent's own step: not said) */
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h1\",\"hook_name\":\"lint\",\"hook_event\":\"PostToolUse\",\"uuid\":\"u\",\"session_id\":\"s\"}");
+    CHECK(!strcmp(g_rn.hook, "the PostToolUse hook (lint)"));
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h1\",\"hook_name\":\"lint\",\"hook_event\":\"PostToolUse\",\"outcome\":\"success\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"\",\"uuid\":\"u\",\"session_id\":\"s\"}");
+    CHECK(!g_rn.hook[0]);
+    turn_line(&t, "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu1\",\"content\":\"ok\"}]}}");
+    CHECK(!g_rn.step[0]);
+    turn_line(&t, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu2\",\"name\":\"Bash\",\"input\":{\"command\":\"sleep 60\"}}]}}");
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\",\"session_id\":\"s\",\"total_cost_usd\":0.01}");
+    CHECK(!g_rn.step[0]);   /* (the turn ended: nothing runs) */
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    turn_line(&t, "{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd1\",\"command\":\"npm test\",\"cwd\":\"/w\",\"status\":\"inProgress\"}}}");
+    CHECK(!strcmp(g_rn.step_id, "cmd1") && strstr(g_rn.step, "npm test"));
+    turn_line(&t, "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"cmd1\",\"delta\":\"> jest\\n  PASS  a.test.js\\n\"}}");
+    CHECK(!strcmp(g_rn.out, "PASS  a.test.js"));
+    turn_line(&t, "{\"method\":\"hook/started\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"run\":{\"id\":\"h\",\"eventName\":\"preToolUse\",\"handlerType\":\"command\",\"executionMode\":\"sync\",\"scope\":\"turn\",\"sourcePath\":\"/w/.codex/hooks.json\",\"source\":\"project\",\"displayOrder\":1,\"status\":\"running\",\"statusMessage\":\"Checking the command\",\"startedAt\":1,\"entries\":[]}}}");
+    CHECK(!strcmp(g_rn.hook, "the preToolUse hook (Checking the command)"));
+    turn_line(&t, "{\"method\":\"hook/completed\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"run\":{\"id\":\"h\",\"eventName\":\"preToolUse\",\"handlerType\":\"command\",\"executionMode\":\"sync\",\"scope\":\"turn\",\"sourcePath\":\"/w/.codex/hooks.json\",\"source\":\"project\",\"displayOrder\":1,\"status\":\"completed\",\"startedAt\":1,\"entries\":[]}}}");
+    CHECK(!g_rn.hook[0]);
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd1\",\"command\":\"npm test\",\"status\":\"completed\",\"aggregatedOutput\":\"ok\",\"exitCode\":0}}}");
+    CHECK(!g_rn.step[0]);
+    turn_free(&t);
+}
+
 static char g_hooksj[3000]; static int g_hooksok = -1, g_hookscx = -1;
 static void ts_hooks(void *c, int cx, int ok, const char *j) { (void)c; g_hookscx = cx; g_hooksok = ok; snprintf(g_hooksj, sizeof g_hooksj, "%s", j); }
 static void test_hooks_list(void)   /* roadmap 62: which hooks run, as Claude Code's get_hooks_listing and Codex's hooks/list say */
@@ -5096,7 +5165,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

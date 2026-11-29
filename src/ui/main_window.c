@@ -6,6 +6,7 @@ static Thread *thread_of_edit(HWND edit);
 static LRESULT CALLBACK transcript_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
 static LRESULT CALLBACK input_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
 static void status_text(wchar_t *buf, int n);
+void main_status_text(wchar_t *buf, int n) { status_text(buf, n); }   /* (ui/accessible.c: the status line's own object, roadmap 66a) */
 static void paint_main(HDC dc, RECT *rc);
 static void main_paint_cb(HDC dc, RECT *rc);
 static void place(HWND h, int x, int y, int w, int ht);
@@ -460,11 +461,13 @@ static void status_text(wchar_t *buf, int n)
             wchar_t q[40] = L"";
             if (t->nqueue) _snwprintf(q, 39, L"   \x00B7   %d queued", t->nqueue);
             q[39] = 0;
+            wchar_t rn[300] = L"";   /* what's running now (roadmap 66a): a step's time so far, a command's last line, a hook */
+            { char w8[400]; if (rn_words(&t->run_now, (long long)pl_now_ms(), w8, sizeof w8)) { wchar_t *w = utf8_to_wide(w8); if (w) { _snwprintf(rn, 299, L"   \x00B7   %ls", w); rn[299] = 0; free(w); } } }
             wchar_t rt[220] = L"";   /* it retries an API error (roadmap 42a): said, so the wait isn't a mystery */
             if (t->retry_line) { wchar_t *w = utf8_to_wide(t->retry_line); if (w) { _snwprintf(rt, 219, L"   \x00B7   %ls", w); rt[219] = 0; free(w); } }
-            _snwprintf(buf, n, L"%ls is working\x2026 %lus%ls%ls   \x00B7   Esc to interrupt%ls%ls",
+            _snwprintf(buf, n, L"%ls is working\x2026 %lus%ls%ls%ls   \x00B7   Esc to interrupt%ls%ls",
                        k_prov_names[t->provider],
-                       (unsigned long)((GetTickCount() - t->session.turn_start) / 1000), rt, q, sep, m);
+                       (unsigned long)((GetTickCount() - t->session.turn_start) / 1000), rn, rt, q, sep, m);
         }
         else if (!t->session.got_init)
             _snwprintf(buf, n, L"Starting %ls\x2026", k_prov_bin[t->provider]);
@@ -533,8 +536,8 @@ static void paint_main(HDC dc, RECT *rc)
     int cy = (g_rc_status.top + g_rc_status.bottom) / 2;
     draw_dot(dc, g_rc_status.left + S(4), cy, S(4), dot, g_cur && thread_section(g_cur) == SEC_DONE);
 
-    wchar_t st[300];
-    status_text(st, 300);
+    wchar_t st[600];
+    status_text(st, 600);
     RECT tr = g_rc_status;
     tr.left += S(16);
     BOOL notice = g_notice_tid && GetTickCount() - g_notice_tick < 12000 && thread_by_id(g_notice_tid);

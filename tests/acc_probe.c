@@ -108,6 +108,7 @@ static BOOL CALLBACK each_child(HWND h, LPARAM lp)
     if (!wcscmp(cls, L"C3Sidebar")) dump_one(L"sidebar", h);
     else if (!wcscmp(cls, L"C3Tabs")) dump_one(L"tabs", h);
     else if (!wcscmp(cls, L"C3Announce")) dump_one(L"announcer", h);
+    else if (!wcscmp(cls, L"C3Status")) dump_one(L"status", h);   /* the status line (roadmap 66a) */
     else if (!_wcsicmp(cls, L"RICHEDIT50W")) dump_one(L"conversation", h);
     else if (!wcscmp(cls, L"Button") || !wcscmp(cls, L"Edit") || !wcscmp(cls, L"BUTTON") || !wcscmp(cls, L"EDIT")) { _snwprintf(key, 119, L"control %d", ++n); dump_one(key, h); }
     return TRUE;

@@ -341,6 +341,14 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         e->body = cJSON_PrintUnformatted(b);
         cJSON_Delete(b);
         n++;
+    } else if (method && (!strcmp(method, "item/commandExecution/outputDelta") || !strcmp(method, "hook/started")) && params && max > 0) {   /* what's running now (roadmap 66) */
+        CxEvent *e = NEW(CX_PROGRESS);
+        cJSON *b = cJSON_CreateObject();
+        cJSON_AddStringToObject(b, "method", method);
+        cJSON_AddItemToObject(b, "params", cJSON_Duplicate(params, 1));
+        e->body = cJSON_PrintUnformatted(b);
+        cJSON_Delete(b);
+        n++;
     } else if (method && !strcmp(method, "error") && cJSON_IsTrue(obj(params, "willRetry")) && max > 0) {   /* it retries */
         CxEvent *e = NEW(CX_RETRY);
         e->body = cJSON_PrintUnformatted(params);

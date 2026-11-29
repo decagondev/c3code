@@ -5,6 +5,7 @@
 #include "work/trace.h"
 #include "work/agent_health.h"
 #include "work/win_sandbox.h"
+#include "work/running_now.h"
 #include "platform/platform.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -149,8 +150,12 @@ static void send_pending(Turn *t)   /* the session is ready: the message that wa
     t->pending = NULL;
 }
 
+static void rn_out(Turn *t) { if (t->sink.running) t->sink.running(t->sink.ctx, &t->rn); }   /* what's running now (roadmap 66), as it changes */
+static long long rn_now(void) { return (long long)pl_now_ms(); }
+
 static void end_turn(Turn *t, int failed, const char *why, double cost, double secs)
 {
+    if (t->rn.step[0] || t->rn.hook[0]) { rn_clear(&t->rn); rn_out(t); }
     clear_appr(t);
     t->busy = 0;
     t->turn_id[0] = 0;
@@ -466,6 +471,7 @@ static void codex_line(Turn *t, const char *line)
             cJSON *j = cJSON_Parse(e->body);
             char w[700];
             const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "method"));
+            if (nm && !strcmp(nm, "hook/completed") && t->rn.hook[0]) { rn_hook(&t->rn, NULL, NULL); rn_out(t); }   /* (a hook ended: roadmap 66) */
             if (nm && !strcmp(nm, "windowsSandbox/setupCompleted")) {   /* its sandbox, set up or not (roadmap 64) */
                 const cJSON *pp = cJSON_GetObjectItemCaseSensitive(j, "params");
                 int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pp, "success"));
@@ -514,8 +520,21 @@ static void codex_line(Turn *t, const char *line)
             t->cx.item_text = t->item_text;
             if (t->sink.tool) t->sink.tool(t->sink.ctx, e->text);
             step(t, e->item_id, e->file ? "edit" : e->mcp ? "mcp" : "command", e->text, e->body, e->body ? "diff" : NULL, TS_START);
+            rn_step(&t->rn, e->item_id, e->text, rn_now());   /* what's running now (roadmap 66) */
+            rn_out(t);
             break;
-        case CX_TOOL_DONE: step(t, e->item_id, "command", NULL, e->body, e->body ? "text" : NULL, e->failed ? TS_FAILED : TS_DONE); break;
+        case CX_TOOL_DONE: step(t, e->item_id, "command", NULL, e->body, e->body ? "text" : NULL, e->failed ? TS_FAILED : TS_DONE); rn_step_done(&t->rn, e->item_id); rn_out(t); break;
+        case CX_PROGRESS: {   /* what's running now (roadmap 66): a command's output as it comes; a hook that started */
+            cJSON *j = cJSON_Parse(e->body);
+            const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "method"));
+            const cJSON *p = cJSON_GetObjectItemCaseSensitive(j, "params"), *run = cJSON_GetObjectItemCaseSensitive(p, "run");
+            if (m && !strcmp(m, "hook/started")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) : "a",
+                                                         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "statusMessage")));
+            else rn_output(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "itemId")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));
+            cJSON_Delete(j);
+            rn_out(t);
+            break;
+        }
         case CX_THOUGHT: if (t->sink.thought) t->sink.thought(t->sink.ctx, e->text); break;
         case CX_UNSUPPORTED: put(t, cx_error_answer(e->request_id, "not supported here")); break;
         case CX_APPROVAL: {
@@ -939,6 +958,7 @@ static void claude_line(Turn *t, const char *line)
         }
         case CS_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
             cJSON *j = cJSON_Parse(ev[i].input);
+            { const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")); if (st && !strcmp(st, "hook_response") && t->rn.hook[0]) { rn_hook(&t->rn, NULL, NULL); rn_out(t); } }   /* (a hook ended: roadmap 66) */
             static char w[16000];   /* (a local command's answer can be long) */
             char id[96];
             int k = as_claude(j, w, sizeof w, id, sizeof id);
@@ -960,8 +980,21 @@ static void claude_line(Turn *t, const char *line)
         case CS_RETRY: { cJSON *j = cJSON_Parse(ev[i].input); retry_out(t, al_retry_claude(j)); cJSON_Delete(j); break; }
         case CS_INIT: set_session(t, ev[i].session); if (ev[i].model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", ev[i].model); if (t->trace) trace_model(t->trace, ev[i].model); } break;
         case CS_TEXT: tr_text(t, ev[i].text); if (t->sink.text) t->sink.text(t->sink.ctx, ev[i].text); break;
-        case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); break;
-        case CS_TOOL_RESULT: tr_tool_end(t, ev[i].id, ev[i].is_error, ev[i].text); if (ev[i].is_error && t->sink.tool_error) t->sink.tool_error(t->sink.ctx, ev[i].text); break;
+        case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); rn_step(&t->rn, ev[i].id, ev[i].text, rn_now()); rn_out(t); break;
+        case CS_TOOL_RESULT: tr_tool_end(t, ev[i].id, ev[i].is_error, ev[i].text); if (ev[i].is_error && t->sink.tool_error) t->sink.tool_error(t->sink.ctx, ev[i].text); rn_step_done(&t->rn, ev[i].id); rn_out(t); break;
+        case CS_PROGRESS: {   /* what's running now (roadmap 66): a step's seconds so far; a hook that started */
+            cJSON *j = cJSON_Parse(ev[i].input);
+            const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "type"));
+            const cJSON *sec = cJSON_GetObjectItemCaseSensitive(j, "elapsed_time_seconds"), *par = cJSON_GetObjectItemCaseSensitive(j, "parent_tool_use_id");
+            if (ty && !strcmp(ty, "tool_progress") && !cJSON_IsString(par))   /* (a subagent's own steps: its step runs, and that's what's said) */
+                rn_progress(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "tool_use_id")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "tool_name")),
+                            cJSON_IsNumber(sec) ? sec->valuedouble : -1, rn_now());
+            else if (ty && !strcmp(ty, "system")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) : "a",
+                                                    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_name")));
+            cJSON_Delete(j);
+            rn_out(t);
+            break;
+        }
         case CS_PERMISSION: {   /* it asks to use a tool (roadmap 36): an approval, as the other agents' */
             if (!strcmp(ev[i].tool, "AskUserQuestion")) {   /* Claude's own question (roadmap 39): a question, as an MCP server's is */
                 char first[600];

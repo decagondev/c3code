@@ -220,6 +220,11 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].kind = CS_NOTE;
         ev[n].input = cJSON_PrintUnformatted(j);
         n++;
+    } else if (type && (!strcmp(type, "tool_progress") || (!strcmp(type, "system") && str(j, "subtype") && !strcmp(str(j, "subtype"), "hook_started"))) && n < max) {   /* what's running now (roadmap 66) */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_PROGRESS;
+        ev[n].input = cJSON_PrintUnformatted(j);
+        n++;
     } else if (type && !strcmp(type, "system") && str(j, "subtype") && !strcmp(str(j, "subtype"), "api_retry") && n < max) {   /* it retries an API error */
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_RETRY;

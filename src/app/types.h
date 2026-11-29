@@ -172,6 +172,7 @@ typedef struct Thread {
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how (MS_*), to fix from c3code (roadmap 54a) */
     int bg_failed;                /* a background task failed: it needs you until your next message */
     int session_lost;             /* Claude Code couldn't save its session (a full disk): it can't be resumed (roadmap 43a) */
+    RunNow run_now;               /* what's running now (roadmap 66a): said on the working line, after its time */
     char *retry_line;             /* the agent retries an API error: what to say on the working line (roadmap 42a), or NULL */
     int nsubs;                    /* state: 0 running, 1 done, 2 failed */
     int done_rounds;              /* failures handed back to the agent since you last wrote (work/project_tests.c) */

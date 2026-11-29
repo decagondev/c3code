@@ -390,6 +390,19 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h1\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"Refusing: .env would be committed\\n\",\"exit_code\":2,\"outcome\":\"error\"}");
                 wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h2\",\"hook_name\":\"format\",\"hook_event\":\"PostToolUse\",\"output\":\"\",\"stdout\":\"ok\",\"stderr\":\"\",\"exit_code\":0,\"outcome\":\"success\"}");
             }
+            if (getenv("FAKE_PROGRESS")) {   /* what's running now (roadmap 66): a slow step, a hook before it, its seconds so far (as the SDK's types say) */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_slow\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run build\"}}]}}");
+                wr("{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h9\",\"hook_name\":\"lint\",\"hook_event\":\"PreToolUse\",\"uuid\":\"u1\",\"session_id\":\"s\"}");
+                Sleep(4000);
+                wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h9\",\"hook_name\":\"lint\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"\",\"exit_code\":0,\"outcome\":\"success\",\"uuid\":\"u2\",\"session_id\":\"s\"}");
+                for (int k = 4; k <= 11; k++) {
+                    char pm[300];
+                    snprintf(pm, sizeof pm, "{\"type\":\"tool_progress\",\"tool_use_id\":\"tu_slow\",\"tool_name\":\"Bash\",\"parent_tool_use_id\":null,\"elapsed_time_seconds\":%d,\"uuid\":\"p%d\",\"session_id\":\"s\"}", k, k);
+                    wr(pm);
+                    Sleep(1000);
+                }
+                wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_slow\",\"content\":\"built in 12 s\"}]}}");
+            }
             if (getenv("FAKE_BG")) {   /* a long command, sent to the background (roadmap 44); it ends after the turn */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_bg\",\"name\":\"Bash\",\"input\":{\"command\":\"npm test\",\"run_in_background\":true}}]}}");
                 wr("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"bg1\",\"tool_use_id\":\"tu_bg\",\"description\":\"Run the full test suite\",\"task_type\":\"local_bash\",\"is_backgrounded\":true}");

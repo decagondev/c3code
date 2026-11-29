@@ -182,6 +182,19 @@ int main(int argc, char **argv) {
             } else if (strstr(line, "Rewrite the request below")) {   /* the plain-language mode's tightening helper: the request, rewritten */
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Find where the project sets the port.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "run the build")) {   /* what's running now (roadmap 66): a hook, then a command whose output comes as it runs */
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd9\",\"command\":\"npm run build\",\"cwd\":\"C:\\\\proj\",\"status\":\"inProgress\"}}}");
+                wr("{\"method\":\"hook/started\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"run\":{\"id\":\"hk1\",\"eventName\":\"preToolUse\",\"handlerType\":\"command\",\"executionMode\":\"sync\",\"scope\":\"turn\",\"sourcePath\":\"C:\\\\proj\\\\.codex\\\\hooks.json\",\"source\":\"project\",\"displayOrder\":1,\"status\":\"running\",\"statusMessage\":\"Checking the command\",\"startedAt\":1,\"entries\":[]}}}");
+                Sleep(4000);
+                wr("{\"method\":\"hook/completed\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"run\":{\"id\":\"hk1\",\"eventName\":\"preToolUse\",\"handlerType\":\"command\",\"executionMode\":\"sync\",\"scope\":\"turn\",\"sourcePath\":\"C:\\\\proj\\\\.codex\\\\hooks.json\",\"source\":\"project\",\"displayOrder\":1,\"status\":\"completed\",\"startedAt\":1,\"entries\":[]}}}");
+                for (int k = 1; k <= 6; k++) {
+                    sprintf(buf, "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"cmd9\",\"delta\":\"compiling module %d of 6\\n\"}}", k);
+                    wr(buf);
+                    Sleep(1000);
+                }
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd9\",\"command\":\"npm run build\",\"status\":\"completed\",\"aggregatedOutput\":\"built\",\"exitCode\":0}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Built.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (strstr(line, "edit the file")) {   /* an edit with its diff (the engine's richer events, end to end) */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"fileChange\",\"id\":\"fc1\",\"changes\":[{\"path\":\"app.js\",\"diff\":\"@@ -1 +1 @@\\n-const port = 3000;\\n+const port = process.env.PORT || 3000;\"}]}}}");
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Edited app.js.\"}}}");

@@ -1,0 +1,76 @@
+/* c3code work: what's running now (roadmap 66). See running_now.h. */
+#include "work/running_now.h"
+#include <stdio.h>
+#include <string.h>
+
+void rn_clear(RunNow *r) { memset(r, 0, sizeof *r); }
+
+static void one_line(char *dst, size_t cap, const char *s, size_t n)   /* control characters as spaces, trimmed, cut */
+{
+    while (n && (*s == ' ' || *s == '\t')) { s++; n--; }
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r')) n--;
+    size_t k = 0;
+    for (size_t i = 0; i < n && k + 1 < cap; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == 0x1b) {   /* a terminal's colour codes: dropped */
+            if (i + 1 < n && s[i + 1] == '[') { i += 2; while (i < n && !((s[i] >= '@' && s[i] <= '~'))) i++; }
+            continue;
+        }
+        dst[k++] = c < 0x20 ? ' ' : (char)c;
+    }
+    if (k + 1 >= cap && cap > 4) { k = cap - 4; while (k && ((unsigned char)dst[k] & 0xC0) == 0x80) k--; memcpy(dst + k, "...", 3); k += 3; }   /* (not in the middle of a character) */
+    dst[k] = 0;
+}
+
+void rn_step(RunNow *r, const char *id, const char *summary, long long now_ms)
+{
+    snprintf(r->step_id, sizeof r->step_id, "%s", id ? id : "");
+    one_line(r->step, sizeof r->step, summary ? summary : "a step", strlen(summary ? summary : "a step"));
+    r->step_since = now_ms;
+    r->out[0] = 0;
+}
+
+void rn_progress(RunNow *r, const char *id, const char *tool, double secs, long long now_ms)
+{
+    if (!r->step[0] || (id && strcmp(id, r->step_id))) rn_step(r, id, tool, now_ms);   /* (its tool_use not seen: its name) */
+    if (secs >= 0) r->step_since = now_ms - (long long)(secs * 1000);
+}
+
+void rn_output(RunNow *r, const char *id, const char *delta)
+{
+    if (!delta || (id && r->step_id[0] && strcmp(id, r->step_id))) return;
+    const char *end = delta + strlen(delta), *e = end;
+    while (e > delta && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ')) e--;   /* its last line with something on it */
+    if (e == delta) return;
+    const char *b = e;
+    while (b > delta && b[-1] != '\n' && b[-1] != '\r') b--;
+    one_line(r->out, sizeof r->out, b, (size_t)(e - b));
+}
+
+void rn_step_done(RunNow *r, const char *id)
+{
+    if (id && r->step_id[0] && strcmp(id, r->step_id)) return;
+    r->step_id[0] = r->step[0] = r->out[0] = 0;
+    r->step_since = 0;
+}
+
+void rn_hook(RunNow *r, const char *event, const char *name)
+{
+    if (!event) { r->hook[0] = 0; return; }
+    if (name && *name && strcmp(name, event)) snprintf(r->hook, sizeof r->hook, "the %.80s hook (%.100s)", event, name);
+    else snprintf(r->hook, sizeof r->hook, "the %.80s hook", event);
+}
+
+int rn_words(const RunNow *r, long long now_ms, char *out, size_t cap)
+{
+    if (!cap) return 0;
+    out[0] = 0;
+    if (r->hook[0]) snprintf(out, cap, "Running %s", r->hook);
+    else if (r->step[0] && r->out[0]) snprintf(out, cap, "Running %s: %s", r->step, r->out);
+    else if (r->step[0] && now_ms - r->step_since >= 3000) {
+        long long s = (now_ms - r->step_since) / 1000;
+        if (s < 60) snprintf(out, cap, "Running %s: %lld s so far", r->step, s);
+        else snprintf(out, cap, "Running %s: %lld min %02lld s so far", r->step, s / 60, s % 60);
+    }
+    return out[0] != 0;
+}

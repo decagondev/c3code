@@ -430,9 +430,35 @@ static void ann_turn_done(const Event *e, void *ctx)   /* a turn ended */
     acc_announce_a(m);
 }
 
+/* ---- the status line, as a status bar (roadmap 66a): drawn on the main window, so it has an object of its own, named
+ * with what it says; a screen reader's "read the status bar" finds it ---- */
+
+static HWND g_status;
+static const wchar_t *status_name(HWND h) { (void)h; static wchar_t b[600]; main_status_text(b, 600); return b; }
+static const AccSource k_status_acc = { ROLE_SYSTEM_STATUSBAR, status_name, NULL, NULL, NULL, NULL, NULL, NULL };
+static LRESULT CALLBACK status_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_GETOBJECT: { LRESULT r = acc_window(h, wp, lp, &k_status_acc); if (r) return r; break; }
+    case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); return 0; }
+    case WM_ERASEBKGND: return 1;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
 void acc_init(void)
 {
     if (g_ann) return;
+    {
+        WNDCLASSEXW sc = { 0 };
+        sc.cbSize = sizeof sc;
+        sc.lpfnWndProc = status_proc;
+        sc.hInstance = GetModuleHandleW(NULL);
+        sc.lpszClassName = L"C3Status";
+        RegisterClassExW(&sc);
+        g_status = CreateWindowExW(WS_EX_TRANSPARENT, L"C3Status", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 1, 1, g_hwnd, NULL, GetModuleHandleW(NULL), NULL);
+        SetWindowPos(g_status, HWND_BOTTOM, 0, 0, 1, 1, SWP_NOACTIVATE);
+    }
     WNDCLASSEXW wc = { 0 };
     wc.cbSize = sizeof wc;
     wc.lpfnWndProc = ann_proc;

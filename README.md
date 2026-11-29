@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.09: What's running now (round 15, feature 66, slice 66a; plan of record step 60a).
+- While the agent works, the status line says what's running, after the
+  turn's time: a hook while it runs ("Running the PreToolUse hook
+  (lint)"); then the step, with how long so far once it's been 3
+  seconds (Claude Code's own count, tool_progress), or a Codex command's
+  last line of output as it comes. Nothing once it's done; its whole
+  output is in the thread, as before.
+- The status line is now a status bar for a screen reader: its "read
+  the status bar" command reads it.
+
 v2.08: What the agent may do here, part two (round 15, feature 65, slice 65b; plan of record step 59b).
 - c3code-server: GET /api/permissions asks the thread's agent, and a
   moment later says its answer (for Codex, the thread's own mode first).

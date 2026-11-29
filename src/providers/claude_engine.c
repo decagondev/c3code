@@ -32,6 +32,7 @@ void (*g_hooks_show)(void *thread, int codex, int ok, const char *json);   /* (f
 static void eng_hooks(void *c, int codex, int ok, const char *json) { if (g_hooks_show) g_hooks_show(c, codex, ok, json); }
 void (*g_perms_show)(void *thread, int codex, int ok, const char *json);   /* (features/perm_view.c: roadmap 65a) */
 void engine_perms(void *c, int codex, int ok, const char *json) { if (g_perms_show) g_perms_show(c, codex, ok, json); }
+void engine_running(void *c, const RunNow *r) { ((Thread *)c)->run_now = *r; }   /* what's running now (roadmap 66a): the working line says it */
 void (*g_context_show)(void *thread, int ok, const char *json);   /* (features/context_view.c: roadmap 59a) */
 static void cle_context(void *c, int ok, const char *json) { if (g_context_show) g_context_show(c, ok, json); }
 void (*g_task_output_show)(void *thread, const char *task, int ok, const char *text, long long total, int truncated);   /* (features/task_output_ui.c: roadmap 60a) */
@@ -67,7 +68,7 @@ static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .hooks = eng_hooks, .permissions = engine_perms };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
