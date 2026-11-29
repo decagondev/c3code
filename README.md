@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.06: Codex's sandbox on Windows (round 15, feature 64, slice 64a; plan of record step 58a).
+- When a Codex thread's session opens, c3code asks Codex whether its
+  sandbox on Windows is set up. If it isn't (or needs setting up again
+  after an update), the thread says so once, with what it's for and how
+  to set it up.
+- Ctrl+K, "Set up Codex's sandbox as an administrator" (Windows asks
+  first; the stronger one) or "Set up Codex's sandbox as you" (for when
+  an administrator's setup is blocked). The thread says how it went.
+- The agent doctor says whether Codex's sandbox is set up.
+- This is the whole of feature 64: c3code-server and c3 tui run on
+  Linux and macOS, where Codex has no Windows sandbox.
+
 v2.05: A message while it works, part two (round 14, feature 61, slice 61b; plan of record step 57b).
 - c3code-server: a message sent while a Claude or Codex thread works
   goes into the running turn (POST /api/send answers

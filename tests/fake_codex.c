@@ -76,6 +76,17 @@ int main(int argc, char **argv) {
             Sleep(getenv("FAKE_SIGNIN_MS") ? atoi(getenv("FAKE_SIGNIN_MS")) : 1500);
             if (getenv("FAKE_CODEX_SIGNIN_FAIL")) wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":false,\"error\":\"Login was cancelled\"}}");
             else { wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":true,\"error\":null}}"); static char acc_env[] = "FAKE_CODEX_ACCOUNT=1"; putenv(acc_env); }
+        } else if (strstr(line, "\"windowsSandbox/readiness\"")) {   /* its sandbox on Windows (roadmap 64): FAKE_SANDBOX=notConfigured or updateRequired; ready otherwise */
+            const char *sb = getenv("FAKE_SANDBOX");
+            sprintf(buf, "{\"id\":%d,\"result\":{\"status\":\"%s\"}}", get_id(), sb && *sb ? sb : "ready");
+            wr(buf);
+        } else if (strstr(line, "\"windowsSandbox/setupStart\"")) {   /* set up (roadmap 64): started, then how it went; FAKE_SANDBOX_SETUP_FAIL, as a declined UAC prompt */
+            int el = strstr(line, "\"elevated\"") != NULL;
+            sprintf(buf, "{\"id\":%d,\"result\":{\"started\":true}}", get_id());
+            wr(buf);
+            if (getenv("FAKE_SANDBOX_SETUP_FAIL")) sprintf(buf, "{\"method\":\"windowsSandbox/setupCompleted\",\"params\":{\"mode\":\"%s\",\"success\":false,\"error\":\"The administrator's prompt was declined\"}}", el ? "elevated" : "unelevated");
+            else { sprintf(buf, "{\"method\":\"windowsSandbox/setupCompleted\",\"params\":{\"mode\":\"%s\",\"success\":true,\"error\":null}}", el ? "elevated" : "unelevated"); static char sb_env[] = "FAKE_SANDBOX=ready"; putenv(sb_env); }
+            wr(buf);
         } else if (strstr(line, "\"hooks/list\"")) {   /* which hooks run (roadmap 62): as HooksListResponse says */
             sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[{\"cwd\":\"C:\\\\proj\",\"hooks\":["
                          "{\"key\":\"h1\",\"eventName\":\"preToolUse\",\"matcher\":\"shell\",\"handlerType\":\"command\",\"command\":\"python lint.py\",\"source\":\"project\",\"sourcePath\":\"C:\\\\proj\\\\.codex\\\\hooks.json\",\"enabled\":true,\"trustStatus\":\"untrusted\",\"isManaged\":false,\"displayOrder\":1,\"timeoutSec\":60,\"currentHash\":\"x\"},"

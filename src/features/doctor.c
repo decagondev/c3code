@@ -2,6 +2,7 @@
  * handshake through the shared cores), are you signed in; and git, gh, the data folder. Nothing that costs tokens.
  * The report is shown and saved as doctor.md in the data folder. */
 #include "app/c3.h"
+#include "work/win_sandbox.h"
 
 typedef struct { PlSem *sem; char *line; int want; volatile int done; } Probe;
 
@@ -37,6 +38,18 @@ static void first_line_of(const char *s, char *out, size_t cap)
     size_t k = 0;
     for (; s && s[k] && s[k] != '\n' && s[k] != '\r' && k + 1 < cap; k++) out[k] = s[k];
     out[k] = 0;
+}
+
+/* Codex's answer to windowsSandbox/readiness (roadmap 64a), as the doctor's line */
+static void doctor_codex_sandbox(const char *reply, char *line, size_t cap)
+{
+    cJSON *j = reply ? cJSON_Parse(reply) : NULL;
+    const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *err = cJSON_GetObjectItemCaseSensitive(j, "error");
+    char w[500];
+    int ws = res ? ws_status(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "status"))) : WS_UNKNOWN;
+    ws_doctor_words(ws, !j ? "no answer within 10 seconds" : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(err, "message")), w, sizeof w);
+    snprintf(line, cap, "- Its sandbox on Windows: %s\n", w);
+    cJSON_Delete(j);
 }
 
 /* Codex's answer to account/read (roadmap 51), as the doctor's line: signed in (which account), or signed out and how to sign in */
@@ -129,7 +142,13 @@ static void doctor_agent(int p, char **md, size_t *l, size_t *c)
                 while (L && line[L - 1] == '\n') line[--L] = 0;   /* (its plan goes under it: roadmap 58a) */
                 md_put(md, l, c, line);
                 md_put(md, l, c, "\n");
-                if (!strstr(line, "signed out")) doctor_plan(p, md, l, c); else md_put(md, l, c, "\n");
+                int out = strstr(line, "signed out") != NULL;
+                int srid = 0;   /* its sandbox on Windows (roadmap 64a) */
+                char *sq = cx_call(&cc, "windowsSandbox/readiness", NULL, &srid);
+                r = probe_ask(proc, &pr, sq, srid, 10000);
+                doctor_codex_sandbox(r, line, sizeof line);
+                md_put(md, l, c, line);
+                if (!out) doctor_plan(p, md, l, c); else md_put(md, l, c, "\n");
             }
             else if (n && ev[0].kind == CX_ERROR) { snprintf(line, sizeof line, "- Handshake: **refused**: %.300s\n\n", ev[0].text); md_put(md, l, c, line); }
             else md_put(md, l, c, "- Handshake: **no answer** within 15 seconds (an old version without `app-server`?)\n\n");

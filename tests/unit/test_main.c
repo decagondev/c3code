@@ -38,6 +38,7 @@
 #include "work/context_report.h"
 #include "work/plan_usage.h"
 #include "work/hooks_list.h"
+#include "work/win_sandbox.h"
 #include "work/onboarding.h"
 #include "work/focus.h"
 #include "work/outline.h"
@@ -4242,6 +4243,79 @@ static void test_steer(void)   /* roadmap 61: a message while it works, as Claud
     turn_free(&t);
 }
 
+static char g_sbxw[800]; static int g_sbx = -1, g_sbxn;
+static void ts_sbx(void *c, int ws, const char *w) { (void)c; g_sbx = ws; g_sbxn++; snprintf(g_sbxw, sizeof g_sbxw, "%s", w); }
+static void test_win_sandbox(void)   /* roadmap 64: Codex's sandbox on Windows, as its windowsSandbox/* requests say */
+{
+    CHECK(ws_status("ready") == WS_READY && ws_status("notConfigured") == WS_NOT_SET_UP && ws_status("updateRequired") == WS_UPDATE && ws_status("x") == WS_UNKNOWN && ws_status(NULL) == WS_UNKNOWN);
+    char w[800];
+    ws_thread_words(WS_NOT_SET_UP, w, sizeof w);
+    CHECK(strstr(w, "Codex says its sandbox isn't set up on this computer.") && strstr(w, "keeps the commands Codex runs to the folders and network its mode allows") && strstr(w, "Set up Codex's sandbox"));
+    ws_thread_words(WS_READY, w, sizeof w);
+    CHECK(!w[0]);
+    ws_doctor_words(WS_UNKNOWN, "unknown method", w, sizeof w);
+    CHECK(!strcmp(w, "it couldn't say (unknown method)"));
+    ws_setup_words(WS_SETUP_STARTED, 1, NULL, w, sizeof w);
+    CHECK(!strcmp(w, "Setting up Codex's sandbox as an administrator: Windows asks you first."));
+    ws_setup_words(WS_SETUP_FAILED, 1, "the UAC prompt was declined", w, sizeof w);
+    CHECK(!strcmp(w, "Codex couldn't set up its sandbox: the UAC prompt was declined"));
+    char *p = ws_setup_params(0, "C:\\w");
+    CHECK(p && !strcmp(p, "{\"mode\":\"unelevated\",\"cwd\":\"C:\\\\w\"}"));
+    free(p);
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.sandbox = ts_sbx;
+    TurnOpts o = { 0 };
+    o.win_sandbox = 1;
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    CHECK(!turn_sandbox_setup(&t, 1));   /* (not initialized yet) */
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    g_tw[0] = 0;
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    CHECK(strstr(g_tw, "\"method\":\"windowsSandbox/readiness\"") && t.sbx_rid);
+    char r[300];
+    snprintf(r, sizeof r, "{\"id\":%d,\"result\":{\"status\":\"updateRequired\"}}", t.sbx_rid);
+    g_sbx = -1; g_sbxn = 0;
+    turn_line(&t, r);
+    CHECK(g_sbx == WS_UPDATE && strstr(g_sbxw, "needs setting up again") && !t.sbx_rid);
+    g_tw[0] = 0;
+    CHECK(turn_sandbox_setup(&t, 1) && strstr(g_tw, "\"method\":\"windowsSandbox/setupStart\"") && strstr(g_tw, "\"mode\":\"elevated\"") && strstr(g_tw, "\"cwd\":\"/w\""));
+    snprintf(r, sizeof r, "{\"id\":%d,\"result\":{\"started\":true}}", t.sbx_setup_rid);
+    turn_line(&t, r);
+    CHECK(g_sbx == WS_SETUP_STARTED && strstr(g_sbxw, "Windows asks you first"));
+    turn_line(&t, "{\"method\":\"windowsSandbox/setupCompleted\",\"params\":{\"mode\":\"elevated\",\"success\":true,\"error\":null}}");
+    CHECK(g_sbx == WS_SETUP_DONE && !strcmp(g_sbxw, "Codex's sandbox is set up."));
+    turn_line(&t, "{\"method\":\"windowsSandbox/setupCompleted\",\"params\":{\"mode\":\"unelevated\",\"success\":false,\"error\":\"blocked by policy\"}}");
+    CHECK(g_sbx == WS_SETUP_FAILED && !strcmp(g_sbxw, "Codex couldn't set up its sandbox: blocked by policy"));
+    CHECK(turn_sandbox_setup(&t, 0));
+    snprintf(r, sizeof r, "{\"id\":%d,\"error\":{\"code\":-32601,\"message\":\"method not found\"}}", t.sbx_setup_rid);
+    turn_line(&t, r);
+    CHECK(g_sbx == WS_SETUP_FAILED && strstr(g_sbxw, "method not found") && !t.sbx_setup_rid);
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);   /* not on Windows: not asked */
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    g_tw[0] = 0;
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    CHECK(!strstr(g_tw, "windowsSandbox") && !t.sbx_rid);
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);   /* ready: nothing to say; an old Codex that doesn't know it: nothing either */
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    snprintf(r, sizeof r, "{\"id\":%d,\"error\":{\"code\":-32601,\"message\":\"method not found\"}}", t.sbx_rid);
+    g_sbx = -1;
+    turn_line(&t, r);
+    CHECK(g_sbx == -1 && !t.sbx_rid);
+    turn_free(&t);
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    CHECK(!turn_sandbox_setup(&t, 0));
+    turn_free(&t);
+}
+
 static char g_hooksj[3000]; static int g_hooksok = -1, g_hookscx = -1;
 static void ts_hooks(void *c, int cx, int ok, const char *j) { (void)c; g_hookscx = cx; g_hooksok = ok; snprintf(g_hooksj, sizeof g_hooksj, "%s", j); }
 static void test_hooks_list(void)   /* roadmap 62: which hooks run, as Claude Code's get_hooks_listing and Codex's hooks/list say */
@@ -4957,7 +5031,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

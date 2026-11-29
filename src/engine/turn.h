@@ -55,6 +55,7 @@ typedef struct {   /* how to open the agent's thread (Codex; any may be NULL / 0
     const char *model, *approval, *sandbox;   /* "gpt-5"; "on-request" / "never"...; "workspace-write" / "read-only"... */
     const char *fork_from;     /* a new thread from another one's history */
     int daybreak;              /* Codex's extra setting */
+    int win_sandbox;           /* Codex: ask whether its sandbox on Windows is set up, as the thread opens (roadmap 64); the front end sets it on Windows */
     const char *name;          /* the agent's name, for messages ("Grok couldn't sign in: ...") */
     const char *mcp_json;      /* ACP: the project's MCP servers, for the session (as c3code keeps them) */
 } TurnOpts;
@@ -110,6 +111,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*context)(void *ctx, int ok, const char *json);
     void (*hooks)(void *ctx, int codex, int ok, const char *json);
     void (*steer_failed)(void *ctx, const char *text, const char *why);   /* a message sent while it worked that the agent didn't take (Codex: its turn had ended): the front end sends it as the next one (roadmap 61) */   /* which hooks run, as asked (roadmap 62): the answer's JSON (Claude Code's response, Codex's result), or why not */   /* Claude Code's own account of its context, as asked (roadmap 59): get_context_usage's answer (JSON), or why not */
+    void (*sandbox)(void *ctx, int ws, const char *words);   /* Codex's sandbox on Windows (roadmap 64): WS_* (work/win_sandbox.h) and what to say ("" for WS_READY) */
     void (*task_output)(void *ctx, const char *task, int ok, const char *text, long long total, int truncated);   /* a background task's output, as asked (roadmap 60): its end (ok), or why not (text) */
     void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1), an effort (2) or a mode (3, roadmap 57) switched in place, or refused, with what to say (roadmap 55) */
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
@@ -119,7 +121,7 @@ typedef struct {
     TurnKind kind;
     TurnSink sink;
     char session[128], folder[1024], mode[24], turn_id[128], acp_auth[32];
-    char o_model[96], o_approval[24], o_sandbox[32], o_fork[128]; int o_daybreak;   /* TurnOpts, kept */
+    char o_model[96], o_approval[24], o_sandbox[32], o_fork[128]; int o_daybreak, o_winsbx;   /* TurnOpts, kept */
     char item_id[96], item_text[600];   /* Codex: the latest item, for an approval that names only it */
     char name[32];             /* the agent's, for messages */
     int loading;               /* ACP: a session reopening replays its history first: not passed on (nothing twice) */
@@ -149,6 +151,7 @@ typedef struct {
     char live_model[96], live_effort[24];   /* what the running session uses (roadmap 55): set at its start, then by each switch */
     char pend_model[96], pend_effort[24], req_model[96], req_effort[24];
     char live_mode[24], pend_mode[24], req_mode[24], mode_label[60];   /* Claude: the session's permission mode, one asked for (roadmap 57) */
+    int sbx_rid, sbx_setup_rid, sbx_elevated, sbx_asked;   /* Codex: windowsSandbox/readiness and setupStart asked (roadmap 64) */
     int hooks_rid, steer_rid; char *steer_text;   /* Codex: hooks/list asked (roadmap 62); a turn/steer and its message, until it answers (61) */
                              /* Codex: hooks/list asked (roadmap 62) */
     int pend_flags;                         /* 1 a model, 2 an effort, 4 a mode: asked for during the turn, sent when it ends */
@@ -188,6 +191,9 @@ int  turn_hooks(Turn *t);
 /* A message while it works (roadmap 61): into the running turn (Claude Code: priority "next"; Codex: turn/steer). 1 if sent
  * (Codex may still refuse it: sink.steer_failed), 0 if not (not working; another agent): send it as the next one. */
 int  turn_steer(Turn *t, const char *text);   /* Claude: the mode it starts in (its command line) */
+/* Codex: set up its sandbox on Windows (roadmap 64), as an administrator (elevated: Windows asks) or as you; said through
+ * sink.sandbox (WS_SETUP_STARTED, then WS_SETUP_DONE or WS_SETUP_FAILED). 0 if not (not Codex; no session yet). */
+int  turn_sandbox_setup(Turn *t, int elevated);
 void turn_session_model(Turn *t, const char *model, const char *effort);   /* what a new session starts with */   /* stop one of Claude Code's background tasks (roadmap 56): 1 if it was running and asked */
 int  turn_send(Turn *t, const char *text);   /* a message: now, or when the session is ready. 1 if it's on its way */
 int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */

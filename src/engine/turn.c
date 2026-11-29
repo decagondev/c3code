@@ -4,6 +4,7 @@
 #include "providers/claude_stream.h"
 #include "work/trace.h"
 #include "work/agent_health.h"
+#include "work/win_sandbox.h"
 #include "platform/platform.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -91,6 +92,7 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     snprintf(t->o_sandbox, sizeof t->o_sandbox, "%s", o && o->sandbox ? o->sandbox : "");
     snprintf(t->o_fork, sizeof t->o_fork, "%s", o && o->fork_from ? o->fork_from : "");
     t->o_daybreak = o ? o->daybreak : 0;
+    t->o_winsbx = o ? o->win_sandbox : 0;
     snprintf(t->name, sizeof t->name, "%s", o && o->name ? o->name : "");
     free(t->mcp_json);
     t->mcp_json = o && o->mcp_json ? dup(o->mcp_json) : NULL;
@@ -335,6 +337,14 @@ static void codex_new_thread(Turn *t)   /* a fresh thread, the way the options s
 
 static void mcp_say(Turn *t, const char *server, int ev, const char *text) { if (t->sink.mcp_fix) t->sink.mcp_fix(t->sink.ctx, server, ev, text); }   /* (roadmap 54) */
 static void signed_out_say(Turn *t, const char *words);
+static void sbx_say(Turn *t, int ws, const char *w) { if (t->sink.sandbox) t->sink.sandbox(t->sink.ctx, ws, w ? w : ""); }   /* (roadmap 64) */
+static void sbx_setup_failed(Turn *t, const char *why)
+{
+    char w[600];
+    t->sbx_setup_rid = 0;
+    ws_setup_words(WS_SETUP_FAILED, t->sbx_elevated, why, w, sizeof w);
+    sbx_say(t, WS_SETUP_FAILED, w);
+}
 static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recover where the desktop always has */
 {
     char m[600];
@@ -345,6 +355,11 @@ static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recove
         t->steer_text = NULL;
         return;
     }
+    if (e->rid && e->rid == t->sbx_rid) {   /* its sandbox on Windows (roadmap 64): it couldn't say; said only in the doctor */
+        t->sbx_rid = 0;
+        return;
+    }
+    if (e->rid && e->rid == t->sbx_setup_rid) { sbx_setup_failed(t, e->text); return; }
     if (e->rid && e->rid == t->hooks_rid) {   /* which hooks run (roadmap 62): why not */
         t->hooks_rid = 0;
         if (t->sink.hooks) t->sink.hooks(t->sink.ctx, 1, 0, e->text ? e->text : "an error");
@@ -445,6 +460,17 @@ static void codex_line(Turn *t, const char *line)
         case CX_NOTE: {   /* what it says that isn't the reply (roadmap 43) */
             cJSON *j = cJSON_Parse(e->body);
             char w[700];
+            const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "method"));
+            if (nm && !strcmp(nm, "windowsSandbox/setupCompleted")) {   /* its sandbox, set up or not (roadmap 64) */
+                const cJSON *pp = cJSON_GetObjectItemCaseSensitive(j, "params");
+                int ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(pp, "success"));
+                const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pp, "mode"));
+                int el = md ? !strcmp(md, "elevated") : t->sbx_elevated;
+                ws_setup_words(ok ? WS_SETUP_DONE : WS_SETUP_FAILED, el, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pp, "error")), w, sizeof w);
+                sbx_say(t, ok ? WS_SETUP_DONE : WS_SETUP_FAILED, w);
+                cJSON_Delete(j);
+                break;
+            }
             int k = as_codex(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "method")), cJSON_GetObjectItemCaseSensitive(j, "params"), w, sizeof w);
             if (k && t->sink.said) t->sink.said(t->sink.ctx, k, w);
             cJSON_Delete(j);
@@ -470,6 +496,7 @@ static void codex_line(Turn *t, const char *line)
             if (t->sink.opened) t->sink.opened(t->sink.ctx, resumed, forked);
             skills_ask(t);   /* its skills (roadmap 48), as soon as there's a thread */
             if (t->sink.account && !t->account_said && !t->account_rid) put(t, cx_call(&t->cx, "account/read", "{\"refreshToken\":false}", &t->account_rid));   /* which account (roadmap 53) */
+            if (t->o_winsbx && t->sink.sandbox && !t->sbx_asked) { t->sbx_asked = 1; put(t, cx_call(&t->cx, "windowsSandbox/readiness", NULL, &t->sbx_rid)); }   /* its sandbox on Windows (roadmap 64): once a session */
             send_pending(t);
             break;
         }
@@ -529,6 +556,21 @@ static void codex_line(Turn *t, const char *line)
                 if (er && t->sink.steer_failed) t->sink.steer_failed(t->sink.ctx, t->steer_text ? t->steer_text : "", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message")));
                 free(t->steer_text);
                 t->steer_text = NULL;
+                cJSON_Delete(j);
+                break;
+            }
+            if (e->rid && (e->rid == t->sbx_rid || e->rid == t->sbx_setup_rid)) {   /* its sandbox on Windows (roadmap 64) */
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *er = cJSON_GetObjectItemCaseSensitive(j, "error");
+                const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message"));
+                char w[700];
+                if (e->rid == t->sbx_rid) {   /* said only when it isn't ready */
+                    t->sbx_rid = 0;
+                    int ws = res ? ws_status(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(res, "status"))) : WS_UNKNOWN;
+                    if (ws == WS_NOT_SET_UP || ws == WS_UPDATE) { ws_thread_words(ws, w, sizeof w); sbx_say(t, ws, w); }
+                    else if (ws == WS_READY) sbx_say(t, WS_READY, "");
+                } else if (er || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "started"))) sbx_setup_failed(t, em ? em : "it didn't start");
+                else { t->sbx_setup_rid = 0; ws_setup_words(WS_SETUP_STARTED, t->sbx_elevated, NULL, w, sizeof w); sbx_say(t, WS_SETUP_STARTED, w); }
                 cJSON_Delete(j);
                 break;
             }
@@ -1000,6 +1042,16 @@ int turn_steer(Turn *t, const char *text)
     free(t->steer_text);
     t->steer_text = dup(text);
     put(t, cx_call(&t->cx, "turn/steer", ps, &t->steer_rid));
+    free(ps);
+    return 1;
+}
+
+int turn_sandbox_setup(Turn *t, int elevated)
+{
+    if (t->kind != TK_CODEX || !t->sink.write || !t->ready) return 0;
+    char *ps = ws_setup_params(elevated, t->folder);
+    t->sbx_elevated = elevated;
+    put(t, cx_call(&t->cx, "windowsSandbox/setupStart", ps, &t->sbx_setup_rid));
     free(ps);
     return 1;
 }
