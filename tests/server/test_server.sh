@@ -1419,4 +1419,27 @@ api /api/send "{\"id\":$NX,\"text\":\"edit the file once more\"}" >/dev/null; sl
 ok "refused (Claude Code): said, why, and the message again with the conversation so far" "api '/api/thread?id=$NR' | grep -q 'Claude Code couldn.t go on from its own session up to there (Resume rejected by --resume-drops-turn:' && grep -q 'Earlier in this conversation' '$T/rr/fake_claude_msgs.txt'"
 ok "refused (Codex): the fork cut before that turn, refused, said, and afresh" "grep -q 'thread/revert' '$T/rx/fake_codex_log.txt' && api '/api/thread?id=$NX' | grep -q 'Codex couldn.t go on from its own thread up to there (no such turn in this thread)'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Codex takes on Claude Code's setup (roadmap 69b): what it finds, asked; the chosen ones brought over; how it went, in the thread; the page's checklist ---
+mkdir -p "$T/su"
+start
+SU=$(api /api/new "{\"folder\":\"$T/su\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$SU,\"text\":\"edit the file\"}" >/dev/null; wait_idle $SU >/dev/null
+ok "asked: what Codex finds of Claude Code's setup" "api '/api/setup_from_claude?id=$SU' | grep -q '\"asking\":true'"
+sleep 1
+ok "what it found, each with what it is and where; all chosen but past conversations" "api '/api/setup_from_claude?id=$SU' | python3 -c \"import json,sys; o=json.load(sys.stdin); it=o.get('items',[]); sys.exit(0 if [x['kind'] for x in it]==['AGENTS_MD','SKILLS','MCP_SERVER_CONFIG','SESSIONS'] and [x['chosen'] for x in it]==[True,True,True,False] and it[1]['label'].startswith('Skills (lint, deploy)') else 1)\""
+ok "the chosen ones brought over" "api /api/setup_from_claude '{\"id\":'$SU',\"chosen\":[0]}' | grep -q '\"ok\":true'"
+sleep 1.5
+ok "how it went, in the thread" "api '/api/thread?id=$SU' | grep -q 'Codex brought Claude Code.s setup over: CLAUDE.md, as AGENTS.md (1).'"
+ok "only what was chosen" "grep '\"externalAgentConfig/import\"' '$T/su/fake_codex_log.txt' | grep -q AGENTS_MD && ! grep '\"externalAgentConfig/import\"' '$T/su/fake_codex_log.txt' | grep -q SKILLS"
+cat > "$T/supage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$SU']", timeout=8000); pg.click("[data-id='$SU']")
+    pg.wait_for_timeout(1500); pg.click("#setupbtn"); pg.wait_for_selector("#setupgo", timeout=12000)
+    print("SETUP", pg.locator("[data-ei]").count(), pg.locator("[data-ei]:checked").count(), pg.inner_text("#setupbox").replace("\n", " | ")); b.close()
+PY
+python3 "$T/supage.py" > "$T/supage.txt" 2>&1
+ok "the remote page: Set Codex up like Claude Code, a checklist" "grep -q 'SETUP 4 3 What Codex found of Claude Code' '$T/supage.txt' || { tail -3 '$T/supage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

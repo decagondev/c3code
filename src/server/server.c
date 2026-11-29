@@ -57,6 +57,7 @@
 #include "work/hooks_list.h"
 #include "work/perm_rules.h"
 #include "work/claude_models.h"
+#include "work/ext_import.h"
 #include "work/pack_core.h"
 #include "git/git_core.h"
 #include "core/http.h"
@@ -81,7 +82,8 @@ typedef struct {
     char done_print[65];         /* the repository's state when the checks last ran (they run again when it changes) */
     char *carry;                 /* context for the next message to the agent (a rewound thread's earlier conversation) */
     char fork_from[128], fork_at[64], fork_drops[64], fork_revert[128], cl_uuid[64];   /* a rewind the agent remembers (roadmap 67b): the session it forks, up to there; Claude Code's last entry, kept */
-    char *rw_carry, *rw_msg; int rw_afresh;   /* ...and if it refuses: the conversation so far and the message, to start afresh with */
+    char *rw_carry, *rw_msg; int rw_afresh;
+    char *ei_found; time_t ei_at, ei_asked; char *ei_why;   /* Codex takes on Claude Code's setup (roadmap 69b): what it found, as last asked, or why not */   /* ...and if it refuses: the conversation so far and the message, to start afresh with */
     char turn_ckpt[48], redo[48];
     char wt_main[1024], wt_branch[96], wt_base[96];   /* a worktree thread: the main working copy, its branch, where it started */   /* the files as the last turn started (its change summary, undo); after an undo, as they were before it */
     int sandbox;                 /* -1 no policy; else SBX_NONE / SBX_PARTIAL / SBX_ENFORCED for its session */
@@ -417,6 +419,24 @@ static void sk_turn_ids(void *c, const char *session, const char *before, const 
     cJSON_Delete(o);
     add_entry(c, "turn_ids", js, 1);
     free(js);
+}
+static void sk_ext_import(void *c, int what, int ok, const char *json)   /* Codex takes on Claude Code's setup (roadmap 69b): what it found, kept for /api/setup_from_claude; how it went, in the thread */
+{
+    HThread *t = c;
+    char m[2000];
+    if (what == EXT_FOUND) {
+        free(t->ei_found); free(t->ei_why);
+        t->ei_found = ok ? strdup(json) : NULL;
+        t->ei_why = ok ? NULL : strdup(json ? json : "no answer");
+        t->ei_at = time(NULL);
+    } else if (what == EXT_STARTED && !ok) {
+        snprintf(m, sizeof m, "Codex couldn't start bringing Claude Code's setup over (%.400s).", json ? json : "no answer");
+        add_entry(t, "error", m, 1);
+    } else if (what == EXT_DONE) {
+        ei_result_words(json, 1, m, sizeof m);
+        add_entry(t, "info", m, 1);
+    }
+    t->ev_known = 0;
 }
 static void sk_rewind_result(void *c, int ok, const char *why)   /* a rewind's fork, up to there: taken, or refused (roadmap 67b) */
 {
@@ -2726,7 +2746,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .steer_failed = sk_steer_failed };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .steer_failed = sk_steer_failed };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -5120,6 +5140,35 @@ static void api_main(void *arg)
         cJSON_AddStringToObject(o, "markdown", md);
         free(md);
         j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "GET") && !strcmp(r->path, "/api/setup_from_claude")) {   /* what Codex finds of Claude Code's setup (roadmap 69b): asked; asked again shortly, its items */
+        cJSON *o = cJSON_CreateObject();
+        if (!is_codex(t)) cJSON_AddStringToObject(o, "error", "Only a Codex thread takes on Claude Code's setup.");
+        else if (!t->proc) cJSON_AddStringToObject(o, "error", "Codex's session isn't running: send a message first, then set it up.");
+        else if (t->ei_at >= t->ei_asked && t->ei_at && time(NULL) - t->ei_at <= 60 && (t->ei_found || t->ei_why)) {
+            if (t->ei_why) { char m[600]; snprintf(m, sizeof m, "Codex couldn't say what it finds of Claude Code's setup (%.400s).", t->ei_why); cJSON_AddStringToObject(o, "error", m); }
+            else {
+                EiItem it[EI_MAX];
+                int n = ei_parse(t->ei_found, it, EI_MAX);
+                cJSON *a = cJSON_AddArrayToObject(o, "items");
+                for (int i = 0; i < n; i++) { cJSON *x = cJSON_CreateObject(); cJSON_AddStringToObject(x, "kind", it[i].kind); cJSON_AddStringToObject(x, "label", it[i].label); cJSON_AddBoolToObject(x, "chosen", it[i].chosen); cJSON_AddItemToArray(a, x); }
+            }
+        } else {
+            if (time(NULL) - t->ei_asked > 3 && turn_ext_detect(&t->tn)) t->ei_asked = time(NULL);
+            cJSON_AddBoolToObject(o, "asking", 1);
+        }
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/setup_from_claude")) {   /* the chosen ones, brought over (roadmap 69b): {"id", "chosen": [the items' places]} */
+        const cJSON *ch = cJSON_GetObjectItemCaseSensitive(in, "chosen"), *x;
+        EiItem it[EI_MAX];
+        int n = t->ei_found ? ei_parse(t->ei_found, it, EI_MAX) : 0;
+        for (int i = 0; i < n; i++) it[i].chosen = 0;
+        cJSON_ArrayForEach(x, ch) if (cJSON_IsNumber(x) && x->valueint >= 0 && x->valueint < n) it[x->valueint].chosen = 1;
+        char *p = n ? ei_import_params(t->ei_found, it, n) : NULL;
+        if (!is_codex(t) || !n) j->resp = err_reply(400, "ask what Codex finds first (GET /api/setup_from_claude)", &j->resp_len);
+        else if (!p) j->resp = err_reply(400, "nothing was chosen", &j->resp_len);
+        else if (!turn_ext_import(&t->tn, p)) j->resp = err_reply(409, "Codex's session isn't running: send a message first, then set it up", &j->resp_len);
+        else { add_entry(t, "info", "Codex is bringing Claude Code's setup over\xE2\x80\xA6", 1); t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
+        free(p);
     } else if (!strcmp(r->path, "/api/permissions")) {   /* what the agent may do here (roadmap 65b): the agent is asked; asked again shortly, its answer */
         cJSON *o = cJSON_CreateObject();
         if (!t->proc || (t->tn.kind != TK_CLAUDE && t->tn.kind != TK_CODEX)) cJSON_AddStringToObject(o, "markdown", t->proc ? "This agent doesn't say what it may do." : "Its session isn't running: send a message first, then ask what it may do.");

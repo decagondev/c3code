@@ -24,7 +24,8 @@ typedef struct {
     int mcp_trouble;            /* an MCP server didn't start (roadmap 45b) */
 } EngThread;
 
-typedef struct { char value[96], name[96], desc[200]; } EngModel;   /* a model to pick (roadmap 68b) */
+typedef struct { char value[96], name[96], desc[200]; } EngModel;
+typedef struct { char label[600]; int chosen; } EngSetupItem;   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
 
 typedef struct { char name[64], desc[200], hint[80], insert[2]; } EngCmd;   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
 
@@ -164,6 +165,8 @@ struct Engine {
     int (*stop_task)(Engine *e, int thread, const char *task, char *err, unsigned errcap);         /* stop one: 1 if asked (its end says it stopped) */
     int (*mcp_list)(Engine *e, int thread, EngMcp *out, int max, int *can_off, char *err, unsigned errcap);   /* its MCP servers in trouble (roadmap 54b): how many, or -1 */
     int (*mcp_fix)(Engine *e, int thread, const char *server, const char *what, const char *url, char *err, unsigned errcap);   /* signin, restart, off, callback (url) */
+    int (*setup_items)(Engine *e, int thread, EngSetupItem *out, int max, char *err, unsigned errcap);   /* Codex takes on Claude Code's setup (roadmap 69b): what it finds, asked (waits for it); how many, or -1 (err says) */
+    int (*setup_import)(Engine *e, int thread, const int *chosen, int n, char *err, unsigned errcap);   /* ...the chosen ones brought over: 1, or 0 */
     int (*models)(Engine *e, int thread, EngModel *out, int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* Claude Code's own models to pick from (roadmap 68b): how many (0: none listed), or -1; cur: its model */
     int (*modes)(Engine *e, int thread, char (*out)[24], int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* the modes to switch to (roadmap 57b): how many, or -1; cur: its mode */
     int (*set_mode)(Engine *e, int thread, const char *mode, char *err, unsigned errcap);

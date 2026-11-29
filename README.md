@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.16: Codex takes on Claude Code's setup, part two (round 17, feature 69, slice 69b; plan of record step 63b).
+- c3code-server: GET /api/setup_from_claude asks a Codex thread what it
+  finds, and a moment later says its items; POST with the chosen ones
+  brings them over, and how it went is said in the thread.
+- The remote page: "Set Codex up like Claude Code..." under a Codex
+  thread: a checklist, then "Bring them over".
+- c3 tui: "Set Codex up like Claude Code..." in the palette: what it
+  found, then all but past conversations, everything, or only one.
+
 v2.15: Codex takes on Claude Code's setup (round 17, feature 69, slice 69a; plan of record step 63a).
 - Ctrl+K, "Set Codex up like Claude Code..." in a Codex thread asks
   Codex what it finds of Claude Code's setup, in this project and your

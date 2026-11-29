@@ -1267,6 +1267,27 @@ int main(void)
         { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }
         check("Claude Code's own models, in c3 tui: listed, one chosen", listed && chosen && set);
     }
+    {   /* Codex takes on Claude Code's setup (roadmap 69b): what it finds, then how much to bring over */
+        char cmd4[1200];
+        snprintf(cmd4, sizeof cmd4, "mkdir -p %s/su && T=$(curl -s -H 'Authorization: Bearer tk' -d \"{\\\"folder\\\":\\\"%s/su\\\",\\\"agent\\\":\\\"codex\\\"}\" http://127.0.0.1:8783/api/new | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"id\"])'); "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"text\\\":\\\"edit the file for setup\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 3", dir, dir);
+        if (system(cmd4)) {}
+        pump();
+        for (int tries = 0; tries < 40 && !screen_has("edit the file for setup \xC2\xB7 Codex"); tries++) {   /* (its own title, at the conversation's top) */
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+            wait_for("edit the file for setup \xC2\xB7 Codex", 400);
+        }
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "set codex up", 12);
+        wait_for("\xE2\x80\xBA set codex up", 3000);
+        pl_pty_write(p, "\r", 1);
+        int found = wait_for("Bring over 3 of 4 (all but past conversations)", 10000) && screen_has("Only: Skills (lint, deploy)");
+        pl_pty_write(p, "\r", 1);
+        int brought = wait_for("Codex brought Claude Code", 8000);
+        if (!(found && brought)) { printf("    (69b: found %d brought %d)\n", found, brought); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Codex takes on Claude Code's setup, in c3 tui: what it found, brought over", found && brought);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
