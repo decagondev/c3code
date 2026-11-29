@@ -32,6 +32,17 @@ void (*g_hooks_show)(void *thread, int codex, int ok, const char *json);   /* (f
 static void eng_hooks(void *c, int codex, int ok, const char *json) { if (g_hooks_show) g_hooks_show(c, codex, ok, json); }
 void (*g_perms_show)(void *thread, int codex, int ok, const char *json);   /* (features/perm_view.c: roadmap 65a) */
 void engine_perms(void *c, int codex, int ok, const char *json) { if (g_perms_show) g_perms_show(c, codex, ok, json); }
+void (*g_rewind_result)(void *thread, int ok, const char *why);   /* (features/rewind.c: roadmap 67a) */
+void engine_rewind_result(void *c, int ok, const char *why) { if (g_rewind_result) g_rewind_result(c, ok, why); }
+void engine_turn_ids(void *c, const char *session, const char *before, const char *prompt, const char *turn)   /* the agent's own ids for the turn, in its log (roadmap 67a): what a rewind forks from */
+{
+    cJSON *o = c3_event("turn_ids", "");
+    cJSON_AddStringToObject(o, "session", session);
+    if (before) cJSON_AddStringToObject(o, "before", before);
+    if (prompt) cJSON_AddStringToObject(o, "prompt", prompt);
+    if (turn) cJSON_AddStringToObject(o, "turn", turn);
+    emit_c3((Thread *)c, o);
+}
 static void cle_models(void *c, const char *json) { (void)c; if (claude_models_set(json)) save_index(); }   /* Claude Code's own model list (roadmap 68a): the pickers list it from now on */
 void engine_running(void *c, const RunNow *r) { ((Thread *)c)->run_now = *r; }   /* what's running now (roadmap 66a): the working line says it */
 void (*g_context_show)(void *thread, int ok, const char *json);   /* (features/context_view.c: roadmap 59a) */
@@ -69,12 +80,13 @@ static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
-    TurnOpts o = { .name = "Claude" };
+    TurnOpts o = { .name = "Claude", .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL };   /* (a fork up to there: its first result says if it took, roadmap 67a) */
     turn_set_options(&t->tn, &o);
+    turn_seed_uuid(&t->tn, t->cl_uuid);   /* (its last entry, kept: roadmap 67a) */
     turn_session_model(&t->tn, t->model_sel, t->effort_sel);   /* what it starts with (its command line): a switch is from these (roadmap 55) */
     char *m8 = wide_to_utf8(mode_name(PROV_CLAUDE, t->mode));
     turn_session_mode(&t->tn, m8 ? m8 : "default");   /* (roadmap 57) */

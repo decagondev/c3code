@@ -1,8 +1,8 @@
 # Rewind to before a message: the files back as they were, a new thread from that point with the request ready again,
-# and the agent given the conversation so far.
+# and the agent going on from its own session up to there (roadmap 67a; it was given the conversation so far before).
 source ./repo.sh
 if ! make_repo; then echo "  skip  (no Git for Windows)"; return 0; fi
-rm -f "$W/rtest/fake_claude_msgs.txt"
+rm -f "$W/rtest/fake_claude_msgs.txt" "$W/rtest/fake_claude_args.txt"
 fresh <<J
 {"current":"r1","tabs":["r1"],"threads":[{"uid":"r1","title":"R","folder":"C:\\\\rtest","mode":0,"provider":0,"session":"","model":"","has_messages":false,"created":$(now),"updated":$(now)}]}
 J
@@ -21,4 +21,4 @@ finish
 check "the files are back as they were before the second request" '"1111" in read(W + "/rtest/app.js") and "2222" not in read(W + "/rtest/app.js")'
 check "a new thread from that point: the first request, not the second" 'any(t["title"].startswith("Rewound:") and any(e.get("c3")=="user" and e.get("text")=="first change" for e in log(t["uid"])) and sum(1 for e in log(t["uid"]) if e.get("c3")=="user" and e.get("text")=="second change") == 1 for t in j["threads"])'
 check "it says what happened" 'any(t["title"].startswith("Rewound:") and any("Rewound from" in e.get("text","") for e in log(t["uid"])) for t in j["threads"])'
-check "the agent got the conversation so far with the request" '"Earlier in this conversation" in read(W + "/rtest/fake_claude_msgs.txt") and "You: first change" in read(W + "/rtest/fake_claude_msgs.txt")'
+check "the agent went on from its own session, up to there (roadmap 67a), not from an account of it" '"--resume-session-at fake-a-" in read(W + "/rtest/fake_claude_args.txt") and "Earlier in this conversation" not in read(W + "/rtest/fake_claude_msgs.txt")'

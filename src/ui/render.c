@@ -439,6 +439,7 @@ static void render_event(Thread *t, const cJSON *j)
             out_para(0, TW(110), TW(60));
             out(text, &ST_FOOTER);
             out("\n", &ST_FOOTER);
+        } else if (!strcmp(c3, "turn_ids")) {          /* the agent's own ids for a turn (roadmap 67a): for a rewind, not shown */
         } else if (!strcmp(c3, "error")) {
             out_para(0, TW(80), TW(60));
             out(text, &ST_ERR);

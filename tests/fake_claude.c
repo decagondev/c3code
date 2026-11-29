@@ -26,7 +26,15 @@ static char g_steer[160];   /* a message while it works (roadmap 61) */
 static char g_last_text[256];   /* the last user message's text, roughly (roadmap 48: /usage) */
 static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
 static char g_answer[4096];
-static void wr(const char *s) { EnterCriticalSection(&out_lock); fputs(s, stdout); fputc('\n', stdout); fflush(stdout); LeaveCriticalSection(&out_lock); }
+static volatile LONG g_uuid_n;
+static int g_refused;
+static void wr(const char *s)   /* (its main conversation's entries carry a uuid, as Claude Code's do: roadmap 67) */
+{
+    EnterCriticalSection(&out_lock);
+    if (!strncmp(s, "{\"type\":\"assistant\"", 19) && !strstr(s, "\"uuid\"") && !strstr(s, "\"parent_tool_use_id\":\"")) { printf("{\"uuid\":\"fake-a-%ld\",", InterlockedIncrement(&g_uuid_n)); fputs(s + 1, stdout); }
+    else fputs(s, stdout);
+    fputc('\n', stdout); fflush(stdout); LeaveCriticalSection(&out_lock);
+}
 static volatile LONG g_bg_stop;   /* stop_task came (roadmap 56) */
 static DWORD WINAPI bg_task(LPVOID p) {   /* FAKE_BG (roadmap 44): the background task ends after the turn, FAKE_BG ms on */
     (void)p;
@@ -212,6 +220,9 @@ static DWORD WINAPI reader(LPVOID p) {
         } else if (strstr(line, "\"type\":\"control_response\"")) {   /* an answer to what it asked (FAKE_ASK) */
             snprintf(g_answer, sizeof g_answer, "%s", line);
             SetEvent(have_answer);
+        } else if (strstr(line, "\"type\":\"user\"") && getenv("FAKE_RESUME_REFUSE") && strstr(GetCommandLineA(), "--resume-session-at") && !g_refused) {   /* a fork up to there, refused (roadmap 67), as the SDK says */
+            g_refused = 1;
+            wr("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"duration_ms\":5,\"num_turns\":0,\"result\":\"Resume rejected by --resume-drops-turn: the session took a queued message in that turn\",\"session_id\":\"fake-forked\",\"total_cost_usd\":0}");
         } else if (strstr(line, "\"type\":\"user\"")) {
             if (strstr(line, "touch a file")) { FILE *tf = fopen("touched.txt", "w"); if (tf) { fputs("touched\n", tf); fclose(tf); } }   /* a real change in the turn (undo, the change summary) */
             { FILE *lf = fopen("fake_claude_msgs.txt", "a");

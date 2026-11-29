@@ -76,6 +76,10 @@ int main(int argc, char **argv) {
             Sleep(getenv("FAKE_SIGNIN_MS") ? atoi(getenv("FAKE_SIGNIN_MS")) : 1500);
             if (getenv("FAKE_CODEX_SIGNIN_FAIL")) wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":false,\"error\":\"Login was cancelled\"}}");
             else { wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":true,\"error\":null}}"); static char acc_env[] = "FAKE_CODEX_ACCOUNT=1"; putenv(acc_env); }
+        } else if (strstr(line, "\"thread/revert\"")) {   /* a fork cut before a turn (roadmap 67): FAKE_REVERT_FAIL refuses, as a turn it doesn't know */
+            if (getenv("FAKE_REVERT_FAIL")) sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"no such turn in this thread\"}}", get_id());
+            else sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fork1\",\"turns\":[]},\"itemsBackwardsCursor\":null,\"turnsBackwardsCursor\":null}}", get_id());
+            wr(buf);
         } else if (strstr(line, "\"windowsSandbox/readiness\"")) {   /* its sandbox on Windows (roadmap 64): FAKE_SANDBOX=notConfigured or updateRequired; ready otherwise */
             const char *sb = getenv("FAKE_SANDBOX");
             sprintf(buf, "{\"id\":%d,\"result\":{\"status\":\"%s\"}}", get_id(), sb && *sb ? sb : "ready");

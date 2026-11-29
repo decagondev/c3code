@@ -4480,6 +4480,110 @@ static void test_claude_models(void)   /* roadmap 68: Claude Code's own model li
     turn_free(&t);
 }
 
+static char g_tid[600], g_rwr[300]; static int g_rwok = -1;
+static void ts_tids(void *c, const char *s, const char *b, const char *p, const char *tu) { (void)c; snprintf(g_tid, sizeof g_tid, "%s|%s|%s|%s", s ? s : "", b ? b : "", p ? p : "", tu ? tu : ""); }
+static void ts_rwr(void *c, int ok, const char *why) { (void)c; g_rwok = ok; snprintf(g_rwr, sizeof g_rwr, "%s", why ? why : ""); }
+static void test_rewind_remembered(void)   /* roadmap 67: a rewind the agent remembers: its ids kept per turn; a fork up to there */
+{
+    char out[3000];
+    AgentCmd ac = { .mode = "default", .fork_from = "s-orig", .fork_at = "u-41", .fork_drops = "p-42" };
+    CHECK(agent_cmd_claude(&ac, out, sizeof out) && strstr(out, " --resume s-orig --fork-session --resume-session-at u-41 --resume-drops-turn p-42"));
+    AgentCmd ac2 = { .mode = "default", .fork_from = "s-orig" };
+    CHECK(agent_cmd_claude(&ac2, out, sizeof out) && strstr(out, " --resume s-orig --fork-session") && !strstr(out, "--resume-session-at"));
+    char *lines[] = { "{\"c3\":\"user\",\"text\":\"first\"}", "{\"c3\":\"text\",\"text\":\"one\"}",
+                      "{\"c3\":\"user\",\"text\":\"second\"}", "{\"c3\":\"checkpoint\",\"commit\":\"abc\"}", "{\"c3\":\"turn_ids\",\"text\":\"\",\"session\":\"s-orig\",\"before\":\"u-41\",\"prompt\":\"p-42\"}", "{\"c3\":\"text\",\"text\":\"two\"}" };
+    RewindPoint p;
+    CHECK(rewind_point(lines, 6, 5, &p) && p.from == 2 && !strcmp(p.session, "s-orig") && !strcmp(p.before, "u-41") && !strcmp(p.prompt, "p-42") && !p.turn[0]);
+    rewind_free(&p);
+    CHECK(rewind_point(lines, 6, 1, &p) && p.from == 0 && !p.session[0]);   /* (a turn before ids were kept: none) */
+    rewind_free(&p);
+    char *lines2[] = { "{\"c3\":\"user\",\"text\":\"first\"}", "{\"c3\":\"text\",\"text\":\"one\"}", "{\"c3\":\"turn_ids\",\"text\":\"\",\"session\":\"s-orig\",\"before\":\"u-41\",\"prompt\":\"p-42\"}",
+                       "{\"c3\":\"user\",\"text\":\"second\"}", "{\"c3\":\"text\",\"text\":\"two\"}" };   /* (sent, then logged: the ids just before the request) */
+    CHECK(rewind_point(lines2, 5, 4, &p) && p.from == 3 && !strcmp(p.before, "u-41") && !strcmp(p.prompt, "p-42"));
+    rewind_free(&p);
+    CHECK(rewind_point(lines2, 5, 1, &p) && p.from == 0 && !p.session[0]);
+    rewind_free(&p);
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.turn_ids = ts_tids; sk.rewind_result = ts_rwr;
+    turn_init(&t, TK_CLAUDE, "/w", "default", "s-orig", NULL, sk);
+    turn_opened(&t);
+    g_tid[0] = 0; g_tw[0] = 0;
+    turn_send(&t, "first");
+    CHECK(strstr(g_tw, "\"uuid\":\"") && !g_tid[0]);   /* (its own uuid; no entry before it yet: no ids) */
+    turn_line(&t, "{\"type\":\"assistant\",\"uuid\":\"u-41\",\"session_id\":\"s-orig\",\"parent_tool_use_id\":null,\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"one\"}]}}");
+    turn_line(&t, "{\"type\":\"assistant\",\"uuid\":\"u-sub\",\"session_id\":\"s-orig\",\"parent_tool_use_id\":\"tu9\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"a subagent\"}]}}");
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"one\",\"session_id\":\"s-orig\"}");
+    g_tw[0] = 0;
+    turn_send(&t, "second");
+    { const char *u = strstr(g_tw, "\"uuid\":\""); char pu[40] = ""; if (u) snprintf(pu, 37, "%s", u + 8);
+      char want[200]; snprintf(want, sizeof want, "s-orig|u-41|%s|", pu);
+      CHECK(u && !strcmp(g_tid, want)); }
+    turn_free(&t);
+    turn_init(&t, TK_CLAUDE, "/w", "default", "s-new", NULL, sk);   /* a restart: the kept entry, seeded */
+    turn_seed_uuid(&t, "u-77");
+    turn_opened(&t);
+    turn_send(&t, "third");
+    CHECK(strstr(g_tid, "s-new|u-77|"));
+    turn_free(&t);
+    TurnOpts o = { 0 };
+    o.fork_from = "s-orig"; o.fork_at = "u-41";
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);   /* a fork up to there: its first result says if it took */
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    turn_send(&t, "again");
+    g_rwok = -1;
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"Resume rejected by --resume-drops-turn: a queued message would be dropped\",\"session_id\":\"s2\"}");
+    CHECK(g_rwok == 0 && strstr(g_rwr, "Resume rejected by --resume-drops-turn:"));
+    g_rwok = -1;
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"x\",\"session_id\":\"s2\"}");
+    CHECK(g_rwok == -1);   /* (only its first) */
+    turn_free(&t);
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    turn_send(&t, "again");
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"x\",\"session_id\":\"s3\"}");
+    CHECK(g_rwok == 1);
+    turn_free(&t);
+    /* Codex: each turn's id kept; a fork cut before that turn, before anything else */
+    turn_init(&t, TK_CODEX, "/w", "on-request", "th_1", NULL, sk);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    turn_send(&t, "go");
+    { char ts[200]; snprintf(ts, sizeof ts, "{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn_7\",\"status\":\"inProgress\"}}}", t.cx.rpc_turn); turn_line(&t, ts); }
+    CHECK(!strcmp(g_tid, "th_1|||turn_7"));
+    turn_free(&t);
+    TurnOpts oc = { 0 };
+    oc.fork_from = "th_1"; oc.revert_before = "turn_7";
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_set_options(&t, &oc);
+    turn_opened(&t);
+    turn_send(&t, "again");   /* (it waits for the session) */
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    g_tw[0] = 0;
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_2\"}}}");
+    CHECK(strstr(g_tw, "\"method\":\"thread/revert\"") && strstr(g_tw, "\"threadId\":\"th_2\"") && strstr(g_tw, "\"beforeTurnId\":\"turn_7\"") && !strstr(g_tw, "turn/start") && t.rw_rid);
+    char r[200];
+    snprintf(r, sizeof r, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_2\"},\"itemsBackwardsCursor\":null,\"turnsBackwardsCursor\":null}}", t.rw_rid);
+    g_rwok = -1; g_tw[0] = 0;
+    turn_line(&t, r);
+    CHECK(g_rwok == 1 && strstr(g_tw, "\"method\":\"turn/start\"") && strstr(g_tw, "again"));
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_set_options(&t, &oc);
+    turn_opened(&t);
+    turn_send(&t, "again");
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_2\"}}}");
+    snprintf(r, sizeof r, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"turn not found\"}}", t.rw_rid);
+    g_rwok = -1; g_tw[0] = 0;
+    turn_line(&t, r);
+    CHECK(g_rwok == 0 && !strcmp(g_rwr, "turn not found") && !strstr(g_tw, "turn/start"));
+    turn_free(&t);
+}
+
 static char g_hooksj[3000]; static int g_hooksok = -1, g_hookscx = -1;
 static void ts_hooks(void *c, int cx, int ok, const char *j) { (void)c; g_hookscx = cx; g_hooksok = ok; snprintf(g_hooksj, sizeof g_hooksj, "%s", j); }
 static void test_hooks_list(void)   /* roadmap 62: which hooks run, as Claude Code's get_hooks_listing and Codex's hooks/list say */
@@ -5195,7 +5299,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

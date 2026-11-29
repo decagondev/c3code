@@ -200,6 +200,10 @@ void save_index(void)
             cJSON_AddStringToObject(o, "wt_base", t->wt_base);
         }
         cJSON_AddStringToObject(o, "fork_from", t->fork_from);
+        if (t->fork_at[0]) cJSON_AddStringToObject(o, "fork_at", t->fork_at);   /* (roadmap 67a) */
+        if (t->fork_drops[0]) cJSON_AddStringToObject(o, "fork_drops", t->fork_drops);
+        if (t->fork_revert[0]) cJSON_AddStringToObject(o, "fork_revert", t->fork_revert);
+        { const char *cu = t->tn.cl_last_uuid[0] ? t->tn.cl_last_uuid : t->cl_uuid; if (*cu) cJSON_AddStringToObject(o, "cl_uuid", cu); }
         if (t->draft && *t->draft) {   /* unsent text survives a restart */
             char *d = wide_to_utf8(t->draft);
             if (d) { cJSON_AddStringToObject(o, "draft", d); free(d); }
@@ -315,6 +319,10 @@ void load_index(void)
             snprintf(t->wt_base, sizeof t->wt_base, "%s", jstr(o, "wt_base") ? jstr(o, "wt_base") : "");
         }
         if (jstr(o, "fork_from")) strncpy(t->fork_from, jstr(o, "fork_from"), sizeof t->fork_from - 1);
+        if (jstr(o, "fork_at")) snprintf(t->fork_at, sizeof t->fork_at, "%s", jstr(o, "fork_at"));   /* (roadmap 67a) */
+        if (jstr(o, "fork_drops")) snprintf(t->fork_drops, sizeof t->fork_drops, "%s", jstr(o, "fork_drops"));
+        if (jstr(o, "fork_revert")) snprintf(t->fork_revert, sizeof t->fork_revert, "%s", jstr(o, "fork_revert"));
+        if (jstr(o, "cl_uuid")) snprintf(t->cl_uuid, sizeof t->cl_uuid, "%s", jstr(o, "cl_uuid"));
         t->pinned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "pinned"));
         if (jstr(o, "draft") && *jstr(o, "draft")) t->draft = utf8_to_wide(jstr(o, "draft"));
         {

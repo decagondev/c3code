@@ -126,6 +126,9 @@ typedef struct Thread {
     wchar_t *draft;
     int provider;
     char fork_from[128];          /* parent session/thread id: the next start forks it instead of starting fresh */
+    char fork_at[64], fork_drops[64], fork_revert[128];   /* ...up to there only: a rewind the agent remembers (roadmap 67a): Claude Code's entry and the dropped turn's prompt; Codex's turn to cut before */
+    char *rw_carry;               /* ...and if it can't: the conversation so far, to start afresh with (roadmap 67a) */
+    char cl_uuid[64];             /* Claude Code's last entry in this thread's session, kept (a session resumed after a restart can be rewound to, roadmap 67a) */
     char model_sel[96];           /* chosen model ("" = provider default) */
     int plain_own;                /* the plain-language mode (work/plain_lang): 0 as its project, else its level + 1 */
     int plain_sent;               /* the level whose rules its agent has had since it started (level + 1; 0 none) */

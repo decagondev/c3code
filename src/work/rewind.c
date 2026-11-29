@@ -8,6 +8,31 @@
 
 static const char *js(const cJSON *o, const char *k) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k); return cJSON_IsString(v) ? v->valuestring : NULL; }
 
+static int take_ids(RewindPoint *p, const cJSON *j, int claude)   /* a turn_ids entry (roadmap 67): Claude Code's (its prompt) or Codex's (its turn) */
+{
+    const char *c3 = js(j, "c3");
+    if (!c3 || strcmp(c3, "turn_ids") || !js(j, "session")) return 0;
+    if (claude ? !js(j, "prompt") : !js(j, "turn")) return 0;
+    snprintf(p->session, sizeof p->session, "%s", js(j, "session"));
+    snprintf(p->before, sizeof p->before, "%s", js(j, "before") ? js(j, "before") : "");
+    snprintf(p->prompt, sizeof p->prompt, "%s", js(j, "prompt") ? js(j, "prompt") : "");
+    snprintf(p->turn, sizeof p->turn, "%s", js(j, "turn") ? js(j, "turn") : "");
+    return 1;
+}
+
+static int next_to(char **lines, int n, int i, int step, RewindPoint *p)   /* Claude Code's ids, right next to the request (a checkpoint between) */
+{
+    for (; i >= 0 && i < n; i += step) {
+        cJSON *j = cJSON_Parse(lines[i]);
+        const char *c3 = j ? js(j, "c3") : NULL;
+        int took = j && take_ids(p, j, 1), go_on = !took && c3 && !strcmp(c3, "checkpoint");
+        cJSON_Delete(j);
+        if (took) return 1;
+        if (!go_on) return 0;
+    }
+    return 0;
+}
+
 int rewind_point(char **lines, int n, int at, RewindPoint *p)
 {
     memset(p, 0, sizeof *p);
@@ -19,8 +44,10 @@ int rewind_point(char **lines, int n, int at, RewindPoint *p)
         const char *c3 = j ? js(j, "c3") : NULL;
         if (c3 && !strcmp(c3, "user") && !p->request && js(j, "text")) { size_t L = strlen(js(j, "text")); p->request = malloc(L + 1); memcpy(p->request, js(j, "text"), L + 1); }
         if (c3 && !strcmp(c3, "checkpoint") && !p->commit[0] && js(j, "commit")) snprintf(p->commit, sizeof p->commit, "%s", js(j, "commit"));
+        if (j && !p->session[0]) take_ids(p, j, 0);   /* Codex's: in the turn they're for */
         cJSON_Delete(j);
     }
+    if (!p->session[0] && !next_to(lines, n, from - 1, -1, p)) next_to(lines, n, from + 1, 1, p);   /* Claude Code's: just before the request (sent, then logged), or just after */
     return 1;
 }
 

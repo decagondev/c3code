@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.13: A rewind the agent remembers (round 16, feature 67, slice 67a; plan of record step 62a).
+- A rewind's "Rewound:" thread now goes on from the agent's own session,
+  up to there, instead of starting afresh with an account of the
+  conversation. Claude Code resumes its session as a fork, up to the
+  last entry before that turn (--resume-session-at), and checks that
+  it drops only that turn (--resume-drops-turn). Codex forks its thread
+  and cuts the fork before that turn (thread/revert).
+- c3code keeps each turn's own ids for this: Claude Code's last entry
+  before it, and the turn's prompt (each message c3code sends now has
+  its own uuid); Codex's turn id.
+- The thread says which: "goes on from its own session, up to there",
+  then that it took. If the agent refuses, or the turn is from before
+  this release, it starts afresh with the conversation so far, as
+  before, and says why.
+
 v2.12: Claude Code's own model list, part two (round 16, feature 68, slice 68b; plan of record step 61b).
 - c3code-server keeps Claude Code's own model list (claude_models.json
   in its data folder); a Claude thread's JSON lists the models to pick

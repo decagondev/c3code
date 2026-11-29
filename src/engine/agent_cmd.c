@@ -68,7 +68,11 @@ int agent_cmd_claude(const AgentCmd *c, char *out, size_t cap)
     out[0] = 0;
     addf(&o, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --include-hook-events --permission-prompt-tool stdio --permission-mode %s", c->mode && *c->mode ? c->mode : "default");   /* (stdio: it asks c3code, roadmap 36; hook events: a hook that failed or blocked, roadmap 47) */
     if (c->session && *c->session) addf(&o, " --resume %s", c->session);
-    else if (c->fork_from && *c->fork_from) addf(&o, " --resume %s --fork-session", c->fork_from);   /* the parent's conversation, a new id */
+    else if (c->fork_from && *c->fork_from) {
+        addf(&o, " --resume %s --fork-session", c->fork_from);   /* the parent's conversation, a new id */
+        if (c->fork_at && *c->fork_at) addf(&o, " --resume-session-at %s", c->fork_at);   /* ...up to there (roadmap 67) */
+        if (c->fork_at && *c->fork_at && c->fork_drops && *c->fork_drops) addf(&o, " --resume-drops-turn %s", c->fork_drops);
+    }
     if (c->model && *c->model) addf(&o, " --model %s", c->model);
     if (c->effort && *c->effort) addf(&o, " --effort %s", c->effort);
     for (const char *d = c->add_dirs; d && *d; ) {   /* other folders it works in */

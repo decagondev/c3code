@@ -9,6 +9,8 @@ typedef struct {
     const char *mode;          /* Claude: its permission mode ("default", "plan"...) */
     const char *session;       /* Claude: a session to resume */
     const char *fork_from;     /* Claude: ...or one to continue under a new id */
+    const char *fork_at;       /* Claude: ...up to this entry's uuid only (a rewind it remembers, roadmap 67) */
+    const char *fork_drops;    /* Claude: ...the prompt uuid of the turn it drops (it checks that's all it drops) */
     const char *model, *effort;
     const char *add_dirs;      /* Claude: other folders it works in, one a line */
     const char *mcp_path;      /* Claude: the project's .mcp.json (it reads the file) */

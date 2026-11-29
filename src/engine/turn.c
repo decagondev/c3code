@@ -94,6 +94,8 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     snprintf(t->o_fork, sizeof t->o_fork, "%s", o && o->fork_from ? o->fork_from : "");
     t->o_daybreak = o ? o->daybreak : 0;
     t->o_winsbx = o ? o->win_sandbox : 0;
+    snprintf(t->o_fork_at, sizeof t->o_fork_at, "%s", o && o->fork_at && o->fork_from ? o->fork_at : "");
+    snprintf(t->o_revert, sizeof t->o_revert, "%s", o && o->revert_before && o->fork_from ? o->revert_before : "");
     snprintf(t->name, sizeof t->name, "%s", o && o->name ? o->name : "");
     free(t->mcp_json);
     t->mcp_json = o && o->mcp_json ? dup(o->mcp_json) : NULL;
@@ -340,6 +342,15 @@ static void codex_new_thread(Turn *t)   /* a fresh thread, the way the options s
                               t->o_model[0] ? t->o_model : NULL, t->o_daybreak));
 }
 
+static void cx_opened(Turn *t, int resumed, int forked)   /* Codex's thread is open: what c3code asks of it, then what waited */
+{
+    if (t->sink.opened) t->sink.opened(t->sink.ctx, resumed, forked);
+    skills_ask(t);   /* its skills (roadmap 48), as soon as there's a thread */
+    if (t->sink.account && !t->account_said && !t->account_rid) put(t, cx_call(&t->cx, "account/read", "{\"refreshToken\":false}", &t->account_rid));   /* which account (roadmap 53) */
+    if (t->o_winsbx && t->sink.sandbox && !t->sbx_asked) { t->sbx_asked = 1; put(t, cx_call(&t->cx, "windowsSandbox/readiness", NULL, &t->sbx_rid)); }   /* its sandbox on Windows (roadmap 64): once a session */
+    send_pending(t);
+}
+
 static void mcp_say(Turn *t, const char *server, int ev, const char *text) { if (t->sink.mcp_fix) t->sink.mcp_fix(t->sink.ctx, server, ev, text); }   /* (roadmap 54) */
 static void signed_out_say(Turn *t, const char *words);
 static void sbx_say(Turn *t, int ws, const char *w) { if (t->sink.sandbox) t->sink.sandbox(t->sink.ctx, ws, w ? w : ""); }   /* (roadmap 64) */
@@ -358,6 +369,11 @@ static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recove
         if (t->sink.steer_failed) t->sink.steer_failed(t->sink.ctx, t->steer_text ? t->steer_text : "", e->text);
         free(t->steer_text);
         t->steer_text = NULL;
+        return;
+    }
+    if (e->rid && e->rid == t->rw_rid) {   /* a rewind's fork couldn't be cut there (roadmap 67): the front end starts afresh */
+        t->rw_rid = 0;
+        if (t->sink.rewind_result) t->sink.rewind_result(t->sink.ctx, 0, e->text ? e->text : "an error");
         return;
     }
     if (e->rid && e->rid == t->sbx_rid) {   /* its sandbox on Windows (roadmap 64): it couldn't say; said only in the doctor */
@@ -504,14 +520,21 @@ static void codex_line(Turn *t, const char *line)
             if (e->model[0] && t->sink.model) t->sink.model(t->sink.ctx, e->model);
             set_session(t, e->id);
             t->o_fork[0] = 0;   /* (a fork is done once) */
-            if (t->sink.opened) t->sink.opened(t->sink.ctx, resumed, forked);
-            skills_ask(t);   /* its skills (roadmap 48), as soon as there's a thread */
-            if (t->sink.account && !t->account_said && !t->account_rid) put(t, cx_call(&t->cx, "account/read", "{\"refreshToken\":false}", &t->account_rid));   /* which account (roadmap 53) */
-            if (t->o_winsbx && t->sink.sandbox && !t->sbx_asked) { t->sbx_asked = 1; put(t, cx_call(&t->cx, "windowsSandbox/readiness", NULL, &t->sbx_rid)); }   /* its sandbox on Windows (roadmap 64): once a session */
-            send_pending(t);
+            if (forked && t->o_revert[0]) {   /* a rewind it remembers (roadmap 67): the fork cut before that turn, before anything else */
+                cJSON *p = cJSON_CreateObject();
+                cJSON_AddStringToObject(p, "threadId", e->id);
+                cJSON_AddStringToObject(p, "beforeTurnId", t->o_revert);
+                char *ps = cJSON_PrintUnformatted(p);
+                cJSON_Delete(p);
+                put(t, cx_call(&t->cx, "thread/revert", ps, &t->rw_rid));
+                free(ps);
+                t->o_revert[0] = 0;
+                break;
+            }
+            cx_opened(t, resumed, forked);
             break;
         }
-        case CX_TURN_STARTED: snprintf(t->turn_id, sizeof t->turn_id, "%s", e->id); break;
+        case CX_TURN_STARTED: snprintf(t->turn_id, sizeof t->turn_id, "%s", e->id); if (t->sink.turn_ids && t->session[0]) t->sink.turn_ids(t->sink.ctx, t->session, NULL, NULL, e->id); break;   /* (its turn's id, kept: roadmap 67) */
         case CX_TEXT: tr_text(t, e->text); if (t->sink.text) t->sink.text(t->sink.ctx, e->text); break;
         case CX_TOOL:
             snprintf(t->item_id, sizeof t->item_id, "%s", e->item_id);   /* an approval may name only this */
@@ -595,6 +618,16 @@ static void codex_line(Turn *t, const char *line)
                     else if (ws == WS_READY) sbx_say(t, WS_READY, "");
                 } else if (er || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "started"))) sbx_setup_failed(t, em ? em : "it didn't start");
                 else { t->sbx_setup_rid = 0; ws_setup_words(WS_SETUP_STARTED, t->sbx_elevated, NULL, w, sizeof w); sbx_say(t, WS_SETUP_STARTED, w); }
+                cJSON_Delete(j);
+                break;
+            }
+            if (e->rid && e->rid == t->rw_rid) {   /* a rewind's fork, cut before that turn (roadmap 67): open, as any fork */
+                t->rw_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *er = cJSON_GetObjectItemCaseSensitive(j, "error");
+                const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message"));
+                if (er) { if (t->sink.rewind_result) t->sink.rewind_result(t->sink.ctx, 0, em ? em : "an error"); }
+                else { if (t->sink.rewind_result) t->sink.rewind_result(t->sink.ctx, 1, NULL); cx_opened(t, 0, 1); }
                 cJSON_Delete(j);
                 break;
             }
@@ -925,8 +958,46 @@ void turn_session_model(Turn *t, const char *model, const char *effort)
     t->pend_flags = 0;
 }
 
+static void claude_uuid(Turn *t, const char *line)   /* Claude Code's last entry so far, in its main conversation (roadmap 67) */
+{
+    if (!strstr(line, "\"uuid\"") || (!strstr(line, "\"type\":\"assistant\"") && !strstr(line, "\"type\":\"user\""))) return;
+    cJSON *j = cJSON_Parse(line);
+    const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "type")), *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "uuid"));
+    if (ty && (!strcmp(ty, "assistant") || !strcmp(ty, "user")) && u && *u && !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(j, "parent_tool_use_id")))
+        snprintf(t->cl_last_uuid, sizeof t->cl_last_uuid, "%s", u);
+    cJSON_Delete(j);
+}
+
+void turn_seed_uuid(Turn *t, const char *uuid) { if (uuid && !t->cl_last_uuid[0]) snprintf(t->cl_last_uuid, sizeof t->cl_last_uuid, "%s", uuid); }
+
+static void new_uuid(char *out)   /* a random UUID (version 4), for a message c3code sends */
+{
+    static unsigned long long s;
+    if (!s) s = pl_wall_ms() ^ ((unsigned long long)(size_t)&s << 16) ^ 0x9E3779B97F4A7C15ULL;
+    unsigned char b[16];
+    for (int i = 0; i < 16; i++) { s ^= s << 13; s ^= s >> 7; s ^= s << 17; b[i] = (unsigned char)(s >> 24); }
+    b[6] = (unsigned char)((b[6] & 0x0F) | 0x40); b[8] = (unsigned char)((b[8] & 0x3F) | 0x80);
+    sprintf(out, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+}
+
+static char *claude_prompt(Turn *t, char *m)   /* Claude: the message gets its own uuid, and the turn's ids are kept (roadmap 67) */
+{
+    cJSON *j = m ? cJSON_Parse(m) : NULL;
+    if (!j) return m;
+    char u[40];
+    new_uuid(u);
+    cJSON_AddStringToObject(j, "uuid", u);
+    char *r = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (!r) return m;
+    free(m);
+    if (t->sink.turn_ids && t->session[0] && t->cl_last_uuid[0]) t->sink.turn_ids(t->sink.ctx, t->session, t->cl_last_uuid, u, NULL);
+    return r;
+}
+
 static void claude_line(Turn *t, const char *line)
 {
+    claude_uuid(t, line);
     CsEvent ev[16];
     int n = cs_parse(line, ev, 16);
     for (int i = 0; i < n; i++) {
@@ -1067,6 +1138,10 @@ static void claude_line(Turn *t, const char *line)
             break;
         }
         case CS_RESULT:
+            if (t->o_fork_at[0]) {   /* a rewind's fork, up to there (roadmap 67): its first result says if it took */
+                t->o_fork_at[0] = 0;
+                if (t->sink.rewind_result) t->sink.rewind_result(t->sink.ctx, !ev[i].is_error, ev[i].text);
+            }
             if (t->sink.credential && (ev[i].expires[0] || !ev[i].is_error)) t->sink.credential(t->sink.ctx, agent_iso_time(ev[i].expires), 0);   /* when its sign-in ends, or (0) it answered: signed in (roadmap 53) */
             if (ev[i].is_error) signed_out_say(t, ev[i].text);   /* "Failed to authenticate: OAuth session expired..." (roadmap 51) */
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
@@ -1179,7 +1254,7 @@ int turn_send(Turn *t, const char *text)
     if (t->kind != TK_CLAUDE && !t->ready) { free(t->pending); t->pending = dup(text); t->busy = 1; return 1; }   /* waits for the session */
     if (t->kind == TK_CODEX) { skill_for(t, text); put(t, cx_turn_start(&t->cx, t->session, text)); }
     else if (t->kind == TK_ACP) put(t, ac_prompt(&t->ac, t->session, text));
-    else { char *m = cs_user_message(text, t->session[0] ? t->session : NULL); if (!m) return 0; put(t, m); }
+    else { char *m = claude_prompt(t, cs_user_message(text, t->session[0] ? t->session : NULL)); if (!m) return 0; put(t, m); }
     t->busy = 1;
     return 1;
 }
@@ -1197,7 +1272,7 @@ int turn_send_with(Turn *t, const char *text, const TurnSendOpts *o)
     if (t->kind == TK_CLAUDE && o && o->nclaude_images) {   /* images, in Claude's format */
         t->last_error[0] = 0;
         tr_begin(t, text);
-        char *m = cs_user_message_images(text, t->session[0] ? t->session : NULL, o->claude_images, o->nclaude_images);
+        char *m = claude_prompt(t, cs_user_message_images(text, t->session[0] ? t->session : NULL, o->claude_images, o->nclaude_images));
         if (!m) return 0;
         put(t, m);
         t->busy = 1;

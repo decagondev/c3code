@@ -1,6 +1,8 @@
 /* c3code: features/rewind.c. Rewind to before any message (work/rewind): the folder's files go back to that turn's
  * checkpoint (Redo in the original brings them back), a new thread holds the conversation before it, and your request is
- * in the message box to change and send again; the agent starts afresh, with the conversation so far as context. */
+ * in the message box to change and send again. The agent goes on from its own session, up to there, when it kept the
+ * ids for it (roadmap 67a: Claude Code resumes it part-way, as a fork; Codex forks the thread and cuts it before that
+ * turn); else, or if it refuses, it starts afresh, with the conversation so far as context. */
 #include "app/c3.h"
 #include "work/rewind.h"
 
@@ -36,16 +38,26 @@ static void rewind_to(Thread *t, int at)
     if (d8) pl_write_file(d8, log, len);
     free(d8); free(log);
     nt->has_messages = p.from > 0;
-    char *ctx = rewind_context(v, p.from, 24000);
-    if (ctx) {   /* the agent starts afresh: the conversation so far goes with your next message */
+    char *ctx = rewind_context(v, p.from, 24000), *carry = NULL;
+    if (ctx) {   /* the conversation so far, to go with your next message if the agent starts afresh */
         size_t L = strlen(ctx) + 120;
-        nt->carry = malloc(L);
-        snprintf(nt->carry, L, "the conversation before the rewind\nEarlier in this conversation (for context; the files are as they were then):\n\n%s", ctx);
+        carry = malloc(L);
+        snprintf(carry, L, "the conversation before the rewind\nEarlier in this conversation (for context; the files are as they were then):\n\n%s", ctx);
         free(ctx);
     }
+    BOOL own = p.session[0] && ((t->provider == PROV_CLAUDE && p.before[0]) || (t->provider == PROV_CODEX && p.turn[0]));
+    if (own) {   /* the agent goes on from its own session, up to there (roadmap 67a); the conversation so far only if it can't */
+        snprintf(nt->fork_from, sizeof nt->fork_from, "%s", p.session);
+        snprintf(nt->fork_at, sizeof nt->fork_at, "%s", t->provider == PROV_CLAUDE ? p.before : "");
+        snprintf(nt->fork_drops, sizeof nt->fork_drops, "%s", t->provider == PROV_CLAUDE ? p.prompt : "");
+        snprintf(nt->fork_revert, sizeof nt->fork_revert, "%s", t->provider == PROV_CODEX ? p.turn : "");
+        nt->rw_carry = carry;
+    } else nt->carry = carry;
     char *ut = xstrdup(t->title), msg[600];
-    snprintf(msg, sizeof msg, "Rewound from \xE2\x80\x9C%s\xE2\x80\x9D to before your request. %s Your request is in the message box: change it, or send it as it is.",
-             ut ? ut : "", p.commit[0] ? "The files are back as they were then." : "The files weren't changed (there was no checkpoint).");
+    snprintf(msg, sizeof msg, "Rewound from \xE2\x80\x9C%s\xE2\x80\x9D to before your request. %s %s Your request is in the message box: change it, or send it as it is.",
+             ut ? ut : "", p.commit[0] ? "The files are back as they were then." : "The files weren't changed (there was no checkpoint).",
+             own ? (t->provider == PROV_CLAUDE ? "Claude Code goes on from its own session, up to there." : "Codex goes on from its own thread, up to there.")
+                 : "The agent starts afresh, with the conversation so far.");
     free(ut);
     log_c3(nt, "info", msg);
     int pos = tab_index(t) + 1;   /* right after the original */
@@ -61,6 +73,64 @@ static void rewind_to(Thread *t, int at)
     free(v);
     free(storage);
 }
+
+/* ---- a rewind's fork, up to there: taken, or refused (roadmap 67a) ---- */
+
+static int g_rw_pending[16], g_nrw_pending, g_rw_resend[16], g_nrw_resend;
+static void CALLBACK rewind_resend(HWND h, UINT m, UINT_PTR id, DWORD tick)   /* (after the old session's end is handled: it's not taken for the new one's) */
+{
+    (void)h; (void)m; (void)tick;
+    KillTimer(NULL, id);
+    int n = g_nrw_resend;
+    g_nrw_resend = 0;
+    for (int i = 0; i < n; i++) {
+        Thread *t = thread_by_id(g_rw_resend[i]);
+        if (t && t->last_text) { char *again = xstrdup(t->last_text); send_text(t, again, t->last_images, NULL); free(again); }
+    }
+}
+static void CALLBACK rewind_afresh(HWND h, UINT m, UINT_PTR id, DWORD tick)   /* (after the agent's line is handled: its session can go) */
+{
+    (void)h; (void)m; (void)tick;
+    KillTimer(NULL, id);
+    int n = g_nrw_pending;
+    g_nrw_pending = 0;
+    for (int i = 0; i < n; i++) {
+        Thread *t = thread_by_id(g_rw_pending[i]);
+        if (!t) continue;
+        t->session.quiet_stop = TRUE;   /* (its end isn't news) */
+        agent_kill_sync(t);
+        t->session.id[0] = 0;
+        free(t->carry);
+        t->carry = t->rw_carry;   /* the conversation so far goes with it */
+        t->rw_carry = NULL;
+        save_index();
+        if (g_nrw_resend < 16) g_rw_resend[g_nrw_resend++] = t->id;
+    }
+    if (g_nrw_resend) SetTimer(NULL, 0, 400, rewind_resend);
+}
+static void rewind_result(void *thread, int ok, const char *why)
+{
+    Thread *t = thread;
+    const char *nm = t->provider == PROV_CLAUDE ? "Claude Code" : k_prov_names_a[t->provider];
+    t->fork_at[0] = t->fork_drops[0] = t->fork_revert[0] = 0;
+    if (ok) {
+        free(t->rw_carry);
+        t->rw_carry = NULL;
+        char m[300];
+        snprintf(m, sizeof m, "%s went on from its own %s, up to there: it remembers the conversation as it was.", nm, t->provider == PROV_CODEX ? "thread" : "session");
+        log_c3(t, "info", m);
+        save_index();
+        return;
+    }
+    t->fork_from[0] = 0;
+    char m[700];
+    snprintf(m, sizeof m, "%s couldn't go on from its own %s up to there (%.400s), so it starts afresh, with the conversation so far, and your message goes again.",
+             nm, t->provider == PROV_CODEX ? "thread" : "session", why && *why ? why : "it didn't say why");
+    log_c3(t, "info", m);
+    if (g_nrw_pending < 16) g_rw_pending[g_nrw_pending++] = t->id;
+    SetTimer(NULL, 0, 50, rewind_afresh);
+}
+__attribute__((constructor)) static void rewind_register(void) { g_rewind_result = rewind_result; }
 
 /* ---- its menu item and command ---- */
 
