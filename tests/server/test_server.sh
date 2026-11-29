@@ -1351,4 +1351,32 @@ api /api/send "{\"id\":$SX,\"text\":\"and the tests\"}" >/dev/null; sleep 2; wai
 ok "its turn had just ended: said, and it goes as the next message" "said $SX 'That turn had just ended, so it goes as your next message.' && [ \$(grep -c '\"text\":\"and the tests\"' '$T/stx/fake_codex_log.txt') -ge 2 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
+# --- what's running now (roadmap 66b): a hook while it runs, then the step with its seconds so far, or a Codex command's last line of output; in the thread's JSON and its events; the page says it ---
+mkdir -p "$T/rnc" "$T/rnx"
+export FAKE_PROGRESS=1 FAKE_STEPS=1; start; unset FAKE_PROGRESS FAKE_STEPS
+RC=$(api /api/new "{\"folder\":\"$T/rnc\"}" | num id)
+RX=$(api /api/new "{\"folder\":\"$T/rnx\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$RC,\"text\":\"build it\"}" >/dev/null
+api /api/send "{\"id\":$RX,\"text\":\"run the build\"}" >/dev/null
+: > "$T/rn.txt"
+for i in $(seq 1 30); do api /api/threads >> "$T/rn.txt"; echo >> "$T/rn.txt"; api "/api/thread?id=$RC" | grep -o '"running":"[^"]*"' >> "$T/rn.txt"; sleep 0.5; done
+ok "Claude: a hook while it runs" "grep -q 'Running the PreToolUse hook (lint)' '$T/rn.txt'"
+ok "then the step, with its seconds so far" "grep -Eq 'Running Bash npm run build: [0-9]+ s so far' '$T/rn.txt'"
+ok "Codex: a hook while it runs, then the command's last line of output" "grep -q 'Running the preToolUse hook (Checking the command)' '$T/rn.txt' && grep -q 'Running Shell npm run build: compiling module' '$T/rn.txt'"
+wait_idle $RC >/dev/null; wait_idle $RX >/dev/null
+ok "done: nothing said" "! api /api/threads | grep -q '\"running\"'"
+api /api/send "{\"id\":$RC,\"text\":\"build it again\"}" >/dev/null
+cat > "$T/rnpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$RC']", timeout=8000); pg.click("[data-id='$RC']")
+    seen = []
+    for i in range(24):
+        pg.wait_for_timeout(500); seen.append(pg.inner_text("#retry"))
+    print("RUNNING", " | ".join(x for x in seen if x)); b.close()
+PY
+python3 "$T/rnpage.py" > "$T/rnpage.txt" 2>&1
+ok "the remote page: what's running, under the thread" "grep -q 'Running the PreToolUse hook (lint)' '$T/rnpage.txt' && grep -Eq 'Running Bash npm run build: [0-9]+ s so far' '$T/rnpage.txt' || { tail -3 '$T/rnpage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

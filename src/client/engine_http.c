@@ -99,6 +99,8 @@ static void refresh_list(Http *h)
         e->busy = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "busy"));
         s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "retrying"));
         snprintf(e->retrying, sizeof e->retrying, "%s", s ? s : "");
+        s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "running"));   /* (roadmap 66b) */
+        snprintf(e->running, sizeof e->running, "%s", s ? s : "");
         e->lost = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "lost"));
         e->background = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(t, "background"));
         if (e->background < 0) e->background = 0;

@@ -1229,6 +1229,18 @@ int main(void)
         if (!(says && taken)) printf("    (61b: says %d taken %d)\n", says, taken);
         check("a message while it works, in c3 tui: said, sent into the turn, taken", says && taken);
     }
+    {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"build it now\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();   /* (its thread is the one on screen: the title is watched from the start) */
+        int hook = wait_for("Running the PreToolUse hook (lint)", 10000);
+        int step = wait_for("Running Bash npm run build:", 10000) && wait_for("s so far", 3000);
+        if (!(hook && step)) { printf("    (66b: hook %d step %d)\n", hook, step); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("what's running now, in c3 tui: a hook, then the step with its time so far", hook && step);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

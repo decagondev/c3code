@@ -2,6 +2,13 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.10: What's running now, part two (round 15, feature 66, slice 66b; plan of record step 60b).
+- c3code-server: a thread's JSON and its events say what's running now
+  ("running"), each second a step's time goes on.
+- The remote page: under the thread, with the turn's other news.
+- c3 tui: in the message box's title while the agent works.
+- Round 15 is done.
+
 v2.09: What's running now (round 15, feature 66, slice 66a; plan of record step 60a).
 - While the agent works, the status line says what's running, after the
   turn's time: a hook while it runs ("Running the PreToolUse hook

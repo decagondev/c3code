@@ -2168,8 +2168,10 @@ void ms_draw(MainScreen *m, Screen *s)
         m->lines_w = ci.w;
     }
     textview_draw(&m->view, s, ci, th);
-    char rtitle[260];   /* while it retries an API error, that's what it says (roadmap 42b) */
-    snprintf(rtitle, sizeof rtitle, "Message \xC2\xB7 %s", t && t->busy && t->retrying[0] ? t->retrying : "the agent is working \xC2\xB7 Enter sends it in now");   /* (into the running turn: roadmap 61b) */
+    char rtitle[400];   /* while it retries an API error, that's what it says (roadmap 42b) */
+    if (t && t->busy && t->retrying[0]) snprintf(rtitle, sizeof rtitle, "Message \xC2\xB7 %s", t->retrying);
+    else if (t && t->busy && t->running[0]) snprintf(rtitle, sizeof rtitle, "Message \xC2\xB7 %s \xC2\xB7 Enter sends it in now", t->running);   /* what's running now (roadmap 66b) */
+    else snprintf(rtitle, sizeof rtitle, "Message \xC2\xB7 %s", "the agent is working \xC2\xB7 Enter sends it in now");   /* (into the running turn: roadmap 61b) */
     if (t && !t->busy && t->background) snprintf(rtitle, sizeof rtitle, "Message \xC2\xB7 %d task%s in the background", t->background, t->background == 1 ? "" : "s");   /* (roadmap 44b) */
     box_draw(s, m->r_comp, t && (t->busy || t->background) ? rtitle : "Message", th, m->focus == F_COMPOSER);
     Rect pi = box_inner(m->r_comp);

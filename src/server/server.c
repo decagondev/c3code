@@ -74,7 +74,7 @@ typedef struct {
     PlProc *proc;
     Entry *e; int ne, ce;
     double cost; long long updated;
-    int ev_known, ev_busy, ev_wait, ev_ne; char ev_title[200];   /* what the event stream last said about it */
+    int ev_known, ev_busy, ev_wait, ev_ne; char ev_title[200], ev_running[300];   /* what the event stream last said about it */
     double ev_cost;              /* the cost when its last turn ended: the next turn's is the difference */
     int done_state, done_rounds, done_running, done_sending;   /* the definition of done: 0 none, 1 met, 2 not; fix rounds */
     char done_print[65];         /* the repository's state when the checks last ran (they run again when it changes) */
@@ -560,6 +560,11 @@ static void sk_hooks(void *c, int codex, int ok, const char *json)   /* which ho
     }
     t->hooks_at = time(NULL);
     t->ev_known = 0;
+}
+static int running_words(const HThread *t, char *b, size_t cap)   /* what's running now (roadmap 66b), as of now: "" when nothing */
+{
+    b[0] = 0;
+    return t->tn.busy && rn_words(&t->tn.rn, (long long)pl_now_ms(), b, cap);
 }
 static void sk_perms(void *c, int codex, int ok, const char *json)   /* what the agent may do here (roadmap 65b): kept for /api/permissions */
 {
@@ -3640,6 +3645,7 @@ static void api_main(void *arg)
             cJSON_AddStringToObject(o, "mode", x->mode);   /* (it follows the agent's, when it says: roadmap 40b) */
             cJSON_AddBoolToObject(o, "busy", x->tn.busy);
             if (x->retry_line && x->tn.busy) cJSON_AddStringToObject(o, "retrying", x->retry_line);   /* (roadmap 42b) */
+            { char rw[300]; if (running_words(x, rw, sizeof rw)) cJSON_AddStringToObject(o, "running", rw); }   /* (roadmap 66b) */
             if (x->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* (roadmap 43b) */
             { int nb = 0; for (int k = 0; k < x->tn.tasks.n; k++) nb += x->tn.tasks.t[k].state == AT_RUNNING && x->tn.tasks.t[k].background; if (nb) cJSON_AddNumberToObject(o, "background", nb); }   /* (roadmap 44b) */
             if (x->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
@@ -4320,6 +4326,7 @@ static void api_main(void *arg)
         cJSON_AddBoolToObject(o, "busy", t->tn.busy);
         cJSON_AddStringToObject(o, "agent", t->agent);   /* (a message while it works, roadmap 61b) */
         if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);   /* it retries an API error (roadmap 42b) */
+        { char rw[300]; if (running_words(t, rw, sizeof rw)) cJSON_AddStringToObject(o, "running", rw); }   /* what's running now (roadmap 66b) */
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
         if (t->tout_text) {   /* a background task's output, as last asked (roadmap 60b) */
@@ -5332,7 +5339,10 @@ static void publish_changes(void)   /* compare each thread with what the stream 
         const char *title = t->title[0] ? t->title : "New thread";
         if (t->ev_known && t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); }   /* a turn just ended */
         if (!t->ev_known) t->ev_cost = t->cost;
-        if (!t->ev_known || t->ev_busy != t->tn.busy || t->ev_wait != waiting || strcmp(t->ev_title, title)) {
+        char rw[300];
+        running_words(t, rw, sizeof rw);   /* (what's running now changes it too, each second a step's time goes on: roadmap 66b) */
+        if (!t->ev_known || t->ev_busy != t->tn.busy || t->ev_wait != waiting || strcmp(t->ev_title, title) || strcmp(t->ev_running, rw)) {
+            snprintf(t->ev_running, sizeof t->ev_running, "%s", rw);
             cJSON *o = cJSON_CreateObject();
             cJSON_AddStringToObject(o, "type", "thread");
             cJSON_AddNumberToObject(o, "id", t->id);
@@ -5344,6 +5354,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
             cJSON_AddBoolToObject(o, "waiting", waiting);
             cJSON_AddNumberToObject(o, "done", t->done_state);
             if (t->retry_line && t->tn.busy) cJSON_AddStringToObject(o, "retrying", t->retry_line);
+            if (rw[0]) cJSON_AddStringToObject(o, "running", rw);
             if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);
             if (t->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
             if (t->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);
