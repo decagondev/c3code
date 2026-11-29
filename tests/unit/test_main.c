@@ -39,6 +39,7 @@
 #include "work/plan_usage.h"
 #include "work/hooks_list.h"
 #include "work/win_sandbox.h"
+#include "work/perm_rules.h"
 #include "work/onboarding.h"
 #include "work/focus.h"
 #include "work/outline.h"
@@ -4316,6 +4317,70 @@ static void test_win_sandbox(void)   /* roadmap 64: Codex's sandbox on Windows, 
     turn_free(&t);
 }
 
+static char g_permj[4000]; static int g_permok = -1, g_permcx = -1;
+static void ts_perms(void *c, int cx, int ok, const char *j) { (void)c; g_permcx = cx; g_permok = ok; snprintf(g_permj, sizeof g_permj, "%s", j); }
+static void test_perm_rules(void)   /* roadmap 65: what the agent may do here, as list_permission_rules and config/read say */
+{
+    char *md = perms_claude_markdown("{\"state\":{\"rules\":["
+        "{\"behavior\":\"allow\",\"source\":\"projectSettings\",\"rule\":\"Bash(npm run test:*)\",\"description\":{\"prefix\":\"Any Bash command starting with \",\"emphasis\":\"npm run test\"},\"editability\":\"persistent\"},"
+        "{\"behavior\":\"deny\",\"source\":\"policySettings\",\"rule\":\"WebFetch\",\"editability\":\"readonly\"},"
+        "{\"behavior\":\"allow\",\"source\":\"session\",\"rule\":\"Edit\",\"editability\":\"session\"},"
+        "{\"behavior\":\"ask\",\"source\":\"userSettings\",\"rule\":\"Bash(git push:*)\",\"editability\":\"persistent\",\"notInEffect\":true}],"
+        "\"workspaceDirectories\":[{\"path\":\"/w/lib\",\"source\":\"cliArg\"}],\"originalCwd\":\"/w\",\"managedOnly\":false,"
+        "\"errors\":[{\"file\":\"/w/.claude/settings.json\",\"path\":\"permissions.allow\",\"message\":\"Expected array\"}]}}");
+    CHECK(md && strstr(md, "**Claude Code has 4 rules here.** Its mode decides the rest.\n"));
+    CHECK(md && strstr(md, "### Allowed without asking\n\n- `Bash(npm run test:*)`: Any Bash command starting with **npm run test** \xC2\xB7 the project's settings\n- `Edit` \xC2\xB7 this session, for this session only\n"));
+    CHECK(md && strstr(md, "### Asks you first\n\n- `Bash(git push:*)` \xC2\xB7 your settings \xC2\xB7 **not in effect**") && strstr(md, "### Never allowed\n\n- `WebFetch` \xC2\xB7 your organization's managed settings, fixed\n"));
+    CHECK(md && strstr(md, "### Folders it may use besides `/w`\n\n- `/w/lib` \xC2\xB7 its command line\n") && strstr(md, "- `/w/.claude/settings.json` (at `permissions.allow`): Expected array\n"));
+    CHECK(md && strstr(md, "Asks you first") < strstr(md, "Never allowed") && strstr(md, "Allowed without asking") < strstr(md, "Asks you first"));
+    free(md);
+    md = perms_claude_markdown("{\"state\":{\"rules\":[],\"workspaceDirectories\":[],\"originalCwd\":\"/w\",\"managedOnly\":false}}");
+    CHECK(md && strstr(md, "**Claude Code has no rules here**"));
+    free(md);
+    CHECK(!perms_claude_markdown("{}") && !perms_codex_markdown("{}", NULL, NULL) && !perms_claude_markdown(NULL));
+    md = perms_codex_markdown("{\"config\":{\"approval_policy\":\"untrusted\",\"sandbox_mode\":\"workspace-write\",\"sandbox_workspace_write\":{\"writable_roots\":[\"/tmp/out\"],\"network_access\":true},\"approvals_reviewer\":\"auto_review\"},"
+        "\"origins\":{\"approval_policy\":{\"name\":{\"type\":\"user\",\"file\":\"/h/.codex/config.toml\",\"profile\":null},\"version\":\"1\"},"
+        "\"sandbox_mode\":{\"name\":{\"type\":\"project\",\"dotCodexFolder\":\"/w/.codex\"},\"version\":\"1\"},"
+        "\"sandbox_workspace_write.network_access\":{\"name\":{\"type\":\"sessionFlags\"},\"version\":\"1\"}},\"layers\":null}", "on-request", "read-only");
+    CHECK(md && strstr(md, "**This thread:** it asks when it needs more than its sandbox allows; its sandbox: reads only. That's c3code's mode for the thread, which wins over Codex's settings.\n"));
+    CHECK(md && strstr(md, "- Asking: asks before running anything it doesn't know to be safe \xC2\xB7 set in your config (`/h/.codex/config.toml`)\n- Sandbox: writes in the project only \xC2\xB7 set in the project's `/w/.codex`\n"));
+    CHECK(md && strstr(md, "- Folders it may also write in (when it writes in the project): `/tmp/out`\n- Network, from its sandbox: allowed \xC2\xB7 set in its command line\n") && strstr(md, "- Who answers its questions: a reviewer agent of its own, not you"));
+    free(md);
+    md = perms_codex_markdown("{\"config\":{},\"origins\":{}}", NULL, NULL);
+    CHECK(md && strstr(md, "- Asking: not set (c3code's mode decides)") && strstr(md, "- Network, from its sandbox: not allowed (not set)") && !strstr(md, "Who answers"));
+    free(md);
+    char *l = cs_permission_rules();
+    CHECK(l && !strcmp(l, "{\"type\":\"control_request\",\"request_id\":\"c3-perms\",\"request\":{\"subtype\":\"list_permission_rules\"}}"));
+    free(l);
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.permissions = ts_perms;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_opened(&t);
+    CHECK(turn_permissions(&t));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-perms\",\"response\":{\"state\":{\"rules\":[]}}}}");
+    CHECK(g_permok == 1 && g_permcx == 0 && strstr(g_permj, "\"rules\":[]"));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-perms\",\"error\":\"Unknown subtype\"}}");
+    CHECK(g_permok == 0 && !strcmp(g_permj, "Unknown subtype"));
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&t);
+    CHECK(!turn_permissions(&t));   /* (no thread yet) */
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    g_tw[0] = 0;
+    CHECK(turn_permissions(&t) && strstr(g_tw, "\"method\":\"config/read\"") && strstr(g_tw, "\"cwd\":\"/w\""));
+    char r[200];
+    snprintf(r, sizeof r, "{\"id\":%d,\"result\":{\"config\":{},\"origins\":{}}}", t.perms_rid);
+    turn_line(&t, r);
+    CHECK(g_permok == 1 && g_permcx == 1 && strstr(g_permj, "\"config\":{}") && !t.perms_rid);
+    CHECK(turn_permissions(&t));
+    snprintf(r, sizeof r, "{\"id\":%d,\"error\":{\"code\":-32603,\"message\":\"bad config\"}}", t.perms_rid);
+    turn_line(&t, r);
+    CHECK(g_permok == 0 && g_permcx == 1 && !strcmp(g_permj, "bad config"));
+    turn_free(&t);
+}
+
 static char g_hooksj[3000]; static int g_hooksok = -1, g_hookscx = -1;
 static void ts_hooks(void *c, int cx, int ok, const char *j) { (void)c; g_hookscx = cx; g_hooksok = ok; snprintf(g_hooksj, sizeof g_hooksj, "%s", j); }
 static void test_hooks_list(void)   /* roadmap 62: which hooks run, as Claude Code's get_hooks_listing and Codex's hooks/list say */
@@ -5031,7 +5096,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

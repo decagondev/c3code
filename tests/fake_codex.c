@@ -87,6 +87,11 @@ int main(int argc, char **argv) {
             if (getenv("FAKE_SANDBOX_SETUP_FAIL")) sprintf(buf, "{\"method\":\"windowsSandbox/setupCompleted\",\"params\":{\"mode\":\"%s\",\"success\":false,\"error\":\"The administrator's prompt was declined\"}}", el ? "elevated" : "unelevated");
             else { sprintf(buf, "{\"method\":\"windowsSandbox/setupCompleted\",\"params\":{\"mode\":\"%s\",\"success\":true,\"error\":null}}", el ? "elevated" : "unelevated"); static char sb_env[] = "FAKE_SANDBOX=ready"; putenv(sb_env); }
             wr(buf);
+        } else if (strstr(line, "\"config/read\"")) {   /* what it may do here (roadmap 65): as ConfigReadResponse says */
+            sprintf(buf, "{\"id\":%d,\"result\":{\"config\":{\"approval_policy\":\"untrusted\",\"sandbox_mode\":\"workspace-write\",\"sandbox_workspace_write\":{\"writable_roots\":[\"C:\\\\out\"],\"network_access\":false,\"exclude_slash_tmp\":false,\"exclude_tmpdir_env_var\":false}},"
+                         "\"origins\":{\"approval_policy\":{\"name\":{\"type\":\"user\",\"file\":\"C:\\\\Users\\\\tom\\\\.codex\\\\config.toml\",\"profile\":null},\"version\":\"1\"},"
+                         "\"sandbox_mode\":{\"name\":{\"type\":\"project\",\"dotCodexFolder\":\"C:\\\\proj\\\\.codex\"},\"version\":\"1\"}},\"layers\":null}}", get_id());
+            wr(buf);
         } else if (strstr(line, "\"hooks/list\"")) {   /* which hooks run (roadmap 62): as HooksListResponse says */
             sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[{\"cwd\":\"C:\\\\proj\",\"hooks\":["
                          "{\"key\":\"h1\",\"eventName\":\"preToolUse\",\"matcher\":\"shell\",\"handlerType\":\"command\",\"command\":\"python lint.py\",\"source\":\"project\",\"sourcePath\":\"C:\\\\proj\\\\.codex\\\\hooks.json\",\"enabled\":true,\"trustStatus\":\"untrusted\",\"isManaged\":false,\"displayOrder\":1,\"timeoutSec\":60,\"currentHash\":\"x\"},"

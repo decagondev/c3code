@@ -414,6 +414,8 @@ extern void (*g_mode_switch)(Thread *t);   /* core/folders.c; set by ui/model_me
 int plan_usage_sync(int p, char *out, size_t cap);   /* features/plan_usage_ui.c (roadmap 58a): how much of the plan is used, asked of the agent; a background thread only */
 extern void (*g_steer_failed)(void *thread, const char *text, const char *why);   /* providers/codex_engine.c; set by ui/history.c (roadmap 61a) */
 extern void (*g_hooks_show)(void *thread, int codex, int ok, const char *json);   /* providers/claude_engine.c; set by features/hooks_view.c (roadmap 62a) */
+extern void (*g_perms_show)(void *thread, int codex, int ok, const char *json);   /* providers/claude_engine.c; set by features/perm_view.c (roadmap 65a) */
+void engine_perms(void *c, int codex, int ok, const char *json);   /* providers/claude_engine.c: both engines' sink.permissions */
 extern void (*g_sandbox_show)(void *thread, int ws, const char *words);   /* providers/codex_engine.c; set by features/win_sandbox_ui.c (roadmap 64a) */
 extern void (*g_context_show)(void *thread, int ok, const char *json);   /* providers/claude_engine.c; set by features/context_view.c (roadmap 59a) */
 extern void (*g_task_output_show)(void *thread, const char *task, int ok, const char *text, long long total, int truncated);   /* providers/claude_engine.c; set by features/task_output_ui.c (roadmap 60a) */

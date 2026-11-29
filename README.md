@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.07: What the agent may do here (round 15, feature 65, slice 65a; plan of record step 59a).
+- Ctrl+K, "What may the agent do here?" asks the thread's agent and
+  says the answer in the thread. Claude Code (list_permission_rules):
+  its rules by allowed without asking, asks you first and never
+  allowed, each with its reading and where it's set; the extra folders
+  it may use; any settings file it skipped, and why.
+- For Codex (config/read): the thread's own mode first (c3code's mode
+  wins over Codex's settings), then what Codex's settings say: when it
+  asks, its sandbox, the extra folders it may write in, network, and
+  the file each is set in.
+- Fixed: "Which hooks run here?" showed its list under the heading
+  "Context"; it's "Hooks here" now.
+
 v2.06: Codex's sandbox on Windows (round 15, feature 64, slice 64a; plan of record step 58a).
 - When a Codex thread's session opens, c3code asks Codex whether its
   sandbox on Windows is set up. If it isn't (or needs setting up again

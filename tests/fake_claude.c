@@ -107,6 +107,15 @@ static DWORD WINAPI reader(LPVOID p) {
             else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"mode\":\"%s\"}}}", id, mode);
             wr(buf);
             if (known) { snprintf(buf, sizeof buf, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"%s\",\"uuid\":\"u-pm\",\"session_id\":\"sess-fake\"}", mode); wr(buf); }
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"list_permission_rules\"")) {   /* what it may do here (roadmap 65): as the SDK's types say */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"state\":{\"rules\":["
+                "{\"behavior\":\"allow\",\"source\":\"projectSettings\",\"rule\":\"Bash(npm run test:*)\",\"description\":{\"prefix\":\"Any Bash command starting with \",\"emphasis\":\"npm run test\"},\"editability\":\"persistent\"},"
+                "{\"behavior\":\"deny\",\"source\":\"userSettings\",\"rule\":\"Read(./.env)\",\"editability\":\"persistent\"}],"
+                "\"workspaceDirectories\":[{\"path\":\"C:\\\\shared\",\"source\":\"localSettings\"}],\"originalCwd\":\"C:\\\\proj\",\"managedOnly\":false,"
+                "\"errors\":[{\"file\":\"C:\\\\proj\\\\.claude\\\\settings.local.json\",\"path\":\"\",\"message\":\"Invalid JSON\"}]}}}}", id);
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_hooks_listing\"")) {   /* which hooks run (roadmap 62): as the SDK's types say */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }

@@ -360,6 +360,11 @@ static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recove
         return;
     }
     if (e->rid && e->rid == t->sbx_setup_rid) { sbx_setup_failed(t, e->text); return; }
+    if (e->rid && e->rid == t->perms_rid) {   /* what it may do here (roadmap 65): why not */
+        t->perms_rid = 0;
+        if (t->sink.permissions) t->sink.permissions(t->sink.ctx, 1, 0, e->text ? e->text : "an error");
+        return;
+    }
     if (e->rid && e->rid == t->hooks_rid) {   /* which hooks run (roadmap 62): why not */
         t->hooks_rid = 0;
         if (t->sink.hooks) t->sink.hooks(t->sink.ctx, 1, 0, e->text ? e->text : "an error");
@@ -574,6 +579,17 @@ static void codex_line(Turn *t, const char *line)
                 cJSON_Delete(j);
                 break;
             }
+            if (e->rid && e->rid == t->perms_rid) {   /* what it may do here (roadmap 65) */
+                t->perms_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *er = cJSON_GetObjectItemCaseSensitive(j, "error");
+                char *r = res ? cJSON_PrintUnformatted(res) : NULL;
+                const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message"));
+                if (t->sink.permissions) t->sink.permissions(t->sink.ctx, 1, r != NULL, r ? r : em ? em : "no answer");
+                free(r);
+                cJSON_Delete(j);
+                break;
+            }
             if (e->rid && e->rid == t->hooks_rid) {   /* which hooks run (roadmap 62) */
                 t->hooks_rid = 0;
                 cJSON *j = cJSON_Parse(e->body);
@@ -756,6 +772,17 @@ static void model_flush(Turn *t)
 
 static void model_answer(Turn *t, const char *rid, const char *body)
 {
+    if (rid && !strcmp(rid, "c3-perms")) {   /* what it may do here (roadmap 65) */
+        cJSON *hj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "subtype"));
+        int ok = sub && !strcmp(sub, "success");
+        char *r = ok ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(hj, "response")) : NULL;
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "error"));
+        if (t->sink.permissions) t->sink.permissions(t->sink.ctx, 0, ok && r, r ? r : er ? er : "no answer");
+        free(r);
+        cJSON_Delete(hj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-hooks")) {   /* which hooks run (roadmap 62) */
         cJSON *hj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "subtype"));
@@ -1052,6 +1079,21 @@ int turn_sandbox_setup(Turn *t, int elevated)
     char *ps = ws_setup_params(elevated, t->folder);
     t->sbx_elevated = elevated;
     put(t, cx_call(&t->cx, "windowsSandbox/setupStart", ps, &t->sbx_setup_rid));
+    free(ps);
+    return 1;
+}
+
+int turn_permissions(Turn *t)
+{
+    if (!t->sink.write) return 0;
+    if (t->kind == TK_CLAUDE) { put(t, cs_permission_rules()); return 1; }
+    if (t->kind != TK_CODEX || !t->session[0]) return 0;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "cwd", t->folder);
+    cJSON_AddFalseToObject(p, "includeLayers");
+    char *ps = cJSON_PrintUnformatted(p);
+    cJSON_Delete(p);
+    put(t, cx_call(&t->cx, "config/read", ps, &t->perms_rid));
     free(ps);
     return 1;
 }
