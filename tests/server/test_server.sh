@@ -1315,6 +1315,22 @@ with sync_playwright() as p:
 PY
 python3 "$T/hookspage.py" > "$T/hookspage.txt" 2>&1
 ok "the remote page: Which hooks run here?, the agent's list" "grep -q 'HOOKS Which hooks run here Close' '$T/hookspage.txt' && grep -q 'Claude Code runs 1 hook here' '$T/hookspage.txt' || { tail -3 '$T/hookspage.txt'; false; }"
+# --- what the agent may do here (roadmap 65b): /api/permissions asks the thread's agent, then says its answer; the page's button ---
+ok "permissions: asked" "api '/api/permissions?id=$HC' | grep -q '\"asking\":true'"
+api "/api/permissions?id=$HX" >/dev/null
+sleep 1
+ok "permissions: Claude Code's rules, by allow and deny, where each is set" "api '/api/permissions?id=$HC' | python3 -c \"import json,sys; m=json.load(sys.stdin).get('markdown',''); sys.exit(0 if m.startswith('**Claude Code has 2 rules here.**') and '### Never allowed' in m and 'Invalid JSON' in m else 1)\""
+ok "permissions: Codex's, the thread's own mode first, then its settings and where" "api '/api/permissions?id=$HX' | python3 -c \"import json,sys; m=json.load(sys.stdin).get('markdown',''); sys.exit(0 if m.startswith('**This thread:** it asks when it needs more than its sandbox allows; its sandbox: writes in the project only.') and 'set in your config' in m else 1)\""
+cat > "$T/permspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$HC']", timeout=8000); pg.click("[data-id='$HC']")
+    pg.wait_for_timeout(11000)   # (the last answer is old: it's asked again)
+    pg.click("#permsbtn"); pg.wait_for_selector("#permstext", timeout=8000); print("PERMS", pg.inner_text("#permstext").replace("\n", " | ")); b.close()
+PY
+python3 "$T/permspage.py" > "$T/permspage.txt" 2>&1
+ok "the remote page: What may the agent do here?, its answer" "grep -q 'PERMS What the agent may do here Close' '$T/permspage.txt' && grep -q 'Claude Code has 2 rules here' '$T/permspage.txt' || { tail -3 '$T/permspage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a message while it works (roadmap 61b): into the running turn (Claude Code: priority next; Codex: turn/steer); Codex's turn just ended: the next message ---
 mkdir -p "$T/stc" "$T/stx"

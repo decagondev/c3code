@@ -165,6 +165,7 @@ struct Engine {
     int (*set_mode)(Engine *e, int thread, const char *mode, char *err, unsigned errcap);
     int (*task_output)(Engine *e, int thread, const char *task, char *err, unsigned errcap);
     int (*plans)(Engine *e, char *out, unsigned cap, int *asking);
+    char *(*permissions)(Engine *e, int thread);   /* what the agent may do here (roadmap 65b): the agent's answer, as Markdown (a new string), or NULL */
     char *(*hooks)(Engine *e, int thread);   /* which hooks run (roadmap 62b): the agent's list, as Markdown (a new string), or NULL */   /* how much of each plan is used (roadmap 58b): 1 if the server could say; asking: still asking the agents */   /* ask for a background task's output (roadmap 60b) */
     int (*task_output_get)(Engine *e, int thread, EngTaskOut *out, char *err, unsigned errcap);   /* its answer, as last asked: 1 if there's one */   /* in place in a running session, else from its next message */
     /* trace export (roadmap 22, the server owner's): where a project's traces go (folder NULL: everything's), set it, a

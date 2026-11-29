@@ -2,6 +2,12 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.08: What the agent may do here, part two (round 15, feature 65, slice 65b; plan of record step 59b).
+- c3code-server: GET /api/permissions asks the thread's agent, and a
+  moment later says its answer (for Codex, the thread's own mode first).
+- The remote page: "What may the agent do here?" under the thread.
+- c3 tui: "What may the agent do here?" in the palette.
+
 v2.07: What the agent may do here (round 15, feature 65, slice 65a; plan of record step 59a).
 - Ctrl+K, "What may the agent do here?" asks the thread's agent and
   says the answer in the thread. Claude Code (list_permission_rules):

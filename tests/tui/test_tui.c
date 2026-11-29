@@ -1198,6 +1198,19 @@ int main(void)
         { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }
         check("which hooks run, in c3 tui: the agent's own list", listed);
     }
+    {   /* what the agent may do here (roadmap 65b): its own answer, in the document view */
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "what may the agent", 18);
+        wait_for("\xE2\x80\xBA what may the agent", 3000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Claude Code has 2 rules here", 8000) && screen_has("Never allowed");
+        if (!listed) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "\x1b", 1);
+        wait_for("Message", 3000);
+        { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }
+        check("what the agent may do, in c3 tui: its own answer", listed);
+    }
     {   /* a message while it works (roadmap 61b): the composer says Enter sends it in now; sent, it's taken in that turn */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=600 FAKE_STEPS=4 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
