@@ -64,8 +64,9 @@ int ac_from_codex(AcList *l, const cJSON *result)
         cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(e, "skills")) {
             const char *nm = s_(x, "name");
             const cJSON *on = cJSON_GetObjectItemCaseSensitive(x, "enabled");
-            if (!nm || cJSON_IsFalse(on) || nw.n == AC_MAX || ac_find(&nw, nm) >= 0) continue;
+            if (!nm || nw.n == AC_MAX || ac_find(&nw, nm) >= 0) continue;
             AcCmd *c = &nw.c[nw.n++];
+            c->off = cJSON_IsFalse(on);   /* (kept, marked: roadmap 70) */
             cpy(c->name, sizeof c->name, nm);
             cpy(c->desc, sizeof c->desc, s_(x, "shortDescription") ? s_(x, "shortDescription") : s_(x, "description"));
             cpy(c->path, sizeof c->path, s_(x, "path"));
@@ -90,6 +91,7 @@ int ac_match(const AcList *l, const char *q, int *idx, int max)
     int n = 0;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < l->n && n < max; i++) {
+            if (l->c[i].off) continue;   /* (a skill turned off isn't offered: roadmap 70) */
             char nm[64];
             size_t j = 0;
             for (; l->c[i].name[j] && j + 1 < sizeof nm; j++) nm[j] = (char)tolower((unsigned char)l->c[i].name[j]);

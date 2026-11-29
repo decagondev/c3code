@@ -2,7 +2,8 @@
  *  - Claude Code: the reply to the `initialize` control request (`commands`: each name, description, argument hint),
  *    `system` `commands_changed` (the same, again, when it changes), and `init` (`slash_commands`: names only, until
  *    the reply comes); `terminal_slash_commands` are bound to a terminal and are left out;
- *  - Codex: the result of `skills/list` (each skill's name, description, path, and whether it's on).
+ *  - Codex: the result of `skills/list` (each skill's name, description, path, and whether it's on: one that's off is kept,
+ *    marked, so it can be turned on again, roadmap 70).
  * Matched as the "/" menu matches: names that start with what you typed first, then names that contain it. */
 #ifndef C3_AGENT_COMMANDS_H
 #define C3_AGENT_COMMANDS_H
@@ -16,6 +17,7 @@ typedef struct {
     char desc[200];
     char hint[80];        /* Claude: its argument hint ("<file>") */
     char path[400];       /* Codex: the skill's file, to send it as one */
+    int off;              /* Codex: a skill turned off (roadmap 70): listed, to turn it on again; not matched for the "/" menu */
 } AcCmd;
 
 typedef struct { AcCmd c[AC_MAX]; int n; int skills; } AcList;   /* skills: they're Codex's skills, not commands */

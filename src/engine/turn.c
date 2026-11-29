@@ -372,6 +372,11 @@ static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recove
         t->steer_text = NULL;
         return;
     }
+    if (e->rid && e->rid == t->skill_rid) {   /* a skill it couldn't turn off or on (roadmap 70) */
+        t->skill_rid = 0;
+        if (t->sink.skill_set) t->sink.skill_set(t->sink.ctx, t->skill_name, 0, 0, e->text ? e->text : "an error");
+        return;
+    }
     if (e->rid && (e->rid == t->ext_det_rid || e->rid == t->ext_imp_rid)) {   /* Codex couldn't say what it finds, or start bringing it over (roadmap 69) */
         int det = e->rid == t->ext_det_rid;
         if (det) t->ext_det_rid = 0; else t->ext_imp_rid = 0;
@@ -633,6 +638,16 @@ static void codex_line(Turn *t, const char *line)
                 } else if (er || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "started"))) sbx_setup_failed(t, em ? em : "it didn't start");
                 else { t->sbx_setup_rid = 0; ws_setup_words(WS_SETUP_STARTED, t->sbx_elevated, NULL, w, sizeof w); sbx_say(t, WS_SETUP_STARTED, w); }
                 cJSON_Delete(j);
+                break;
+            }
+            if (e->rid && e->rid == t->skill_rid) {   /* a skill turned off or on (roadmap 70): what took effect; then its list again */
+                t->skill_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *er = cJSON_GetObjectItemCaseSensitive(j, "error");
+                const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message"));
+                if (t->sink.skill_set) t->sink.skill_set(t->sink.ctx, t->skill_name, res != NULL, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "effectiveEnabled")), em ? em : "no answer");
+                cJSON_Delete(j);
+                skills_ask(t);
                 break;
             }
             if (e->rid && (e->rid == t->ext_det_rid || e->rid == t->ext_imp_rid)) {   /* what Codex finds of Claude Code's; or its import started (roadmap 69) */
@@ -1215,6 +1230,20 @@ int turn_sandbox_setup(Turn *t, int elevated)
     char *ps = ws_setup_params(elevated, t->folder);
     t->sbx_elevated = elevated;
     put(t, cx_call(&t->cx, "windowsSandbox/setupStart", ps, &t->sbx_setup_rid));
+    free(ps);
+    return 1;
+}
+
+int turn_skill_set(Turn *t, const char *name, const char *path, int enabled)
+{
+    if (t->kind != TK_CODEX || !t->sink.write || !t->ready || t->skill_rid || !path || !*path) return 0;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "path", path);
+    cJSON_AddBoolToObject(p, "enabled", enabled);
+    char *ps = cJSON_PrintUnformatted(p);
+    cJSON_Delete(p);
+    snprintf(t->skill_name, sizeof t->skill_name, "%s", name ? name : "");
+    put(t, cx_call(&t->cx, "skills/config/write", ps, &t->skill_rid));
     free(ps);
     return 1;
 }

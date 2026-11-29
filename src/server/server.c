@@ -4431,6 +4431,7 @@ static void api_main(void *arg)
         cJSON_AddBoolToObject(o, "skills", t->tn.cmds.skills);
         for (int i = 0; i < t->tn.cmds.n; i++) {
             const AcCmd *c = &t->tn.cmds.c[i];
+            if (c->off) continue;   /* (a Codex skill turned off isn't offered, roadmap 70a) */
             cJSON *x = cJSON_CreateObject();
             cJSON_AddStringToObject(x, "name", c->name);
             cJSON_AddStringToObject(x, "description", c->desc);

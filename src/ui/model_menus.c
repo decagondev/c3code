@@ -8,6 +8,20 @@ static LRESULT CALLBACK prompt_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 
 /* ---------- model & effort ---------- */
 
+void menu_test_dump(HMENU m)   /* (the tests: a menu as listed, one item a line, "*" before a checked one, when C3_TEST_MENU_DUMP names a file; as C3_TEST_TERM_SCREEN is for the terminal) */
+{
+    const char *dump = getenv("C3_TEST_MENU_DUMP");
+    FILE *df = dump && *dump ? fopen(dump, "wb") : NULL;
+    for (int i = 0; df && i < GetMenuItemCount(m); i++) {
+        wchar_t it[400] = L"";
+        GetMenuStringW(m, (UINT)i, it, 400, MF_BYPOSITION);
+        char *u = wide_to_utf8(it);
+        fprintf(df, "%s%s\n", (GetMenuState(m, (UINT)i, MF_BYPOSITION) & MF_CHECKED) ? "*" : "", u ? u : "");
+        free(u);
+    }
+    if (df) fclose(df);
+}
+
 void model_label(const Thread *t, wchar_t *out, int n)
 {
     wchar_t model[120] = L"Default model", effort[60] = L"";
@@ -299,18 +313,7 @@ void show_model_menu(void)
         }
     }
 
-    {   /* (the tests: the menu as listed, one item a line, "*" before a checked one; as C3_TEST_TERM_SCREEN is for the terminal) */
-        const char *dump = getenv("C3_TEST_MENU_DUMP");
-        FILE *df = dump && *dump ? fopen(dump, "wb") : NULL;
-        for (int i = 0; df && i < GetMenuItemCount(m); i++) {
-            wchar_t it[400] = L"";
-            GetMenuStringW(m, (UINT)i, it, 400, MF_BYPOSITION);
-            char *u = wide_to_utf8(it);
-            fprintf(df, "%s%s\n", (GetMenuState(m, (UINT)i, MF_BYPOSITION) & MF_CHECKED) ? "*" : "", u ? u : "");
-            free(u);
-        }
-        if (df) fclose(df);
-    }
+    menu_test_dump(m);
     RECT r;
     GetWindowRect(g_model, &r);
     int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY,

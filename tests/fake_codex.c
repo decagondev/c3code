@@ -23,6 +23,7 @@ static int rd(void) {
     fprintf(logf, "<< %s", line); fflush(logf); return 1;
 }
 static void wr(const char *s) { fputs(s, stdout); fputc('\n', stdout); fflush(stdout); fprintf(logf, ">> %s\n", s); fflush(logf); }
+static int g_pdf_on = 1, g_old_on = 0;   /* its skills, on or off (roadmap 70) */
 static int get_id(void) { char *p = strstr(line, "\"id\":"); return p ? atoi(p + 5) : -1; }
 static void wait_for(const char *needle) { while (rd()) if (strstr(line, needle)) return; exit(0); }
 int main(int argc, char **argv) {
@@ -126,11 +127,16 @@ int main(int argc, char **argv) {
             else if (getenv("FAKE_CODEX_ACCOUNT")) sprintf(buf, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}}", get_id());   /* which account (roadmap 53) */
             else sprintf(buf, "{\"id\":%d,\"result\":{\"account\":null,\"requiresOpenaiAuth\":false}}", get_id());
             wr(buf);
+        } else if (strstr(line, "\"skills/config/write\"")) {   /* a skill turned off or on (roadmap 70): by its path; FAKE_SKILL_WRITE_FAIL refuses */
+            int en = strstr(line, "\"enabled\":true") != NULL;
+            if (getenv("FAKE_SKILL_WRITE_FAIL")) sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32603,\"message\":\"config.toml is read-only\"}}", get_id());
+            else { if (strstr(line, "pdf-reader")) g_pdf_on = en; else g_old_on = en; sprintf(buf, "{\"id\":%d,\"result\":{\"effectiveEnabled\":%s}}", get_id(), en ? "true" : "false"); }
+            wr(buf);
         } else if (strstr(line, "\"skills/list\"")) {   /* its skills (roadmap 48): FAKE_CODEX_SKILLS, one on and one off */
             if (getenv("FAKE_CODEX_SKILLS"))
                 sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[{\"cwd\":\"C:\\\\proj\",\"errors\":[],\"skills\":["
-                    "{\"name\":\"pdf-reader\",\"description\":\"Read and summarise PDF files\",\"path\":\"C:\\\\Users\\\\me\\\\.codex\\\\skills\\\\pdf-reader\\\\SKILL.md\",\"scope\":\"user\",\"enabled\":true},"
-                    "{\"name\":\"old-skill\",\"description\":\"Off\",\"path\":\"C:\\\\x\",\"scope\":\"user\",\"enabled\":false}]}]}}", get_id());
+                    "{\"name\":\"pdf-reader\",\"description\":\"Read and summarise PDF files\",\"path\":\"C:\\\\Users\\\\me\\\\.codex\\\\skills\\\\pdf-reader\\\\SKILL.md\",\"scope\":\"user\",\"enabled\":%s},"
+                    "{\"name\":\"old-skill\",\"description\":\"Off\",\"path\":\"C:\\\\x\",\"scope\":\"user\",\"enabled\":%s}]}]}}", get_id(), g_pdf_on ? "true" : "false", g_old_on ? "true" : "false");
             else sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[]}}", get_id());
             wr(buf);
         } else if (strstr(line, "\"thread/compact/start\"")) {   /* compaction: done at once */

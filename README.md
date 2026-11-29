@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.17: A Codex skill turned off or on (round 17, feature 70, slice 70a; plan of record step 64a).
+- Ctrl+K, "Turn a Codex skill off or on..." lists the thread's Codex
+  skills, with a check by the ones that are on; one chosen is turned
+  the other way (skills/config/write), and what took effect is said in
+  the thread.
+- A skill that's off isn't offered in the "/" menu (as before), but it
+  stays in this list, to turn on again.
+
 v2.16: Codex takes on Claude Code's setup, part two (round 17, feature 69, slice 69b; plan of record step 63b).
 - c3code-server: GET /api/setup_from_claude asks a Codex thread what it
   finds, and a moment later says its items; POST with the chosen ones

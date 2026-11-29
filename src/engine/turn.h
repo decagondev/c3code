@@ -117,6 +117,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*permissions)(void *ctx, int codex, int ok, const char *json);   /* what the agent may do here, as asked (roadmap 65): the answer's JSON (Claude Code's list_permission_rules response, Codex's config/read result), or why not */
     void (*turn_ids)(void *ctx, const char *session, const char *before, const char *prompt, const char *turn);   /* the agent's own ids for a turn, as it starts (roadmap 67): Claude Code's session, its last entry before the turn and the turn's prompt; Codex's thread and turn */
     void (*rewind_result)(void *ctx, int ok, const char *why);   /* a rewind's fork, up to there: taken (1), or refused, with why (0: the front end starts afresh) (roadmap 67) */
+    void (*skill_set)(void *ctx, const char *name, int ok, int enabled, const char *why);   /* a Codex skill turned off or on (roadmap 70): whether it's on now, or why not */
     void (*ext_import)(void *ctx, int what, int ok, const char *json);   /* Codex takes on Claude Code's setup (roadmap 69): EXT_FOUND (detect's result), EXT_STARTED, EXT_PROGRESS, EXT_DONE (their params); ok 0: why not */
     void (*claude_models)(void *ctx, const char *models_json);   /* Claude Code's own model list (roadmap 68): its initialize answer's `models` (JSON), when it lists any */
     void (*running)(void *ctx, const RunNow *r);   /* what's running now, as it changes (roadmap 66): work/running_now's rn_words says it, as of now (pl_now_ms) */
@@ -163,7 +164,7 @@ typedef struct {
     char cl_last_uuid[64], o_fork_at[64], o_revert[128]; int rw_rid;   /* a rewind the agent remembers (roadmap 67): Claude Code's last entry so far; the fork asked for */
     int sbx_rid, sbx_setup_rid, sbx_elevated, sbx_asked;   /* Codex: windowsSandbox/readiness and setupStart asked (roadmap 64) */
     RunNow rn;   /* what's running now (roadmap 66) */
-    int ext_det_rid, ext_imp_rid;   /* Codex: externalAgentConfig/detect and /import asked (roadmap 69) */
+    int ext_det_rid, ext_imp_rid, skill_rid; char skill_name[64];   /* (roadmap 69; skills/config/write asked, and for which skill, 70) */   /* Codex: externalAgentConfig/detect and /import asked (roadmap 69) */
     int perms_rid;   /* Codex: config/read asked (roadmap 65) */
     int hooks_rid, steer_rid; char *steer_text;   /* Codex: hooks/list asked (roadmap 62); a turn/steer and its message, until it answers (61) */
                              /* Codex: hooks/list asked (roadmap 62) */
@@ -210,6 +211,8 @@ int  turn_sandbox_setup(Turn *t, int elevated);
 /* Codex takes on Claude Code's setup (roadmap 69): what it finds here and in your home; the items chosen, brought over. 0 if not (not Codex; not started). */
 enum { EXT_FOUND, EXT_STARTED, EXT_PROGRESS, EXT_DONE };
 int  turn_ext_detect(Turn *t);
+/* Codex: a skill (by its path) turned off or on (roadmap 70); the list is asked again after. 0 if not (not Codex; not started; one at a time). */
+int  turn_skill_set(Turn *t, const char *name, const char *path, int enabled);
 int  turn_ext_import(Turn *t, const char *params_json);
 /* Claude: the session's last entry so far, as kept (a session resumed after a restart: its next turn can be rewound to, roadmap 67) */
 void turn_seed_uuid(Turn *t, const char *uuid);
