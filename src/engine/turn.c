@@ -6,6 +6,7 @@
 #include "work/agent_health.h"
 #include "work/win_sandbox.h"
 #include "work/running_now.h"
+#include "work/ext_import.h"
 #include "platform/platform.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -371,6 +372,12 @@ static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recove
         t->steer_text = NULL;
         return;
     }
+    if (e->rid && (e->rid == t->ext_det_rid || e->rid == t->ext_imp_rid)) {   /* Codex couldn't say what it finds, or start bringing it over (roadmap 69) */
+        int det = e->rid == t->ext_det_rid;
+        if (det) t->ext_det_rid = 0; else t->ext_imp_rid = 0;
+        if (t->sink.ext_import) t->sink.ext_import(t->sink.ctx, det ? EXT_FOUND : EXT_STARTED, 0, e->text ? e->text : "an error");
+        return;
+    }
     if (e->rid && e->rid == t->rw_rid) {   /* a rewind's fork couldn't be cut there (roadmap 67): the front end starts afresh */
         t->rw_rid = 0;
         if (t->sink.rewind_result) t->sink.rewind_result(t->sink.ctx, 0, e->text ? e->text : "an error");
@@ -487,6 +494,13 @@ static void codex_line(Turn *t, const char *line)
             cJSON *j = cJSON_Parse(e->body);
             char w[700];
             const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "method"));
+            if (nm && (!strcmp(nm, "externalAgentConfig/import/progress") || !strcmp(nm, "externalAgentConfig/import/completed"))) {   /* how bringing Claude Code's setup over goes (roadmap 69) */
+                char *pp = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(j, "params"));
+                if (t->sink.ext_import) t->sink.ext_import(t->sink.ctx, strstr(nm, "completed") ? EXT_DONE : EXT_PROGRESS, 1, pp ? pp : "{}");
+                free(pp);
+                cJSON_Delete(j);
+                break;
+            }
             if (nm && !strcmp(nm, "hook/completed") && t->rn.hook[0]) { rn_hook(&t->rn, NULL, NULL); rn_out(t); }   /* (a hook ended: roadmap 66) */
             if (nm && !strcmp(nm, "windowsSandbox/setupCompleted")) {   /* its sandbox, set up or not (roadmap 64) */
                 const cJSON *pp = cJSON_GetObjectItemCaseSensitive(j, "params");
@@ -618,6 +632,18 @@ static void codex_line(Turn *t, const char *line)
                     else if (ws == WS_READY) sbx_say(t, WS_READY, "");
                 } else if (er || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "started"))) sbx_setup_failed(t, em ? em : "it didn't start");
                 else { t->sbx_setup_rid = 0; ws_setup_words(WS_SETUP_STARTED, t->sbx_elevated, NULL, w, sizeof w); sbx_say(t, WS_SETUP_STARTED, w); }
+                cJSON_Delete(j);
+                break;
+            }
+            if (e->rid && (e->rid == t->ext_det_rid || e->rid == t->ext_imp_rid)) {   /* what Codex finds of Claude Code's; or its import started (roadmap 69) */
+                int det = e->rid == t->ext_det_rid;
+                if (det) t->ext_det_rid = 0; else t->ext_imp_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *er = cJSON_GetObjectItemCaseSensitive(j, "error");
+                char *r = res ? cJSON_PrintUnformatted(res) : NULL;
+                const char *em = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(er, "message"));
+                if (t->sink.ext_import) t->sink.ext_import(t->sink.ctx, det ? EXT_FOUND : EXT_STARTED, r != NULL, r ? r : em ? em : "no answer");
+                free(r);
                 cJSON_Delete(j);
                 break;
             }
@@ -1190,6 +1216,22 @@ int turn_sandbox_setup(Turn *t, int elevated)
     t->sbx_elevated = elevated;
     put(t, cx_call(&t->cx, "windowsSandbox/setupStart", ps, &t->sbx_setup_rid));
     free(ps);
+    return 1;
+}
+
+int turn_ext_detect(Turn *t)
+{
+    if (t->kind != TK_CODEX || !t->sink.write || !t->ready || t->ext_det_rid) return 0;
+    char *ps = ei_detect_params(t->folder);
+    put(t, cx_call(&t->cx, "externalAgentConfig/detect", ps, &t->ext_det_rid));
+    free(ps);
+    return 1;
+}
+
+int turn_ext_import(Turn *t, const char *params_json)
+{
+    if (t->kind != TK_CODEX || !t->sink.write || !t->ready || !params_json || t->ext_imp_rid) return 0;
+    put(t, cx_call(&t->cx, "externalAgentConfig/import", params_json, &t->ext_imp_rid));
     return 1;
 }
 

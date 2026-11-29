@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.15: Codex takes on Claude Code's setup (round 17, feature 69, slice 69a; plan of record step 63a).
+- Ctrl+K, "Set Codex up like Claude Code..." in a Codex thread asks
+  Codex what it finds of Claude Code's setup, in this project and your
+  home (externalAgentConfig/detect): CLAUDE.md (as AGENTS.md), skills,
+  MCP servers, hooks, commands, subagents, memory, past conversations.
+- It's listed with what each is and where, all chosen but past
+  conversations; Space chooses or leaves one, Enter brings the chosen
+  ones over (externalAgentConfig/import). How it went is said in the
+  thread, kind by kind, with why what didn't come over didn't.
+- Nothing is brought over unasked.
+
 v2.14: A rewind the agent remembers, part two (round 16, feature 67, slice 67b; plan of record step 62b).
 - c3code-server: each turn's own ids are kept with the thread (out of
   sight); POST /api/rewind forks the agent's own session up to there,

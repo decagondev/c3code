@@ -76,6 +76,20 @@ int main(int argc, char **argv) {
             Sleep(getenv("FAKE_SIGNIN_MS") ? atoi(getenv("FAKE_SIGNIN_MS")) : 1500);
             if (getenv("FAKE_CODEX_SIGNIN_FAIL")) wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":false,\"error\":\"Login was cancelled\"}}");
             else { wr("{\"method\":\"account/login/completed\",\"params\":{\"loginId\":\"login-1\",\"success\":true,\"error\":null}}"); static char acc_env[] = "FAKE_CODEX_ACCOUNT=1"; putenv(acc_env); }
+        } else if (strstr(line, "\"externalAgentConfig/detect\"")) {   /* what it finds of Claude Code's (roadmap 69), as ExternalAgentConfigDetectResponse says */
+            sprintf(buf, "{\"id\":%d,\"result\":{\"items\":["
+                         "{\"itemType\":\"AGENTS_MD\",\"description\":\"Import CLAUDE.md into AGENTS.md\",\"cwd\":\"C:\\\\proj\",\"details\":null},"
+                         "{\"itemType\":\"SKILLS\",\"description\":\"Copy skills from Claude Code\",\"cwd\":null,\"details\":{\"skills\":[{\"name\":\"lint\"},{\"name\":\"deploy\"}],\"commands\":[],\"hooks\":[],\"mcpServers\":[],\"plugins\":[],\"sessions\":[],\"subagents\":[]}},"
+                         "{\"itemType\":\"MCP_SERVER_CONFIG\",\"description\":\"Add Claude Code's MCP servers\",\"cwd\":\"C:\\\\proj\",\"details\":{\"mcpServers\":[{\"name\":\"github\"}]}},"
+                         "{\"itemType\":\"SESSIONS\",\"description\":\"Recent Claude Code conversations\",\"cwd\":\"C:\\\\proj\",\"details\":{\"sessions\":[{\"cwd\":\"C:\\\\proj\",\"path\":\"C:\\\\h\\\\s.jsonl\",\"title\":\"port\"}]}}],\"connectors\":[]}}", get_id());
+            wr(buf);
+        } else if (strstr(line, "\"externalAgentConfig/import\"")) {   /* brought over (roadmap 69): started, its progress, then how each kind ended */
+            sprintf(buf, "{\"id\":%d,\"result\":{\"importId\":\"imp1\"}}", get_id()); wr(buf);
+            wr("{\"method\":\"externalAgentConfig/import/progress\",\"params\":{\"importId\":\"imp1\",\"itemTypeResults\":[{\"itemType\":\"AGENTS_MD\",\"successes\":[{\"itemType\":\"AGENTS_MD\",\"target\":\"AGENTS.md\"}],\"failures\":[]}]}}");
+            Sleep(300);
+            if (strstr(line, "\"MCP_SERVER_CONFIG\""))
+                wr("{\"method\":\"externalAgentConfig/import/completed\",\"params\":{\"importId\":\"imp1\",\"itemTypeResults\":[{\"itemType\":\"AGENTS_MD\",\"successes\":[{\"itemType\":\"AGENTS_MD\",\"target\":\"AGENTS.md\"}],\"failures\":[]},{\"itemType\":\"SKILLS\",\"successes\":[{\"itemType\":\"SKILLS\"},{\"itemType\":\"SKILLS\"}],\"failures\":[]},{\"itemType\":\"MCP_SERVER_CONFIG\",\"successes\":[],\"failures\":[{\"itemType\":\"MCP_SERVER_CONFIG\",\"failureStage\":\"write\",\"message\":\"github needs a token Codex doesn't have\"}]}]}}");
+            else wr("{\"method\":\"externalAgentConfig/import/completed\",\"params\":{\"importId\":\"imp1\",\"itemTypeResults\":[{\"itemType\":\"AGENTS_MD\",\"successes\":[{\"itemType\":\"AGENTS_MD\",\"target\":\"AGENTS.md\"}],\"failures\":[]}]}}");
         } else if (strstr(line, "\"thread/revert\"")) {   /* a fork cut before a turn (roadmap 67): FAKE_REVERT_FAIL refuses, as a turn it doesn't know */
             if (getenv("FAKE_REVERT_FAIL")) sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"no such turn in this thread\"}}", get_id());
             else sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fork1\",\"turns\":[]},\"itemsBackwardsCursor\":null,\"turnsBackwardsCursor\":null}}", get_id());

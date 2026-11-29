@@ -333,7 +333,7 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         n++;
     } else if (method && (!strcmp(method, "model/rerouted") || !strcmp(method, "warning") || !strcmp(method, "deprecationNotice") || !strcmp(method, "hook/completed")
                           || !strcmp(method, "configWarning") || !strcmp(method, "windows/worldWritableWarning") || !strcmp(method, "guardianWarning")
-                          || !strcmp(method, "windowsSandbox/setupCompleted")) && max > 0) {   /* roadmap 43; its warnings about its own setup, 63; its sandbox on Windows, set up or not, 64 */
+                          || !strcmp(method, "windowsSandbox/setupCompleted") || !strcmp(method, "externalAgentConfig/import/progress") || !strcmp(method, "externalAgentConfig/import/completed")) && max > 0) {   /* roadmap 43; its warnings about its own setup, 63; its sandbox on Windows, set up or not, 64 */
         CxEvent *e = NEW(CX_NOTE);
         cJSON *b = cJSON_CreateObject();
         cJSON_AddStringToObject(b, "method", method);

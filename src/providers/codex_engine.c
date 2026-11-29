@@ -117,6 +117,8 @@ void (*g_steer_failed)(void *thread, const char *text, const char *why);   /* (u
 static void ce_steer_failed(void *c, const char *text, const char *why) { if (g_steer_failed) g_steer_failed(c, text, why); }
 void (*g_sandbox_show)(void *thread, int ws, const char *words);   /* (features/win_sandbox_ui.c: roadmap 64a) */
 static void ce_sandbox(void *c, int ws, const char *words) { if (g_sandbox_show) g_sandbox_show(c, ws, words); }
+void (*g_ext_import_show)(void *thread, int what, int ok, const char *json);   /* (features/ext_import_ui.c: roadmap 69a) */
+static void ce_ext_import(void *c, int what, int ok, const char *json) { if (g_ext_import_show) g_ext_import_show(c, what, ok, json); }
 static void ce_hooks(void *c, int codex, int ok, const char *json) { if (g_hooks_show) g_hooks_show(c, codex, ok, json); }   /* (roadmap 62a) */
 static void ce_switched(void *c, int what, int ok, const char *words)   /* a mode switched in place (roadmap 57) */
 {
@@ -134,7 +136,7 @@ static void ce_begin(Thread *t)
     turn_free(&t->tn);
     TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = ce_write, .raw = ce_raw, .session = ce_session, .model = ce_model, .notice = ce_notice,
                     .error = ce_error, .response = ce_response, .opened = ce_opened, .approval = engine_approval_ui, .interrupt_ack = ce_interrupt_ack,
-                    .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result };   /* (roadmap 42a) */
+                    .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import };   /* (roadmap 42a) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CODEX, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
