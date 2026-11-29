@@ -56,6 +56,7 @@
 #include "work/plan_usage.h"
 #include "work/hooks_list.h"
 #include "work/perm_rules.h"
+#include "work/claude_models.h"
 #include "work/pack_core.h"
 #include "git/git_core.h"
 #include "core/http.h"
@@ -565,6 +566,49 @@ static int running_words(const HThread *t, char *b, size_t cap)   /* what's runn
 {
     b[0] = 0;
     return t->tn.busy && rn_words(&t->tn.rn, (long long)pl_now_ms(), b, cap);
+}
+static char *g_claude_models;   /* Claude Code's own model list (roadmap 68b): its initialize answer's models, kept in <data>/claude_models.json */
+static void claude_models_load(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/claude_models.json", g_data);
+    FILE *f = fopen(p, "rb");
+    if (!f) return;
+    char b[65536];
+    size_t n = fread(b, 1, sizeof b - 1, f);
+    fclose(f);
+    b[n] = 0;
+    ClModel l[CM_MAX];
+    if (cm_parse(b, l, CM_MAX, NULL)) { free(g_claude_models); g_claude_models = strdup(b); }
+}
+static void sk_claude_models(void *c, const char *json)
+{
+    (void)c;
+    if (!json || (g_claude_models && !strcmp(g_claude_models, json))) return;
+    free(g_claude_models);
+    g_claude_models = strdup(json);
+    char p[1100];
+    snprintf(p, sizeof p, "%s/claude_models.json", g_data);
+    FILE *f = fopen(p, "wb");
+    if (f) { fputs(json, f); fclose(f); }
+}
+static void models_json(const HThread *t, cJSON *o)   /* a Claude thread's models to pick from (roadmap 68b): c3code's "default" first, then Claude Code's own */
+{
+    ClModel l[CM_MAX], d;
+    int n = strcmp(t->agent, "claude") || !g_claude_models ? 0 : cm_parse(g_claude_models, l, CM_MAX, &d);
+    if (!n) return;
+    cJSON *a = cJSON_AddArrayToObject(o, "models"), *x = cJSON_CreateObject();
+    cJSON_AddStringToObject(x, "value", "");
+    cJSON_AddStringToObject(x, "name", "Default model");
+    cJSON_AddStringToObject(x, "desc", d.desc[0] ? d.desc : "whatever Claude Code is configured to use");
+    cJSON_AddItemToArray(a, x);
+    for (int i = 0; i < n; i++) {
+        x = cJSON_CreateObject();
+        cJSON_AddStringToObject(x, "value", l[i].value);
+        cJSON_AddStringToObject(x, "name", l[i].name);
+        cJSON_AddStringToObject(x, "desc", l[i].desc);
+        cJSON_AddItemToArray(a, x);
+    }
 }
 static void sk_perms(void *c, int codex, int ok, const char *json)   /* what the agent may do here (roadmap 65b): kept for /api/permissions */
 {
@@ -2646,7 +2690,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .steer_failed = sk_steer_failed };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .claude_models = sk_claude_models, .steer_failed = sk_steer_failed };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -4353,6 +4397,8 @@ static void api_main(void *arg)
             cJSON_AddBoolToObject(o, "mcp_can_off", t->tn.kind == TK_CLAUDE);
         }
         cJSON_AddStringToObject(o, "mode", t->mode);   /* and those to switch to (roadmap 57b) */
+        cJSON_AddStringToObject(o, "model", t->model);   /* and, for Claude, Claude Code's own list to pick from (roadmap 68b) */
+        models_json(t, o);
         { const char *const *ms = server_modes(t); if (ms) { cJSON *a = cJSON_AddArrayToObject(o, "modes"); for (int k = 0; ms[k]; k++) cJSON_AddItemToArray(a, cJSON_CreateString(ms[k])); } }
         cJSON_AddStringToObject(o, "owner", t->owner);   /* whose, how it's shared, and what you may do (work/share_core) */
         cJSON_AddStringToObject(o, "share", share_level_name(t->share));
@@ -5471,6 +5517,7 @@ int main(int argc, char **argv)
     }
     people_load();   /* <data>/people.json */
     slocal_load();   /* <data>/local_models.json */
+    claude_models_load();   /* <data>/claude_models.json (roadmap 68b) */
     strace_load();   /* <data>/traces.json */
     sgate_load();   /* <data>/review_gate.json */
     stx_load();      /* <data>/trace_export.json */

@@ -924,6 +924,28 @@ static int h_modes(Engine *e, int thread, char (*out)[24], int max, char *cur, u
     return n;
 }
 
+static int h_models(Engine *e, int thread, EngModel *out, int max, char *cur, unsigned curcap, char *err, unsigned errcap)   /* (roadmap 68b) */
+{
+    char path[64];
+    snprintf(path, sizeof path, "/api/thread?id=%d", thread);
+    cJSON *o = get(e->self, "GET", path, NULL, NULL, err, errcap);
+    if (!o) return -1;
+    int n = 0;
+    const cJSON *x;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(o, "models")) {
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "value")), *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "name")), *d = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "desc"));
+        if (!v || n >= max) continue;
+        snprintf(out[n].value, sizeof out[n].value, "%s", v);
+        snprintf(out[n].name, sizeof out[n].name, "%s", nm ? nm : v);
+        snprintf(out[n].desc, sizeof out[n].desc, "%s", d ? d : "");
+        n++;
+    }
+    const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "model"));
+    if (cur && curcap) snprintf(cur, curcap, "%s", m ? m : "");
+    cJSON_Delete(o);
+    return n;
+}
+
 static int h_set_mode(Engine *e, int thread, const char *mode, char *err, unsigned errcap)
 {
     cJSON *b = cJSON_CreateObject();
@@ -1515,7 +1537,7 @@ Engine *engine_http_open(const char *host, int port, const char *token, char *er
     h->running = 1;
     static Engine e;
     e = (Engine){ .self = h, .threads = h_threads, .markdown = h_markdown, .approval = h_approval, .send = h_send, .answer = h_answer, .answer_why = h_answer_why,
-                  .stop = h_stop, .create = h_create, .changes = h_changes, .diff = h_diff, .revert = h_revert, .commit = h_commit, .spending = h_spending, .explain = h_explain, .requests = h_requests, .context = h_context, .outline = h_outline, .undo = h_undo, .loops = h_loops, .loop_start = h_loop_start, .loop_report = h_loop_report, .loop_act = h_loop_act, .board = h_board, .backlog_add = h_backlog_add, .backlog_remove = h_backlog_remove, .board_move = h_board_move, .batch_start = h_batch_start, .batch_act = h_batch_act, .spec = h_spec, .spec_act = h_spec_act, .mem_search = h_mem_search, .mem_give = h_mem_give, .commit_draft = h_commit_draft, .commit_flow = h_commit_flow, .plugins = h_plugins, .plugins_reload = h_plugins_reload, .plugin_run = h_plugin_run, .share = h_share, .comment = h_comment, .comment_send = h_comment_send, .person_add = h_person_add, .takeover = h_takeover, .packs = h_packs, .handoff = h_handoff, .handoffs = h_handoffs, .handoff_get = h_handoff_get, .team = h_team, .team_plan = h_team_plan, .team_act = h_team_act, .local_list = h_local_list, .thread_model = h_thread_model, .traces = h_traces, .commands = h_commands, .signin = h_signin, .bg_tasks = h_bg_tasks, .stop_task = h_stop_task, .mcp_list = h_mcp_list, .mcp_fix = h_mcp_fix, .modes = h_modes, .set_mode = h_set_mode, .task_output = h_task_output, .plans = h_plans, .hooks = h_hooks, .permissions = h_perms, .task_output_get = h_task_output_get, .trace_export_get = h_trace_export_get, .trace_export_set = h_trace_export_set, .trace_export_test = h_trace_export_test, .trace_view = h_trace_view, .trace_turn = h_trace_turn, .trace_local = h_trace_local, .trace_local_act = h_trace_local_act, .plain_get = h_plain_get, .plain_set = h_plain_set, .plain_tighten = h_plain_tighten, .plain_tightened = h_plain_tightened, .plain_check = h_plain_check, .plain_settings = h_plain_settings, .plain_trial_start = h_plain_trial_start, .plain_trial_get = h_plain_trial_get, .review_gate = h_review_gate, .review_gate_answer = h_review_gate_answer, .races = h_races, .race_start = h_race_start, .race_judge = h_race_judge, .race_resume = h_race_resume, .notice = h_notice, .ask = h_ask, .ask_answer = h_ask_answer, .plain_trial_resume = h_plain_trial_resume, .race_pick = h_race_pick, .rewind = h_rewind,
+                  .stop = h_stop, .create = h_create, .changes = h_changes, .diff = h_diff, .revert = h_revert, .commit = h_commit, .spending = h_spending, .explain = h_explain, .requests = h_requests, .context = h_context, .outline = h_outline, .undo = h_undo, .loops = h_loops, .loop_start = h_loop_start, .loop_report = h_loop_report, .loop_act = h_loop_act, .board = h_board, .backlog_add = h_backlog_add, .backlog_remove = h_backlog_remove, .board_move = h_board_move, .batch_start = h_batch_start, .batch_act = h_batch_act, .spec = h_spec, .spec_act = h_spec_act, .mem_search = h_mem_search, .mem_give = h_mem_give, .commit_draft = h_commit_draft, .commit_flow = h_commit_flow, .plugins = h_plugins, .plugins_reload = h_plugins_reload, .plugin_run = h_plugin_run, .share = h_share, .comment = h_comment, .comment_send = h_comment_send, .person_add = h_person_add, .takeover = h_takeover, .packs = h_packs, .handoff = h_handoff, .handoffs = h_handoffs, .handoff_get = h_handoff_get, .team = h_team, .team_plan = h_team_plan, .team_act = h_team_act, .local_list = h_local_list, .thread_model = h_thread_model, .traces = h_traces, .commands = h_commands, .signin = h_signin, .bg_tasks = h_bg_tasks, .stop_task = h_stop_task, .mcp_list = h_mcp_list, .mcp_fix = h_mcp_fix, .modes = h_modes, .set_mode = h_set_mode, .task_output = h_task_output, .plans = h_plans, .hooks = h_hooks, .permissions = h_perms, .models = h_models, .task_output_get = h_task_output_get, .trace_export_get = h_trace_export_get, .trace_export_set = h_trace_export_set, .trace_export_test = h_trace_export_test, .trace_view = h_trace_view, .trace_turn = h_trace_turn, .trace_local = h_trace_local, .trace_local_act = h_trace_local_act, .plain_get = h_plain_get, .plain_set = h_plain_set, .plain_tighten = h_plain_tighten, .plain_tightened = h_plain_tightened, .plain_check = h_plain_check, .plain_settings = h_plain_settings, .plain_trial_start = h_plain_trial_start, .plain_trial_get = h_plain_trial_get, .review_gate = h_review_gate, .review_gate_answer = h_review_gate_answer, .races = h_races, .race_start = h_race_start, .race_judge = h_race_judge, .race_resume = h_race_resume, .notice = h_notice, .ask = h_ask, .ask_answer = h_ask_answer, .plain_trial_resume = h_plain_trial_resume, .race_pick = h_race_pick, .rewind = h_rewind,
                   .poll = h_poll, .close = h_close };
     pl_thread_start(events_thread, h);
     return &e;

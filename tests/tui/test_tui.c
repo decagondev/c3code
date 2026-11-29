@@ -1241,6 +1241,31 @@ int main(void)
         if (!(hook && step)) { printf("    (66b: hook %d step %d)\n", hook, step); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("what's running now, in c3 tui: a hook, then the step with its time so far", hook && step);
     }
+    {   /* Claude Code's own model list (roadmap 68b): "Use another model on this thread..." picks from it */
+        char srv[2400];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STEPS=1 FAKE_MODELS='[{\"value\":\"default\",\"displayName\":\"Default (recommended)\",\"description\":\"Opus 5.5 for most work\"},{\"value\":\"opus\",\"displayName\":\"Opus 5.5\",\"description\":\"Most capable for complex work\"},{\"value\":\"fable\",\"displayName\":\"Fable 5.2\",\"description\":\"For the hardest problems\"}]' "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"which models\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 4", dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "use another model", 17);
+        wait_for("\xE2\x80\xBA use another model", 3000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Fable 5.2 \xC2\xB7 For the hardest problems", 6000) && screen_has("Another model, by its id");
+        pl_pty_write(p, "fable", 5);
+        wait_for("\xE2\x80\xBA fable", 3000);
+        pl_pty_write(p, "\r", 1);
+        int chosen = wait_for("Switching the model", 4000);
+        char cmd3[600];
+        snprintf(cmd3, sizeof cmd3, "for i in $(seq 1 20); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q '\"model\":\"fable\"' && exit 0; sleep 0.3; done; exit 1", dir);
+        int set = system(cmd3) == 0;
+        if (!(listed && chosen && set)) { printf("    (68b: listed %d chosen %d set %d)\n", listed, chosen, set); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }
+        check("Claude Code's own models, in c3 tui: listed, one chosen", listed && chosen && set);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.12: Claude Code's own model list, part two (round 16, feature 68, slice 68b; plan of record step 61b).
+- c3code-server keeps Claude Code's own model list (claude_models.json
+  in its data folder); a Claude thread's JSON lists the models to pick
+  from ("models").
+- The remote page: a Model picker under the thread.
+- c3 tui: "Use another model on this thread..." lists them, each with
+  what it's for; or type a model's id, as before.
+
 v2.11: Claude Code's own model list (round 16, feature 68, slice 68a; plan of record step 61a).
 - The model picker for a Claude thread lists the models Claude Code
   itself offers (from its initialize answer), each with its name and

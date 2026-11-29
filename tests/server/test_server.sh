@@ -1379,4 +1379,25 @@ PY
 python3 "$T/rnpage.py" > "$T/rnpage.txt" 2>&1
 ok "the remote page: what's running, under the thread" "grep -q 'Running the PreToolUse hook (lint)' '$T/rnpage.txt' && grep -Eq 'Running Bash npm run build: [0-9]+ s so far' '$T/rnpage.txt' || { tail -3 '$T/rnpage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Claude Code's own model list (roadmap 68b): kept from its initialize answer; a Claude thread's models to pick from; the page's Model picker ---
+mkdir -p "$T/cm"
+export FAKE_STEPS=1 FAKE_MODELS='[{"value":"default","displayName":"Default (recommended)","description":"Opus 5.5 for most work"},{"value":"opus","displayName":"Opus 5.5","description":"Most capable for complex work"},{"value":"fable","displayName":"Fable 5.2","description":"For the hardest problems"}]'; start; unset FAKE_STEPS FAKE_MODELS
+CM=$(api /api/new "{\"folder\":\"$T/cm\"}" | num id)
+ok "before a session has said: no list (the model's id, as before)" "! api '/api/thread?id=$CM' | grep -q '\"models\"'"
+api /api/send "{\"id\":$CM,\"text\":\"hello\"}" >/dev/null; wait_idle $CM >/dev/null
+ok "its models, after c3code's default, each with its name and what it's for" "api '/api/thread?id=$CM' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if [(m['value'], m['name']) for m in o.get('models', [])] == [('', 'Default model'), ('opus', 'Opus 5.5'), ('fable', 'Fable 5.2')] and o['models'][0]['desc'] == 'Opus 5.5 for most work' else 1)\""
+ok "kept in the data folder" "grep -q 'Fable 5.2' '$T/data/claude_models.json'"
+cat > "$T/modelpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CM']", timeout=8000); pg.click("[data-id='$CM']")
+    pg.wait_for_selector("#modelsel", timeout=8000)
+    print("MODELS", " | ".join(pg.locator("#modelsel option").all_inner_texts()))
+    pg.select_option("#modelsel", "fable"); pg.wait_for_timeout(1500); b.close()
+PY
+python3 "$T/modelpage.py" > "$T/modelpage.txt" 2>&1
+ok "the remote page: a Model picker with its models" "grep -q 'MODELS Default model | Opus 5.5 | Fable 5.2' '$T/modelpage.txt' || { tail -3 '$T/modelpage.txt'; false; }"
+ok "and one chosen there: the thread's model" "api '/api/thread?id=$CM' | grep -q '\"model\":\"fable\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

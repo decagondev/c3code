@@ -76,6 +76,7 @@ struct MainScreen {
     EngMcp mf[8]; int nmf, mf_n, mf_what[24], mf_srv[24]; PalItem mf_items[24]; char mf_label[24][200];   /* MCP servers to fix (roadmap 54b): the choices */
     char mf_wait[80], mf_body[1600]; int mf_tick;
     char mdl[8][24], md_label[8][80]; int nmd; PalItem md_items[8];
+    EngModel ml[24]; char ml_label[25][300]; int nml; PalItem ml_items[25];   /* Claude Code's own models to pick (roadmap 68b) */
     char plans[3600]; int plans_ok, plans_asking, plans_tick;   /* how much of each plan is used, in the spending view (roadmap 58b) */
     char to_task[64], to_title[260], to_body[9000]; int to_shown, to_tick, to_seq, to_end; Modal to_modal; EngTaskOut to;   /* a background task's output, shown (roadmap 60b) */   /* the modes to switch to (roadmap 57b) */   /* a sign-in: waiting for its link, then its address pasted back */
     char tx_folder[512], tx_title[400], tx_kind[16], tx_region[16]; PalItem tx_items[8]; int tx_act[8], ntx;   /* trace export: for everything ("") or a project */
@@ -701,11 +702,23 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->pal_mode = 4;
         break;
     }
-    case C_USE_MODEL:   /* the agent's own model, by its id (roadmap 55b): Claude Code's running session switches in place */
+    case C_USE_MODEL: {   /* the agent's own model (roadmap 55b): Claude Code's own list to pick from, when it's said one (68b); else by its id. Its running session switches in place */
         if (!m->cur || !m->e->thread_model) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
-        input_set(&m->notein, "");
-        m->asking_note = 7;
+        char curm[96] = "";
+        int n = m->e->models ? m->e->models(m->e, m->cur, m->ml, 24, curm, sizeof curm, err, sizeof err) : 0;
+        if (n <= 0) { input_set(&m->notein, ""); m->asking_note = 7; break; }
+        m->nml = n;
+        for (int i = 0; i < n; i++) {
+            snprintf(m->ml_label[i], sizeof m->ml_label[i], "%s%s%s%s", m->ml[i].name, m->ml[i].desc[0] ? " \xC2\xB7 " : "", m->ml[i].desc, !strcmp(m->ml[i].value, curm) ? " (now)" : "");
+            m->ml_items[i] = (PalItem){ m->ml_label[i], NULL, i + 1 };
+        }
+        snprintf(m->ml_label[n], sizeof m->ml_label[n], "Another model, by its id\xE2\x80\xA6");
+        m->ml_items[n] = (PalItem){ m->ml_label[n], NULL, n + 1 };
+        palette_open(&m->pal, m->ml_items, n + 1);
+        m->pal.title = "Use another model on this thread";
+        m->pal_mode = 21;
         break;
+    }
     case C_SIGNIN_CLAUDE: case C_SIGNIN_CODEX: {   /* sign the server's agent in (roadmap 52b): its link and code, shown as they come */
         if (!m->e->signin) { say(m, "Signing in needs c3code-server."); break; }
         if (!m->e->signin(m->e, c == C_SIGNIN_CODEX ? "codex" : "claude", NULL, &m->si, err, sizeof err)) { say(m, err[0] ? err : "Couldn't start signing in."); break; }
@@ -1575,6 +1588,14 @@ int ms_key(MainScreen *m, const TermKey *k)
             snprintf(m->to_body, sizeof m->to_body, "Asking Claude Code\xE2\x80\xA6");
             m->to_modal = (Modal){ m->to_title, m->to_body, { "Close" }, 1, 0 };
             m->to_shown = 1; m->to_tick = 0; m->to_seq = -1; m->to_end = 0;
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 21) {   /* a model chosen (roadmap 68b), or its id to type */
+            char fe[300];
+            m->pal_mode = 0;
+            if (r - 1 >= m->nml) { input_set(&m->notein, ""); m->asking_note = 7; return 1; }
+            if (m->e->thread_model(m->e, m->cur, NULL, m->ml[r - 1].value, fe, sizeof fe)) say(m, "Switching the model\xE2\x80\xA6");
+            else say(m, fe[0] ? fe : "Couldn't change the model.");
             return 1;
         }
         if (r >= 1 && m->pal_mode == 19 && r - 1 < m->nmd) {   /* a mode chosen (roadmap 57b): the server says how it went, in the thread */
