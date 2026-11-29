@@ -138,6 +138,7 @@ void save_index(void)
         }
         cJSON_AddItemToObject(acpc, k_prov_names_a[pv], o);
     }
+    if (g_claude_models_json) { cJSON *cm = cJSON_Parse(g_claude_models_json); if (cm) cJSON_AddItemToObject(root, "claude_models", cm); }   /* Claude Code's own model list (roadmap 68a) */
     cJSON *cxm = cJSON_AddArrayToObject(root, "codex_models");
     for (int i = 0; i < g_ncx; i++) {
         cJSON *m = cJSON_CreateObject(), *ef = cJSON_CreateArray();
@@ -447,6 +448,7 @@ void load_index(void)
             }
         }
     }
+    { const cJSON *cm = cJSON_GetObjectItemCaseSensitive(root, "claude_models"); if (cJSON_IsArray(cm)) { char *s = cJSON_PrintUnformatted(cm); if (s) claude_models_set(s); free(s); } }   /* (roadmap 68a) */
     const cJSON *cxm = cJSON_GetObjectItemCaseSensitive(root, "codex_models"), *mm;
     g_ncx = 0;
     cJSON_ArrayForEach(mm, cxm) {

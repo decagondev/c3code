@@ -41,6 +41,7 @@
 #include "work/win_sandbox.h"
 #include "work/perm_rules.h"
 #include "work/running_now.h"
+#include "work/claude_models.h"
 #include "work/onboarding.h"
 #include "work/focus.h"
 #include "work/outline.h"
@@ -4450,6 +4451,35 @@ static void test_running_now(void)   /* roadmap 66: what's running now, as tool_
     turn_free(&t);
 }
 
+static char g_cmj[2000]; static int g_cmn;
+static void ts_cmodels(void *c, const char *j) { (void)c; g_cmn++; snprintf(g_cmj, sizeof g_cmj, "%s", j); }
+static void test_claude_models(void)   /* roadmap 68: Claude Code's own model list, as initialize's models say (the SDK's ModelInfo) */
+{
+    const char *js = "[{\"value\":\"default\",\"displayName\":\"Default (recommended)\",\"description\":\"Opus 5.5 for most work\",\"supportsEffort\":true,\"supportedEffortLevels\":[\"low\",\"medium\",\"high\"]},"
+                     "{\"value\":\"opus\",\"displayName\":\"Opus 5.5\",\"description\":\"Most capable\\nfor complex work\",\"supportsEffort\":true,\"supportedEffortLevels\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"]},"
+                     "{\"value\":\"haiku\",\"displayName\":\"Haiku 5.5\",\"description\":\"Fastest\",\"supportsEffort\":false},"
+                     "{\"value\":\"sonnet\",\"displayName\":\"\",\"description\":\"Fast\"},{\"displayName\":\"no value\"}]";
+    ClModel l[CM_MAX], d;
+    int n = cm_parse(js, l, CM_MAX, &d);
+    CHECK(n == 3 && !strcmp(l[0].value, "opus") && !strcmp(l[0].name, "Opus 5.5") && !strcmp(l[0].desc, "Most capable for complex work") && l[0].neff == 5 && l[0].effort_known);
+    CHECK(!strcmp(l[1].value, "haiku") && l[1].effort_known && !l[1].neff && !strcmp(l[2].name, "sonnet") && !l[2].effort_known);
+    CHECK(!strcmp(d.value, "default") && d.neff == 3 && !strcmp(d.desc, "Opus 5.5 for most work"));
+    CHECK(cm_find(l, n, &d, "") == &d && cm_find(l, n, &d, "default") == &d && cm_find(l, n, &d, "haiku") == &l[1] && !cm_find(l, n, &d, "claude-x"));
+    CHECK(cm_takes_effort(&l[0], "max") && !cm_takes_effort(&d, "max") && !cm_takes_effort(&l[1], "low") && cm_takes_effort(&l[1], "") && cm_takes_effort(&l[2], "max") && cm_takes_effort(NULL, "max"));
+    CHECK(!cm_parse("[]", l, CM_MAX, &d) && !cm_parse("nope", l, CM_MAX, NULL));
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.claude_models = ts_cmodels;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_opened(&t);
+    g_cmn = 0;
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-init\",\"response\":{\"commands\":[],\"agents\":[],\"models\":[{\"value\":\"opus\",\"displayName\":\"Opus 5.5\",\"description\":\"x\"}]}}}");
+    CHECK(g_cmn == 1 && strstr(g_cmj, "\"value\":\"opus\""));
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-init\",\"response\":{\"commands\":[],\"agents\":[],\"models\":[]}}}");
+    CHECK(g_cmn == 1);   /* (none listed: nothing to change) */
+    turn_free(&t);
+}
+
 static char g_hooksj[3000]; static int g_hooksok = -1, g_hookscx = -1;
 static void ts_hooks(void *c, int cx, int ok, const char *j) { (void)c; g_hookscx = cx; g_hooksok = ok; snprintf(g_hooksj, sizeof g_hooksj, "%s", j); }
 static void test_hooks_list(void)   /* roadmap 62: which hooks run, as Claude Code's get_hooks_listing and Codex's hooks/list say */
@@ -5165,7 +5195,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

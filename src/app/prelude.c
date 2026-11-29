@@ -127,7 +127,7 @@ const char *k_codex_sandbox[]  = { "workspace-write", "workspace-write", "read-o
 
 /* Claude Code: --model takes an alias or a full model id, --effort a level. */
 
-const Choice k_claude_models[] = {
+static const Choice k_claude_models_builtin[] = {   /* until a Claude session has said its own (roadmap 68) */
     { "",           L"Default model", L"whatever Claude Code is configured to use" },
     { "opus",       L"Opus",          L"most capable" },
     { "opus[1m]",   L"Opus 1M",       L"Opus with a 1M-token context window" },
@@ -135,7 +135,38 @@ const Choice k_claude_models[] = {
     { "sonnet[1m]", L"Sonnet 1M",     L"Sonnet with a 1M-token context window" },
     { "haiku",      L"Haiku",         L"fastest and cheapest" },
 };
-const int g_n_claude_models = (int)(sizeof k_claude_models / sizeof k_claude_models[0]);
+const Choice *k_claude_models = k_claude_models_builtin;
+int g_n_claude_models = (int)(sizeof k_claude_models_builtin / sizeof k_claude_models_builtin[0]);
+
+/* Claude Code's own model list (roadmap 68a): its initialize answer's models, kept in index.json; the pickers list them */
+ClModel g_cl[CM_MAX], g_cl_def;
+int g_ncl;
+char *g_claude_models_json;
+static Choice g_cl_choices[CM_MAX + 1];
+
+BOOL claude_models_set(const char *json)
+{
+    ClModel l[CM_MAX], d;
+    int n = cm_parse(json, l, CM_MAX, &d);
+    if (!n) return FALSE;
+    BOOL same = g_claude_models_json && !strcmp(g_claude_models_json, json);
+    for (int i = 0; i < g_n_claude_models && k_claude_models == g_cl_choices; i++) { free((void *)g_cl_choices[i].label); free((void *)g_cl_choices[i].desc); }
+    memcpy(g_cl, l, sizeof l); g_cl_def = d; g_ncl = n;
+    g_cl_choices[0].value = "";
+    g_cl_choices[0].label = _wcsdup(L"Default model");
+    g_cl_choices[0].desc = d.desc[0] ? utf8_to_wide(d.desc) : _wcsdup(L"whatever Claude Code is configured to use");
+    for (int i = 0; i < n; i++) { g_cl_choices[i + 1].value = g_cl[i].value; g_cl_choices[i + 1].label = utf8_to_wide(g_cl[i].name); g_cl_choices[i + 1].desc = utf8_to_wide(g_cl[i].desc); }
+    k_claude_models = g_cl_choices;
+    g_n_claude_models = n + 1;
+    if (!same) { free(g_claude_models_json); g_claude_models_json = _strdup(json); }
+    return !same;
+}
+
+BOOL claude_effort_offered(const char *model, const char *effort)   /* the model's own effort levels, when Claude Code said them */
+{
+    if (!g_ncl) return TRUE;
+    return cm_takes_effort(cm_find(g_cl, g_ncl, &g_cl_def, model), effort);
+}
 const Choice k_claude_efforts[] = {
     { "",          L"Default effort", L"the model's own default" },
     { "low",       L"Low",            L"quick answers, minimal thinking" },

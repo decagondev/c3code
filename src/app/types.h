@@ -3,6 +3,7 @@
 #define C3_TYPES_H
 #include "engine/turn.h"   /* each thread's agent session (3d) */
 #include "work/agent_tasks.h"   /* a thread's background tasks (roadmap 44a) */
+#include "work/claude_models.h"   /* Claude Code's own model list (roadmap 68a) */
 
 #include "core/version.h"   /* C3_VERSION: shown in Windows' "Installed apps" (ui/install.c) */
 

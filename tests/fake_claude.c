@@ -198,14 +198,14 @@ static DWORD WINAPI reader(LPVOID p) {
             }
             wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"initialize\"")) {   /* the Agent SDK's handshake: FAKE_COMMANDS answers with its commands (roadmap 48) */
-            if (getenv("FAKE_COMMANDS") || getenv("FAKE_ACCOUNT")) {   /* FAKE_ACCOUNT: the account it's signed in as (roadmap 53), a JSON object */
+            if (getenv("FAKE_COMMANDS") || getenv("FAKE_ACCOUNT") || getenv("FAKE_MODELS")) {   /* FAKE_ACCOUNT: the account it's signed in as (roadmap 53), a JSON object; FAKE_MODELS: its models (roadmap 68), a JSON array */
                 char id[64] = "?", *q = strstr(line, "\"request_id\":\"");
                 if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 63) id[k++] = *q++; id[k] = 0; }
-                char buf[1600];
+                char buf[4000];
                 snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"commands\":["
                          "{\"name\":\"usage\",\"description\":\"Show plan usage limits\",\"argumentHint\":\"\"},"
                          "{\"name\":\"review-pr\",\"description\":\"Review a pull request against the team's checklist\",\"argumentHint\":\"<number>\"},"
-                         "{\"name\":\"compact\",\"description\":\"Clear the conversation but keep a summary in context\",\"argumentHint\":\"<instructions>\"}],\"agents\":[],\"models\":[]%s%s}}}", id,
+                         "{\"name\":\"compact\",\"description\":\"Clear the conversation but keep a summary in context\",\"argumentHint\":\"<instructions>\"}],\"agents\":[],\"models\":%s%s%s}}}", id, getenv("FAKE_MODELS") ? getenv("FAKE_MODELS") : "[]",
                          getenv("FAKE_ACCOUNT") ? ",\"account\":" : "", getenv("FAKE_ACCOUNT") ? getenv("FAKE_ACCOUNT") : "");
                 wr(buf);
             }

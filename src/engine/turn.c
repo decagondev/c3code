@@ -938,6 +938,8 @@ static void claude_line(Turn *t, const char *line)
             const cJSON *acct = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "response"), "response"), "account");
             char w[400];
             if (acct && !t->account_said && t->sink.account && agent_account_claude(acct, w, sizeof w)) { t->account_said = 1; t->sink.account(t->sink.ctx, w); }   /* which account (roadmap 53), from initialize's reply */
+            const cJSON *mods = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "response"), "response"), "models");
+            if (cJSON_GetArraySize(mods) > 0 && t->sink.claude_models) { char *ms = cJSON_PrintUnformatted(mods); if (ms) t->sink.claude_models(t->sink.ctx, ms); free(ms); }   /* its own model list (roadmap 68) */
             cJSON_Delete(j);
             break;
         }

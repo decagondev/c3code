@@ -248,6 +248,7 @@ void show_model_menu(void)
     AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"EFFORT");
     if (t->provider == PROV_CLAUDE) {
         for (int i = 0; i < N_CLAUDE_EFFORTS; i++) {
+            if (!claude_effort_offered(t->model_sel, !strcmp(k_claude_efforts[i].value, "ultracode") ? "xhigh" : k_claude_efforts[i].value)) continue;   /* (the model's own levels, when Claude Code said them: roadmap 68a) */
             if (!strcmp(k_claude_efforts[i].value, "ultracode")) {
                 AppendMenuW(m, MF_SEPARATOR, 0, NULL);
                 AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"MODE");
@@ -298,6 +299,18 @@ void show_model_menu(void)
         }
     }
 
+    {   /* (the tests: the menu as listed, one item a line, "*" before a checked one; as C3_TEST_TERM_SCREEN is for the terminal) */
+        const char *dump = getenv("C3_TEST_MENU_DUMP");
+        FILE *df = dump && *dump ? fopen(dump, "wb") : NULL;
+        for (int i = 0; df && i < GetMenuItemCount(m); i++) {
+            wchar_t it[400] = L"";
+            GetMenuStringW(m, (UINT)i, it, 400, MF_BYPOSITION);
+            char *u = wide_to_utf8(it);
+            fprintf(df, "%s%s\n", (GetMenuState(m, (UINT)i, MF_BYPOSITION) & MF_CHECKED) ? "*" : "", u ? u : "");
+            free(u);
+        }
+        if (df) fclose(df);
+    }
     RECT r;
     GetWindowRect(g_model, &r);
     int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY,
@@ -344,7 +357,10 @@ void show_model_menu(void)
             return;
         }
         if (t->local_ep[0]) { t->local_ep[0] = 0; agent_kill_sync(t); log_c3(t, "info", "Off the local model: back on the agent's own models."); }
-        if (t->provider == PROV_CLAUDE) { if (i < N_CLAUDE_MODELS) strcpy(t->model_sel, k_claude_models[i].value); }
+        if (t->provider == PROV_CLAUDE) {
+            if (i < N_CLAUDE_MODELS) snprintf(t->model_sel, sizeof t->model_sel, "%s", k_claude_models[i].value);
+            if (t->effort_sel[0] && !claude_effort_offered(t->model_sel, !strcmp(t->effort_sel, "ultracode") ? "xhigh" : t->effort_sel)) t->effort_sel[0] = 0;   /* drop an effort the new model doesn't take (roadmap 68a) */
+        }
         else if (i == 0) t->model_sel[0] = 0;
         else if (i - 1 < g_ncx) strcpy(t->model_sel, g_cx[i - 1].model);
         if (t->provider == PROV_CODEX && t->effort_sel[0]) {   /* drop an effort the new model doesn't offer */

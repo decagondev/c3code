@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.11: Claude Code's own model list (round 16, feature 68, slice 68a; plan of record step 61a).
+- The model picker for a Claude thread lists the models Claude Code
+  itself offers (from its initialize answer), each with its name and
+  what it's for, so a new model shows up without a new c3code. Kept in
+  index.json; until a session has said, the list c3code had.
+- The effort picker lists only the levels that model takes; choosing a
+  model drops an effort it doesn't.
+- A thread's model is shown by its name ("Opus 5.5").
+
 v2.10: What's running now, part two (round 15, feature 66, slice 66b; plan of record step 60b).
 - c3code-server: a thread's JSON and its events say what's running now
   ("running"), each second a step's time goes on.

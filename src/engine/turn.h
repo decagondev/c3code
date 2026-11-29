@@ -113,6 +113,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*hooks)(void *ctx, int codex, int ok, const char *json);
     void (*steer_failed)(void *ctx, const char *text, const char *why);   /* a message sent while it worked that the agent didn't take (Codex: its turn had ended): the front end sends it as the next one (roadmap 61) */   /* which hooks run, as asked (roadmap 62): the answer's JSON (Claude Code's response, Codex's result), or why not */   /* Claude Code's own account of its context, as asked (roadmap 59): get_context_usage's answer (JSON), or why not */
     void (*permissions)(void *ctx, int codex, int ok, const char *json);   /* what the agent may do here, as asked (roadmap 65): the answer's JSON (Claude Code's list_permission_rules response, Codex's config/read result), or why not */
+    void (*claude_models)(void *ctx, const char *models_json);   /* Claude Code's own model list (roadmap 68): its initialize answer's `models` (JSON), when it lists any */
     void (*running)(void *ctx, const RunNow *r);   /* what's running now, as it changes (roadmap 66): work/running_now's rn_words says it, as of now (pl_now_ms) */
     void (*sandbox)(void *ctx, int ws, const char *words);   /* Codex's sandbox on Windows (roadmap 64): WS_* (work/win_sandbox.h) and what to say ("" for WS_READY) */
     void (*task_output)(void *ctx, const char *task, int ok, const char *text, long long total, int truncated);   /* a background task's output, as asked (roadmap 60): its end (ok), or why not (text) */

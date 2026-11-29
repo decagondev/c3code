@@ -12,7 +12,7 @@ extern const char *k_prov_install_hint[PROV_COUNT];
 extern const char *k_prov_signin[PROV_COUNT];
 extern const char *k_codex_approval[];
 extern const char *k_codex_sandbox[];
-extern const Choice k_claude_models[];
+extern const Choice *k_claude_models;   /* the built-in list, or Claude Code's own (roadmap 68a) */
 extern const Choice k_claude_efforts[];
 extern CxModel g_cx[MAX_CX_MODELS];
 extern int g_ncx;
@@ -158,7 +158,12 @@ extern wchar_t g_bproj[MAX_PATH];
 extern ITaskbarList3 *g_taskbar;
 extern UINT g_msg_taskbar_created, g_msg_tray_created;
 
-extern const int g_n_claude_models;
+extern int g_n_claude_models;
+extern ClModel g_cl[], g_cl_def;
+extern int g_ncl;
+extern char *g_claude_models_json;
+BOOL claude_models_set(const char *json);   /* app/prelude.c: Claude Code's own model list, from its initialize answer (roadmap 68a); TRUE if it changed */
+BOOL claude_effort_offered(const char *model, const char *effort);
 extern const int g_n_claude_efforts;
 extern const int g_n_hotkeys;
 extern BOOL g_suggest_notes;
