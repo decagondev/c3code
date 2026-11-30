@@ -2,6 +2,13 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.24: Thinking as it goes, part two (round 19, feature 73, slice 73b; plan of record step 67b).
+- c3code-server says the model's thinking in what's running now (the
+  threads' JSON and their events), as the desktop does; the remote page
+  under the thread, c3 tui in the message box's title.
+- Round 19 is done. Round 20 (what Codex says while it works) is
+  researched and written into ROADMAP.
+
 v2.23: Thinking as it goes, part one (round 19, feature 73, slice 73a; plan of record step 67a).
 - While the model thinks, the status line says so, where it says
   what's running now: Claude Code with about how much so far

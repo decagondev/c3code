@@ -1257,6 +1257,16 @@ int main(void)
         if (!(hook && step)) { printf("    (66b: hook %d step %d)\n", hook, step); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("what's running now, in c3 tui: a hook, then the step with its time so far", hook && step);
     }
+    {   /* thinking as it goes (roadmap 73b): the message box's title says it, with about how much so far */
+        char srv[1200];
+        snprintf(srv, sizeof srv, "sleep 12; curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"think hard about it\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir);
+        if (system(srv)) {}
+        pump();
+        int thinking = wait_for("Thinking, about", 20000) && wait_for("tokens so far", 2000);
+        if (!thinking) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("thinking as it goes, in c3 tui: in the message box's title, with about how much so far", thinking);
+        wait_for("Message \xC2\xB7", 10000);
+    }
     {   /* Claude Code's own model list (roadmap 68b): "Use another model on this thread..." picks from it */
         char srv[2400];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STEPS=1 FAKE_MODELS='[{\"value\":\"default\",\"displayName\":\"Default (recommended)\",\"description\":\"Opus 5.5 for most work\"},{\"value\":\"opus\",\"displayName\":\"Opus 5.5\",\"description\":\"Most capable for complex work\"},{\"value\":\"fable\",\"displayName\":\"Fable 5.2\",\"description\":\"For the hardest problems\"}]' "

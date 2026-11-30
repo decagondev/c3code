@@ -1498,4 +1498,33 @@ ok "the remote page: the declined request back in the message box" "grep -q 'BOX
 api /api/send "{\"id\":$DC,\"text\":\"something else\"}" >/dev/null; wait_idle $DC >/dev/null
 ok "sent something else: no longer offered" "! api '/api/thread?id=$DC' | grep -q '\"declined\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- thinking as it goes (roadmap 73b): in what's running now, in the threads' JSON and on the page: Claude Code's about how much so far, Codex's summary heading; gone after ---
+mkdir -p "$T/thc" "$T/thx"
+start
+HC=$(api /api/new "{\"folder\":\"$T/thc\"}" | num id)
+HX=$(api /api/new "{\"folder\":\"$T/thx\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$HX,\"text\":\"edit the file\"}" >/dev/null; wait_idle $HX >/dev/null   # (Codex's thread opened: "edit the file" doesn't ask for approval)
+api /api/send "{\"id\":$HC,\"text\":\"think hard about it\"}" >/dev/null
+api /api/send "{\"id\":$HX,\"text\":\"think hard about the build\"}" >/dev/null
+: > "$T/th.txt"
+for i in $(seq 1 16); do api /api/threads >> "$T/th.txt"; echo >> "$T/th.txt"; sleep 0.4; done
+ok "thinking: Claude Code's, with about how much so far, as it grows" "[ \$(grep -oE 'Thinking, about [0-9,]+ tokens so far' '$T/th.txt' | sort -u | wc -l) -ge 2 ]"
+ok "thinking: Codex's, with its summary's heading" "grep -q 'Thinking: Checking the build script' '$T/th.txt'"
+wait_idle $HC >/dev/null; wait_idle $HX >/dev/null
+ok "thinking: gone once it's done" "! api /api/threads | grep -q 'Thinking'"
+api /api/send "{\"id\":$HX,\"text\":\"think hard about the build again\"}" >/dev/null
+cat > "$T/thpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$HX']", timeout=8000); pg.click("[data-id='$HX']")
+    seen = []
+    for i in range(16):
+        pg.wait_for_timeout(400); seen.append(pg.inner_text("#retry"))
+    print("THINKING", " | ".join(x for x in seen if x)); b.close()
+PY
+python3 "$T/thpage.py" > "$T/thpage.txt" 2>&1
+ok "the remote page: thinking, under the thread" "grep -q 'Thinking: Checking the build script' '$T/thpage.txt' || { tail -3 '$T/thpage.txt'; false; }"
+wait_idle $HX >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
