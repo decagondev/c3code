@@ -66,6 +66,18 @@ int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap)
         }
         return AS_SWITCHED;
     }
+    if (!strcmp(st, "model_refusal_no_fallback")) {   /* declined, and no other model took it (roadmap 72) */
+        const char *m = s_(msg, "original_model"), *cat = s_(msg, "api_refusal_category"), *u = s_(msg, "refused_user_message_uuid");
+        plain_(s_(msg, "api_refusal_explanation"), why, sizeof why);
+        size_t L = (size_t)snprintf(out, cap, "The model%s%s%s declined %s%s%s%s", m ? " (" : "", m ? m : "", m ? ")" : "", u ? "your request" : "to go on",
+                                    cat ? " (" : "", cat ? cat : "", cat ? ")" : "");
+        if (L < cap && why[0]) L += (size_t)snprintf(out + L, cap - L, ": %s", why);
+        end_(out, cap);
+        L = strlen(out);
+        if (u && L < cap) snprintf(out + L, cap - L, " Your request is back in the message box: change it and send it again.");
+        if (u && id && idcap) snprintf(id, idcap, "%s", u);
+        return u ? AS_DECLINED : AS_WARNING;
+    }
     if (!strcmp(st, "notification")) {   /* its own notices (roadmap 63): high and immediate ones, as warnings */
         plain_(s_(msg, "text"), out, cap);
         if (!out[0]) return AS_NONE;

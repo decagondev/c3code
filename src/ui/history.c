@@ -60,6 +60,12 @@ void composer_set(const char *utf8)   /* \n -> \r\n for the EDIT control, caret 
     free(crlf);
 }
 
+const char *hist_last(Thread *t)   /* the last message sent in it, or NULL (a declined request goes back in the box: roadmap 72a) */
+{
+    hist_load(t);
+    return t->nhist ? t->hist[t->nhist - 1] : NULL;
+}
+
 /* Returns TRUE if the key was used for history navigation. */
 BOOL hist_key(WPARAM vk)
 {

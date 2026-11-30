@@ -12,7 +12,7 @@ typedef struct {
     char *text;                   /* text, a tool's short summary, a tool result (cut short), the result's text (new strings) */
     char session[128];            /* CS_INIT: the session id (resume uses it) */
     char tool[64];                /* CS_TOOL: the tool's name */
-    char id[96];                  /* CS_TOOL: its id; CS_TOOL_RESULT: the tool it answers (to pair them: traces); CS_CONTROL: an answer's request_id, the answer in input (roadmap 55) */
+    char id[96];                  /* CS_TEXT: its message's uuid (roadmap 72); CS_TOOL: its id; CS_TOOL_RESULT: the tool it answers (to pair them: traces); CS_CONTROL: an answer's request_id, the answer in input (roadmap 55) */
     char model[96];               /* CS_INIT: the model it runs */
     long long in_tokens, out_tokens, cache_read_tokens;   /* CS_RESULT: what the turn used, if it said */
     double cost, duration_ms;     /* CS_RESULT */

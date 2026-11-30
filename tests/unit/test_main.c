@@ -2687,12 +2687,12 @@ static void test_trace_export(void)
     char dir[] = "/tmp/c3txXXXXXX", log[300], cmd[600];
     if (!mkdtemp(dir)) { CHECK(0); return; }
     snprintf(log, sizeof log, "%s/otlp.jsonl", dir);
-    snprintf(cmd, sizeof cmd, "python3 tests/fake_otlp.py 38873 %s --fail 1", log);
+    snprintf(cmd, sizeof cmd, "python3 tests/fake_otlp.py 38893 %s --fail 1", log);
     PlProc *srv = pl_proc_start(cmd, NULL, NULL, NULL, NULL, NULL, err, sizeof err);
     struct timespec ts = { 0, 700 * 1000000 }; nanosleep(&ts, NULL);
     TraceExportCfg *e = calloc(1, sizeof *e);
-    CHECK(trace_export_parse(e, "{\"all\":{\"kind\":\"collector\",\"url\":\"http://127.0.0.1:38873\",\"headers\":\"x-team: a\"},\"projects\":[{\"folder\":\"/w/quiet\",\"kind\":\"off\"},"
-                             "{\"folder\":\"/w/lf\",\"kind\":\"langfuse\",\"region\":\"own\",\"url\":\"http://127.0.0.1:38873\",\"public_key\":\"pk-lf-1\",\"sealed\":\"sealed:sk-lf-2\"}]}", err, sizeof err));
+    CHECK(trace_export_parse(e, "{\"all\":{\"kind\":\"collector\",\"url\":\"http://127.0.0.1:38893\",\"headers\":\"x-team: a\"},\"projects\":[{\"folder\":\"/w/quiet\",\"kind\":\"off\"},"
+                             "{\"folder\":\"/w/lf\",\"kind\":\"langfuse\",\"region\":\"own\",\"url\":\"http://127.0.0.1:38893\",\"public_key\":\"pk-lf-1\",\"sealed\":\"sealed:sk-lf-2\"}]}", err, sizeof err));
     tx_line(dir, "2026-11-20.jsonl", "/w/app", "claude", 2);   /* before export was on: not sent */
     TraceExportState st;
     memset(&st, 0, sizeof st);
@@ -2705,22 +2705,22 @@ static void test_trace_export(void)
     tx_line(dir, "2026-11-21.jsonl", "/w/app", "gemini", 1);
     CHECK(!trace_export_step(dir, e, tx_unseal, NULL, &st, 2000, 1u << 20) && st.attempt == 1 && st.next_ms == 4000 && strstr(st.last, "busy or down (HTTP 503)") && st.pending >= 3);   /* down: waits */
     CHECK(!trace_export_step(dir, e, tx_unseal, NULL, &st, 3000, 1u << 20));   /* not yet */
-    CHECK(trace_export_step(dir, e, tx_unseal, NULL, &st, 4000, 1u << 20) && st.sent == 3 && !st.attempt && strstr(st.last, "Sent 3 turns to the collector at http://127.0.0.1:38873"));
+    CHECK(trace_export_step(dir, e, tx_unseal, NULL, &st, 4000, 1u << 20) && st.sent == 3 && !st.attempt && strstr(st.last, "Sent 3 turns to the collector at http://127.0.0.1:38893"));
     CHECK(trace_export_step(dir, e, tx_unseal, NULL, &st, 4100, 1u << 20) && st.sent == 3);   /* the quiet project's: passed over */
-    CHECK(trace_export_step(dir, e, tx_unseal, NULL, &st, 4200, 1u << 20) && st.sent == 5 && strstr(st.last, "Langfuse (your own: http://127.0.0.1:38873)"));   /* the next day's; its own place */
+    CHECK(trace_export_step(dir, e, tx_unseal, NULL, &st, 4200, 1u << 20) && st.sent == 5 && strstr(st.last, "Langfuse (your own: http://127.0.0.1:38893)"));   /* the next day's; its own place */
     CHECK(trace_export_step(dir, e, tx_unseal, NULL, &st, 4300, 1u << 20) && st.sent == 6);
     CHECK(!trace_export_step(dir, e, tx_unseal, NULL, &st, 4400, 1u << 20) && st.pending == 0);   /* all sent */
     CHECK(tx_count(log, "\"answered\": 503") == 1 && tx_count(log, "\"answered\": 200") == 3 && tx_count(log, "invoke_agent codex") == 2 && tx_count(log, "invoke_agent gemini") == 1
           && tx_count(log, "\"bad\": false") == 4 && tx_count(log, "basic cGstbGYtMTpzay1sZi0y") + tx_count(log, "Basic cGstbGYtMTpzay1sZi0y") == 1 && tx_count(log, "\"x-team\": \"a\"") == 3
           && tx_count(log, "\"session.id\": \"conv-1\"") == 2 && tx_count(log, "\"/api/public/otel/v1/traces\"") == 1);
     /* the test trace: arrived, or why not */
-    CHECK(trace_export_test(&e->all, NULL, "1.34", "box", m, sizeof m) && strstr(m, "It arrived: the collector at http://127.0.0.1:38873 took the test trace (HTTP 200)"));
-    TraceDest none = { .kind = TX_COLLECTOR, .url = "http://127.0.0.1:38874" };
-    CHECK(!trace_export_test(&none, NULL, "1.34", "box", m, sizeof m) && strstr(m, "It didn't arrive: couldn't reach the collector at http://127.0.0.1:38874"));
+    CHECK(trace_export_test(&e->all, NULL, "1.34", "box", m, sizeof m) && strstr(m, "It arrived: the collector at http://127.0.0.1:38893 took the test trace (HTTP 200)"));
+    TraceDest none = { .kind = TX_COLLECTOR, .url = "http://127.0.0.1:38894" };
+    CHECK(!trace_export_test(&none, NULL, "1.34", "box", m, sizeof m) && strstr(m, "It didn't arrive: couldn't reach the collector at http://127.0.0.1:38894"));
     CHECK(tx_count(log, "invoke_agent c3code") == 1);
     pl_proc_kill(srv);
     pl_proc_finish(srv, 2000);
-    snprintf(cmd, sizeof cmd, "python3 tests/fake_otlp.py 38873 %s --need Authorization:Bearer\\ ok", log);
+    snprintf(cmd, sizeof cmd, "python3 tests/fake_otlp.py 38893 %s --need Authorization:Bearer\\ ok", log);
     srv = pl_proc_start(cmd, NULL, NULL, NULL, NULL, NULL, err, sizeof err);
     nanosleep(&ts, NULL);
     CHECK(!trace_export_test(&e->all, "Authorization: Bearer no", "1.34", "box", m, sizeof m) && strstr(m, "refused the keys (HTTP 401)"));
@@ -4787,6 +4787,14 @@ static void test_agent_say(void)
     j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_refusal_fallback\",\"direction\":\"revert\",\"original_model\":\"a\",\"fallback_model\":\"claude-opus-5-5\",\"content\":\"x\"}");
     CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_SWITCHED && !strcmp(w, "Claude switched back to claude-opus-5-5."));
     cJSON_Delete(j);
+    /* declined, and no other model took it (roadmap 72): said, with why; the request back in the message box when it was yours */
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_refusal_no_fallback\",\"original_model\":\"claude-opus-5-5\",\"request_id\":null,\"api_refusal_category\":\"cyber\",\"api_refusal_explanation\":\"\\u001b[2mIt asked for working malware\\u001b[0m\",\"refused_user_message_uuid\":\"u-7\",\"content\":\"x\",\"uuid\":\"z\",\"session_id\":\"s\"}");
+    CHECK(as_claude(j, w, sizeof w, id, sizeof id) == AS_DECLINED && !strcmp(id, "u-7")
+          && !strcmp(w, "The model (claude-opus-5-5) declined your request (cyber): It asked for working malware. Your request is back in the message box: change it and send it again."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_refusal_no_fallback\",\"original_model\":\"m\",\"refused_user_message_uuid\":null,\"content\":\"x\"}");
+    CHECK(as_claude(j, w, sizeof w, id, sizeof id) == AS_WARNING && !strcmp(w, "The model (m) declined to go on."));
+    cJSON_Delete(j);
     j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Effort lowered to high: your admin caps it\",\"level\":\"warning\"}");
     CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_WARNING && !strcmp(w, "Effort lowered to high: your admin caps it."));
     cJSON_Delete(j);
@@ -4878,6 +4886,21 @@ static void test_agent_say(void)
     CHECK(g_as_n == 1 && g_as_kind == AS_REFUSED && !strcmp(g_as_text, "Auto mode didn't allow Bash: It deletes everything."));
     turn_line(&tn, "{\"type\":\"result\",\"subtype\":\"success\",\"total_cost_usd\":0.1}");
     CHECK(strstr(g_as_trace, "execute_tool Bash") && strstr(g_as_trace, "\"code\":2"));
+    {   /* a fallback's taken-back reply (roadmap 72): said, where it was shown; replies it didn't take back, not */
+        Turn tf; TurnSink sf = ts_sink(); sf.said = as_sink;
+        g_as_n = 0;
+        turn_init(&tf, TK_CLAUDE, "/w", NULL, NULL, NULL, sf);
+        turn_opened(&tf);
+        turn_line(&tf, "{\"type\":\"assistant\",\"uuid\":\"a-1\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Sure, here is how\"}]}}");
+        CHECK(tf.ntext_uuid == 1 && !strcmp(tf.text_uuid[0], "a-1"));
+        turn_line(&tf, "{\"type\":\"system\",\"subtype\":\"model_refusal_fallback\",\"direction\":\"retry\",\"original_model\":\"a\",\"fallback_model\":\"b\",\"retracted_message_uuids\":[\"a-1\",\"tr-9\"],\"content\":\"x\"}");
+        CHECK(g_as_n == 1 && g_as_kind == AS_SWITCHED && !strcmp(g_as_text, "Claude switched from a to b after the model declined a request. The reply it began above is taken back: what follows is the new model's."));
+        turn_line(&tf, "{\"type\":\"system\",\"subtype\":\"model_refusal_fallback\",\"direction\":\"retry\",\"original_model\":\"a\",\"fallback_model\":\"b\",\"retracted_message_uuids\":[\"q\"],\"content\":\"x\"}");
+        CHECK(g_as_n == 2 && !strstr(g_as_text, "taken back"));
+        turn_line(&tf, "{\"type\":\"system\",\"subtype\":\"model_refusal_no_fallback\",\"original_model\":\"a\",\"refused_user_message_uuid\":\"u\",\"content\":\"x\"}");
+        CHECK(g_as_n == 3 && g_as_kind == AS_DECLINED && strstr(g_as_text, "back in the message box"));
+        turn_free(&tf);
+    }
     turn_free(&tn);
     g_as_n = 0;
     turn_init(&tn, TK_CODEX, "/w", "on-request", NULL, NULL, sk);

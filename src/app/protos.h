@@ -407,6 +407,7 @@ void engine_limit(void *c, const AgentLimit *l, int say);   /* the sinks' calls 
 void engine_retry(void *c, const char *line);
 extern void (*g_said_show)(void *thread, int kind, const char *text);   /* (roadmap 43a: set by features/agent_say_ui.c) */
 void engine_said(void *c, int kind, const char *text);
+const char *hist_last(Thread *t);   /* ui/history.c */
 void engine_account(void *c, const char *words);
 void engine_signin_hint(void *c, const char *text);
 void engine_mcp_fix(void *c, const char *server, int ev, const char *text);

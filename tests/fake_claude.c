@@ -24,6 +24,7 @@ static HANDLE have_msg;
 static volatile LONG interrupted, pending_msgs;
 static char g_steer[160];   /* a message while it works (roadmap 61) */
 static char g_last_text[256];   /* the last user message's text, roughly (roadmap 48: /usage) */
+static char g_last_uuid[64];
 static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
 static char g_answer[4096];
 static volatile LONG g_uuid_n;
@@ -248,6 +249,7 @@ static DWORD WINAPI reader(LPVOID p) {
                         { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); if (tx) fprintf(lf, "  text: %.300s\n", tx); }
                         fclose(lf); } }
             { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); snprintf(g_last_text, sizeof g_last_text, "%.200s", tx ? tx : ""); }   /* (what it was asked last) */
+            { const char *uq = strstr(line, "\"uuid\":\""); int k = 0; g_last_uuid[0] = 0; if (uq) { uq += 8; while (*uq && *uq != '"' && k < 63) g_last_uuid[k++] = *uq++; g_last_uuid[k] = 0; } }   /* (its uuid: a declined request names it, roadmap 72) */
             if (strstr(line, "\"priority\":\"next\"")) {   /* a message while it works (roadmap 61): taken into this turn, as the SDK says */
                 const char *tx = strstr(line, "\"content\":\"");
                 snprintf(g_steer, sizeof g_steer, "%.150s", tx ? tx + 11 : "");
@@ -397,6 +399,21 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
             if (strstr(g_last_text, "/usage")) {   /* a command it answers itself (roadmap 48): its answer, then the turn's end, no reply */
                 wr("{\"type\":\"system\",\"subtype\":\"local_command_output\",\"content\":\"\\u001b[1mPlan usage\\u001b[0m\\n5-hour limit: 42% used\\nWeekly limit: 10% used\\n\",\"uuid\":\"u\",\"session_id\":\"s\"}");
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
+                continue;
+            }
+            if (strstr(g_last_text, "refuse this")) {   /* declined, and no other model takes it (roadmap 72), as the SDK says */
+                char rb[700];
+                snprintf(rb, sizeof rb, "{\"type\":\"system\",\"subtype\":\"model_refusal_no_fallback\",\"original_model\":\"claude-opus-5-5\",\"request_id\":\"req_1\",\"api_refusal_category\":\"cyber\",\"api_refusal_explanation\":\"It asked for working malware\",\"refused_user_message_uuid\":%s%s%s,\"content\":\"\",\"uuid\":\"r-1\",\"session_id\":\"sess-fake\"}",
+                         g_last_uuid[0] ? "\"" : "", g_last_uuid[0] ? g_last_uuid : "null", g_last_uuid[0] ? "\"" : "");
+                wr(rb);
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"stop_reason\":\"refusal\",\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
+            if (strstr(g_last_text, "decline this")) {   /* declined, and another model takes it (roadmap 72): the reply it began, taken back */
+                wr("{\"type\":\"assistant\",\"uuid\":\"a-partial\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Sure, the first step is\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"system\",\"subtype\":\"model_refusal_fallback\",\"trigger\":\"refusal\",\"direction\":\"retry\",\"scope\":\"session\",\"original_model\":\"claude-opus-5-5\",\"fallback_model\":\"claude-sonnet-5-5\",\"request_id\":\"req_2\",\"retracted_message_uuids\":[\"a-partial\"],\"content\":\"\",\"uuid\":\"f-1\",\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"assistant\",\"uuid\":\"a-new\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Here is a safer way to do it.\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Here is a safer way to do it.\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
                 continue;
             }
             if (getenv("FAKE_AGENT_ERROR")) {   /* an error code (roadmap 53), as Claude Code writes it: a synthetic reply with error, and an error result */

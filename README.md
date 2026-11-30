@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.21: A declined request, part one (round 19, feature 72, slice 72a; plan of record step 66a).
+- When the model declines your request and no other model takes it,
+  Claude Code says so, and so does c3code now (before, the turn just
+  ended): in the thread, as an error, with why if it gave it, and your
+  request back in the message box to change and send again.
+- When another model does take it, the reply the first one began is
+  taken back; c3code says so where it switched models, so the
+  half-reply above isn't read as the answer.
+- Also: the unit checks of the traces' export use ports nothing else
+  uses (they could reach a desktop test's fake server; ROADMAP).
+
 v2.20: A rewind's files without git, part two (round 18, feature 71, slice 71b; plan of record step 65b).
 - c3code-server starts Claude Code with its own file checkpoints on.
 - GET /api/rewind_files says which files a rewind there puts back:

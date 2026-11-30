@@ -1088,6 +1088,13 @@ static void claude_line(Turn *t, const char *line)
             char id[96];
             int k = as_claude(j, w, sizeof w, id, sizeof id);
             if (k == AS_REFUSED && id[0]) tr_tool_end(t, id, 1, w);   /* the refused step, in the trace: failed, with why */
+            if (k == AS_SWITCHED) {   /* the reply it began, taken back (roadmap 72): said, where c3code showed it */
+                const cJSON *rx = cJSON_GetObjectItemCaseSensitive(j, "retracted_message_uuids"), *x;
+                int took = 0;
+                cJSON_ArrayForEach(x, rx) if (cJSON_IsString(x)) for (int q = 0; q < t->ntext_uuid; q++) if (!strcmp(t->text_uuid[q], x->valuestring)) took++;
+                size_t L = strlen(w);
+                if (took && L + 80 < sizeof w) snprintf(w + L, sizeof w - L, " The reply it began above is taken back: what follows is the new model's.");
+            }
             if (k == AS_RESET && id[0]) set_session(t, id);   /* what Claude Code goes on with, and what's resumed next (roadmap 49) */
             if (k == AS_SIGNED_IN && id[0] && t->ask.id && !t->ask.claude && t->ask.url_mode && !strcmp(t->ask.elicit_id, id)) {   /* its link question, still open: answered for you, and closed (roadmap 50) */
                 if (t->sink.said) t->sink.said(t->sink.ctx, k, w);
@@ -1104,7 +1111,8 @@ static void claude_line(Turn *t, const char *line)
         case CS_LIMIT: { cJSON *j = cJSON_Parse(ev[i].input); AgentLimit l; if (al_from_claude(j, &l)) limit_out(t, &l); cJSON_Delete(j); break; }
         case CS_RETRY: { cJSON *j = cJSON_Parse(ev[i].input); retry_out(t, al_retry_claude(j)); cJSON_Delete(j); break; }
         case CS_INIT: set_session(t, ev[i].session); if (ev[i].model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", ev[i].model); if (t->trace) trace_model(t->trace, ev[i].model); } break;
-        case CS_TEXT: tr_text(t, ev[i].text); if (t->sink.text) t->sink.text(t->sink.ctx, ev[i].text); break;
+        case CS_TEXT: if (ev[i].id[0]) { if (t->ntext_uuid == 16) { memmove(t->text_uuid[0], t->text_uuid[1], 15 * sizeof t->text_uuid[0]); t->ntext_uuid--; } snprintf(t->text_uuid[t->ntext_uuid++], sizeof t->text_uuid[0], "%.39s", ev[i].id); }
+            tr_text(t, ev[i].text); if (t->sink.text) t->sink.text(t->sink.ctx, ev[i].text); break;
         case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); rn_step(&t->rn, ev[i].id, ev[i].text, rn_now()); rn_out(t); break;
         case CS_TOOL_RESULT: tr_tool_end(t, ev[i].id, ev[i].is_error, ev[i].text); if (ev[i].is_error && t->sink.tool_error) t->sink.tool_error(t->sink.ctx, ev[i].text); rn_step_done(&t->rn, ev[i].id); rn_out(t); break;
         case CS_PROGRESS: {   /* what's running now (roadmap 66): a step's seconds so far; a hook that started */

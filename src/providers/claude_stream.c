@@ -213,7 +213,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].kind = CS_TASK;
         ev[n].input = cJSON_PrintUnformatted(j);
         n++;
-    } else if (type && !strcmp(type, "system") && str(j, "subtype") && (!strcmp(str(j, "subtype"), "permission_denied") || !strcmp(str(j, "subtype"), "model_refusal_fallback")
+    } else if (type && !strcmp(type, "system") && str(j, "subtype") && (!strcmp(str(j, "subtype"), "permission_denied") || !strcmp(str(j, "subtype"), "model_refusal_fallback") || !strcmp(str(j, "subtype"), "model_refusal_no_fallback")
                || !strcmp(str(j, "subtype"), "informational") || !strcmp(str(j, "subtype"), "notification") || !strcmp(str(j, "subtype"), "session_writes_lost") || !strcmp(str(j, "subtype"), "hook_response") || !strcmp(str(j, "subtype"), "local_command_output")
                || !strcmp(str(j, "subtype"), "memory_recall") || !strcmp(str(j, "subtype"), "elicitation_complete")) && n < max) {   /* what it says that isn't the reply (roadmap 43) */
         memset(&ev[n], 0, sizeof ev[n]);
@@ -249,7 +249,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
             const char *bt = str(b, "type");
             if (!bt) continue;
             memset(&ev[n], 0, sizeof ev[n]);
-            if (!strcmp(bt, "text") && !strcmp(type, "assistant") && str(b, "text") && *str(b, "text")) { ev[n].kind = CS_TEXT; ev[n].text = dupcut(str(b, "text"), 1u << 20); n++; }
+            if (!strcmp(bt, "text") && !strcmp(type, "assistant") && str(b, "text") && *str(b, "text")) { ev[n].kind = CS_TEXT; ev[n].text = dupcut(str(b, "text"), 1u << 20); snprintf(ev[n].id, sizeof ev[n].id, "%s", str(j, "uuid") ? str(j, "uuid") : ""); n++; }   /* (id: its message's uuid, for a reply taken back: roadmap 72) */
             else if (!strcmp(bt, "tool_use")) {
                 ev[n].kind = CS_TOOL;
                 snprintf(ev[n].tool, sizeof ev[n].tool, "%s", str(b, "name") ? str(b, "name") : "tool");

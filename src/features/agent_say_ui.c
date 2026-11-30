@@ -27,6 +27,16 @@ static void said_show(void *thread, int kind, const char *text)
         free(m);
         return;
     }
+    if (kind == AS_DECLINED) {   /* declined, no other model took it (roadmap 72a): said, and the request back in the message box, to change */
+        log_c3(t, "error", text);
+        acc_announce_a(text);
+        const char *last = hist_last(t);
+        if (last) {
+            if (t == g_cur && g_input) { if (GetWindowTextLengthW(g_input) == 0) composer_set(last); }
+            else if (!t->draft) t->draft = utf8_to_wide(last);   /* (there when you go to it) */
+        }
+        return;
+    }
     log_c3(t, kind == AS_REFUSED || kind == AS_LOST || kind == AS_HOOK ? "error" : "info", text);
     if (kind == AS_LOST && !t->session_lost) { t->session_lost = 1; inbox_changed(); acc_announce_a(text); }
 }
