@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.20: A rewind's files without git, part two (round 18, feature 71, slice 71b; plan of record step 65b).
+- c3code-server starts Claude Code with its own file checkpoints on.
+- GET /api/rewind_files says which files a rewind there puts back:
+  c3code's checkpoint, or, where there's none, Claude Code is asked (a
+  dry run) and its answer follows shortly. POST /api/rewind with
+  "files": true has Claude Code put them back, and the new thread
+  says which went back.
+- c3 tui: the rewind question says which files go back.
+- The remote page has no rewind, so nothing changed there (ROADMAP,
+  step 65b).
+- Also: the question says "This file goes back as it was then" for
+  one file, not "These 1 file go back".
+- Also: c3 tui's dialogs are as tall as their words, wrapped: a long
+  question (a rewind's, now that it lists files) lost its last line.
+- Round 18 is done. Round 19 (a declined request; thinking as it goes)
+  is researched and written into ROADMAP.
+
 v2.19: A rewind's files without git, part one (round 18, feature 71, slice 71a; plan of record step 65a).
 - c3code starts Claude Code with its own file checkpoints on.
 - A rewind where c3code took no checkpoint (no git) asks Claude Code

@@ -375,9 +375,14 @@ stages M and N.
 | 63b | v2.16 | *Done.* 69b. The same on c3code-server, the remote page and c3 tui | 63a |
 | 64a | v2.17 | *Done.* 70a. A Codex skill turned off or on, the core and the desktop: from the agent's own commands and skills (48), `skills/config/write` | 63b |
 | 64b | v2.18 | *Done.* 70b. The same on c3code-server, the remote page and c3 tui | 64a |
-| | | *Round 18, a rewind's files where there's no git (written at v2.18, before its work; see "Round 18" below)* | |
+| | | *Round 18, a rewind's files where there's no git (written at v2.18, before its work; done at v2.20; see "Round 18" below)* | |
 | 65a | v2.19 | *Done.* 71a. A rewind's files without git, the core and the desktop: Claude Code's own file checkpoints (on as c3code starts it), `rewind_files` by the turn's prompt, dry run first | 64b |
-| 65b | v2.20 | 71b. The same on c3code-server, the remote page and c3 tui | 65a |
+| 65b | v2.20 | *Done.* 71b. The same on c3code-server and c3 tui (changed at v2.19: the remote page has no rewind, so there is nothing there to extend; a rewind on the page would be a feature of its own) | 65a |
+| | | *Round 19, a declined request, and thinking as it goes (written at v2.20, before its work; see "Round 19" below)* | |
+| 66a | v2.21 | 72a. A declined request, the core and the desktop: Claude Code's `model_refusal_no_fallback` said, with why, and the request back in the message box; a fallback's taken-back reply (`retracted_message_uuids`) marked as taken back | 65b |
+| 66b | v2.22 | 72b. The same on c3code-server, the remote page and c3 tui | 66a |
+| 67a | v2.23 | 73a. Thinking as it goes, the core and the desktop: Claude Code's `thinking_tokens` (about how much so far) and Codex's reasoning summary as it comes (`item/reasoning/summaryTextDelta`: its heading), in what's running now (66) | 66b |
+| 67b | v2.24 | 73b. The same on c3code-server, the remote page and c3 tui | 67a |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -466,7 +471,9 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 68. Claude Code's own model list | Done (v2.11, 68a; v2.12, 68b): work/claude_models (portable) reads Claude Code's initialize answer's `models` (each one's id, name, what it's for, and the effort levels it takes); engine/turn passes them to the sink (`claude_models`); on the desktop they're kept in index.json, the model picker lists them (the built-in list until a session has said), the effort picker lists only the levels the model takes, and a thread's model is shown by its name. The tests read the model menu through `C3_TEST_MENU_DUMP` (Wine gives another process no menu's items). 68b: c3code-server keeps the list (claude_models.json in its data folder) and a Claude thread's JSON lists its models (`models`); the remote page's Model picker; c3 tui's "Use another model on this thread..." lists them (or the model's id, as before) |
 | 69. Codex takes on Claude Code's setup | Done (v2.15, 69a; v2.16, 69b): work/ext_import (portable) words what Codex finds (`externalAgentConfig/detect`: each item's kind, what it is, where, its details; all chosen but past conversations), builds the import's params from the chosen ones, and words how it went (`externalAgentConfig/import/progress` and `/completed`); engine/turn's `turn_ext_detect` and `turn_ext_import` ask, and the answers go to the sink (`ext_import`); on the desktop, "Set Codex up like Claude Code..." in the palette, a list to choose from (a screen reader reads it: `acc_list`), and how it went in the thread. 69b: c3code-server's GET /api/setup_from_claude asks, then says the items; POST brings the chosen ones over; the remote page's checklist; c3 tui's palette (all but past conversations, everything, or only one) |
 | 70. A Codex skill turned off or on | Done (v2.17, 70a; v2.18, 70b): work/agent_commands keeps a Codex skill that's off, marked (not matched for the "/" menu); engine/turn's `turn_skill_set` sends `skills/config/write` (by its path), says what took effect to the sink (`skill_set`) and asks for the list again; on the desktop, "Turn a Codex skill off or on..." in the palette, a menu with a check by the ones that are on. 70b: c3code-server's GET /api/commands?all=1 lists the skills on and off, POST /api/skill turns one off or on, said in the thread; the remote page's list with a button each; c3 tui's palette |
-| 71. A rewind's files without git | Partly done (v2.19, 71a): c3code starts Claude Code with `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1`; providers/claude_stream writes `rewind_files` (by the turn's own prompt id, kept since 67a; dry run or not); engine/turn's `turn_rewind_files` sends it and its answer goes to the sink (`rewind_files`); work/rewind's `rewind_files_words` says it; on the desktop a rewind with no checkpoint of c3code's asks first (starting the session, resumed, if it isn't running), the question lists the files, and the new thread says which went back. Left: 71b, c3code-server, the remote page and c3 tui |
+| 71. A rewind's files without git | Done (v2.19, 71a; v2.20, 71b): c3code starts Claude Code with `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1`; providers/claude_stream writes `rewind_files` (by the turn's own prompt id, kept since 67a; dry run or not); engine/turn's `turn_rewind_files` sends it and its answer goes to the sink (`rewind_files`); work/rewind's `rewind_files_words` says it; on the desktop a rewind with no checkpoint of c3code's asks first (starting the session, resumed, if it isn't running), the question lists the files, and the new thread says which went back. 71b: c3code-server starts Claude Code the same way; GET /api/rewind_files says which files would go back (c3code's checkpoint, or Claude Code asked, a dry run, its answer shortly after), and POST /api/rewind with `"files": true` puts them back, said in the new thread; c3 tui's rewind question says it. The remote page has no rewind (see 65b). |
+| 72. A declined request | Not started. Left: 72a, the core and the desktop; 72b, c3code-server, the remote page and c3 tui |
+| 73. Thinking as it goes | Not started. Left: 73a, the core and the desktop; 73b, c3code-server, the remote page and c3 tui |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1203,7 +1210,7 @@ Why this order: 69 is the bigger one, and 70 builds on the list 48 already shows
 
 How the testing goes: as in rounds 10 to 16.
 
-## Round 18: a rewind's files where there's no git (written at v2.18, before its work)
+## Round 18: a rewind's files where there's no git (written at v2.18, before its work; done at v2.20)
 
 Research on 29 November 2026. The builds are the same as round 17 (Claude Code 2.1.332, its Agent SDK 0.3.332, Codex
 0.172.0). What's left that you would notice:
@@ -1230,6 +1237,41 @@ changed doesn't (said in the question). The desktop first (71a); c3code-server, 
 happens with the session not running (it must be running: c3code starts it again, resumed, to ask).
 
 How the testing goes: as in rounds 10 to 17.
+
+## Round 19: a declined request, and thinking as it goes (written at v2.20, before its work)
+
+Research on 29 November 2026. The builds are the same as round 18 (Claude Code 2.1.332, its Agent SDK 0.3.332, Codex
+0.172.0: npm, that day). Going through the SDK's message and request types for what c3code still drops:
+
+- **A declined request.** When the model declines a request and no other model takes it, Claude Code sends
+  `model_refusal_no_fallback` (`original_model`, `api_refusal_category`, `api_refusal_explanation`,
+  `refused_user_message_uuid`, `content`). c3code drops it: the turn just ends, with nothing said. When another model
+  does take it (`model_refusal_fallback`, which c3code says since 63), the reply it began is taken back
+  (`retracted_message_uuids`), but c3code still shows it, above the new one. Codex has no such message.
+- **Thinking as it goes.** While the model thinks, what's running now (66) says nothing; a long think looks stuck.
+  Claude Code sends `thinking_tokens` (`estimated_tokens` so far); Codex sends its reasoning summary as it comes
+  (`item/reasoning/summaryTextDelta`), whose first line is a heading ("**Checking the build script**"). c3code shows
+  the reasoning only once the step is done.
+
+Considered, not in this round: `file_suggestions` (c3code's @-mentions already walk a folder without git),
+`get_binary_version` (the doctor already asks each agent's version), `control_request_progress` (c3code's requests to
+the agent are short), `set_max_thinking_tokens` (the effort levels, 55 and 68, are how you set it), and those still
+kept for later.
+
+**72. A declined request (S).** `model_refusal_no_fallback` is said in the thread as an error: that the model declined
+the request, its category and explanation if it gave them (in plain words), and that the request is back in the
+message box to change and send again (the user message `refused_user_message_uuid` names: c3code gives each message
+its uuid, round 16, so it knows which). A fallback's taken-back reply is marked "taken back" where it's shown (c3code
+keeps each reply's `uuid` with it in the log, so the ids can be matched), not removed: you saw it. The desktop first
+(72a); c3code-server, its page and c3 tui next (72b). *To check:* how a refused partial looks when it's only part of
+a reply (the ids are per block).
+
+**73. Thinking as it goes (S).** What's running now says "Thinking" while the model thinks: for Claude Code, with
+about how much so far ("Thinking, about 1,200 tokens so far"), each `thinking_tokens` as it comes; for Codex, with the
+heading of its summary as it comes ("Thinking: Checking the build script"). It goes when the step after it starts or the
+turn ends, as the others do. The desktop first (73a); c3code-server, its page and c3 tui next (73b).
+
+How the testing goes: as in rounds 10 to 18.
 
 ## Rules against drift
 

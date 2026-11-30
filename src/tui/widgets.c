@@ -392,10 +392,25 @@ void modal_draw(Modal *m, Screen *s, const Theme *th)
 {
     int W = screen_cols(s), H = screen_rows(s);
     int w = W > 70 ? 60 : W - 4;
-    int bw = utf8_columns(m->body ? m->body : "");
-    int lines = 1 + (w > 6 ? bw / (w - 6) : 0);
-    for (const char *p = m->body; p && (p = strchr(p, '\n')); p++) lines++;
+    int lines = 0;
+    for (const char *p = m->body ? m->body : ""; ; ) {   /* its lines, wrapped at words as they're drawn below (a word moved down takes a line) */
+        const char *e = p, *brk = NULL;
+        int cols = 0;
+        while (*e && *e != '\n') {
+            uint32_t cp;
+            int n = utf8_next(e, 4, &cp);
+            if (cols + cp_width(cp) > w - 6) break;
+            if (*e == ' ') brk = e;
+            cols += cp_width(cp);
+            e += n;
+        }
+        if (*e && *e != '\n' && brk) e = brk;
+        lines++;
+        if (!*e) break;
+        p = e + 1;
+    }
     int h = lines + 5;
+    if (h > H - 2) h = H - 2;
     Rect r = { (W - w) / 2, (H - h) / 2, w, h };
     screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);
     box_draw(s, r, m->title, th, 1);

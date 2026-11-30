@@ -221,7 +221,8 @@ struct Engine {
     /* after a restart, a held trial: how "go_on" (both sides carry on) or "report" (as things stand); 1 if done */
     int (*plain_trial_resume)(Engine *e, int trial, const char *how, char *err, unsigned errcap);
     int (*race_pick)(Engine *e, int race, int attempt, int discard_others, char *msg, unsigned msgcap);   /* 1 if merged; msg says what happened */
-    int (*rewind)(Engine *e, int id, int entry, int *new_id, char *request, unsigned reqcap, char *err, unsigned errcap);
+    int (*rewind)(Engine *e, int id, int entry, int files, int *new_id, char *request, unsigned reqcap, char *err, unsigned errcap);   /* files: Claude Code puts back the files it changed (roadmap 71b) */
+    int (*rewind_files)(Engine *e, int id, int entry, char *words, unsigned cap, int *can);   /* which files a rewind there puts back, said for the question (roadmap 71b): can, if Claude Code would put some back; 0 if it couldn't be asked */
     /* what changed since the last poll (ENG_* bits); *thread: which thread, when it's one */
     int (*poll)(Engine *e, int *thread);
     void (*close)(Engine *e);

@@ -1462,4 +1462,19 @@ PY
 python3 "$T/skpage.py" > "$T/skpage.txt" 2>&1
 ok "the remote page: Codex's skills, each on or off, with a button to turn it the other way" "grep -q 'pdf-reader · off Turn on' '$T/skpage.txt' && grep -q 'old-skill · off Turn on' '$T/skpage.txt' || { tail -3 '$T/skpage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a rewind's files without git (roadmap 71b): Claude Code's own checkpoints; which would go back, asked (a dry run); put back once asked to; said in the new thread ---
+mkdir -p "$T/rf"
+start
+RF=$(api /api/new "{\"folder\":\"$T/rf\"}" | num id)
+for q in "first question" "touch a file"; do api /api/send "{\"id\":$RF,\"text\":\"$q\"}" >/dev/null; wait_idle $RF >/dev/null; done
+E=$(api "/api/thread?id=$RF" | python3 -c "import json,sys; print(json.load(sys.stdin)['requests'][1]['entry'])")
+ok "rewind files: Claude Code keeps its own checkpoints" "grep -q 'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1' '$T/rf/fake_env.txt'"
+ok "rewind files: no checkpoint of c3code's here, so Claude Code is asked (a dry run)" "api '/api/rewind_files?id=$RF&entry=$E' | grep -q '\"asking\":true'"
+sleep 1
+ok "rewind files: which would go back, for the question" "api '/api/rewind_files?id=$RF&entry=$E' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o.get('can') and o['words'].startswith('This file goes back as it was then (1 added, 0 removed lines undone): touched.txt.') and 'Only the files Claude Code changed itself go back' in o['words'] else 1)\""
+NF=$(api /api/rewind "{\"id\":$RF,\"entry\":$E,\"files\":true}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(r['id'] if r.get('files_back') else 'no')")
+sleep 1.5
+ok "rewind files: put back, and the new thread says which" "[ '$NF' != 'no' ] && [ ! -e '$T/rf/touched.txt' ] && api '/api/thread?id=$NF' | grep -q 'Claude Code put back 1 file as it was then (1 added, 0 removed lines undone): touched.txt' && api '/api/thread?id=$NF' | grep -q 'Claude Code is putting back the files it changed'"
+ok "rewind files: asked for that turn's own message, dry first" "[ \"\$(grep -c '\"dry_run\":true' '$T/rf/fake_claude_rewind.txt')\" = 1 ] && [ \"\$(grep -c rewind_files '$T/rf/fake_claude_rewind.txt')\" = 2 ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

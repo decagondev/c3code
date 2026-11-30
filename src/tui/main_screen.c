@@ -88,7 +88,7 @@ struct MainScreen {
     int ask_for, ask_hidden, ask_filling, ask_fi; EngAsk ask; MaForm askf; char ask_val[MA_MAX_FIELDS][256]; Modal ask_modal; TextInput askin;   /* an MCP server's question (roadmap 38b) */
     int asking_tx, tx_nf, tx_fi; const char *tx_label[6], *tx_hint[6]; int tx_secret[6]; char tx_val[6][700]; TextInput txin;   /* ...what it needs, asked in turn */
     EngHandoff *hos; int nhos; PalItem ho_items[64]; char ho_labels[64][120];   /* the handoffs you may read, newest first */
-    int rewind_entry, rewinding, rewind_pending; Modal rw_modal; char rw_body[600];
+    int rewind_entry, rewinding, rewind_pending, rw_files; Modal rw_modal; char rw_body[2000];
     int undoing; Modal ud_modal;   /* "Undo the last turn?" */
     int loops_view, nlp, lsel, loops_tick, asking_goal; EngLoop *lp; TextInput goalin; char loop_kind[8];   /* loops (work/loop_core, on the server) */
     /* races (work/race_core, on the server): the view, the agents to race, the task, the winner asked about */
@@ -401,11 +401,23 @@ static void palette_intent(MainScreen *m)   /* the query as a request: pinned fi
     palette_set_items(&m->pal, m->cmds, n);
 }
 
+static void rw_ask(MainScreen *m)   /* "Rewind to before...?": with which files go back, as the server says (roadmap 71b: Claude Code's own checkpoints, where there's no git) */
+{
+    char w[1500] = "";
+    m->rw_files = 0;
+    if (!m->e->rewind_files || !m->e->rewind_files(m->e, m->cur, m->reqs[m->rewind_entry].entry, w, sizeof w, &m->rw_files))
+        snprintf(w, sizeof w, "The files go back to how they were then, where there's a checkpoint.");
+    snprintf(m->rw_body, sizeof m->rw_body, "Rewind to before \xE2\x80\x9C%.200s\xE2\x80\x9D? %s A new thread starts "
+             "from there, with that request in the message box to change and send again. This thread stays as it is.", m->reqs[m->rewind_entry].text, w);
+    m->rw_modal = (Modal){ "Rewind", m->rw_body, { "Rewind", "Cancel" }, 2, 1 };
+    m->rewinding = 1;
+}
+
 static void do_rewind(MainScreen *m)
 {
     int nid = 0;
     char request[2000] = "", err[200] = "";
-    if (m->e->rewind(m->e, m->cur, m->reqs[m->rewind_entry].entry, &nid, request, sizeof request, err, sizeof err)) {
+    if (m->e->rewind(m->e, m->cur, m->reqs[m->rewind_entry].entry, m->rw_files, &nid, request, sizeof request, err, sizeof err)) {
         open_thread(m, nid);
         input_set(&m->in, request);
         m->focus = F_COMPOSER;
@@ -1121,10 +1133,7 @@ static void run_command(MainScreen *m, int c, int *quit)
             m->nreqs = m->cur && m->e->requests ? m->e->requests(m->e, m->cur, &m->reqs) : 0;
             if (m->nreqs <= 0) { say(m, "Nothing to rewind to yet."); break; }
             m->rewind_entry = m->nreqs - 1;
-            snprintf(m->rw_body, sizeof m->rw_body, "Rewind to before \xE2\x80\x9C%.200s\xE2\x80\x9D? The files go back to how they were then; a new thread starts "
-                     "from there, with that request in the message box to change and send again. This thread stays as it is.", m->reqs[m->rewind_entry].text);
-            m->rw_modal = (Modal){ "Rewind", m->rw_body, { "Rewind", "Cancel" }, 2, 1 };
-            m->rewinding = 1;
+            rw_ask(m);
             break;
         }
         case IN_COMMIT: run_command(m, C_REVIEW, quit); if (m->review && m->nchg > 0) { m->asking_commit = 1; input_set(&m->commitmsg, m->intent.arg); } break;
@@ -1518,10 +1527,7 @@ int ms_key(MainScreen *m, const TermKey *k)
         if (r < 0 && m->pal.open && m->pal_mode == 0) palette_intent(m);   /* the words so far, as a request */
         if (r >= 0 && m->pal_mode == 2 && r - 1 < m->nreqs) {   /* a request chosen: ask first */
             m->rewind_entry = r - 1;
-            snprintf(m->rw_body, sizeof m->rw_body, "Rewind to before \xE2\x80\x9C%.200s\xE2\x80\x9D? The files go back to how they were then; a new thread starts "
-                     "from there, with that request in the message box to change and send again. This thread stays as it is.", m->reqs[r - 1].text);
-            m->rw_modal = (Modal){ "Rewind", m->rw_body, { "Rewind", "Cancel" }, 2, 1 };
-            m->rewinding = 1;
+            rw_ask(m);
             m->pal_mode = 0;
             return 1;
         }

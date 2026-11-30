@@ -1954,9 +1954,9 @@ static int fk_spending(Engine *e, EngSpending *o)
 static char *fk_explain(Engine *e, int id) { (void)e; (void)id; const char *md = "**2 files changed** (+3 \xE2\x88\x92" "1)\n\n### app.js\n\n+2 \xE2\x88\x92" "1 \xC2\xB7 1 edit this turn"; size_t L = strlen(md); char *r = malloc(L + 1); memcpy(r, md, L + 1); return r; }
 static int g_fk_rewound_entry = -1;
 static int fk_requests(Engine *e, int id, EngRequest **out) { (void)e; (void)id; *out = calloc(2, sizeof **out); (*out)[0].entry = 0; snprintf((*out)[0].text, 400, "fix the login"); (*out)[1].entry = 4; snprintf((*out)[1].text, 400, "now add a test"); return 2; }
-static int fk_rewind(Engine *e, int id, int entry, int *nid, char *req, unsigned rc, char *err, unsigned ec)
+static int fk_rewind(Engine *e, int id, int entry, int files, int *nid, char *req, unsigned rc, char *err, unsigned ec)
 {
-    (void)e; (void)id; (void)err; (void)ec;
+    (void)e; (void)id; (void)files; (void)err; (void)ec;
     g_fk_rewound_entry = entry;
     g_fk[2] = (EngThread){ 3, "Rewound: Fix login", "Claude", "", "/w", 0, 0, 0, -1, "", "", "", 1, "" };
     g_fk_n = 3; *nid = 3;
@@ -4678,8 +4678,9 @@ static void test_rewind_files(void)   /* roadmap 71: a rewind's files without gi
     free(l);
     char w[1400];
     CHECK(rewind_files_words("{\"canRewind\":true,\"filesChanged\":[\"src/a.js\",\"README.md\"],\"insertions\":12,\"deletions\":3}", 1, w, sizeof w) && !strcmp(w, "These 2 files go back as they were then (12 added, 3 removed lines undone): src/a.js, README.md."));
-    CHECK(rewind_files_words("{\"canRewind\":true,\"filesChanged\":[\"a\"],\"skippedLinks\":1}", 0, w, sizeof w) && !strcmp(w, "Claude Code put back 1 file as they were then: a. 1 link left as it is."));
+    CHECK(rewind_files_words("{\"canRewind\":true,\"filesChanged\":[\"a\"],\"skippedLinks\":1}", 0, w, sizeof w) && !strcmp(w, "Claude Code put back 1 file as it was then: a. 1 link left as it is."));
     CHECK(!rewind_files_words("{\"canRewind\":false,\"error\":\"File checkpointing is not enabled\"}", 1, w, sizeof w) && !strcmp(w, "Claude Code can't put the files back (File checkpointing is not enabled), so they stay as they are."));
+    CHECK(rewind_files_words("{\"canRewind\":true,\"filesChanged\":[\"b\"],\"insertions\":1,\"deletions\":0}", 1, w, sizeof w) && !strcmp(w, "This file goes back as it was then (1 added, 0 removed lines undone): b."));
     CHECK(rewind_files_words("{\"canRewind\":true,\"filesChanged\":[]}", 1, w, sizeof w) && !strcmp(w, "Claude Code changed no files since then: none go back."));
     CHECK(!rewind_files_words("nope", 1, w, sizeof w));
     Turn t;

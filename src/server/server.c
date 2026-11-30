@@ -110,6 +110,7 @@ typedef struct {
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
     char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;
     char *perms_md; time_t perms_at, perms_asked;   /* what the agent may do here, as last asked (roadmap 65b): the list, or why not */
+    char *rwf_words; int rwf_can, rwf_entry, rwf_new; time_t rwf_at, rwf_asked;   /* a rewind's files, as Claude Code last said for the dry run (roadmap 71b); the new thread its real answer is said in */
     char *hooks_md; time_t hooks_at, hooks_asked;   /* which hooks run, as last asked (roadmap 62b): the list, or why not */   /* Claude Code's own account of its context, as last asked (roadmap 59b) */
     char tout_task[64]; char *tout_text; long long tout_total; int tout_ok, tout_trunc, tout_seq;   /* a background task's output, as last asked (roadmap 60b) */
     char mcp_link_srv[80], mcp_link[1200];               /* a sign-in's page, shown (its callback is on this computer: paste back where the browser ended) */
@@ -464,6 +465,43 @@ static void sk_rewind_result(void *c, int ok, const char *why)   /* a rewind's f
     }
     t->ev_known = 0;
     save_index();
+}
+static void sk_rewind_files(void *c, int dry, int ok, const char *json)   /* a rewind's files (roadmap 71b): the dry run's answer, kept for /api/rewind_files; the real one, said in the new thread */
+{
+    HThread *t = c;
+    char w[1400];
+    int can = ok && rewind_files_words(json, dry, w, sizeof w);
+    if (!ok) snprintf(w, sizeof w, "Claude Code couldn't say which files would go back (%.300s), so they stay as they are.", json ? json : "no answer");
+    if (dry) {
+        free(t->rwf_words);
+        t->rwf_words = strdup(w);
+        t->rwf_can = can;
+        t->rwf_at = time(NULL);
+        return;
+    }
+    HThread *n = t->rwf_new ? by_id(t->rwf_new) : NULL;
+    t->rwf_new = 0;
+    add_entry(n ? n : t, ok && can ? "info" : "error", w, 1);
+    if (n) n->ev_known = 0;
+    t->ev_known = 0;
+    save_index();
+}
+static int srw_point(HThread *t, int u, RewindPoint *rp)   /* the agent's own ids for the turn at entry u (roadmap 67b): its entries, as log lines for rewind_point */
+{
+    char **all = calloc((size_t)t->ne + 1, sizeof *all);
+    for (int i = 0; i < t->ne; i++) {
+        cJSON *o = !strcmp(t->e[i].role, "turn_ids") ? cJSON_Parse(t->e[i].text) : NULL;
+        if (!o) o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "c3", !strcmp(t->e[i].role, "turn_ids") ? "turn_ids" : t->e[i].role);
+        if (!strcmp(t->e[i].role, "user")) cJSON_AddStringToObject(o, "text", t->e[i].text);
+        if (!strcmp(t->e[i].role, "checkpoint")) cJSON_AddStringToObject(o, "commit", t->e[i].text);
+        all[i] = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
+    }
+    int ok = rewind_point(all, t->ne, u, rp);
+    for (int i = 0; i < t->ne; i++) free(all[i]);
+    free(all);
+    return ok;
 }
 static void sk_text(void *c, const char *x) { add_entry(c, "assistant", x, 1); }
 static void sk_tool(void *c, const char *x) { add_entry(c, "tool", x, 1); }
@@ -2749,12 +2787,13 @@ static int agent_start(HThread *t)
         free(probe);
         if (!agent_cmd_claude(&ac, args, sizeof args)) { add_entry(t, "error", "Claude's command line would be too long, so it wasn't started.", 1); return 0; }
         snprintf(cmd, sizeof cmd, "\"%s\" %s", g_claude, args);
+        setenv("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1", 1);   /* its own checkpoints of the files it changes: a rewind without git puts them back (roadmap 71b) */
     }
     path_of(errp, sizeof errp, t, ".stderr");
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -5095,20 +5134,12 @@ static void api_main(void *arg)
                     snprintf(carry, L, "Earlier in this conversation (for context; the files are as they were then):\n\n%s", ctx);
                     free(ctx);
                 }
-                RewindPoint rp;   /* the agent's own ids for that turn (roadmap 67b): its entries, as log lines for rewind_point */
-                char **all = calloc((size_t)t->ne + 1, sizeof *all);
-                for (int i = 0; i < t->ne; i++) {
-                    cJSON *o = !strcmp(t->e[i].role, "turn_ids") ? cJSON_Parse(t->e[i].text) : NULL;
-                    if (!o) o = cJSON_CreateObject();
-                    cJSON_AddStringToObject(o, "c3", !strcmp(t->e[i].role, "turn_ids") ? "turn_ids" : t->e[i].role);
-                    if (!strcmp(t->e[i].role, "user")) cJSON_AddStringToObject(o, "text", t->e[i].text);
-                    if (!strcmp(t->e[i].role, "checkpoint")) cJSON_AddStringToObject(o, "commit", t->e[i].text);
-                    all[i] = cJSON_PrintUnformatted(o);
-                    cJSON_Delete(o);
-                }
-                int own = rewind_point(all, t->ne, u, &rp) && rp.session[0] && ((is_codex(t) && rp.turn[0]) || (!strcmp(t->agent, "claude") && rp.before[0]));
-                for (int i = 0; i < t->ne; i++) free(all[i]);
-                free(all);
+                RewindPoint rp;   /* the agent's own ids for that turn (roadmap 67b) */
+                int got = srw_point(t, u, &rp);
+                int own = got && rp.session[0] && ((is_codex(t) && rp.turn[0]) || (!strcmp(t->agent, "claude") && rp.before[0]));
+                int files_back = !commit && got && rp.prompt[0] && in && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "files")) && t->proc && t->tn.kind == TK_CLAUDE
+                                 && turn_rewind_files(&t->tn, rp.prompt, 0);   /* Claude Code's own checkpoints (roadmap 71b): its answer, in the new thread */
+                if (files_back) t->rwf_new = n->id;
                 if (own) {   /* the agent goes on from its own session, up to there; the conversation so far only if it can't */
                     snprintf(n->fork_from, sizeof n->fork_from, "%s", rp.session);
                     snprintf(n->fork_at, sizeof n->fork_at, "%s", is_codex(t) ? "" : rp.before);
@@ -5118,7 +5149,7 @@ static void api_main(void *arg)
                 } else n->carry = carry;
                 rewind_free(&rp);
                 char rm[600];
-                snprintf(rm, sizeof rm, "%s %s", restored ? "Rewound to before your request: the files are back as they were then." : commit ? "Rewound the conversation; the files couldn't be put back." : "Rewound the conversation (no checkpoint: the files weren't changed).",
+                snprintf(rm, sizeof rm, "%s %s", restored ? "Rewound to before your request: the files are back as they were then." : commit ? "Rewound the conversation; the files couldn't be put back." : files_back ? "Rewound to before your request: Claude Code is putting back the files it changed." : "Rewound the conversation (no checkpoint: the files weren't changed).",
                          own ? (is_codex(t) ? "Codex goes on from its own thread, up to there. Change the request, or send it as it is." : "Claude Code goes on from its own session, up to there. Change the request, or send it as it is.")
                              : "The agent starts afresh, with the conversation so far. Change the request, or send it as it is.");
                 add_entry(n, "info", rm, 1);
@@ -5128,6 +5159,7 @@ static void api_main(void *arg)
                 cJSON_AddStringToObject(o, "request", t->e[u].text);
                 cJSON_AddBoolToObject(o, "restored", restored);
                 if (!restored && err[0]) cJSON_AddStringToObject(o, "error", err);
+                if (files_back) cJSON_AddBoolToObject(o, "files_back", 1);
                 j->resp = reply(200, o, &j->resp_len);
             }
         }
@@ -5188,6 +5220,30 @@ static void api_main(void *arg)
         else if (!turn_ext_import(&t->tn, p)) j->resp = err_reply(409, "Codex's session isn't running: send a message first, then set it up", &j->resp_len);
         else { add_entry(t, "info", "Codex is bringing Claude Code's setup over\xE2\x80\xA6", 1); t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
         free(p);
+    } else if (!strcmp(r->path, "/api/rewind_files")) {   /* a rewind's files (roadmap 71b): which would go back, as the question says it; Claude Code is asked (a dry run), and asked again shortly, its answer */
+        char es[24] = "";
+        int at = http_query_get(r->query, "entry", es, sizeof es) ? atoi(es) : -1, u = -1;
+        for (int i = at < t->ne ? at : t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "user")) { u = i; break; }
+        const char *commit = NULL;
+        for (int i = u + 1; u >= 0 && i < t->ne && strcmp(t->e[i].role, "user"); i++) if (!strcmp(t->e[i].role, "checkpoint")) { commit = t->e[i].text; break; }
+        RewindPoint rp;
+        int got = u >= 0 && srw_point(t, u, &rp);
+        cJSON *o = cJSON_CreateObject();
+        if (u < 0) cJSON_AddStringToObject(o, "words", "No request there to rewind to.");
+        else if (commit) { cJSON_AddStringToObject(o, "words", "The folder's files go back to how they were then."); cJSON_AddBoolToObject(o, "checkpoint", 1); }
+        else if (!got || !rp.prompt[0] || strcmp(t->agent, "claude") || (!t->proc && !agent_start(t)))
+            cJSON_AddStringToObject(o, "words", "No checkpoint was taken at that turn, so only the conversation is rewound: the files stay as they are.");
+        else if (t->rwf_words && t->rwf_entry == u && t->rwf_at >= t->rwf_asked && time(NULL) - t->rwf_at <= 30) {
+            char w[1600];
+            snprintf(w, sizeof w, t->rwf_can ? "%s Only the files Claude Code changed itself go back: what you or other programs changed doesn't." : "%s Only the conversation is rewound.", t->rwf_words);
+            cJSON_AddStringToObject(o, "words", w);
+            cJSON_AddBoolToObject(o, "can", t->rwf_can && strncmp(t->rwf_words, "Claude Code changed no files", 28));
+        } else {
+            if ((t->rwf_entry != u || time(NULL) - t->rwf_asked > 3) && turn_rewind_files(&t->tn, rp.prompt, 1)) { t->rwf_asked = time(NULL); t->rwf_entry = u; }
+            cJSON_AddBoolToObject(o, "asking", 1);
+        }
+        if (got) rewind_free(&rp);
+        j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/permissions")) {   /* what the agent may do here (roadmap 65b): the agent is asked; asked again shortly, its answer */
         cJSON *o = cJSON_CreateObject();
         if (!t->proc || (t->tn.kind != TK_CLAUDE && t->tn.kind != TK_CODEX)) cJSON_AddStringToObject(o, "markdown", t->proc ? "This agent doesn't say what it may do." : "Its session isn't running: send a message first, then ask what it may do.");

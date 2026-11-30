@@ -245,6 +245,7 @@ int main(void)
     check("rewind: your requests to choose from", wait_for("Rewind to before which request?", 3000) && screen_has("hello from the tui"));
     pl_pty_write(p, "\r", 1);
     int asked = wait_for("Rewind to before \xE2\x80\x9C", 3000) && screen_has("Cancel");   /* (the dialog wraps its words: match within a line) */
+    check("rewind: the question says which files go back, as the server says (here, c3code's checkpoint; roadmap 71b)", asked && screen_has("The folder's"));
     pl_pty_write(p, "r", 1);
     check("rewind: asked first, then a new thread with the request ready", asked && wait_for("Rewound: change the request", 15000) && screen_has("Rewound:"));
     check("rewind: it says how the agent goes on (the first request: nothing before it, so afresh; roadmap 67b)", wait_for("starts afresh", 5000));

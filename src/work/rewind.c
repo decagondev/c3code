@@ -108,8 +108,9 @@ int rewind_files_words(const char *result_json, int dry_run, char *out, size_t c
         return 0;
     }
     if (!n) { snprintf(out, cap, dry_run ? "Claude Code changed no files since then: none go back." : "Claude Code had no files to put back."); cJSON_Delete(j); return 1; }
-    size_t L = (size_t)snprintf(out, cap, dry_run ? "These %d file%s go back as they were then" : "Claude Code put back %d file%s as they were then", n, n == 1 ? "" : "s");
-    if (L < cap && (cJSON_IsNumber(ins) || cJSON_IsNumber(del))) L += (size_t)snprintf(out + L, cap - L, " (%s%d added, %d removed lines undone)", "", cJSON_IsNumber(ins) ? ins->valueint : 0, cJSON_IsNumber(del) ? del->valueint : 0);
+    size_t L = (size_t)(n == 1 ? snprintf(out, cap, dry_run ? "This file goes back as it was then" : "Claude Code put back 1 file as it was then")
+                               : snprintf(out, cap, dry_run ? "These %d files go back as they were then" : "Claude Code put back %d files as they were then", n));
+    if (L < cap && (cJSON_IsNumber(ins) || cJSON_IsNumber(del))) L += (size_t)snprintf(out + L, cap - L, " (%d added, %d removed lines undone)", cJSON_IsNumber(ins) ? ins->valueint : 0, cJSON_IsNumber(del) ? del->valueint : 0);
     int k = 0;
     cJSON_ArrayForEach(f, fc) {
         if (!cJSON_IsString(f) || L >= cap) continue;
