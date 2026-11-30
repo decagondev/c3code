@@ -25,6 +25,7 @@ static void one_line(char *dst, size_t cap, const char *s, size_t n)   /* contro
 void rn_step(RunNow *r, const char *id, const char *summary, long long now_ms)
 {
     rn_think_done(r);
+    r->held[0] = 0;   /* (it moved on: the reply isn't held) */
     snprintf(r->step_id, sizeof r->step_id, "%s", id ? id : "");
     one_line(r->step, sizeof r->step, summary ? summary : "a step", strlen(summary ? summary : "a step"));
     r->step_since = now_ms;
@@ -86,6 +87,19 @@ void rn_think_text(RunNow *r, const char *delta)
     one_line(r->think_head, sizeof r->think_head, s + 2, (size_t)(e - s - 2));
 }
 
+void rn_held(RunNow *r, const char *const *reasons, int n)
+{
+    if (n < 0) { r->held[0] = 0; return; }
+    size_t L = (size_t)snprintf(r->held, sizeof r->held, "Codex is checking the reply before it shows it");
+    for (int i = 0; i < n && L + 4 < sizeof r->held; i++) {
+        char one[100];
+        one_line(one, sizeof one, reasons[i] ? reasons[i] : "", strlen(reasons[i] ? reasons[i] : ""));
+        if (!one[0]) continue;
+        L += (size_t)snprintf(r->held + L, sizeof r->held - L, "%s%s", strchr(r->held, '(') ? ", " : " (", one);
+    }
+    if (strchr(r->held, '(') && L + 1 < sizeof r->held) snprintf(r->held + L, sizeof r->held - L, ")");
+}
+
 static void thousands(long long n, char *out, size_t cap)   /* 12345 -> "12,345" */
 {
     char d[32];
@@ -103,6 +117,7 @@ int rn_words(const RunNow *r, long long now_ms, char *out, size_t cap)
     if (!cap) return 0;
     out[0] = 0;
     if (r->hook[0]) snprintf(out, cap, "Running %s", r->hook);
+    else if (r->held[0]) snprintf(out, cap, "%s", r->held);
     else if (r->thinking && r->think_head[0]) snprintf(out, cap, "Thinking: %s", r->think_head);
     else if (r->thinking && r->think_tokens > 0) { char n[32]; thousands(r->think_tokens, n, sizeof n); snprintf(out, cap, "Thinking, about %s token%s so far", n, r->think_tokens == 1 ? "" : "s"); }
     else if (r->thinking) snprintf(out, cap, "Thinking");

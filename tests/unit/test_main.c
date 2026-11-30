@@ -4480,6 +4480,25 @@ static void test_running_now(void)   /* roadmap 66: what's running now, as tool_
     CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking: Planning the fix"));
     turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"r1\",\"summary\":[\"**Checking the build script**\",\"**Planning the fix**\"],\"content\":[]}}}");
     CHECK(!g_rn.thinking && !rn_words(&g_rn, 0, w, sizeof w));
+    /* what Codex says while it works (roadmap 74): an MCP tool's progress; a reply held for a safety check, and a faster model said once */
+    turn_line(&t, "{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc1\",\"server\":\"github\",\"tool\":\"search_issues\",\"status\":\"inProgress\",\"arguments\":{}}}}");
+    turn_line(&t, "{\"method\":\"item/mcpToolCall/progress\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"mc1\",\"message\":\"Fetched 40 of 120 issues\"}}");
+    CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Running MCP github.search_issues: Fetched 40 of 120 issues"));
+    turn_line(&t, "{\"method\":\"item/mcpToolCall/progress\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"other\",\"message\":\"not this one\"}}");
+    CHECK(!strcmp(g_rn.out, "Fetched 40 of 120 issues"));
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc1\",\"server\":\"github\",\"tool\":\"search_issues\",\"status\":\"completed\"}}}");
+    g_as_n = 0;
+    t.sink.said = as_sink;
+    turn_line(&t, "{\"method\":\"model/safetyBuffering/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"model\":\"gpt-6.2-sol\",\"reasons\":[\"cyber\",\"\\u001b[1mbio\\u001b[0m\"],\"useCases\":[],\"showBufferingUi\":true,\"fasterModel\":\"gpt-6.2-sol-mini\"}}");
+    CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Codex is checking the reply before it shows it (cyber, bio)"));
+    CHECK(g_as_n == 1 && g_as_kind == AS_NOTICE && !strcmp(g_as_text, "Codex holds gpt-6.2-sol's replies for a safety check before it shows them; gpt-6.2-sol-mini's aren't held this way."));
+    turn_line(&t, "{\"method\":\"model/safetyBuffering/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"model\":\"gpt-6.2-sol\",\"reasons\":[],\"useCases\":[],\"showBufferingUi\":true,\"fasterModel\":\"gpt-6.2-sol-mini\"}}");
+    CHECK(g_as_n == 1 && rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Codex is checking the reply before it shows it"));   /* (said once) */
+    turn_line(&t, "{\"method\":\"model/safetyBuffering/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"model\":\"m\",\"reasons\":[],\"useCases\":[],\"showBufferingUi\":false}}");
+    CHECK(!g_rn.held[0]);
+    turn_line(&t, "{\"method\":\"model/safetyBuffering/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"model\":\"m\",\"reasons\":[\"cyber\"],\"useCases\":[],\"showBufferingUi\":true}}");
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m9\",\"text\":\"Here it is.\"}}}");
+    CHECK(!g_rn.held[0]);   /* (the reply came) */
     turn_free(&t);
     turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);   /* Claude Code: about how much so far, each thinking_tokens; gone at its reply */
     turn_opened(&t);

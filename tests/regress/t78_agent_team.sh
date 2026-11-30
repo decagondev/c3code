@@ -15,7 +15,9 @@ sleep 3; palette "agent team"; sleep 1.5
 typ "Split the work"; key Return; sleep 8
 palette "review the agent team"; sleep 2
 shot t78_plan
-key ctrl+Return; sleep 25
+key ctrl+Return; sleep 10
+for i in $(seq 1 110); do grep -q "tasks landed" "$APP/threads/g1.jsonl" 2>/dev/null && break; sleep 1; done   # (until the team says how it ended, not a fixed wait: seen short at v2.08 and v2.25)
+sleep 2
 shot t78_agent_team
 finish
 check "the planner's plan was ready, and the team started" 'any("plan is ready: 2 tasks" in e.get("text","") for e in log("g1")) and any("The agent team started: 2 tasks" in e.get("text","") for e in log("g1"))'

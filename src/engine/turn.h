@@ -150,6 +150,7 @@ typedef struct {
     CxConn cx;
     AcConn ac;
     struct TraceTurn_ *trace;  /* turn_trace_on: the turn being traced (work/trace) */
+    int held_noted;   /* Codex named a faster model whose replies aren't held for a safety check: said once (roadmap 74) */
     char text_uuid[16][40]; int ntext_uuid;   /* the replies' uuids, this session, newest last (Claude Code: a reply a fallback takes back, roadmap 72) */
     char tr_agent[32], tr_model[96], tr_thread[64], tr_project[200], tr_version[24], tr_host[64]; int tr_capture;
     AlMemo al_memo;            /* the limits said (roadmap 42) */

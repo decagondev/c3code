@@ -206,6 +206,18 @@ int main(int argc, char **argv) {
             } else if (strstr(line, "Rewrite the request below")) {   /* the plain-language mode's tightening helper: the request, rewritten */
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Find where the project sets the port.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "search the issues")) {   /* what Codex says while it works (roadmap 74): an MCP tool's progress, then the reply held for a safety check */
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc7\",\"server\":\"github\",\"tool\":\"search_issues\",\"status\":\"inProgress\",\"arguments\":{}}}}");
+                for (int k = 1; k <= 3; k++) {
+                    sprintf(buf, "{\"method\":\"item/mcpToolCall/progress\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"mc7\",\"message\":\"Fetched %d of 120 issues\"}}", k * 40);
+                    wr(buf);
+                    Sleep(1500);
+                }
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc7\",\"server\":\"github\",\"tool\":\"search_issues\",\"status\":\"completed\"}}}");
+                wr("{\"method\":\"model/safetyBuffering/updated\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"model\":\"gpt-6.2-sol\",\"reasons\":[\"cyber\"],\"useCases\":[\"code\"],\"showBufferingUi\":true,\"fasterModel\":\"gpt-6.2-sol-mini\"}}");
+                Sleep(4000);
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Found 3 open issues about the login.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (strstr(line, "think hard")) {   /* its thinking, as it goes (roadmap 73): the summary's heading as it comes, then the reasoning done */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs1\",\"summary\":[],\"content\":[]}}}");
                 wr("{\"method\":\"item/reasoning/summaryPartAdded\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"rs1\",\"summaryIndex\":0}}");

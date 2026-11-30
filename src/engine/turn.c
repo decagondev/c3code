@@ -158,7 +158,7 @@ static long long rn_now(void) { return (long long)pl_now_ms(); }
 
 static void end_turn(Turn *t, int failed, const char *why, double cost, double secs)
 {
-    if (t->rn.step[0] || t->rn.hook[0] || t->rn.thinking) { rn_clear(&t->rn); rn_out(t); }
+    if (t->rn.step[0] || t->rn.hook[0] || t->rn.thinking || t->rn.held[0]) { rn_clear(&t->rn); rn_out(t); }
     clear_appr(t);
     t->busy = 0;
     t->turn_id[0] = 0;
@@ -554,7 +554,7 @@ static void codex_line(Turn *t, const char *line)
             break;
         }
         case CX_TURN_STARTED: snprintf(t->turn_id, sizeof t->turn_id, "%s", e->id); if (t->sink.turn_ids && t->session[0]) t->sink.turn_ids(t->sink.ctx, t->session, NULL, NULL, e->id); break;   /* (its turn's id, kept: roadmap 67) */
-        case CX_TEXT: if (t->rn.thinking) { rn_think_done(&t->rn); rn_out(t); }
+        case CX_TEXT: if (t->rn.thinking || t->rn.held[0]) { rn_think_done(&t->rn); t->rn.held[0] = 0; rn_out(t); }
             tr_text(t, e->text); if (t->sink.text) t->sink.text(t->sink.ctx, e->text); break;
         case CX_TOOL:
             snprintf(t->item_id, sizeof t->item_id, "%s", e->item_id);   /* an approval may name only this */
@@ -571,7 +571,21 @@ static void codex_line(Turn *t, const char *line)
             cJSON *j = cJSON_Parse(e->body);
             const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "method"));
             const cJSON *p = cJSON_GetObjectItemCaseSensitive(j, "params"), *run = cJSON_GetObjectItemCaseSensitive(p, "run");
-            if (m && !strcmp(m, "item/reasoning/summaryTextDelta")) rn_think_text(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));   /* its thinking, as it comes (roadmap 73) */
+            if (m && !strcmp(m, "model/safetyBuffering/updated")) {   /* the reply held for a safety check (roadmap 74): while its front end would show it */
+                const cJSON *rs = cJSON_GetObjectItemCaseSensitive(p, "reasons"), *x;
+                const char *why[8];
+                int nw = 0;
+                cJSON_ArrayForEach(x, rs) if (cJSON_IsString(x) && nw < 8) why[nw++] = x->valuestring;
+                rn_held(&t->rn, why, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(p, "showBufferingUi")) ? nw : -1);
+                const char *fm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "fasterModel")), *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "model"));
+                if (fm && *fm && !t->held_noted && t->sink.said) {   /* once: a model whose replies aren't held this way */
+                    char w[400];
+                    snprintf(w, sizeof w, "Codex holds %.100s's replies for a safety check before it shows them; %.100s's aren't held this way.", md && *md ? md : "this model", fm);
+                    t->held_noted = 1;
+                    t->sink.said(t->sink.ctx, AS_NOTICE, w);
+                }
+            } else if (m && !strcmp(m, "item/mcpToolCall/progress")) rn_output(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "itemId")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "message")));   /* an MCP tool's progress (roadmap 74) */
+            else if (m && !strcmp(m, "item/reasoning/summaryTextDelta")) rn_think_text(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));   /* its thinking, as it comes (roadmap 73) */
             else if (m && !strcmp(m, "item/reasoning/summaryPartAdded")) rn_think_part(&t->rn);
             else if (m && !strcmp(m, "hook/started")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) : "a",
                                                          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "statusMessage")));

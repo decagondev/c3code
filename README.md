@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.25: What Codex says while it works, part one (round 20, feature 74, slice 74a; plan of record step 68a).
+- An MCP tool's progress is said with the step, in what's running now
+  ("Running MCP github.search_issues: Fetched 80 of 120 issues").
+- While Codex holds a reply for a safety check, the status line says
+  so ("Codex is checking the reply before it shows it (cyber)"), until
+  the reply comes; before, the turn looked stuck. If Codex names a
+  faster model whose replies aren't held, the thread says so once.
+
 v2.24: Thinking as it goes, part two (round 19, feature 73, slice 73b; plan of record step 67b).
 - c3code-server says the model's thinking in what's running now (the
   threads' JSON and their events), as the desktop does; the remote page
