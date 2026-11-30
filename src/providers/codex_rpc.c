@@ -284,6 +284,16 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             snprintf(e->text, L, "MCP %s%s%s", srv ? srv : "", srv ? "." : "", tool ? tool : "tool");
             n++;
         }
+    } else if (method && !strcmp(method, "turn/started") && params && max > 0) {   /* a turn's start: one it started itself too (its goal, roadmap 77) */
+        const char *tid = str(obj(params, "turn"), "id");
+        CxEvent *e = NEW(CX_TURN_STARTED);
+        snprintf(e->id, sizeof e->id, "%s", tid ? tid : "");
+        n++;
+    } else if (method && (!strcmp(method, "thread/goal/updated") || !strcmp(method, "thread/goal/cleared")) && params && max > 0) {   /* its own goal (roadmap 77) */
+        CxEvent *e = NEW(CX_GOAL);
+        const cJSON *g = obj(params, "goal");
+        e->body = !strcmp(method, "thread/goal/updated") && g ? cJSON_PrintUnformatted(g) : NULL;
+        n++;
     } else if (method && !strcmp(method, "turn/diff/updated") && params && max > 0) {   /* the turn's diff so far (roadmap 76) */
         CxEvent *e = NEW(CX_DIFF);
         e->text = dupstr(str(params, "diff") ? str(params, "diff") : "");

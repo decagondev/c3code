@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.31: Codex's own goal, part one (round 23, feature 77, slice 77a; plan of record step 71a).
+- "Give Codex a goal..." on a Codex thread: type the goal in the
+  message box, pick a token budget (or none), and Codex works toward
+  it by itself, turn after turn. Its turns show as the thread working;
+  what's running now says the goal's use so far ("Codex's goal: 8,400
+  tokens of 100,000, 4 s so far").
+- The thread says when its status changes: complete, paused, blocked
+  (it needs something from you), out of budget or usage.
+- "Pause Codex's goal", "Resume Codex's goal", "Clear Codex's goal".
+  c3code's own goals ("Work toward a goal...") are unchanged.
+- Also: a turn Codex starts by itself is taken as the thread's turn.
+
 v2.30: A turn's changes without git, part two (round 22, feature 76, slice 76b; plan of record step 70b).
 - c3code-server: in a folder that isn't a git repository, the change
   summary after a turn comes from the agent, as on the desktop, with

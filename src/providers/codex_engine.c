@@ -48,6 +48,13 @@ static void ce_error(void *c, const char *x)
 static void ce_response(void *c, int id, const char *line) { codex_response_line(c, id, line); }   /* the model catalogue, a compaction... */
 static void ce_interrupt_ack(void *c) { ((Thread *)c)->session.interrupt_acked = TRUE; }   /* the watchdog ends the turn gently, not the session */
 
+void (*g_codex_goal_show)(void *thread, const CgGoal *g, int changed);   /* (features/codex_goal_ui.c: roadmap 77a) */
+void (*g_codex_goal_failed)(void *thread, const char *why);
+void (*g_codex_agent_turn)(void *thread);
+static void ce_goal(void *c, const CgGoal *g, int changed) { if (g_codex_goal_show) g_codex_goal_show(c, g, changed); }
+static void ce_goal_failed(void *c, const char *why) { if (g_codex_goal_failed) g_codex_goal_failed(c, why); }
+static void ce_agent_turn(void *c) { if (g_codex_agent_turn) g_codex_agent_turn(c); }
+
 static void ce_send_now(Thread *t, const char *text)   /* a turn, with its extras, as codex_start_turn did */
 {
     const char *paths[16];
@@ -138,7 +145,7 @@ static void ce_begin(Thread *t)
     turn_free(&t->tn);
     TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = ce_write, .raw = ce_raw, .session = ce_session, .model = ce_model, .notice = ce_notice,
                     .error = ce_error, .response = ce_response, .opened = ce_opened, .approval = engine_approval_ui, .interrupt_ack = ce_interrupt_ack,
-                    .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import, .skill_set = ce_skill_set , .changes = engine_changes };   /* (roadmap 42a) */
+                    .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import, .skill_set = ce_skill_set , .changes = engine_changes, .goal = ce_goal, .goal_failed = ce_goal_failed, .agent_turn = ce_agent_turn };   /* (roadmap 42a) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CODEX, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);

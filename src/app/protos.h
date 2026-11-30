@@ -418,7 +418,10 @@ extern void (*g_hooks_show)(void *thread, int codex, int ok, const char *json); 
 extern void (*g_perms_show)(void *thread, int codex, int ok, const char *json);   /* providers/claude_engine.c; set by features/perm_view.c (roadmap 65a) */
 void engine_perms(void *c, int codex, int ok, const char *json);
 void engine_running(void *c, const RunNow *r);
-void engine_changes(void *c, const TcSummary *s);   /* providers/claude_engine.c: both engines' (roadmap 76a) */
+void engine_changes(void *c, const TcSummary *s);
+extern void (*g_codex_goal_show)(void *thread, const CgGoal *g, int changed);   /* providers/codex_engine.c; set by features/codex_goal_ui.c (roadmap 77a) */
+extern void (*g_codex_goal_failed)(void *thread, const char *why);
+extern void (*g_codex_agent_turn)(void *thread);   /* providers/claude_engine.c: both engines' (roadmap 76a) */
 void engine_turn_ids(void *c, const char *session, const char *before, const char *prompt, const char *turn);   /* providers/claude_engine.c: both engines' (roadmap 67a) */
 void engine_rewind_result(void *c, int ok, const char *why);
 void menu_test_dump(HMENU m);   /* ui/model_menus.c: a menu as listed, for the tests (C3_TEST_MENU_DUMP) */

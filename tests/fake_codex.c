@@ -127,6 +127,25 @@ int main(int argc, char **argv) {
             else if (getenv("FAKE_CODEX_ACCOUNT")) sprintf(buf, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}}", get_id());   /* which account (roadmap 53) */
             else sprintf(buf, "{\"id\":%d,\"result\":{\"account\":null,\"requiresOpenaiAuth\":false}}", get_id());
             wr(buf);
+        } else if (strstr(line, "\"thread/goal/set\"") || strstr(line, "\"thread/goal/clear\"")) {   /* its own goal (roadmap 77), as Codex 0.172.0 does it: set active, it starts a turn by itself */
+            { FILE *gf = fopen("fake_codex_goal.txt", "a"); if (gf) { fprintf(gf, "%s\n", line); fclose(gf); } }
+            if (strstr(line, "\"thread/goal/clear\"")) {
+                sprintf(buf, "{\"id\":%d,\"result\":{\"cleared\":true}}", get_id()); wr(buf);
+                wr("{\"method\":\"thread/goal/cleared\",\"params\":{\"threadId\":\"th_fake123\"}}");
+                continue;
+            }
+            const char *st = strstr(line, "\"status\":\"paused\"") ? "paused" : "active";
+            sprintf(buf, "{\"id\":%d,\"result\":{\"goal\":{\"threadId\":\"th_fake123\",\"objective\":\"List the files here\",\"status\":\"%s\",\"tokenBudget\":100000,\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1,\"updatedAt\":1}}}", get_id(), st); wr(buf);
+            if (!strcmp(st, "paused")) continue;
+            wr("{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_fake123\",\"turn\":{\"id\":\"turn_g1\",\"status\":\"inProgress\"}}}");
+            for (int k = 1; k <= 3; k++) {
+                sprintf(buf, "{\"method\":\"thread/goal/updated\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"turn_g1\",\"goal\":{\"threadId\":\"th_fake123\",\"objective\":\"List the files here\",\"status\":\"active\",\"tokenBudget\":100000,\"tokensUsed\":%d,\"timeUsedSeconds\":%d,\"createdAt\":1,\"updatedAt\":2}}}", k * 4200, k * 2);
+                wr(buf);
+                Sleep(1500);
+            }
+            wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"mg\",\"text\":\"Listed the files: app.js, README.md.\"}}}");
+            wr("{\"method\":\"thread/goal/updated\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"turn_g1\",\"goal\":{\"threadId\":\"th_fake123\",\"objective\":\"List the files here\",\"status\":\"complete\",\"tokenBudget\":100000,\"tokensUsed\":13000,\"timeUsedSeconds\":7,\"createdAt\":1,\"updatedAt\":3}}}");
+            wr("{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_g1\",\"status\":\"completed\",\"items\":[]}}}");
         } else if (strstr(line, "\"review/start\"")) {   /* its own review (roadmap 75), inline on the thread, as its schema says; FAKE_REVIEW_FAIL refuses */
             { FILE *rf = fopen("fake_codex_review.txt", "a"); if (rf) { fprintf(rf, "%s\n", line); fclose(rf); } }
             if (getenv("FAKE_REVIEW_FAIL")) { sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"There are no changes to review\"}}", get_id()); wr(buf); continue; }

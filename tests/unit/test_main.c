@@ -4705,6 +4705,62 @@ static void test_ext_import(void)   /* roadmap 69: Codex takes on Claude Code's 
 
 static char g_skn[80], g_skw[200]; static int g_skok = -1, g_sken = -1;
 static void ts_skill(void *c, const char *n, int ok, int en, const char *why) { (void)c; snprintf(g_skn, sizeof g_skn, "%s", n); g_skok = ok; g_sken = en; snprintf(g_skw, sizeof g_skw, "%s", why ? why : ""); }
+static CgGoal g_cgg; static int g_cgn, g_cgc, g_agt; static char g_cgf[300];
+static void ts_goal(void *c, const CgGoal *g, int changed) { (void)c; g_cgn++; g_cgc += changed; g_cgg = *g; }
+static void ts_goal_failed(void *c, const char *w) { (void)c; snprintf(g_cgf, sizeof g_cgf, "%s", w); }
+static void ts_agent_turn(void *c) { (void)c; g_agt++; }
+static void test_codex_goal(void)   /* roadmap 77: Codex's own goal, as thread/goal/set and thread/goal/updated say it (checked against Codex 0.172.0) */
+{
+    CgGoal g;
+    char w[900];
+    CHECK(cg_parse("{\"threadId\":\"t\",\"objective\":\"List the\\nfiles here\",\"status\":\"active\",\"tokenBudget\":200000,\"tokensUsed\":12400,\"timeUsedSeconds\":185,\"createdAt\":1,\"updatedAt\":2}", &g) && g.set && g.budget == 200000 && !strcmp(g.objective, "List the files here"));
+    cg_running(&g, w, sizeof w);
+    CHECK(!strcmp(w, "Codex's goal: 12,400 tokens of 200,000, 3 min so far"));
+    cg_changed(&g, w, sizeof w);
+    CHECK(!strcmp(w, "Codex is working toward its goal: List the files here (12,400 tokens of 200,000, 3 min)."));
+    CHECK(cg_parse("{\"objective\":\"x\",\"status\":\"budgetLimited\",\"tokenBudget\":null,\"tokensUsed\":5,\"timeUsedSeconds\":9}", &g) && !g.budget);
+    cg_running(&g, w, sizeof w);
+    CHECK(!w[0]);
+    cg_changed(&g, w, sizeof w);
+    CHECK(!strcmp(w, "Codex's goal used its token budget, so it stopped: x (5 tokens, 9 s)."));
+    CHECK(!cg_parse("{\"status\":\"active\"}", &g) && !cg_parse("nope", &g));
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.goal = ts_goal; sk.goal_failed = ts_goal_failed; sk.agent_turn = ts_agent_turn; sk.running = ts_running;
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&t);
+    CHECK(!turn_goal_set(&t, "x", 0));   /* (its thread isn't open) */
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"}}}");
+    g_tw[0] = 0; g_cgn = g_cgc = g_agt = 0;
+    CHECK(!turn_goal_status(&t, "paused") && !turn_goal_clear(&t));   /* (no goal yet) */
+    CHECK(turn_goal_set(&t, "List the files here", 100000) && strstr(g_tw, "\"method\":\"thread/goal/set\"") && strstr(g_tw, "\"objective\":\"List the files here\"") && strstr(g_tw, "\"tokenBudget\":100000") && strstr(g_tw, "\"origin\":\"user\"") && strstr(g_tw, "\"threadId\":\"th_1\""));
+    CHECK(!turn_goal_set(&t, "again", 0));   /* (one at a time) */
+    char r[600];
+    snprintf(r, sizeof r, "{\"id\":%d,\"result\":{\"goal\":{\"threadId\":\"th_1\",\"objective\":\"List the files here\",\"status\":\"active\",\"tokenBudget\":100000,\"tokensUsed\":0,\"timeUsedSeconds\":0,\"createdAt\":1,\"updatedAt\":1}}}", t.goal_rid);
+    turn_line(&t, r);
+    CHECK(g_cgn == 1 && g_cgc == 1 && t.goal.set && !strcmp(t.goal.status, "active"));
+    turn_line(&t, "{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_1\",\"turn\":{\"id\":\"tg1\",\"status\":\"inProgress\"}}}");
+    CHECK(g_agt == 1 && t.busy);   /* a turn it started itself: working */
+    turn_line(&t, "{\"method\":\"thread/goal/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"tg1\",\"goal\":{\"threadId\":\"th_1\",\"objective\":\"List the files here\",\"status\":\"active\",\"tokenBudget\":100000,\"tokensUsed\":4200,\"timeUsedSeconds\":20,\"createdAt\":1,\"updatedAt\":2}}}");
+    CHECK(g_cgn == 2 && g_cgc == 1 && rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Codex's goal: 4,200 tokens of 100,000, 20 s so far"));
+    turn_line(&t, "{\"method\":\"thread/goal/updated\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"tg1\",\"goal\":{\"threadId\":\"th_1\",\"objective\":\"List the files here\",\"status\":\"complete\",\"tokenBudget\":100000,\"tokensUsed\":5000,\"timeUsedSeconds\":30,\"createdAt\":1,\"updatedAt\":3}}}");
+    CHECK(g_cgc == 2 && !strcmp(g_cgg.status, "complete") && !t.rn.goal[0]);
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"tg1\",\"status\":\"completed\",\"items\":[]}}}");
+    CHECK(!t.busy);
+    CHECK(turn_goal_clear(&t) && strstr(g_tw, "\"method\":\"thread/goal/clear\""));
+    snprintf(r, sizeof r, "{\"id\":%d,\"result\":{\"cleared\":true}}", t.goal_rid);
+    turn_line(&t, r);
+    CHECK(!t.goal.set && g_cgc == 3 && !g_cgg.set);
+    CHECK(!turn_goal_clear(&t));
+    t.goal.set = 1; snprintf(t.goal.status, sizeof t.goal.status, "active");
+    CHECK(turn_goal_status(&t, "paused") && strstr(g_tw, "\"status\":\"paused\""));
+    snprintf(r, sizeof r, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"no goal on this thread\"}}", t.goal_rid);
+    turn_line(&t, r);
+    CHECK(!strcmp(g_cgf, "no goal on this thread") && !t.goal_rid);
+    turn_free(&t);
+}
+
 static TcSummary g_tcs; static int g_tcn;
 static void ts_changes(void *c, const TcSummary *x) { (void)c; g_tcn++; g_tcs = *x; }
 static void test_turn_changes(void)   /* roadmap 76: a turn's changes where there's no git, as the agent says them */
@@ -5605,7 +5661,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

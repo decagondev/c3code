@@ -18,6 +18,7 @@
 #include "work/agent_commands.h"
 #include "work/running_now.h"
 #include "work/turn_changes.h"
+#include "work/codex_goal.h"
 
 typedef enum { TK_CLAUDE, TK_CODEX, TK_ACP } TurnKind;
 
@@ -119,6 +120,9 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*permissions)(void *ctx, int codex, int ok, const char *json);   /* what the agent may do here, as asked (roadmap 65): the answer's JSON (Claude Code's list_permission_rules response, Codex's config/read result), or why not */
     void (*turn_ids)(void *ctx, const char *session, const char *before, const char *prompt, const char *turn);   /* the agent's own ids for a turn, as it starts (roadmap 67): Claude Code's session, its last entry before the turn and the turn's prompt; Codex's thread and turn */
     void (*rewind_result)(void *ctx, int ok, const char *why);   /* a rewind's fork, up to there: taken (1), or refused, with why (0: the front end starts afresh) (roadmap 67) */
+    void (*goal)(void *ctx, const CgGoal *g, int changed);   /* Codex's own goal, as it stands (roadmap 77): changed, its status changed (or it was set or cleared: g->set 0); else only its use so far */
+    void (*goal_failed)(void *ctx, const char *why);         /* ...a goal set, paused, resumed or cleared, refused: why */
+    void (*agent_turn)(void *ctx);                           /* the agent started a turn by itself (Codex, for its goal): it's working, as if you'd sent a message */
     void (*changes)(void *ctx, const TcSummary *s);   /* a turn's changes, as the agent says them where there's no git (roadmap 76): after the turn */
     void (*rewind_files)(void *ctx, int dry_run, int ok, const char *json);   /* Claude Code's files put back, or which would be (roadmap 71): its RewindFilesResult (JSON), or why not */
     void (*skill_set)(void *ctx, const char *name, int ok, int enabled, const char *why);   /* a Codex skill turned off or on (roadmap 70): whether it's on now, or why not */
@@ -154,6 +158,7 @@ typedef struct {
     AcConn ac;
     struct TraceTurn_ *trace;  /* turn_trace_on: the turn being traced (work/trace) */
     char review_of[160];   /* Codex reviews the changes (roadmap 75): what of, for its heading ("" not reviewing) */
+    CgGoal goal; int goal_rid;   /* Codex's own goal, as it last said it; its request in flight (roadmap 77) */
     int o_agent_changes; char *turn_diff; char cl_prompt[40];   /* (roadmap 76) TurnOpts.agent_changes; Codex's last diff of the turn; Claude: the turn's own message's uuid */
     int held_noted;   /* Codex named a faster model whose replies aren't held for a safety check: said once (roadmap 74) */
     char text_uuid[16][40]; int ntext_uuid;   /* the replies' uuids, this session, newest last (Claude Code: a reply a fallback takes back, roadmap 72) */
@@ -234,6 +239,11 @@ int  turn_send(Turn *t, const char *text);   /* a message: now, or when the sess
 /* Codex reviews the changes (roadmap 75): review/start on its thread (kind and arg as cx_review_start; what: what of, in
  * words, for what's running now and the review's heading). Not while it works, nor before its thread is open. 1 if sent. */
 int  turn_review(Turn *t, const char *kind, const char *arg, const char *title, const char *what);
+/* Codex's own goal (roadmap 77): set (budget 0: none; it starts working by itself), paused ("paused"), resumed
+ * ("active"), cleared. Codex's thread must be open; one at a time. 1 if sent. */
+int  turn_goal_set(Turn *t, const char *objective, long long budget);
+int  turn_goal_status(Turn *t, const char *status);
+int  turn_goal_clear(Turn *t);
 int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */
 void turn_stop(Turn *t);                     /* stop the turn (the agent says when it has) */
 int  turn_request(Turn *t, const char *method, const char *params_json);   /* a request of the front end's own (Codex, ACP); its id (0: not here) */

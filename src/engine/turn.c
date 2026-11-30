@@ -374,6 +374,11 @@ static void codex_failed(Turn *t, const CxEvent *e)   /* an error answer: recove
         t->steer_text = NULL;
         return;
     }
+    if (e->rid && e->rid == t->goal_rid) {   /* a goal it refused (roadmap 77) */
+        t->goal_rid = 0;
+        if (t->sink.goal_failed) t->sink.goal_failed(t->sink.ctx, e->text ? e->text : "an error");
+        return;
+    }
     if (e->rid && e->rid == t->skill_rid) {   /* a skill it couldn't turn off or on (roadmap 70) */
         t->skill_rid = 0;
         if (t->sink.skill_set) t->sink.skill_set(t->sink.ctx, t->skill_name, 0, 0, e->text ? e->text : "an error");
@@ -555,7 +560,10 @@ static void codex_line(Turn *t, const char *line)
             cx_opened(t, resumed, forked);
             break;
         }
-        case CX_TURN_STARTED: snprintf(t->turn_id, sizeof t->turn_id, "%s", e->id); if (t->sink.turn_ids && t->session[0]) t->sink.turn_ids(t->sink.ctx, t->session, NULL, NULL, e->id); break;   /* (its turn's id, kept: roadmap 67) */
+        case CX_TURN_STARTED:
+            if (e->id[0] && !strcmp(e->id, t->turn_id)) break;   /* (its start, said again: turn/start's answer, then turn/started) */
+            if (!t->busy) { t->busy = 1; if (t->sink.agent_turn) t->sink.agent_turn(t->sink.ctx); }   /* a turn it started itself (its goal, roadmap 77) */
+            snprintf(t->turn_id, sizeof t->turn_id, "%s", e->id); if (t->sink.turn_ids && t->session[0]) t->sink.turn_ids(t->sink.ctx, t->session, NULL, NULL, e->id); break;   /* (its turn's id, kept: roadmap 67) */
         case CX_TEXT: if (t->rn.thinking || t->rn.held[0]) { rn_think_done(&t->rn); t->rn.held[0] = 0; rn_out(t); }
             tr_text(t, e->text); if (t->sink.text) t->sink.text(t->sink.ctx, e->text); break;
         case CX_TOOL:
@@ -594,6 +602,17 @@ static void codex_line(Turn *t, const char *line)
             else rn_output(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "itemId")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));
             cJSON_Delete(j);
             rn_out(t);
+            break;
+        }
+        case CX_GOAL: {   /* its own goal, as it stands (roadmap 77) */
+            CgGoal g;
+            if (!e->body) memset(&g, 0, sizeof g);
+            else if (!cg_parse(e->body, &g)) break;
+            int changed = g.set != t->goal.set || strcmp(g.status, t->goal.status);
+            t->goal = g;
+            cg_running(&g, t->rn.goal, sizeof t->rn.goal);
+            rn_out(t);
+            if (t->sink.goal) t->sink.goal(t->sink.ctx, &g, changed);
             break;
         }
         case CX_DIFF: free(t->turn_diff); t->turn_diff = e->text ? dup(e->text) : NULL; break;   /* (roadmap 76) */
@@ -646,6 +665,26 @@ static void codex_line(Turn *t, const char *line)
             end_turn(t, e->failed, e->failed ? (e->text && !strcmp(e->text, "interrupted") ? "interrupted" : "failed") : NULL, 0, 0);
             break;
         case CX_RESPONSE:
+            if (e->rid && e->rid == t->goal_rid) {   /* a goal set, paused, resumed or cleared (roadmap 77): as it stands now */
+                t->goal_rid = 0;
+                cJSON *j = cJSON_Parse(e->body);
+                const cJSON *res = cJSON_GetObjectItemCaseSensitive(j, "result"), *gj = cJSON_GetObjectItemCaseSensitive(res, "goal");
+                CgGoal g;
+                char *gs = cJSON_IsObject(gj) ? cJSON_PrintUnformatted(gj) : NULL;
+                if (gs && cg_parse(gs, &g)) {
+                    int changed = g.set != t->goal.set || strcmp(g.status, t->goal.status);
+                    t->goal = g;
+                    cg_running(&g, t->rn.goal, sizeof t->rn.goal);
+                    if (t->sink.goal) t->sink.goal(t->sink.ctx, &g, changed);
+                } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(res, "cleared")) && t->goal.set) {
+                    memset(&t->goal, 0, sizeof t->goal);
+                    t->rn.goal[0] = 0;
+                    if (t->sink.goal) t->sink.goal(t->sink.ctx, &t->goal, 1);
+                }
+                free(gs);
+                cJSON_Delete(j);
+                break;
+            }
             if (e->rid && e->rid == t->skills_rid) {   /* its skills (roadmap 48) */
                 t->skills_rid = 0;
                 cJSON *j = cJSON_Parse(e->body);
@@ -1410,6 +1449,35 @@ int turn_review(Turn *t, const char *kind, const char *arg, const char *title, c
     rn_out(t);
     return 1;
 }
+
+static int goal_call(Turn *t, cJSON *p, const char *method)
+{
+    if (t->kind != TK_CODEX || !t->ready || !t->session[0] || !t->sink.write || t->goal_rid) { cJSON_Delete(p); return 0; }
+    cJSON_AddStringToObject(p, "threadId", t->session);
+    cJSON_AddStringToObject(p, "origin", "user");   /* (you asked: "missing provenance does not supply user authorization") */
+    char *ps = cJSON_PrintUnformatted(p);
+    cJSON_Delete(p);
+    put(t, cx_call(&t->cx, method, ps, &t->goal_rid));
+    free(ps);
+    return 1;
+}
+int turn_goal_set(Turn *t, const char *objective, long long budget)
+{
+    if (!objective || !*objective) return 0;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "objective", objective);
+    cJSON_AddStringToObject(p, "status", "active");
+    if (budget > 0) cJSON_AddNumberToObject(p, "tokenBudget", (double)budget);
+    return goal_call(t, p, "thread/goal/set");
+}
+int turn_goal_status(Turn *t, const char *status)
+{
+    if (!t->goal.set || !status) return 0;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "status", status);
+    return goal_call(t, p, "thread/goal/set");
+}
+int turn_goal_clear(Turn *t) { return t->goal.set ? goal_call(t, cJSON_CreateObject(), "thread/goal/clear") : 0; }
 
 int turn_send(Turn *t, const char *text)
 {
