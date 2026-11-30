@@ -205,6 +205,21 @@ static DWORD WINAPI reader(LPVOID p) {
                 else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"account\":{\"email\":\"me@example.com\",\"subscriptionType\":\"max\"}}}}", id);
             }
             wr(buf);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"rewind_files\"")) {   /* a rewind's files (roadmap 71): as the SDK's RewindFilesResult says; only with checkpointing on */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[1200];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            { FILE *rf = fopen("fake_claude_rewind.txt", "a"); if (rf) { fprintf(rf, "%s\n", line); fclose(rf); } }
+            FILE *tf = fopen("touched.txt", "rb");
+            int had = tf != NULL;
+            if (tf) fclose(tf);
+            if (!getenv("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"))
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"canRewind\":false,\"error\":\"File checkpointing is not enabled\"}}}", id);
+            else {
+                if (!strstr(line, "\"dry_run\":true") && had) remove("touched.txt");   /* it didn't exist then */
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"canRewind\":true,\"filesChanged\":[%s],\"insertions\":%d,\"deletions\":0}}}",
+                         id, had ? "\"touched.txt\"" : "", had ? 1 : 0);
+            }
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"initialize\"")) {   /* the Agent SDK's handshake: FAKE_COMMANDS answers with its commands (roadmap 48) */
             if (getenv("FAKE_COMMANDS") || getenv("FAKE_ACCOUNT") || getenv("FAKE_MODELS")) {   /* FAKE_ACCOUNT: the account it's signed in as (roadmap 53), a JSON object; FAKE_MODELS: its models (roadmap 68), a JSON array */
                 char id[64] = "?", *q = strstr(line, "\"request_id\":\"");
@@ -265,7 +280,7 @@ int main(void) {
     InitializeCriticalSection(&out_lock);
     { FILE *a = fopen("fake_claude_args.txt", "a"); if (a) { fprintf(a, "%s\n", GetCommandLineA()); fclose(a); } }
     {   /* a local model's environment, as it was started with it (work/local_models) */
-        static const char *const ev[] = { "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "C3_LOCAL_API_KEY", "OPENAI_BASE_URL", NULL };
+        static const char *const ev[] = { "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "C3_LOCAL_API_KEY", "OPENAI_BASE_URL", "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", NULL };
         FILE *ef = NULL;
         for (int k = 0; ev[k]; k++) if (getenv(ev[k])) { if (!ef) ef = fopen("fake_env.txt", "a"); if (ef) fprintf(ef, "%s=%s\n", ev[k], getenv(ev[k])); }
         if (ef) fclose(ef);

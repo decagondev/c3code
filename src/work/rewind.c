@@ -92,3 +92,33 @@ char *rewind_context(char **lines, int upto, size_t cap)
 }
 
 void rewind_free(RewindPoint *p) { free(p->request); p->request = NULL; }
+
+int rewind_files_words(const char *result_json, int dry_run, char *out, size_t cap)
+{
+    if (!cap) return 0;
+    cJSON *j = result_json ? cJSON_Parse(result_json) : NULL;
+    const cJSON *fc = cJSON_GetObjectItemCaseSensitive(j, "filesChanged"), *f;
+    const cJSON *ins = cJSON_GetObjectItemCaseSensitive(j, "insertions"), *del = cJSON_GetObjectItemCaseSensitive(j, "deletions"), *sk = cJSON_GetObjectItemCaseSensitive(j, "skippedLinks");
+    int can = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "canRewind")), n = cJSON_GetArraySize(fc);
+    if (!j) { snprintf(out, cap, "Claude Code's answer wasn't one c3code knows, so the files stay as they are."); return 0; }
+    if (!can) {
+        const char *er = js(j, "error");
+        snprintf(out, cap, "Claude Code can't put the files back (%.300s), so they stay as they are.", er && *er ? er : "it didn't say why");
+        cJSON_Delete(j);
+        return 0;
+    }
+    if (!n) { snprintf(out, cap, dry_run ? "Claude Code changed no files since then: none go back." : "Claude Code had no files to put back."); cJSON_Delete(j); return 1; }
+    size_t L = (size_t)snprintf(out, cap, dry_run ? "These %d file%s go back as they were then" : "Claude Code put back %d file%s as they were then", n, n == 1 ? "" : "s");
+    if (L < cap && (cJSON_IsNumber(ins) || cJSON_IsNumber(del))) L += (size_t)snprintf(out + L, cap - L, " (%s%d added, %d removed lines undone)", "", cJSON_IsNumber(ins) ? ins->valueint : 0, cJSON_IsNumber(del) ? del->valueint : 0);
+    int k = 0;
+    cJSON_ArrayForEach(f, fc) {
+        if (!cJSON_IsString(f) || L >= cap) continue;
+        if (k == 8) { L += (size_t)snprintf(out + L, cap - L, ", and %d more", n - 8); break; }
+        L += (size_t)snprintf(out + L, cap - L, "%s%s", k ? ", " : ": ", f->valuestring);
+        k++;
+    }
+    if (L < cap) L += (size_t)snprintf(out + L, cap - L, ".");
+    if (L < cap && cJSON_IsNumber(sk) && sk->valueint > 0) snprintf(out + L, cap - L, " %d link%s left as %s.", sk->valueint, sk->valueint == 1 ? "" : "s", sk->valueint == 1 ? "it is" : "they are");
+    cJSON_Delete(j);
+    return 1;
+}

@@ -408,6 +408,14 @@ char *cs_hooks_listing(void)   /* which hooks run (roadmap 62) */
     cJSON_AddStringToObject(r, "subtype", "get_hooks_listing");
     return control("c3-hooks", r);
 }
+char *cs_rewind_files(const char *user_message_id, int dry_run)   /* the files it changed since that message, put back (roadmap 71): a dry run says which */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "rewind_files");
+    cJSON_AddStringToObject(r, "user_message_id", user_message_id ? user_message_id : "");
+    if (dry_run) cJSON_AddTrueToObject(r, "dry_run");
+    return control(dry_run ? "c3-rwf-dry" : "c3-rwf", r);
+}
 char *cs_permission_rules(void)   /* what it may do here (roadmap 65) */
 {
     cJSON *r = cJSON_CreateObject();

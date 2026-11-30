@@ -2,10 +2,15 @@
  * checkpoint (Redo in the original brings them back), a new thread holds the conversation before it, and your request is
  * in the message box to change and send again. The agent goes on from its own session, up to there, when it kept the
  * ids for it (roadmap 67a: Claude Code resumes it part-way, as a fork; Codex forks the thread and cuts it before that
- * turn); else, or if it refuses, it starts afresh, with the conversation so far as context. */
+ * turn); else, or if it refuses, it starts afresh, with the conversation so far as context. Where c3code took no
+ * checkpoint (no git), Claude Code's own checkpoints of the files it changed put them back (roadmap 71a): it's asked
+ * first, as a dry run, which, and the question says so. */
 #include "app/c3.h"
 #include "work/rewind.h"
 
+static struct { int tid, at, new_tid; char prompt[64]; } g_rwf;   /* a rewind waiting for Claude Code to say which files would go back; then the new thread it says it in */
+
+static void rewind_go(Thread *t, int at, const char *files, int can);
 static void rewind_to(Thread *t, int at)
 {
     if (!t || t->session.busy) { wcscpy(g_flash, L"Wait for the turn to finish (or stop it) first"); g_flash_tick = GetTickCount(); return; }
@@ -13,14 +18,36 @@ static void rewind_to(Thread *t, int at)
     char *storage = NULL, **v = log_lines(t, &n, &storage);
     RewindPoint p;
     if (!rewind_point(v, n, at, &p)) { free(v); free(storage); wcscpy(g_flash, L"No turn there to rewind to"); g_flash_tick = GetTickCount(); return; }
-    wchar_t q[900], *req = utf8_to_wide(p.request ? p.request : "");
+    int ask = !p.commit[0] && t->provider == PROV_CLAUDE && p.prompt[0];   /* no checkpoint of c3code's: Claude Code's own, asked first (roadmap 71a) */
+    if (ask && (t->session.agent.running || agent_start(t)) && turn_rewind_files(&t->tn, p.prompt, 1)) {
+        g_rwf.tid = t->id; g_rwf.at = at; g_rwf.new_tid = 0;
+        snprintf(g_rwf.prompt, sizeof g_rwf.prompt, "%s", p.prompt);
+        wcscpy(g_flash, L"Asking Claude Code which files it would put back\x2026"); g_flash_tick = GetTickCount();
+        rewind_free(&p); free(v); free(storage);
+        return;
+    }
+    rewind_free(&p); free(v); free(storage);
+    rewind_go(t, at, NULL, 0);
+}
+
+static void rewind_go(Thread *t, int at, const char *files, int can)   /* files: what Claude Code says would go back (or why not), NULL if not asked */
+{
+    int n = 0;
+    char *storage = NULL, **v = log_lines(t, &n, &storage);
+    RewindPoint p;
+    if (!rewind_point(v, n, at, &p)) { free(v); free(storage); return; }
+    wchar_t q[2600], *req = utf8_to_wide(p.request ? p.request : ""), *fw = files ? utf8_to_wide(files) : NULL, fl[1400];
     if (req && wcslen(req) > 120) wcscpy(req + 117, L"\x2026");
-    _snwprintf(q, 899, L"Rewind to before \x201C%ls\x201D?\n\n%ls\n\nA new thread starts from that point with your request in the message box, to change and send again. "
-                       L"The original thread stays as it is.", req ? req : L"",
-               p.commit[0] ? L"The folder's files go back to how they were then (Redo in the original thread brings them back)."
-                           : L"No checkpoint was taken at that turn, so only the conversation is rewound: the files stay as they are.");
-    free(req);
+    if (p.commit[0]) wcscpy(fl, L"The folder's files go back to how they were then (Redo in the original thread brings them back).");
+    else if (fw && can) _snwprintf(fl, 1399, L"%ls Only the files Claude Code changed itself go back: what you or other programs changed doesn't.", fw);
+    else if (fw) _snwprintf(fl, 1399, L"%ls Only the conversation is rewound.", fw);
+    else wcscpy(fl, L"No checkpoint was taken at that turn, so only the conversation is rewound: the files stay as they are.");
+    fl[1399] = 0;
+    _snwprintf(q, 2599, L"Rewind to before \x201C%ls\x201D?\n\n%ls\n\nA new thread starts from that point with your request in the message box, to change and send again. "
+                        L"The original thread stays as it is.", req ? req : L"", fl);
+    free(req); free(fw);
     if (MessageBoxW(g_hwnd, q, L"Rewind", MB_ICONQUESTION | MB_YESNO) != IDYES) { rewind_free(&p); free(v); free(storage); return; }
+    int files_back = !p.commit[0] && can && files && strncmp(files, "Claude Code changed no files", 28) && turn_rewind_files(&t->tn, p.prompt, 0);   /* (its answer, in the new thread) */
     if (p.commit[0]) undo_restore(t, p.commit, FALSE);   /* the files, as they were (asked once, above) */
     Thread *nt = thread_new(WT(t->folder), t->mode, t->provider);
     if (!nt) { rewind_free(&p); free(v); free(storage); return; }
@@ -55,7 +82,7 @@ static void rewind_to(Thread *t, int at)
     } else nt->carry = carry;
     char *ut = xstrdup(t->title), msg[600];
     snprintf(msg, sizeof msg, "Rewound from \xE2\x80\x9C%s\xE2\x80\x9D to before your request. %s %s Your request is in the message box: change it, or send it as it is.",
-             ut ? ut : "", p.commit[0] ? "The files are back as they were then." : "The files weren't changed (there was no checkpoint).",
+             ut ? ut : "", p.commit[0] ? "The files are back as they were then." : files_back ? "Claude Code is putting back the files it changed." : "The files weren't changed (there was no checkpoint).",
              own ? (t->provider == PROV_CLAUDE ? "Claude Code goes on from its own session, up to there." : "Codex goes on from its own thread, up to there.")
                  : "The agent starts afresh, with the conversation so far.");
     free(ut);
@@ -65,6 +92,7 @@ static void rewind_to(Thread *t, int at)
     memmove(&g_tabs_list[pos + 1], &g_tabs_list[pos], (size_t)(g_ntabs - pos) * sizeof(Thread *));
     g_tabs_list[pos] = nt;
     g_ntabs++;
+    if (files_back) g_rwf.new_tid = nt->id;   /* (where Claude Code's answer is said) */
     thread_select(nt);
     if (p.request) composer_set(p.request);
     SetFocus(g_input);   /* ready to change it and send: no click needed */
@@ -75,6 +103,24 @@ static void rewind_to(Thread *t, int at)
 }
 
 /* ---- a rewind's fork, up to there: taken, or refused (roadmap 67a) ---- */
+
+static void rewind_files_said(void *thread, int dry, int ok, const char *json)   /* Claude Code's answer (roadmap 71a): which would go back (then the question), or which went back */
+{
+    Thread *t = thread;
+    char w[1400];
+    int can = ok && rewind_files_words(json, dry, w, sizeof w);
+    if (!ok) snprintf(w, sizeof w, "Claude Code couldn't say which files would go back (%.300s), so they stay as they are.", json ? json : "no answer");
+    if (dry) {
+        if (g_rwf.tid != t->id) return;
+        g_rwf.tid = 0;
+        rewind_go(t, g_rwf.at, w, can);
+        return;
+    }
+    Thread *nt = g_rwf.new_tid ? thread_by_id(g_rwf.new_tid) : NULL;
+    g_rwf.new_tid = 0;
+    log_c3(nt ? nt : t, ok && can ? "info" : "error", w);
+    if (nt) thread_render_all(nt);
+}
 
 static int g_rw_pending[16], g_nrw_pending, g_rw_resend[16], g_nrw_resend;
 static void CALLBACK rewind_resend(HWND h, UINT m, UINT_PTR id, DWORD tick)   /* (after the old session's end is handled: it's not taken for the new one's) */
@@ -130,7 +176,7 @@ static void rewind_result(void *thread, int ok, const char *why)
     if (g_nrw_pending < 16) g_rw_pending[g_nrw_pending++] = t->id;
     SetTimer(NULL, 0, 50, rewind_afresh);
 }
-__attribute__((constructor)) static void rewind_register(void) { g_rewind_result = rewind_result; }
+__attribute__((constructor)) static void rewind_register(void) { g_rewind_result = rewind_result; g_rewind_files_show = rewind_files_said; }
 
 /* ---- its menu item and command ---- */
 

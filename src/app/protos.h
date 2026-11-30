@@ -421,7 +421,8 @@ void engine_turn_ids(void *c, const char *session, const char *before, const cha
 void engine_rewind_result(void *c, int ok, const char *why);
 void menu_test_dump(HMENU m);   /* ui/model_menus.c: a menu as listed, for the tests (C3_TEST_MENU_DUMP) */
 extern void (*g_skill_set_show)(void *thread, const char *name, int ok, int enabled, const char *why);   /* providers/codex_engine.c; set by features/skill_toggle.c (roadmap 70a) */
-extern void (*g_rewind_result)(void *thread, int ok, const char *why);   /* set by features/rewind.c (roadmap 67a) */
+extern void (*g_rewind_result)(void *thread, int ok, const char *why);
+extern void (*g_rewind_files_show)(void *thread, int dry, int ok, const char *json);   /* providers/claude_engine.c; set by features/rewind.c (roadmap 71a) */   /* set by features/rewind.c (roadmap 67a) */
 void main_status_text(wchar_t *buf, int n);   /* ui/main_window.c: what the status line says (roadmap 66a) */   /* providers/claude_engine.c: both engines' sink.running (roadmap 66a) */   /* providers/claude_engine.c: both engines' sink.permissions */
 extern void (*g_ext_import_show)(void *thread, int what, int ok, const char *json);   /* providers/codex_engine.c; set by features/ext_import_ui.c (roadmap 69a) */
 extern void (*g_sandbox_show)(void *thread, int ws, const char *words);   /* providers/codex_engine.c; set by features/win_sandbox_ui.c (roadmap 64a) */

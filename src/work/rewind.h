@@ -16,5 +16,8 @@ int rewind_point(char **lines, int n, int at, RewindPoint *out);
  * longer than cap bytes. A new string, or NULL if there was nothing before. */
 char *rewind_context(char **lines, int upto, size_t cap);
 void rewind_free(RewindPoint *p);
+/* Claude Code's answer to rewind_files (its RewindFilesResult, roadmap 71), in words: for the question (dry run: which files
+ * would go back), or done (which went back). 1 if it can (or did), 0 if not (out says why). */
+int rewind_files_words(const char *result_json, int dry_run, char *out, size_t cap);
 
 #endif

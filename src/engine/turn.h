@@ -117,6 +117,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*permissions)(void *ctx, int codex, int ok, const char *json);   /* what the agent may do here, as asked (roadmap 65): the answer's JSON (Claude Code's list_permission_rules response, Codex's config/read result), or why not */
     void (*turn_ids)(void *ctx, const char *session, const char *before, const char *prompt, const char *turn);   /* the agent's own ids for a turn, as it starts (roadmap 67): Claude Code's session, its last entry before the turn and the turn's prompt; Codex's thread and turn */
     void (*rewind_result)(void *ctx, int ok, const char *why);   /* a rewind's fork, up to there: taken (1), or refused, with why (0: the front end starts afresh) (roadmap 67) */
+    void (*rewind_files)(void *ctx, int dry_run, int ok, const char *json);   /* Claude Code's files put back, or which would be (roadmap 71): its RewindFilesResult (JSON), or why not */
     void (*skill_set)(void *ctx, const char *name, int ok, int enabled, const char *why);   /* a Codex skill turned off or on (roadmap 70): whether it's on now, or why not */
     void (*ext_import)(void *ctx, int what, int ok, const char *json);   /* Codex takes on Claude Code's setup (roadmap 69): EXT_FOUND (detect's result), EXT_STARTED, EXT_PROGRESS, EXT_DONE (their params); ok 0: why not */
     void (*claude_models)(void *ctx, const char *models_json);   /* Claude Code's own model list (roadmap 68): its initialize answer's `models` (JSON), when it lists any */
@@ -213,6 +214,8 @@ enum { EXT_FOUND, EXT_STARTED, EXT_PROGRESS, EXT_DONE };
 int  turn_ext_detect(Turn *t);
 /* Codex: a skill (by its path) turned off or on (roadmap 70); the list is asked again after. 0 if not (not Codex; not started; one at a time). */
 int  turn_skill_set(Turn *t, const char *name, const char *path, int enabled);
+/* Claude Code: the files it changed since a message (its uuid), put back; a dry run says which (roadmap 71). 0 if not Claude. */
+int  turn_rewind_files(Turn *t, const char *user_message_id, int dry_run);
 int  turn_ext_import(Turn *t, const char *params_json);
 /* Claude: the session's last entry so far, as kept (a session resumed after a restart: its next turn can be rewound to, roadmap 67) */
 void turn_seed_uuid(Turn *t, const char *uuid);

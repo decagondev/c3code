@@ -865,6 +865,17 @@ static void model_flush(Turn *t)
 
 static void model_answer(Turn *t, const char *rid, const char *body)
 {
+    if (rid && (!strcmp(rid, "c3-rwf-dry") || !strcmp(rid, "c3-rwf"))) {   /* its files put back, or which would be (roadmap 71) */
+        cJSON *hj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "subtype"));
+        int ok = sub && !strcmp(sub, "success");
+        char *r = ok ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(hj, "response")) : NULL;
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "error"));
+        if (t->sink.rewind_files) t->sink.rewind_files(t->sink.ctx, !strcmp(rid, "c3-rwf-dry"), ok && r, r ? r : er ? er : "no answer");
+        free(r);
+        cJSON_Delete(hj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-perms")) {   /* what it may do here (roadmap 65) */
         cJSON *hj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "subtype"));
@@ -1231,6 +1242,13 @@ int turn_sandbox_setup(Turn *t, int elevated)
     t->sbx_elevated = elevated;
     put(t, cx_call(&t->cx, "windowsSandbox/setupStart", ps, &t->sbx_setup_rid));
     free(ps);
+    return 1;
+}
+
+int turn_rewind_files(Turn *t, const char *user_message_id, int dry_run)
+{
+    if (t->kind != TK_CLAUDE || !t->sink.write || !user_message_id || !*user_message_id) return 0;
+    put(t, cs_rewind_files(user_message_id, dry_run));
     return 1;
 }
 

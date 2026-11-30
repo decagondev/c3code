@@ -426,6 +426,7 @@ BOOL agent_start(Thread *t)
         wcscat(path, L".stderr");
         err8 = wide_to_utf8(path);
     }
+    if (t->provider == PROV_CLAUDE) SetEnvironmentVariableW(L"CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", L"1");   /* its own checkpoints of the files it changes: a rewind's files where there's no git (roadmap 71a) */
     char *cmd8 = wide_to_utf8(cmd), *cwd8 = xstrdup(t->folder), perr[120];
     wchar_t *saved[8] = { 0 };   /* a local model's environment: set for the agent as it starts, then as it was */
     for (int i = 0; i < ll.nenv; i++) {

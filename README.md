@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.19: A rewind's files without git, part one (round 18, feature 71, slice 71a; plan of record step 65a).
+- c3code starts Claude Code with its own file checkpoints on.
+- A rewind where c3code took no checkpoint (no git) asks Claude Code
+  first, as a dry run, which files it would put back: the question
+  lists them, with the lines undone, and says only the files Claude
+  Code changed itself go back. If it can't, it says why, and only the
+  conversation is rewound, as before.
+- Once you say yes, Claude Code puts them back, and the new thread
+  says which went back. (Its session is started again, resumed, to
+  ask, if it isn't running.)
+
 v2.18: A Codex skill turned off or on, part two (round 17, feature 70, slice 70b; plan of record step 64b).
 - c3code-server: GET /api/commands?all=1 lists a Codex thread's skills,
   on and off; POST /api/skill turns one off or on, and what took

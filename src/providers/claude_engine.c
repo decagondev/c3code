@@ -34,6 +34,8 @@ void (*g_perms_show)(void *thread, int codex, int ok, const char *json);   /* (f
 void engine_perms(void *c, int codex, int ok, const char *json) { if (g_perms_show) g_perms_show(c, codex, ok, json); }
 void (*g_rewind_result)(void *thread, int ok, const char *why);   /* (features/rewind.c: roadmap 67a) */
 void engine_rewind_result(void *c, int ok, const char *why) { if (g_rewind_result) g_rewind_result(c, ok, why); }
+void (*g_rewind_files_show)(void *thread, int dry, int ok, const char *json);   /* (features/rewind.c: roadmap 71a) */
+static void cle_rewind_files(void *c, int dry, int ok, const char *json) { if (g_rewind_files_show) g_rewind_files_show(c, dry, ok, json); }
 void engine_turn_ids(void *c, const char *session, const char *before, const char *prompt, const char *turn)   /* the agent's own ids for the turn, in its log (roadmap 67a): what a rewind forks from */
 {
     cJSON *o = c3_event("turn_ids", "");
@@ -80,7 +82,7 @@ static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
