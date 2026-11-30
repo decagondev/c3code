@@ -138,13 +138,14 @@ static void ce_begin(Thread *t)
     turn_free(&t->tn);
     TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = ce_write, .raw = ce_raw, .session = ce_session, .model = ce_model, .notice = ce_notice,
                     .error = ce_error, .response = ce_response, .opened = ce_opened, .approval = engine_approval_ui, .interrupt_ack = ce_interrupt_ack,
-                    .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import, .skill_set = ce_skill_set };   /* (roadmap 42a) */
+                    .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import, .skill_set = ce_skill_set , .changes = engine_changes };   /* (roadmap 42a) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CODEX, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
     int m = t->mode >= 0 && t->mode < 4 ? t->mode : 0;
+    wchar_t top_[MAX_PATH];
     TurnOpts o = { .model = t->model_sel[0] ? t->model_sel : NULL, .approval = k_codex_approval[m], .sandbox = k_codex_sandbox[m],
-                   .fork_from = t->fork_from[0] ? t->fork_from : NULL, .daybreak = t->cyber_sel[0] != 0, .name = "Codex", .win_sandbox = 1, .revert_before = t->fork_from[0] && t->fork_revert[0] ? t->fork_revert : NULL };   /* (the desktop runs on Windows: roadmap 64a) */
+                   .fork_from = t->fork_from[0] ? t->fork_from : NULL, .daybreak = t->cyber_sel[0] != 0, .name = "Codex", .win_sandbox = 1, .agent_changes = !git_toplevel_w(WT(t->folder), top_), .revert_before = t->fork_from[0] && t->fork_revert[0] ? t->fork_revert : NULL };   /* (the desktop runs on Windows: roadmap 64a) */
     turn_set_options(&t->tn, &o);
     thread_trace_on(t);
     turn_opened(&t->tn);

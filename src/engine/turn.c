@@ -95,6 +95,7 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     snprintf(t->o_fork, sizeof t->o_fork, "%s", o && o->fork_from ? o->fork_from : "");
     t->o_daybreak = o ? o->daybreak : 0;
     t->o_winsbx = o ? o->win_sandbox : 0;
+    t->o_agent_changes = o ? o->agent_changes : 0;
     snprintf(t->o_fork_at, sizeof t->o_fork_at, "%s", o && o->fork_at && o->fork_from ? o->fork_at : "");
     snprintf(t->o_revert, sizeof t->o_revert, "%s", o && o->revert_before && o->fork_from ? o->revert_before : "");
     snprintf(t->name, sizeof t->name, "%s", o && o->name ? o->name : "");
@@ -595,6 +596,7 @@ static void codex_line(Turn *t, const char *line)
             rn_out(t);
             break;
         }
+        case CX_DIFF: free(t->turn_diff); t->turn_diff = e->text ? dup(e->text) : NULL; break;   /* (roadmap 76) */
         case CX_REVIEW: {   /* its review (roadmap 75): shown as its reply, under a heading */
             size_t L = strlen(e->text ? e->text : "") + 200;
             char *m = malloc(L);
@@ -626,6 +628,12 @@ static void codex_line(Turn *t, const char *line)
             if (e->reason) { free(t->cx_plan_why); t->cx_plan_why = e->reason; e->reason = NULL; }
             break;
         case CX_TURN_DONE:
+            if (t->turn_diff) {   /* its changes, where there's no git (roadmap 76): the turn's last diff, counted */
+                static TcSummary s;
+                if (t->o_agent_changes && t->sink.changes && tc_from_diff(t->turn_diff, &s)) t->sink.changes(t->sink.ctx, &s);
+                free(t->turn_diff);
+                t->turn_diff = NULL;
+            }
             if (t->cx_plan) {
                 if (t->sink.plan) t->sink.plan(t->sink.ctx, t->cx_plan);
                 if (t->cx_plan_why && t->sink.notice) { char m[700]; snprintf(m, sizeof m, "Why Codex changed its plan: %.600s", t->cx_plan_why); t->sink.notice(t->sink.ctx, m); }
@@ -895,6 +903,16 @@ static void model_flush(Turn *t)
 
 static void model_answer(Turn *t, const char *rid, const char *body)
 {
+    if (rid && !strcmp(rid, "c3-rwf-chg")) {   /* the turn's changes, as its dry run says them (roadmap 76) */
+        cJSON *hj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "subtype"));
+        char *r = sub && !strcmp(sub, "success") ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(hj, "response")) : NULL;
+        static TcSummary s;
+        if (r && tc_from_rewind(r, &s) && t->sink.changes) t->sink.changes(t->sink.ctx, &s);
+        free(r);
+        cJSON_Delete(hj);
+        return;
+    }
     if (rid && (!strcmp(rid, "c3-rwf-dry") || !strcmp(rid, "c3-rwf"))) {   /* its files put back, or which would be (roadmap 71) */
         cJSON *hj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hj, "subtype"));
@@ -1074,6 +1092,7 @@ static char *claude_prompt(Turn *t, char *m)   /* Claude: the message gets its o
     if (!r) return m;
     free(m);
     if (t->sink.turn_ids && t->session[0] && t->cl_last_uuid[0]) t->sink.turn_ids(t->sink.ctx, t->session, t->cl_last_uuid, u, NULL);
+    snprintf(t->cl_prompt, sizeof t->cl_prompt, "%s", u);   /* (its changes, asked as it ends, where there's no git: roadmap 76) */
     return r;
 }
 
@@ -1239,7 +1258,10 @@ static void claude_line(Turn *t, const char *line)
             if (t->sink.credential && (ev[i].expires[0] || !ev[i].is_error)) t->sink.credential(t->sink.ctx, agent_iso_time(ev[i].expires), 0);   /* when its sign-in ends, or (0) it answered: signed in (roadmap 53) */
             if (ev[i].is_error) signed_out_say(t, ev[i].text);   /* "Failed to authenticate: OAuth session expired..." (roadmap 51) */
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
-            end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0); break;
+            end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0);
+            if (t->o_agent_changes && t->cl_prompt[0] && t->sink.changes && t->sink.write) put(t, cs_turn_changes(t->cl_prompt));   /* its changes, where there's no git (roadmap 76): asked now, said when it answers */
+            t->cl_prompt[0] = 0;
+            break;
         case CS_CONTROL: model_answer(t, ev[i].id, ev[i].input); break;   /* a model or an effort switched in place (roadmap 55) */
         default: break;
         }
@@ -1516,4 +1538,4 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
 
 void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
-void turn_free(Turn *t) { free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = NULL; }
+void turn_free(Turn *t) { free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = NULL; }

@@ -17,7 +17,11 @@ int main(int argc, char **argv) {
         if (strstr(argv[i], "porcelain")) porcelain = 1;
     }
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "rev-parse")) { printf("0123456789abcdef0123456789abcdef01234567\n"); return 0; }
+        if (!strcmp(argv[i], "rev-parse")) {   /* a folder with no_git_here in it isn't a repository (roadmap 76's tests) */
+            FILE *ng = fopen("no_git_here", "rb");
+            if (ng) { fclose(ng); fprintf(stderr, "fatal: not a git repository (or any of the parent directories): .git\n"); return 128; }
+            printf("0123456789abcdef0123456789abcdef01234567\n"); return 0;
+        }
         if (!strcmp(argv[i], "ls-files")) {
             if (cached) { FILE *f = fopen("files.txt", "rb"); if (!f) return 1; fclose(f); cat("files.txt"); }
             else if (others) cat("untracked.txt");

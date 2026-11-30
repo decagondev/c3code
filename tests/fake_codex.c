@@ -255,6 +255,7 @@ int main(int argc, char **argv) {
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (strstr(line, "edit the file")) {   /* an edit with its diff (the engine's richer events, end to end) */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"fileChange\",\"id\":\"fc1\",\"changes\":[{\"path\":\"app.js\",\"diff\":\"@@ -1 +1 @@\\n-const port = 3000;\\n+const port = process.env.PORT || 3000;\"}]}}}");
+                wr("{\"method\":\"turn/diff/updated\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"diff\":\"diff --git a/app.js b/app.js\\n--- a/app.js\\n+++ b/app.js\\n@@ -1 +1,2 @@\\n-const port = 3000;\\n+const port = process.env.PORT || 3000;\\n+app.listen(port);\\n\"}}");   /* the turn's diff (roadmap 76) */
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Edited app.js.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (turn == 1) {

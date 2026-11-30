@@ -408,6 +408,14 @@ char *cs_hooks_listing(void)   /* which hooks run (roadmap 62) */
     cJSON_AddStringToObject(r, "subtype", "get_hooks_listing");
     return control("c3-hooks", r);
 }
+char *cs_turn_changes(const char *user_message_id)
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "rewind_files");
+    cJSON_AddStringToObject(r, "user_message_id", user_message_id ? user_message_id : "");
+    cJSON_AddTrueToObject(r, "dry_run");
+    return control("c3-rwf-chg", r);
+}
 char *cs_rewind_files(const char *user_message_id, int dry_run)   /* the files it changed since that message, put back (roadmap 71): a dry run says which */
 {
     cJSON *r = cJSON_CreateObject();

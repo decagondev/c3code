@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.29: A turn's changes without git, part one (round 22, feature 76, slice 76a; plan of record step 70a).
+- In a folder that isn't a git repository, the change summary after a
+  turn ("1 file changed, +2 −1", with the files) now comes from the
+  agent: Codex's diff of the turn, counted; Claude Code's own account
+  of the files it changed in that turn (asked as the turn ends).
+  Before, it said nothing there. In a repository, git's stays.
+- It isn't a link there, as there's no git diff to open.
+
 v2.28: Codex reviews the changes, part two (round 21, feature 75, slice 75b; plan of record step 69b).
 - c3code-server: GET /api/review lists what Codex can review on a Codex
   thread (what's not committed, this branch against the default one,

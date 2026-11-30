@@ -17,6 +17,7 @@
 #include "work/mcp_status.h"
 #include "work/agent_commands.h"
 #include "work/running_now.h"
+#include "work/turn_changes.h"
 
 typedef enum { TK_CLAUDE, TK_CODEX, TK_ACP } TurnKind;
 
@@ -58,6 +59,7 @@ typedef struct {   /* how to open the agent's thread (Codex; any may be NULL / 0
     int daybreak;              /* Codex's extra setting */
     const char *fork_at;       /* Claude: a fork up to this entry only (its command line says so; the front end builds it): its first result says if it took (roadmap 67) */
     const char *revert_before; /* Codex: a fork cut before this turn (thread/revert), before anything is sent (roadmap 67) */
+    int agent_changes;         /* the folder isn't a repository: the turn's changes come from the agent (roadmap 76): Codex's turn/diff/updated, Claude Code's rewind_files dry run */
     int win_sandbox;           /* Codex: ask whether its sandbox on Windows is set up, as the thread opens (roadmap 64); the front end sets it on Windows */
     const char *name;          /* the agent's name, for messages ("Grok couldn't sign in: ...") */
     const char *mcp_json;      /* ACP: the project's MCP servers, for the session (as c3code keeps them) */
@@ -117,6 +119,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*permissions)(void *ctx, int codex, int ok, const char *json);   /* what the agent may do here, as asked (roadmap 65): the answer's JSON (Claude Code's list_permission_rules response, Codex's config/read result), or why not */
     void (*turn_ids)(void *ctx, const char *session, const char *before, const char *prompt, const char *turn);   /* the agent's own ids for a turn, as it starts (roadmap 67): Claude Code's session, its last entry before the turn and the turn's prompt; Codex's thread and turn */
     void (*rewind_result)(void *ctx, int ok, const char *why);   /* a rewind's fork, up to there: taken (1), or refused, with why (0: the front end starts afresh) (roadmap 67) */
+    void (*changes)(void *ctx, const TcSummary *s);   /* a turn's changes, as the agent says them where there's no git (roadmap 76): after the turn */
     void (*rewind_files)(void *ctx, int dry_run, int ok, const char *json);   /* Claude Code's files put back, or which would be (roadmap 71): its RewindFilesResult (JSON), or why not */
     void (*skill_set)(void *ctx, const char *name, int ok, int enabled, const char *why);   /* a Codex skill turned off or on (roadmap 70): whether it's on now, or why not */
     void (*ext_import)(void *ctx, int what, int ok, const char *json);   /* Codex takes on Claude Code's setup (roadmap 69): EXT_FOUND (detect's result), EXT_STARTED, EXT_PROGRESS, EXT_DONE (their params); ok 0: why not */
@@ -151,6 +154,7 @@ typedef struct {
     AcConn ac;
     struct TraceTurn_ *trace;  /* turn_trace_on: the turn being traced (work/trace) */
     char review_of[160];   /* Codex reviews the changes (roadmap 75): what of, for its heading ("" not reviewing) */
+    int o_agent_changes; char *turn_diff; char cl_prompt[40];   /* (roadmap 76) TurnOpts.agent_changes; Codex's last diff of the turn; Claude: the turn's own message's uuid */
     int held_noted;   /* Codex named a faster model whose replies aren't held for a safety check: said once (roadmap 74) */
     char text_uuid[16][40]; int ntext_uuid;   /* the replies' uuids, this session, newest last (Claude Code: a reply a fallback takes back, roadmap 72) */
     char tr_agent[32], tr_model[96], tr_thread[64], tr_project[200], tr_version[24], tr_host[64]; int tr_capture;

@@ -284,6 +284,10 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             snprintf(e->text, L, "MCP %s%s%s", srv ? srv : "", srv ? "." : "", tool ? tool : "tool");
             n++;
         }
+    } else if (method && !strcmp(method, "turn/diff/updated") && params && max > 0) {   /* the turn's diff so far (roadmap 76) */
+        CxEvent *e = NEW(CX_DIFF);
+        e->text = dupstr(str(params, "diff") ? str(params, "diff") : "");
+        n++;
     } else if (method && !strcmp(method, "item/completed") && max > 0) {
         const cJSON *item = obj(params, "item");
         const char *type = str(item, "type"), *text = str(item, "text");

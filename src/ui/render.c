@@ -379,8 +379,8 @@ static void render_event(Thread *t, const cJSON *j)
             Style ds = ST_INFO, ls = ST_RESULT;
             ds.italic = FALSE;
             out("\xE2\x86\xB3 ", &ds);
-            ls.link = TRUE;
-            out_link_action(text, "c3:changes", &ls);
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "agent"))) out(text, &ls);   /* as the agent said them (no git: no diff to open, roadmap 76a) */
+            else { ls.link = TRUE; out_link_action(text, "c3:changes", &ls); }
             char names[300] = "";
             const cJSON *f;
             int shown = 0;

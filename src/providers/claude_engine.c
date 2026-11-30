@@ -46,6 +46,21 @@ void engine_turn_ids(void *c, const char *session, const char *before, const cha
     emit_c3((Thread *)c, o);
 }
 static void cle_models(void *c, const char *json) { (void)c; if (claude_models_set(json)) save_index(); }   /* Claude Code's own model list (roadmap 68a): the pickers list it from now on */
+void engine_changes(void *c, const TcSummary *s)   /* a turn's changes, as the agent says them where there's no git (roadmap 76a): as git's are said */
+{
+    char line[120];
+    tc_line(s, line, sizeof line);
+    cJSON *o = c3_event("changes", line), *a = cJSON_CreateArray();
+    for (int i = 0; i < s->n; i++) {
+        cJSON *f = cJSON_CreateObject();
+        cJSON_AddStringToObject(f, "path", s->f[i].path);
+        if (s->f[i].add >= 0) { cJSON_AddNumberToObject(f, "add", s->f[i].add); cJSON_AddNumberToObject(f, "del", s->f[i].del); }
+        cJSON_AddItemToArray(a, f);
+    }
+    cJSON_AddItemToObject(o, "files", a);
+    cJSON_AddBoolToObject(o, "agent", 1);   /* (no git: nothing to open a diff of) */
+    emit_c3((Thread *)c, o);
+}
 void engine_running(void *c, const RunNow *r) { ((Thread *)c)->run_now = *r; }   /* what's running now (roadmap 66a): the working line says it */
 void (*g_context_show)(void *thread, int ok, const char *json);   /* (features/context_view.c: roadmap 59a) */
 static void cle_context(void *c, int ok, const char *json) { if (g_context_show) g_context_show(c, ok, json); }
@@ -82,11 +97,12 @@ static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files, .changes = engine_changes };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
-    TurnOpts o = { .name = "Claude", .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL };   /* (a fork up to there: its first result says if it took, roadmap 67a) */
+    wchar_t top_[MAX_PATH];
+    TurnOpts o = { .name = "Claude", .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .agent_changes = !git_toplevel_w(WT(t->folder), top_) };   /* (no git: its changes from itself, roadmap 76a) */   /* (a fork up to there: its first result says if it took, roadmap 67a) */
     turn_set_options(&t->tn, &o);
     turn_seed_uuid(&t->tn, t->cl_uuid);   /* (its last entry, kept: roadmap 67a) */
     turn_session_model(&t->tn, t->model_sel, t->effort_sel);   /* what it starts with (its command line): a switch is from these (roadmap 55) */
