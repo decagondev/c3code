@@ -1475,7 +1475,7 @@ ok "rewind files: which would go back, for the question" "api '/api/rewind_files
 NF=$(api /api/rewind "{\"id\":$RF,\"entry\":$E,\"files\":true}" | python3 -c "import json,sys; r=json.load(sys.stdin); print(r['id'] if r.get('files_back') else 'no')")
 sleep 1.5
 ok "rewind files: put back, and the new thread says which" "[ '$NF' != 'no' ] && [ ! -e '$T/rf/touched.txt' ] && api '/api/thread?id=$NF' | grep -q 'Claude Code put back 1 file as it was then (1 added, 0 removed lines undone): touched.txt' && api '/api/thread?id=$NF' | grep -q 'Claude Code is putting back the files it changed'"
-ok "rewind files: asked for that turn's own message, dry first" "[ \"\$(grep -c '\"dry_run\":true' '$T/rf/fake_claude_rewind.txt')\" = 1 ] && [ \"\$(grep -c rewind_files '$T/rf/fake_claude_rewind.txt')\" = 2 ]"
+ok "rewind files: asked for that turn's own message, dry first" "[ \"\$(grep '\"dry_run\":true' '$T/rf/fake_claude_rewind.txt' | grep -vc c3-rwf-chg)\" = 1 ] && [ \"\$(grep rewind_files '$T/rf/fake_claude_rewind.txt' | grep -vc c3-rwf-chg)\" = 2 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a declined request (roadmap 72b): taken by another model, the reply begun said to be taken back; no other model, said as an error, the request for the message box; the page puts it there ---
 mkdir -p "$T/dc"
@@ -1578,5 +1578,25 @@ with sync_playwright() as p:
 PY
 python3 "$T/cvpage.py" > "$T/cvpage.txt" 2>&1
 ok "the remote page: Have Codex review the changes, its choices" "grep -q 'REVIEW 3 Have Codex review' '$T/cvpage.txt' || { tail -3 '$T/cvpage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a turn's changes without git (roadmap 76b): from the agent, as git's change summary is said, with the files; on the page ---
+mkdir -p "$T/ngc" "$T/ngx"
+start
+NC=$(api /api/new "{\"folder\":\"$T/ngc\"}" | num id)
+NX=$(api /api/new "{\"folder\":\"$T/ngx\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$NC,\"text\":\"touch a file\"}" >/dev/null; wait_idle $NC >/dev/null
+api /api/send "{\"id\":$NX,\"text\":\"edit the file\"}" >/dev/null; wait_idle $NX >/dev/null
+sleep 1
+ok "no git: Claude Code's changes for the turn, from its own dry run" "grep -q '\"request_id\":\"c3-rwf-chg\"' '$T/ngc/fake_claude_rewind.txt' && api '/api/thread?id=$NC' | grep -q '1 file changed, +1 −0 (touched.txt)'"
+ok "no git: Codex's, from its turn's diff" "api '/api/thread?id=$NX' | grep -q '1 file changed, +2 −1 (app.js)'"
+cat > "$T/ngpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$NX']", timeout=8000); pg.click("[data-id='$NX']")
+    pg.wait_for_timeout(1500); print("CONV", pg.inner_text("#conv").replace("\n", " | ")); b.close()
+PY
+python3 "$T/ngpage.py" > "$T/ngpage.txt" 2>&1
+ok "the remote page: the turn's changes, in the conversation" "grep -q '1 file changed, +2 .*1 (app.js)' '$T/ngpage.txt' || { tail -3 '$T/ngpage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

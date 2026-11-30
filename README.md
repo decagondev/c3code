@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.30: A turn's changes without git, part two (round 22, feature 76, slice 76b; plan of record step 70b).
+- c3code-server: in a folder that isn't a git repository, the change
+  summary after a turn comes from the agent, as on the desktop, with
+  the files ("1 file changed, +2 −1 (app.js)"). The remote page and
+  c3 tui show it in the conversation, where they show git's.
+- Round 22 is done. Round 23 (Codex's own goal) is researched and
+  written into ROADMAP.
+
 v2.29: A turn's changes without git, part one (round 22, feature 76, slice 76a; plan of record step 70a).
 - In a folder that isn't a git repository, the change summary after a
   turn ("1 file changed, +2 −1", with the files) now comes from the
