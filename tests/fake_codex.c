@@ -206,6 +206,16 @@ int main(int argc, char **argv) {
             } else if (strstr(line, "Rewrite the request below")) {   /* the plain-language mode's tightening helper: the request, rewritten */
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Find where the project sets the port.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "think hard")) {   /* its thinking, as it goes (roadmap 73): the summary's heading as it comes, then the reasoning done */
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs1\",\"summary\":[],\"content\":[]}}}");
+                wr("{\"method\":\"item/reasoning/summaryPartAdded\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"rs1\",\"summaryIndex\":0}}");
+                wr("{\"method\":\"item/reasoning/summaryTextDelta\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"rs1\",\"summaryIndex\":0,\"delta\":\"**Checking the build\"}}");
+                Sleep(1500);
+                wr("{\"method\":\"item/reasoning/summaryTextDelta\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"rs1\",\"summaryIndex\":0,\"delta\":\" script**\\n\\nThe build step fails first.\"}}");
+                Sleep(5000);
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs1\",\"summary\":[\"**Checking the build script**\\n\\nThe build step fails first.\"],\"content\":[]}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Thought it through.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (strstr(line, "run the build")) {   /* what's running now (roadmap 66): a hook, then a command whose output comes as it runs */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd9\",\"command\":\"npm run build\",\"cwd\":\"C:\\\\proj\",\"status\":\"inProgress\"}}}");
                 wr("{\"method\":\"hook/started\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"run\":{\"id\":\"hk1\",\"eventName\":\"preToolUse\",\"handlerType\":\"command\",\"executionMode\":\"sync\",\"scope\":\"turn\",\"sourcePath\":\"C:\\\\proj\\\\.codex\\\\hooks.json\",\"source\":\"project\",\"displayOrder\":1,\"status\":\"running\",\"statusMessage\":\"Checking the command\",\"startedAt\":1,\"entries\":[]}}}");

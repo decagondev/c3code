@@ -341,7 +341,7 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         e->body = cJSON_PrintUnformatted(b);
         cJSON_Delete(b);
         n++;
-    } else if (method && (!strcmp(method, "item/commandExecution/outputDelta") || !strcmp(method, "hook/started")) && params && max > 0) {   /* what's running now (roadmap 66) */
+    } else if (method && (!strcmp(method, "item/commandExecution/outputDelta") || !strcmp(method, "hook/started") || !strcmp(method, "item/reasoning/summaryTextDelta") || !strcmp(method, "item/reasoning/summaryPartAdded")) && params && max > 0) {   /* what's running now (roadmap 66) */
         CxEvent *e = NEW(CX_PROGRESS);
         cJSON *b = cJSON_CreateObject();
         cJSON_AddStringToObject(b, "method", method);

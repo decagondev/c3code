@@ -158,7 +158,7 @@ static long long rn_now(void) { return (long long)pl_now_ms(); }
 
 static void end_turn(Turn *t, int failed, const char *why, double cost, double secs)
 {
-    if (t->rn.step[0] || t->rn.hook[0]) { rn_clear(&t->rn); rn_out(t); }
+    if (t->rn.step[0] || t->rn.hook[0] || t->rn.thinking) { rn_clear(&t->rn); rn_out(t); }
     clear_appr(t);
     t->busy = 0;
     t->turn_id[0] = 0;
@@ -554,7 +554,8 @@ static void codex_line(Turn *t, const char *line)
             break;
         }
         case CX_TURN_STARTED: snprintf(t->turn_id, sizeof t->turn_id, "%s", e->id); if (t->sink.turn_ids && t->session[0]) t->sink.turn_ids(t->sink.ctx, t->session, NULL, NULL, e->id); break;   /* (its turn's id, kept: roadmap 67) */
-        case CX_TEXT: tr_text(t, e->text); if (t->sink.text) t->sink.text(t->sink.ctx, e->text); break;
+        case CX_TEXT: if (t->rn.thinking) { rn_think_done(&t->rn); rn_out(t); }
+            tr_text(t, e->text); if (t->sink.text) t->sink.text(t->sink.ctx, e->text); break;
         case CX_TOOL:
             snprintf(t->item_id, sizeof t->item_id, "%s", e->item_id);   /* an approval may name only this */
             snprintf(t->item_text, sizeof t->item_text, "%s", e->raw ? e->raw : e->text ? e->text : "");   /* a command as it is */
@@ -570,14 +571,16 @@ static void codex_line(Turn *t, const char *line)
             cJSON *j = cJSON_Parse(e->body);
             const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "method"));
             const cJSON *p = cJSON_GetObjectItemCaseSensitive(j, "params"), *run = cJSON_GetObjectItemCaseSensitive(p, "run");
-            if (m && !strcmp(m, "hook/started")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) : "a",
+            if (m && !strcmp(m, "item/reasoning/summaryTextDelta")) rn_think_text(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));   /* its thinking, as it comes (roadmap 73) */
+            else if (m && !strcmp(m, "item/reasoning/summaryPartAdded")) rn_think_part(&t->rn);
+            else if (m && !strcmp(m, "hook/started")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) : "a",
                                                          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "statusMessage")));
             else rn_output(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "itemId")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));
             cJSON_Delete(j);
             rn_out(t);
             break;
         }
-        case CX_THOUGHT: if (t->sink.thought) t->sink.thought(t->sink.ctx, e->text); break;
+        case CX_THOUGHT: if (t->rn.thinking) { rn_think_done(&t->rn); rn_out(t); } if (t->sink.thought) t->sink.thought(t->sink.ctx, e->text); break;
         case CX_UNSUPPORTED: put(t, cx_error_answer(e->request_id, "not supported here")); break;
         case CX_APPROVAL: {
             clear_appr(t);
@@ -1112,6 +1115,7 @@ static void claude_line(Turn *t, const char *line)
         case CS_RETRY: { cJSON *j = cJSON_Parse(ev[i].input); retry_out(t, al_retry_claude(j)); cJSON_Delete(j); break; }
         case CS_INIT: set_session(t, ev[i].session); if (ev[i].model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", ev[i].model); if (t->trace) trace_model(t->trace, ev[i].model); } break;
         case CS_TEXT: if (ev[i].id[0]) { if (t->ntext_uuid == 16) { memmove(t->text_uuid[0], t->text_uuid[1], 15 * sizeof t->text_uuid[0]); t->ntext_uuid--; } snprintf(t->text_uuid[t->ntext_uuid++], sizeof t->text_uuid[0], "%.39s", ev[i].id); }
+            if (t->rn.thinking) { rn_think_done(&t->rn); rn_out(t); }   /* (it replies: no longer thinking, roadmap 73) */
             tr_text(t, ev[i].text); if (t->sink.text) t->sink.text(t->sink.ctx, ev[i].text); break;
         case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); rn_step(&t->rn, ev[i].id, ev[i].text, rn_now()); rn_out(t); break;
         case CS_TOOL_RESULT: tr_tool_end(t, ev[i].id, ev[i].is_error, ev[i].text); if (ev[i].is_error && t->sink.tool_error) t->sink.tool_error(t->sink.ctx, ev[i].text); rn_step_done(&t->rn, ev[i].id); rn_out(t); break;
@@ -1122,7 +1126,10 @@ static void claude_line(Turn *t, const char *line)
             if (ty && !strcmp(ty, "tool_progress") && !cJSON_IsString(par))   /* (a subagent's own steps: its step runs, and that's what's said) */
                 rn_progress(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "tool_use_id")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "tool_name")),
                             cJSON_IsNumber(sec) ? sec->valuedouble : -1, rn_now());
-            else if (ty && !strcmp(ty, "system")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) : "a",
+            else if (ty && !strcmp(ty, "system") && cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")) && !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")), "thinking_tokens")) {   /* its thinking, as it goes (roadmap 73) */
+                const cJSON *et = cJSON_GetObjectItemCaseSensitive(j, "estimated_tokens");
+                rn_think_tokens(&t->rn, cJSON_IsNumber(et) ? (long long)et->valuedouble : 0);
+            } else if (ty && !strcmp(ty, "system")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) : "a",
                                                     cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_name")));
             cJSON_Delete(j);
             rn_out(t);

@@ -24,6 +24,7 @@ static void one_line(char *dst, size_t cap, const char *s, size_t n)   /* contro
 
 void rn_step(RunNow *r, const char *id, const char *summary, long long now_ms)
 {
+    rn_think_done(r);
     snprintf(r->step_id, sizeof r->step_id, "%s", id ? id : "");
     one_line(r->step, sizeof r->step, summary ? summary : "a step", strlen(summary ? summary : "a step"));
     r->step_since = now_ms;
@@ -61,11 +62,50 @@ void rn_hook(RunNow *r, const char *event, const char *name)
     else snprintf(r->hook, sizeof r->hook, "the %.80s hook", event);
 }
 
+void rn_think_done(RunNow *r) { r->thinking = 0; r->think_tokens = 0; r->think_sum[0] = r->think_head[0] = 0; }
+
+void rn_think_tokens(RunNow *r, long long estimated)
+{
+    r->thinking = 1;
+    if (estimated > 0) r->think_tokens = estimated;
+}
+
+void rn_think_part(RunNow *r) { r->thinking = 1; r->think_sum[0] = 0; }   /* (the heading so far stays until the new one comes) */
+
+void rn_think_text(RunNow *r, const char *delta)
+{
+    r->thinking = 1;
+    if (!delta) return;
+    size_t L = strlen(r->think_sum);
+    snprintf(r->think_sum + L, sizeof r->think_sum - L, "%s", delta);
+    const char *s = r->think_sum;
+    while (*s == ' ' || *s == '\n') s++;
+    if (strncmp(s, "**", 2)) return;   /* a heading is its first line, in bold */
+    const char *e = strstr(s + 2, "**");
+    if (!e || e == s + 2) return;   /* (not all of it yet) */
+    one_line(r->think_head, sizeof r->think_head, s + 2, (size_t)(e - s - 2));
+}
+
+static void thousands(long long n, char *out, size_t cap)   /* 12345 -> "12,345" */
+{
+    char d[32];
+    int L = snprintf(d, sizeof d, "%lld", n);
+    size_t o = 0;
+    for (int i = 0; i < L && o + 2 < cap; i++) {
+        if (i && (L - i) % 3 == 0) out[o++] = ',';
+        out[o++] = d[i];
+    }
+    out[o] = 0;
+}
+
 int rn_words(const RunNow *r, long long now_ms, char *out, size_t cap)
 {
     if (!cap) return 0;
     out[0] = 0;
     if (r->hook[0]) snprintf(out, cap, "Running %s", r->hook);
+    else if (r->thinking && r->think_head[0]) snprintf(out, cap, "Thinking: %s", r->think_head);
+    else if (r->thinking && r->think_tokens > 0) { char n[32]; thousands(r->think_tokens, n, sizeof n); snprintf(out, cap, "Thinking, about %s token%s so far", n, r->think_tokens == 1 ? "" : "s"); }
+    else if (r->thinking) snprintf(out, cap, "Thinking");
     else if (r->step[0] && r->out[0]) snprintf(out, cap, "Running %s: %s", r->step, r->out);
     else if (r->step[0] && now_ms - r->step_since >= 3000) {
         long long s = (now_ms - r->step_since) / 1000;

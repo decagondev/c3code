@@ -100,6 +100,25 @@ static int g_run, g_failed;
 #define CHECK_STR(a, b) do { g_run++; const char *a_ = (a), *b_ = (b); if (strcmp(a_ ? a_ : "(null)", b_)) { g_failed++; \
     printf("  FAIL %s:%d  \"%s\" != \"%s\"\n", __FILE__, __LINE__, a_ ? a_ : "(null)", b_); } } while (0)
 
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+static void wait_port(int port)   /* a fake server the test started: until it answers (up to 8 s), not a fixed wait, which a loaded machine can outlast */
+{
+    for (int i = 0; i < 160; i++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        struct sockaddr_in a = { 0 };
+        a.sin_family = AF_INET;
+        a.sin_port = htons((unsigned short)port);
+        a.sin_addr.s_addr = htonl(0x7F000001);
+        int ok = fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) == 0;
+        if (fd >= 0) close(fd);
+        if (ok) return;
+        struct timespec ts = { 0, 50 * 1000000 };
+        nanosleep(&ts, NULL);
+    }
+}
+
 static void test_textutil(void)
 {
     char b[64];
@@ -830,7 +849,7 @@ static void test_linear(void)   /* against tests/fake_linear.py */
     snprintf(cmd, sizeof cmd, "python3 tests/fake_linear.py 38871 %s lin_api_testkey", log);
     PlProc *srv = pl_proc_start(cmd, NULL, NULL, NULL, NULL, NULL, err, sizeof err);
     CHECK(srv != NULL);
-    struct timespec ts = { 0, 600 * 1000000 }; nanosleep(&ts, NULL);
+    wait_port(38871);
     LinearConn bad = { "lin_api_wrong", "http://127.0.0.1:38871/graphql" }, c = { "lin_api_testkey", "http://127.0.0.1:38871/graphql" };
     char name[80];
     CHECK(!linear_viewer(&bad, name, sizeof name, err, sizeof err) && strstr(err, "refused"));
@@ -2689,7 +2708,7 @@ static void test_trace_export(void)
     snprintf(log, sizeof log, "%s/otlp.jsonl", dir);
     snprintf(cmd, sizeof cmd, "python3 tests/fake_otlp.py 38893 %s --fail 1", log);
     PlProc *srv = pl_proc_start(cmd, NULL, NULL, NULL, NULL, NULL, err, sizeof err);
-    struct timespec ts = { 0, 700 * 1000000 }; nanosleep(&ts, NULL);
+    wait_port(38893);
     TraceExportCfg *e = calloc(1, sizeof *e);
     CHECK(trace_export_parse(e, "{\"all\":{\"kind\":\"collector\",\"url\":\"http://127.0.0.1:38893\",\"headers\":\"x-team: a\"},\"projects\":[{\"folder\":\"/w/quiet\",\"kind\":\"off\"},"
                              "{\"folder\":\"/w/lf\",\"kind\":\"langfuse\",\"region\":\"own\",\"url\":\"http://127.0.0.1:38893\",\"public_key\":\"pk-lf-1\",\"sealed\":\"sealed:sk-lf-2\"}]}", err, sizeof err));
@@ -2722,7 +2741,7 @@ static void test_trace_export(void)
     pl_proc_finish(srv, 2000);
     snprintf(cmd, sizeof cmd, "python3 tests/fake_otlp.py 38893 %s --need Authorization:Bearer\\ ok", log);
     srv = pl_proc_start(cmd, NULL, NULL, NULL, NULL, NULL, err, sizeof err);
-    nanosleep(&ts, NULL);
+    wait_port(38893);
     CHECK(!trace_export_test(&e->all, "Authorization: Bearer no", "1.34", "box", m, sizeof m) && strstr(m, "refused the keys (HTTP 401)"));
     tx_line(dir, "2026-11-21.jsonl", "/w/app", "claude", 1);
     memset(&st, 0, sizeof st);
@@ -2846,7 +2865,7 @@ static void test_trace_local(void)
     remove(log);
     snprintf(cmd, sizeof cmd, "python3 tests/fake_otlp.py 38876 %s --get /healthz", log);
     PlProc *srv = pl_proc_start(cmd, NULL, NULL, NULL, NULL, NULL, err, sizeof err);
-    struct timespec ts = { 0, 700 * 1000000 }; nanosleep(&ts, NULL);
+    wait_port(38876);
     CHECK(trace_local_check(jg, "http://127.0.0.1:38876", m, sizeof m) && strstr(m, "Jaeger is running at http://127.0.0.1:38876, ready for traces"));
     CHECK(trace_local_check(ph, "http://127.0.0.1:38876", m, sizeof m) && strstr(m, "Arize Phoenix is running"));   /* its health check, then OTLP */
     CHECK(!trace_local_check(lf, "http://127.0.0.1:38876", m, sizeof m) && strstr(m, "but not as Langfuse does (HTTP 404"));
@@ -4449,6 +4468,32 @@ static void test_running_now(void)   /* roadmap 66: what's running now, as tool_
     CHECK(!g_rn.hook[0]);
     turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd1\",\"command\":\"npm test\",\"status\":\"completed\",\"aggregatedOutput\":\"ok\",\"exitCode\":0}}}");
     CHECK(!g_rn.step[0]);
+    /* its thinking, as it goes (roadmap 73): the heading of its summary, once it has one; gone once it's done */
+    turn_line(&t, "{\"method\":\"item/reasoning/summaryPartAdded\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"r1\",\"summaryIndex\":0}}");
+    CHECK(g_rn.thinking && rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking"));
+    turn_line(&t, "{\"method\":\"item/reasoning/summaryTextDelta\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"r1\",\"summaryIndex\":0,\"delta\":\"**Checking the \"}}");
+    CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking"));   /* (not all of the heading yet) */
+    turn_line(&t, "{\"method\":\"item/reasoning/summaryTextDelta\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"r1\",\"summaryIndex\":0,\"delta\":\"build script**\\n\\nThe build fails because\"}}");
+    CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking: Checking the build script"));
+    turn_line(&t, "{\"method\":\"item/reasoning/summaryPartAdded\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"r1\",\"summaryIndex\":1}}");
+    turn_line(&t, "{\"method\":\"item/reasoning/summaryTextDelta\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"r1\",\"summaryIndex\":1,\"delta\":\"**Planning the fix**\"}}");
+    CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking: Planning the fix"));
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"r1\",\"summary\":[\"**Checking the build script**\",\"**Planning the fix**\"],\"content\":[]}}}");
+    CHECK(!g_rn.thinking && !rn_words(&g_rn, 0, w, sizeof w));
+    turn_free(&t);
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);   /* Claude Code: about how much so far, each thinking_tokens; gone at its reply */
+    turn_opened(&t);
+    turn_send(&t, "go");
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"thinking_tokens\",\"estimated_tokens\":1234,\"estimated_tokens_delta\":1234,\"uuid\":\"u\",\"session_id\":\"s\"}");
+    CHECK(g_rn.thinking && rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking, about 1,234 tokens so far"));
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"thinking_tokens\",\"estimated_tokens\":1250000,\"estimated_tokens_delta\":10,\"uuid\":\"u\",\"session_id\":\"s\"}");
+    CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking, about 1,250,000 tokens so far") && !g_rn.hook[0]);
+    turn_line(&t, "{\"type\":\"assistant\",\"uuid\":\"a\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done thinking.\"}]}}");
+    CHECK(!g_rn.thinking);
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"thinking_tokens\",\"estimated_tokens\":5,\"estimated_tokens_delta\":5,\"uuid\":\"u\",\"session_id\":\"s\"}");
+    turn_line(&t, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu9\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}]}}");
+    CHECK(!g_rn.thinking && !strcmp(g_rn.step_id, "tu9"));   /* (a step: no longer thinking) */
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\",\"session_id\":\"s\",\"total_cost_usd\":0.01}");
     turn_free(&t);
 }
 

@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.23: Thinking as it goes, part one (round 19, feature 73, slice 73a; plan of record step 67a).
+- While the model thinks, the status line says so, where it says
+  what's running now: Claude Code with about how much so far
+  ("Thinking, about 5,100 tokens so far"), Codex with the heading of
+  its summary as it comes ("Thinking: Checking the build script").
+- It goes once the model replies, starts a step, or the turn ends.
+  A screen reader reads it through the status bar, as before.
+- Also: the unit checks that start a fake server wait until it answers,
+  not a fixed 0.7 s (a busy machine could outlast it; ROADMAP).
+
 v2.22: A declined request, part two (round 19, feature 72, slice 72b; plan of record step 66b).
 - c3code-server: a request the model declined, no other model taking
   it, is said in the thread as an error; the thread's JSON (and the

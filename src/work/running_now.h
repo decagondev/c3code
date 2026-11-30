@@ -10,6 +10,9 @@ typedef struct {
     long long step_since;          /* when it started (ms, the front end's clock: Claude Code's seconds so far, counted back) */
     char out[200];                 /* a Codex command's last line of output so far ("" none yet) */
     char hook[200];                /* a hook that runs ("" none): "the PreToolUse hook (lint)" */
+    int thinking;                  /* the model thinks (roadmap 73): since the last step or reply */
+    long long think_tokens;        /* Claude Code: about how many tokens so far (thinking_tokens; 0 not said) */
+    char think_sum[300], think_head[160];   /* Codex: its summary so far, and its heading once it has one ("Checking the build script") */
 } RunNow;
 
 void rn_clear(RunNow *r);
@@ -18,8 +21,12 @@ void rn_progress(RunNow *r, const char *id, const char *tool, double secs, long 
 void rn_output(RunNow *r, const char *id, const char *delta);   /* Codex: a command's output, as it comes */
 void rn_step_done(RunNow *r, const char *id);   /* (a step that isn't this one: no change) */
 void rn_hook(RunNow *r, const char *event, const char *name);   /* a hook started; NULL event: it ended */
+void rn_think_tokens(RunNow *r, long long estimated);   /* Claude Code: thinking_tokens, as it comes (roadmap 73) */
+void rn_think_text(RunNow *r, const char *delta);       /* Codex: its reasoning summary, as it comes; its first line's heading (**...**) is said */
+void rn_think_part(RunNow *r);                          /* Codex: a new part of its summary: a new heading to come */
+void rn_think_done(RunNow *r);                          /* it stopped thinking: a reply, or its reasoning done */
 
-/* What to say, as of now_ms: a hook first; then the step, with its last line of output, or how long so far once it's
+/* What to say, as of now_ms: a hook first; then thinking (with its heading, or about how much so far); then the step, with its last line of output, or how long so far once it's
  * been 3 seconds; "" when there's nothing to say. 1 if there is. */
 int rn_words(const RunNow *r, long long now_ms, char *out, size_t cap);
 

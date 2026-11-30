@@ -433,6 +433,15 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h1\",\"hook_name\":\"check-secrets\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"Refusing: .env would be committed\\n\",\"exit_code\":2,\"outcome\":\"error\"}");
                 wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h2\",\"hook_name\":\"format\",\"hook_event\":\"PostToolUse\",\"output\":\"\",\"stdout\":\"ok\",\"stderr\":\"\",\"exit_code\":0,\"outcome\":\"success\"}");
             }
+            if (strstr(g_last_text, "think hard")) {   /* its thinking, as it goes (roadmap 73): about how much so far, as the SDK's types say */
+                static const int tk[] = { 800, 2400, 5100, 7300 };
+                for (int k = 0; k < 4; k++) {
+                    char tb[300];
+                    snprintf(tb, sizeof tb, "{\"type\":\"system\",\"subtype\":\"thinking_tokens\",\"estimated_tokens\":%d,\"estimated_tokens_delta\":%d,\"user_message_uuid\":\"%s\",\"uuid\":\"tt%d\",\"session_id\":\"sess-fake\"}", tk[k], k ? tk[k] - tk[k - 1] : tk[k], g_last_uuid, k);
+                    wr(tb);
+                    Sleep(1500);
+                }
+            }
             if (getenv("FAKE_PROGRESS")) {   /* what's running now (roadmap 66): a slow step, a hook before it, its seconds so far (as the SDK's types say) */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_slow\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run build\"}}]}}");
                 wr("{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h9\",\"hook_name\":\"lint\",\"hook_event\":\"PreToolUse\",\"uuid\":\"u1\",\"session_id\":\"s\"}");
