@@ -158,7 +158,8 @@ static long long rn_now(void) { return (long long)pl_now_ms(); }
 
 static void end_turn(Turn *t, int failed, const char *why, double cost, double secs)
 {
-    if (t->rn.step[0] || t->rn.hook[0] || t->rn.thinking || t->rn.held[0]) { rn_clear(&t->rn); rn_out(t); }
+    t->review_of[0] = 0;
+    if (t->rn.step[0] || t->rn.hook[0] || t->rn.thinking || t->rn.held[0] || t->rn.review[0]) { rn_clear(&t->rn); rn_out(t); }
     clear_appr(t);
     t->busy = 0;
     t->turn_id[0] = 0;
@@ -591,6 +592,18 @@ static void codex_line(Turn *t, const char *line)
                                                          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "statusMessage")));
             else rn_output(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "itemId")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));
             cJSON_Delete(j);
+            rn_out(t);
+            break;
+        }
+        case CX_REVIEW: {   /* its review (roadmap 75): shown as its reply, under a heading */
+            size_t L = strlen(e->text ? e->text : "") + 200;
+            char *m = malloc(L);
+            if (!m) break;
+            snprintf(m, L, "### Codex's review of %s\n\n%s", t->review_of[0] ? t->review_of : "the changes", e->text && *e->text ? e->text : "It found nothing to say.");
+            tr_text(t, m);
+            if (t->sink.text) t->sink.text(t->sink.ctx, m);
+            free(m);
+            t->rn.review[0] = 0;
             rn_out(t);
             break;
         }
@@ -1359,6 +1372,20 @@ int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's backg
     if (t->kind != TK_CLAUDE || !t->sink.write || at_stopping(&t->tasks, task_id) < 0) return 0;
     put(t, cs_stop_task(task_id));
     if (t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, -1);
+    return 1;
+}
+
+int turn_review(Turn *t, const char *kind, const char *arg, const char *title, const char *what)
+{
+    if (t->kind != TK_CODEX || !t->ready || !t->session[0] || t->busy || !t->sink.write) return 0;
+    t->last_error[0] = 0;
+    at_forget_ended(&t->tasks);
+    snprintf(t->review_of, sizeof t->review_of, "%s", what && *what ? what : "the changes");
+    tr_begin(t, t->review_of);
+    put(t, cx_review_start(&t->cx, t->session, kind, arg, title));
+    t->busy = 1;
+    snprintf(t->rn.review, sizeof t->rn.review, "%s", t->review_of);
+    rn_out(t);
     return 1;
 }
 

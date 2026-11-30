@@ -150,6 +150,7 @@ typedef struct {
     CxConn cx;
     AcConn ac;
     struct TraceTurn_ *trace;  /* turn_trace_on: the turn being traced (work/trace) */
+    char review_of[160];   /* Codex reviews the changes (roadmap 75): what of, for its heading ("" not reviewing) */
     int held_noted;   /* Codex named a faster model whose replies aren't held for a safety check: said once (roadmap 74) */
     char text_uuid[16][40]; int ntext_uuid;   /* the replies' uuids, this session, newest last (Claude Code: a reply a fallback takes back, roadmap 72) */
     char tr_agent[32], tr_model[96], tr_thread[64], tr_project[200], tr_version[24], tr_host[64]; int tr_capture;
@@ -226,6 +227,9 @@ void turn_seed_uuid(Turn *t, const char *uuid);
 int  turn_permissions(Turn *t);
 void turn_session_model(Turn *t, const char *model, const char *effort);   /* what a new session starts with */   /* stop one of Claude Code's background tasks (roadmap 56): 1 if it was running and asked */
 int  turn_send(Turn *t, const char *text);   /* a message: now, or when the session is ready. 1 if it's on its way */
+/* Codex reviews the changes (roadmap 75): review/start on its thread (kind and arg as cx_review_start; what: what of, in
+ * words, for what's running now and the review's heading). Not while it works, nor before its thread is open. 1 if sent. */
+int  turn_review(Turn *t, const char *kind, const char *arg, const char *title, const char *what);
 int  turn_send_with(Turn *t, const char *text, const TurnSendOpts *o);   /* with images, a model or an effort (Codex; else as turn_send) */
 void turn_stop(Turn *t);                     /* stop the turn (the agent says when it has) */
 int  turn_request(Turn *t, const char *method, const char *params_json);   /* a request of the front end's own (Codex, ACP); its id (0: not here) */

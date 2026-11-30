@@ -10,6 +10,7 @@ typedef struct {
     long long step_since;          /* when it started (ms, the front end's clock: Claude Code's seconds so far, counted back) */
     char out[200];                 /* a Codex command's last line of output so far ("" none yet) */
     char hook[200];                /* a hook that runs ("" none): "the PreToolUse hook (lint)" */
+    char review[160];              /* Codex reviews the changes (roadmap 75): what of ("" not reviewing), said when nothing else is */
     char held[240];                /* Codex holds the reply for a safety check (roadmap 74): what to say ("" not held) */
     int thinking;                  /* the model thinks (roadmap 73): since the last step or reply */
     long long think_tokens;        /* Claude Code: about how many tokens so far (thinking_tokens; 0 not said) */

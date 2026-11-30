@@ -108,6 +108,19 @@ char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, con
     return request(c, "turn/start", p, &c->rpc_turn);
 }
 
+char *cx_review_start(CxConn *c, const char *thread_id, const char *kind, const char *arg, const char *title)
+{
+    cJSON *p = cJSON_CreateObject(), *tg = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", thread_id ? thread_id : "");
+    cJSON_AddStringToObject(tg, "type", kind ? kind : "uncommittedChanges");
+    if (kind && !strcmp(kind, "baseBranch")) cJSON_AddStringToObject(tg, "branch", arg ? arg : "main");
+    else if (kind && !strcmp(kind, "commit")) { cJSON_AddStringToObject(tg, "sha", arg ? arg : ""); if (title && *title) cJSON_AddStringToObject(tg, "title", title); }
+    else if (kind && !strcmp(kind, "custom")) cJSON_AddStringToObject(tg, "instructions", arg ? arg : "");
+    cJSON_AddItemToObject(p, "target", tg);
+    cJSON_AddStringToObject(p, "delivery", "inline");
+    return request(c, "review/start", p, &c->rpc_turn);   /* (answered as a turn's start) */
+}
+
 char *cx_turn_interrupt(CxConn *c, const char *thread_id, const char *turn_id)
 {
     cJSON *p = cJSON_CreateObject();
@@ -275,6 +288,7 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         const cJSON *item = obj(params, "item");
         const char *type = str(item, "type"), *text = str(item, "text");
         if (type && !strcmp(type, "agentMessage") && text && *text) { CxEvent *e = NEW(CX_TEXT); e->text = dupstr(text); n++; }
+        else if (type && !strcmp(type, "exitedReviewMode")) { CxEvent *e = NEW(CX_REVIEW); e->text = dupstr(str(item, "review") ? str(item, "review") : ""); n++; }   /* its review (roadmap 75) */
         else if (type && !strcmp(type, "commandExecution")) {   /* its output, and whether it failed */
             CxEvent *e = NEW(CX_TOOL_DONE);
             snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");

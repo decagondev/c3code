@@ -127,5 +127,6 @@ int rn_words(const RunNow *r, long long now_ms, char *out, size_t cap)
         if (s < 60) snprintf(out, cap, "Running %s: %lld s so far", r->step, s);
         else snprintf(out, cap, "Running %s: %lld min %02lld s so far", r->step, s / 60, s % 60);
     }
+    else if (r->review[0]) snprintf(out, cap, "Codex is reviewing %s", r->review);
     return out[0] != 0;
 }

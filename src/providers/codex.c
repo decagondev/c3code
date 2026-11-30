@@ -161,6 +161,15 @@ static void codex_item_completed(Thread *t, const cJSON *item)
         }
         if (rb && len) emit_c3(t, c3_event("reasoning", rb));
         free(rb);
+    } else if (!strcmp(type, "exitedReviewMode")) {   /* its review (roadmap 75a): as its reply, under a heading */
+        const char *rv = jstr(item, "review");
+        size_t L = strlen(rv ? rv : "") + 260;
+        char *m = malloc(L);
+        if (m) {
+            snprintf(m, L, "### Codex's review of %s\n\n%s", t->tn.review_of[0] ? t->tn.review_of : "the changes", rv && *rv ? rv : "It found nothing to say.");
+            emit_c3(t, c3_event("text", m));
+            free(m);
+        }
     } else if (!strcmp(type, "agentMessage")) {
         ev_publish(EV_STREAM, t->id, "discard", NULL);   /* replaced by the complete message */
         t->session.cx.stream_item[0] = 0;

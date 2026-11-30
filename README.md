@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.27: Codex reviews the changes, part one (round 21, feature 75, slice 75a; plan of record step 69a).
+- "Have Codex review the changes..." in the command palette, on a
+  Codex thread: what's not committed, this branch against the default
+  one, or the last commit. Codex's own review (review/start, on the
+  thread); in a folder that isn't a repository, Codex says why it
+  can't.
+- While it runs, the status line says Codex is reviewing (or the step it
+  runs); its review comes as its reply, under a heading ("Codex's
+  review of what's not committed"), and the thread goes on as before.
+  If Codex can't (nothing to review), it says why.
+
 v2.26: What Codex says while it works, part two (round 20, feature 74, slice 74b; plan of record step 68b).
 - c3code-server says an MCP tool's progress and a held reply in what's
   running now, as the desktop does, and the faster-model note in the

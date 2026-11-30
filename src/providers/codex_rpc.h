@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK, CX_LIMIT, CX_RETRY, CX_NOTE, CX_MCP, CX_PLAN, CX_SKILLS_CHANGED, CX_MCP_LOGIN, CX_PROGRESS } CxKind;   /* CX_PROGRESS: body is {"method","params"} for item/commandExecution/outputDelta or hook/started (roadmap 66) */   /* CX_LIMIT: body is `account/rateLimits/updated`'s rateLimits (JSON); CX_RETRY: body is an `error` notification's params, when it will retry (roadmap 42); CX_NOTE: body is {"method","params"} for `model/rerouted`, `warning` or `deprecationNotice` (roadmap 43); CX_MCP: body is `mcpServer/startupStatus/updated`'s params (roadmap 45); CX_MCP_LOGIN: body is `mcpServer/oauthLogin/completed`'s (roadmap 54); CX_PLAN: text is its plan, a line a step ("x " done, "> " now, "  " to do), reason why it changed (roadmap 46) */
+typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK, CX_LIMIT, CX_RETRY, CX_NOTE, CX_MCP, CX_PLAN, CX_SKILLS_CHANGED, CX_MCP_LOGIN, CX_PROGRESS, CX_REVIEW } CxKind;   /* CX_REVIEW: a review turn's end (`exitedReviewMode`), text its review (roadmap 75) */   /* CX_PROGRESS: body is {"method","params"} for item/commandExecution/outputDelta or hook/started (roadmap 66) */   /* CX_LIMIT: body is `account/rateLimits/updated`'s rateLimits (JSON); CX_RETRY: body is an `error` notification's params, when it will retry (roadmap 42); CX_NOTE: body is {"method","params"} for `model/rerouted`, `warning` or `deprecationNotice` (roadmap 43); CX_MCP: body is `mcpServer/startupStatus/updated`'s params (roadmap 45); CX_MCP_LOGIN: body is `mcpServer/oauthLogin/completed`'s (roadmap 54); CX_PLAN: text is its plan, a line a step ("x " done, "> " now, "  " to do), reason why it changed (roadmap 46) */
 
 typedef struct {
     CxKind kind;
@@ -43,6 +43,10 @@ char *cx_thread_fork(CxConn *c, const char *from_thread, const char *model);   /
 char *cx_call(CxConn *c, const char *method, const char *params_json, int *id);   /* any request (the model catalogue...); *id: its id */
 char *cx_thread_resume(CxConn *c, const char *thread_id);
 char *cx_turn_start(CxConn *c, const char *thread_id, const char *text);
+/* Codex reviews the changes (roadmap 75): review/start, inline on the thread; kind "uncommittedChanges", "baseBranch"
+ * (arg: the branch), "commit" (arg: its sha; title its subject) or "custom" (arg: what to review). Its answer is a
+ * turn's, as turn/start's. */
+char *cx_review_start(CxConn *c, const char *thread_id, const char *kind, const char *arg, const char *title);
 char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, const CxTurnOpts *opts);   /* images first; text if any */
 char *cx_turn_interrupt(CxConn *c, const char *thread_id, const char *turn_id);
 char *cx_approval_answer(const char *request_id_json, int choice);   /* 0 accept, 1 for the session, 2 decline */

@@ -127,6 +127,18 @@ int main(int argc, char **argv) {
             else if (getenv("FAKE_CODEX_ACCOUNT")) sprintf(buf, "{\"id\":%d,\"result\":{\"account\":{\"type\":\"chatgpt\",\"email\":\"me@example.com\",\"planType\":\"plus\"},\"requiresOpenaiAuth\":true}}", get_id());   /* which account (roadmap 53) */
             else sprintf(buf, "{\"id\":%d,\"result\":{\"account\":null,\"requiresOpenaiAuth\":false}}", get_id());
             wr(buf);
+        } else if (strstr(line, "\"review/start\"")) {   /* its own review (roadmap 75), inline on the thread, as its schema says; FAKE_REVIEW_FAIL refuses */
+            { FILE *rf = fopen("fake_codex_review.txt", "a"); if (rf) { fprintf(rf, "%s\n", line); fclose(rf); } }
+            if (getenv("FAKE_REVIEW_FAIL")) { sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"There are no changes to review\"}}", get_id()); wr(buf); continue; }
+            sprintf(buf, "{\"id\":%d,\"result\":{\"reviewThreadId\":\"th_fake123\",\"turn\":{\"id\":\"turn_r1\",\"status\":\"inProgress\",\"items\":[]}}}", get_id()); wr(buf);
+            wr("{\"method\":\"turn/started\",\"params\":{\"turn\":{\"id\":\"turn_r1\",\"status\":\"inProgress\"}}}");
+            wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"enteredReviewMode\",\"id\":\"rv0\",\"review\":\"current changes\"}}}");
+            wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"rvc\",\"command\":\"git diff\",\"cwd\":\"C:\\\\proj\",\"status\":\"inProgress\"}}}");
+            Sleep(1500);
+            wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"rvc\",\"command\":\"git diff\",\"status\":\"completed\",\"aggregatedOutput\":\"diff\",\"exitCode\":0}}}");
+            Sleep(3000);
+            wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"exitedReviewMode\",\"id\":\"rv1\",\"review\":\"- app.js:3: the port is read before the config loads (P1).\\n- No tests cover the new route.\"}}}");
+            wr("{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_r1\",\"status\":\"completed\",\"items\":[]}}}");
         } else if (strstr(line, "\"skills/config/write\"")) {   /* a skill turned off or on (roadmap 70): by its path; FAKE_SKILL_WRITE_FAIL refuses */
             int en = strstr(line, "\"enabled\":true") != NULL;
             if (getenv("FAKE_SKILL_WRITE_FAIL")) sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32603,\"message\":\"config.toml is read-only\"}}", get_id());
