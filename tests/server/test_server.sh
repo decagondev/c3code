@@ -1477,4 +1477,25 @@ sleep 1.5
 ok "rewind files: put back, and the new thread says which" "[ '$NF' != 'no' ] && [ ! -e '$T/rf/touched.txt' ] && api '/api/thread?id=$NF' | grep -q 'Claude Code put back 1 file as it was then (1 added, 0 removed lines undone): touched.txt' && api '/api/thread?id=$NF' | grep -q 'Claude Code is putting back the files it changed'"
 ok "rewind files: asked for that turn's own message, dry first" "[ \"\$(grep -c '\"dry_run\":true' '$T/rf/fake_claude_rewind.txt')\" = 1 ] && [ \"\$(grep -c rewind_files '$T/rf/fake_claude_rewind.txt')\" = 2 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a declined request (roadmap 72b): taken by another model, the reply begun said to be taken back; no other model, said as an error, the request for the message box; the page puts it there ---
+mkdir -p "$T/dc"
+start
+DC=$(api /api/new "{\"folder\":\"$T/dc\"}" | num id)
+api /api/send "{\"id\":$DC,\"text\":\"please decline this\"}" >/dev/null; wait_idle $DC >/dev/null
+ok "declined, another model took it: the reply begun, said to be taken back" "api '/api/thread?id=$DC' | grep -q 'The reply it began above is taken back: what follows is the new model'"
+api /api/send "{\"id\":$DC,\"text\":\"please refuse this\"}" >/dev/null; wait_idle $DC >/dev/null
+ok "declined, no other model: said, with why" "api '/api/thread?id=$DC' | grep -q 'The model (claude-opus-5-5) declined your request (cyber): It asked for working malware. Your request is back in the message box'"
+ok "the request, for the message box (thread and list)" "api '/api/thread?id=$DC' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o.get('declined',{}).get('text')=='please refuse this' else 1)\" && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if any(t.get('declined',{}).get('text')=='please refuse this' for t in json.load(sys.stdin)) else 1)\""
+cat > "$T/dcpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$DC']", timeout=8000); pg.click("[data-id='$DC']")
+    pg.wait_for_timeout(2000); print("BOX", pg.input_value("#box")); b.close()
+PY
+python3 "$T/dcpage.py" > "$T/dcpage.txt" 2>&1
+ok "the remote page: the declined request back in the message box" "grep -q 'BOX please refuse this' '$T/dcpage.txt' || { tail -3 '$T/dcpage.txt'; false; }"
+api /api/send "{\"id\":$DC,\"text\":\"something else\"}" >/dev/null; wait_idle $DC >/dev/null
+ok "sent something else: no longer offered" "! api '/api/thread?id=$DC' | grep -q '\"declined\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

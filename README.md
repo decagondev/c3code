@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.22: A declined request, part two (round 19, feature 72, slice 72b; plan of record step 66b).
+- c3code-server: a request the model declined, no other model taking
+  it, is said in the thread as an error; the thread's JSON (and the
+  list's) has it as "declined" until your next message.
+- The remote page and c3 tui put it back in the message box (if it's
+  empty), to change and send again.
+- A fallback's taken-back reply is said the same way as on the desktop.
+
 v2.21: A declined request, part one (round 19, feature 72, slice 72a; plan of record step 66a).
 - When the model declines your request and no other model takes it,
   Claude Code says so, and so does c3code now (before, the turn just

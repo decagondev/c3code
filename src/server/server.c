@@ -82,6 +82,7 @@ typedef struct {
     char done_print[65];         /* the repository's state when the checks last ran (they run again when it changes) */
     char *carry;                 /* context for the next message to the agent (a rewound thread's earlier conversation) */
     char fork_from[128], fork_at[64], fork_drops[64], fork_revert[128], cl_uuid[64];   /* a rewind the agent remembers (roadmap 67b): the session it forks, up to there; Claude Code's last entry, kept */
+    int declined;                /* the request the model declined, no other model taking it: its entry + 1, until the next message (roadmap 72b), for the message box */
     char *rw_carry, *rw_msg; int rw_afresh;
     char *ei_found; time_t ei_at, ei_asked; char *ei_why;   /* Codex takes on Claude Code's setup (roadmap 69b): what it found, as last asked, or why not */   /* ...and if it refuses: the conversation so far and the message, to start afresh with */
     char turn_ckpt[48], redo[48];
@@ -568,7 +569,12 @@ static void sk_said(void *c, int kind, const char *text)   /* what was refused o
 {
     HThread *t = c;
     if (kind == AS_WARNING) { char m[800]; const char *nm = is_codex(t) ? "Codex" : "Claude"; if (!strncmp(text, nm, strlen(nm))) snprintf(m, sizeof m, "%s", text); else snprintf(m, sizeof m, "%s warns: %s", nm, text); add_entry(t, "info", m, 1); return; }   /* (it may name the agent already: roadmap 63b) */
-    if (kind == AS_RESET) { add_entry(t, "info", text, 1); return; }   /* the conversation started again (roadmap 49b): the engine follows its new session */
+    if (kind == AS_RESET) { add_entry(t, "info", text, 1); return; }
+    if (kind == AS_DECLINED) {   /* declined, no other model took it (roadmap 72b): said as an error; the request, for the message box */
+        for (int i = t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "user")) { t->declined = i + 1; break; }
+        add_entry(t, "error", text, 1);
+        return;
+    }   /* the conversation started again (roadmap 49b): the engine follows its new session */
     if (kind == AS_LOCAL) {   /* a local command's answer (/usage...: roadmap 48b), its lines kept (Markdown would join them) */
         size_t L = strlen(text), o = 0;
         char *m = malloc(L * 3 + 1);
@@ -2833,6 +2839,7 @@ static int splain_level(const HThread *t)   /* the level it's at: its own, else 
 
 static int thread_send(HThread *t, const char *shown)
 {
+    t->declined = 0;
     add_entry(t, "user", shown, 1);
     char top[1024], commit[48];   /* the files as they were when this turn started: what a rewind goes back to */
     if (git_toplevel(t->folder, top, sizeof top) && git_checkpoint(t->folder, commit)) { add_entry(t, "checkpoint", commit, 1); snprintf(t->turn_ckpt, sizeof t->turn_ckpt, "%s", commit); }
@@ -3818,6 +3825,7 @@ static void api_main(void *arg)
             { int nb = 0; for (int k = 0; k < x->tn.tasks.n; k++) nb += x->tn.tasks.t[k].state == AT_RUNNING && x->tn.tasks.t[k].background; if (nb) cJSON_AddNumberToObject(o, "background", nb); }   /* (roadmap 44b) */
             if (x->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
             if (x->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);
+            if (x->declined > 0 && x->declined <= x->ne) { cJSON *dq = cJSON_AddObjectToObject(o, "declined"); cJSON_AddNumberToObject(dq, "entry", x->declined - 1); cJSON_AddStringToObject(dq, "text", x->e[x->declined - 1].text); }   /* (roadmap 72b) */
             cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
             cJSON_AddNumberToObject(o, "sandbox", x->sandbox);   /* -1 no policy; 0 none, 1 partial, 2 enforced */
@@ -4542,6 +4550,7 @@ static void api_main(void *arg)
             cJSON_AddBoolToObject(o, "mirror", 1);
             if (t->mirror_appr) { cJSON *ap = cJSON_AddObjectToObject(o, "approval"); cJSON_AddStringToObject(ap, "text", t->mirror_appr); cJSON_AddBoolToObject(ap, "file", 0); cJSON_AddBoolToObject(ap, "question", 0); cJSON_AddBoolToObject(ap, "always", 1); }
         }
+        if (t->declined > 0 && t->declined <= t->ne) { cJSON *dq = cJSON_AddObjectToObject(o, "declined"); cJSON_AddNumberToObject(dq, "entry", t->declined - 1); cJSON_AddStringToObject(dq, "text", t->e[t->declined - 1].text); }   /* (roadmap 72b: back in the message box) */
         cJSON *rq = cJSON_AddArrayToObject(o, "requests");   /* your requests, for rewinding to before one */
         for (int i = 0; i < t->ne; i++) if (!strcmp(t->e[i].role, "user")) {
             cJSON *req = cJSON_CreateObject();

@@ -22,6 +22,8 @@ typedef struct {
     int lost;                   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
     int background, task_failed;   /* background tasks running; one failed (roadmap 44b) */
     int mcp_trouble;            /* an MCP server didn't start (roadmap 45b) */
+    int declined_entry;         /* the request the model declined, no other model taking it: its entry + 1 (0 none), and its words, for the message box (roadmap 72b) */
+    char declined[1200];
 } EngThread;
 
 typedef struct { char value[96], name[96], desc[200]; } EngModel;

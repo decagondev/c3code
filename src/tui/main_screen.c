@@ -88,6 +88,7 @@ struct MainScreen {
     int ask_for, ask_hidden, ask_filling, ask_fi; EngAsk ask; MaForm askf; char ask_val[MA_MAX_FIELDS][256]; Modal ask_modal; TextInput askin;   /* an MCP server's question (roadmap 38b) */
     int asking_tx, tx_nf, tx_fi; const char *tx_label[6], *tx_hint[6]; int tx_secret[6]; char tx_val[6][700]; TextInput txin;   /* ...what it needs, asked in turn */
     EngHandoff *hos; int nhos; PalItem ho_items[64]; char ho_labels[64][120];   /* the handoffs you may read, newest first */
+    int decl_thread, decl_entry;   /* the declined request last put back in the message box (roadmap 72b) */
     int rewind_entry, rewinding, rewind_pending, rw_files; Modal rw_modal; char rw_body[2000];
     int undoing; Modal ud_modal;   /* "Undo the last turn?" */
     int loops_view, nlp, lsel, loops_tick, asking_goal; EngLoop *lp; TextInput goalin; char loop_kind[8];   /* loops (work/loop_core, on the server) */
@@ -525,7 +526,15 @@ int ms_tick(MainScreen *m)
     }
     int tid = 0, f = m->e->poll(m->e, &tid);
     if (!f) return m->status[0] && time(NULL) - m->status_at == 5;   /* the status message goes after a while */
-    if (f & ENG_CHANGED_LIST) load_list(m);
+    if (f & ENG_CHANGED_LIST) {
+        load_list(m);
+        const EngThread *dt = find(m, m->cur);   /* a request the model declined (roadmap 72b): back in the message box, once, if it's empty */
+        if (dt && dt->declined_entry && (m->decl_thread != m->cur || m->decl_entry != dt->declined_entry)) {
+            m->decl_thread = m->cur;
+            m->decl_entry = dt->declined_entry;
+            if (!m->in.len) { input_set(&m->in, dt->declined); say(m, "The model declined it: your request is back in the message box, to change and send again."); }
+        }
+    }
     if ((f & ENG_CHANGED_THREAD) && (tid == m->cur || tid <= 0)) { load_thread(m); if (m->review) review_load(m); }
     else if (f & ENG_CHANGED_LIST) { const EngThread *t = find(m, m->cur); if (t && t->waiting && m->appr_for != m->cur) load_thread(m); }
     return 1;

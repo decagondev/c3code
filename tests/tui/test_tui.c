@@ -257,6 +257,18 @@ int main(void)
     check("the outline, from the server", wait_for("request", 4000) && wait_for("Esc back", 2000));
     pl_pty_write(p, "\x1b", 1);
     wait_for("Ctrl+K", 2000);
+    for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);   /* (the rewound request taken out of the box, not sent: its turn would change the project's files) */
+    wait_for("Type a message", 4000);
+    {   /* a declined request (roadmap 72b): said, and back in the message box */
+        for (int w8 = 0; w8 < 200 && !screen_has("\xC2\xB7 ready"); w8++) { struct timespec ts = { 0, 100000000L }; nanosleep(&ts, NULL); pump(); }   /* (the rewound request's turn ends first: else it's taken into that turn) */
+        pl_pty_write(p, "please refuse this", 18);
+        pl_pty_write(p, "\r", 1);
+        int said = wait_for("The model declined it: your request is back", 8000);
+        int back = said && wait_for("please refuse this", 1000);
+        if (!said) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a declined request, in c3 tui: said, and back in the message box", said && back);
+        { char gc[700]; snprintf(gc, sizeof gc, "sleep 1; cd %s/proj && git checkout -q -- fake_claude_msgs.txt 2>/dev/null", dir); if (system(gc)) {} }   /* (the fake's log of messages is tracked here: put back, so a later merge is clean) */
+    }
     pl_pty_write(p, "\x0b", 1);   /* Ctrl+K: a request in plain words */
     wait_for("Commands", 2000);
     pl_pty_write(p, "new codex thread for the login bug", 34);
@@ -307,7 +319,9 @@ int main(void)
     pl_pty_write(p, "w", 1);
     int asked_w = wait_for("Use Claude's result?", 2000);
     pl_pty_write(p, "k", 1);
-    check("races: the winner asked about, then merged back", asked_w && wait_for("Merged c3/race-1-claude into", 6000) && wait_for("merged", 3000));
+    int merged_w = asked_w && wait_for("Merged c3/race-1-claude into", 6000) && wait_for("merged", 3000);
+    if (!merged_w) printf("    (races: asked %d)\n", asked_w);
+    check("races: the winner asked about, then merged back", merged_w);
     pl_pty_write(p, "\x1b", 1);
     wait_for("Ctrl+K", 2000);
     pl_pty_write(p, "\x0b", 1);   /* the board on the server (3g-2): a backlog card, started, moved; a task batch */
