@@ -5193,6 +5193,43 @@ static void api_main(void *arg)
         cJSON_AddStringToObject(o, "markdown", md);
         free(md);
         j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/review")) {   /* Codex reviews the changes (roadmap 75b): GET its choices; POST {"id", "choice"} starts it, as the thread's turn */
+        char top[1024], base[200] = "main", sha[64] = "", subj[200] = "";
+        int code = 1, repo = is_codex(t) && git_toplevel(t->folder, top, sizeof top);
+        if (repo) {
+            char *o = git_run(t->folder, NULL, &code, "rev-parse --abbrev-ref origin/HEAD");   /* the default branch: origin's */
+            if (o && code == 0) { size_t L = strlen(o); while (L && (o[L - 1] == '\n' || o[L - 1] == '\r')) o[--L] = 0; const char *sl = strchr(o, '/'); if (sl && sl[1]) snprintf(base, sizeof base, "%.190s", sl + 1); }
+            free(o);
+            o = git_run(t->folder, NULL, &code, "log -1 --format=%%H%%x09%%s");   /* the last commit, and its subject */
+            if (o && code == 0) { size_t L = strlen(o); while (L && (o[L - 1] == '\n' || o[L - 1] == '\r')) o[--L] = 0; char *tb = strchr(o, '\t'); if (tb && tb - o == 40) { *tb = 0; snprintf(sha, sizeof sha, "%s", o); snprintf(subj, sizeof subj, "%.190s", tb + 1); } }
+            free(o);
+        }
+        if (!is_codex(t)) j->resp = err_reply(400, "only a Codex thread has Codex's own review", &j->resp_len);
+        else if (!strcmp(r->method, "GET")) {   /* (in a folder that isn't a repository too: Codex says why it can't, as on the desktop) */
+            cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "choices"), *x;
+            char lb[300];
+            x = cJSON_CreateObject(); cJSON_AddStringToObject(x, "label", "What's not committed"); cJSON_AddItemToArray(a, x);
+            snprintf(lb, sizeof lb, "This branch against %s", base);
+            x = cJSON_CreateObject(); cJSON_AddStringToObject(x, "label", lb); cJSON_AddItemToArray(a, x);
+            if (sha[0]) { snprintf(lb, sizeof lb, "The last commit: %.200s", subj); x = cJSON_CreateObject(); cJSON_AddStringToObject(x, "label", lb); cJSON_AddItemToArray(a, x); }
+            j->resp = reply(200, o, &j->resp_len);
+        } else {
+            int ch = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "choice"));
+            char what[300];
+            if (ch == 0) snprintf(what, sizeof what, "what's not committed");
+            else if (ch == 1) snprintf(what, sizeof what, "this branch against %s", base);
+            else snprintf(what, sizeof what, "the last commit (%.7s: %.200s)", sha, subj);
+            if (ch < 0 || ch > 2 || (ch == 2 && !sha[0])) j->resp = err_reply(400, "no such choice (GET /api/review)", &j->resp_len);
+            else if (!t->proc || !turn_review(&t->tn, ch == 0 ? "uncommittedChanges" : ch == 1 ? "baseBranch" : "commit", ch == 1 ? base : ch == 2 ? sha : NULL, ch == 2 ? subj : NULL, what))
+                j->resp = err_reply(409, "Codex's session isn't running, or it's working: send a message first, or wait", &j->resp_len);
+            else {
+                char m[400];
+                snprintf(m, sizeof m, "Asked Codex to review %s.", what);
+                add_entry(t, "info", m, 1);
+                t->ev_known = 0;
+                j->resp = ok_reply(&j->resp_len);
+            }
+        }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/skill")) {   /* a Codex skill turned off or on (roadmap 70b): {"id", "name", "enabled"}; what took effect is said in the thread */
         const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name"));
         int k = nm ? ac_find(&t->tn.cmds, nm) : -1;

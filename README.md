@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.28: Codex reviews the changes, part two (round 21, feature 75, slice 75b; plan of record step 69b).
+- c3code-server: GET /api/review lists what Codex can review on a Codex
+  thread (what's not committed, this branch against the default one,
+  the last commit); POST /api/review starts one, as the thread's turn,
+  and its review comes as its reply. In a folder that isn't a
+  repository, Codex says why it can't.
+- The remote page: "Have Codex review the changes..." under a Codex
+  thread, with those choices.
+- c3 tui: "Have Codex review the changes..." in the palette.
+- Round 21 is done. Round 22 (a turn's changes where there's no git) is
+  researched and written into ROADMAP.
+
 v2.27: Codex reviews the changes, part one (round 21, feature 75, slice 75a; plan of record step 69a).
 - "Have Codex review the changes..." in the command palette, on a
   Codex thread: what's not committed, this branch against the default

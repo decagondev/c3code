@@ -1343,6 +1343,18 @@ int main(void)
         check("what Codex says while it works, in c3 tui: an MCP tool's progress, then the held reply", prog && held);
         wait_for("Found 3 open issues", 8000);
     }
+    {   /* Codex reviews the changes (roadmap 75b): what to review, then its review as its reply */
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "have codex review", 17);
+        wait_for("\xE2\x80\xBA have codex review", 3000);
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("What's not committed", 6000);
+        pl_pty_write(p, "\r", 1);
+        int reviewed = asked && wait_for("review of what's not committed", 12000) && wait_for("the port is read before", 3000);
+        if (!(asked && reviewed)) { printf("    (75b: asked %d reviewed %d)\n", asked, reviewed); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Codex reviews the changes, in c3 tui: what to review asked, its review as its reply", asked && reviewed);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

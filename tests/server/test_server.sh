@@ -1554,4 +1554,29 @@ python3 "$T/cwpage.py" > "$T/cwpage.txt" 2>&1
 ok "the remote page: an MCP tool's progress, and the held reply, under the thread" "grep -q 'Fetched [0-9]* of 120 issues' '$T/cwpage.txt' && grep -q 'Codex is checking the reply' '$T/cwpage.txt' || { tail -3 '$T/cwpage.txt'; false; }"
 wait_idle $CW >/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Codex reviews the changes (roadmap 75b): its choices; one started as the thread's turn; its review as its reply, under a heading; on the page ---
+mkdir -p "$T/crv" && (cd "$T/crv" && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "Add the login route" && echo x > a.txt)
+start
+CV=$(api /api/new "{\"folder\":\"$T/crv\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$CV,\"text\":\"edit the file\"}" >/dev/null; wait_idle $CV >/dev/null   # (Codex's thread opened: "edit the file" doesn't ask for approval)
+ok "Codex review: what it can review" "api '/api/review?id=$CV' | python3 -c \"import json,sys; o=json.load(sys.stdin); l=[c['label'] for c in o['choices']]; sys.exit(0 if l[0]=='What\\'s not committed' and l[1].startswith('This branch against ') and l[2]=='The last commit: Add the login route' else 1)\""
+ok "Codex review: one chosen, started as the thread's turn" "api /api/review '{\"id\":'$CV',\"choice\":0}' | grep -q '\"ok\":true' && grep -q '\"target\":{\"type\":\"uncommittedChanges\"}' '$T/crv/fake_codex_review.txt'"
+: > "$T/cv.txt"
+for i in $(seq 1 6); do api /api/threads >> "$T/cv.txt"; sleep 0.4; done
+ok "Codex review: while it runs, said" "grep -q 'Codex is reviewing what.s not committed\|Running Shell git diff' '$T/cv.txt'"
+wait_idle $CV >/dev/null
+ok "Codex review: its review, as its reply, under a heading" "api '/api/thread?id=$CV' | grep -q 'Codex.s review of what.s not committed' && api '/api/thread?id=$CV' | grep -q 'the port is read before the config loads'"
+CL=$(api /api/new "{\"folder\":\"$T/crv\"}" | num id)
+ok "Codex review: not on a Claude thread" "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' 'http://127.0.0.1:$PORT/api/review?id=$CL')\" = 400 ]"
+cat > "$T/cvpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CV']", timeout=8000); pg.click("[data-id='$CV']")
+    pg.wait_for_timeout(1500); pg.click("#reviewbtn"); pg.wait_for_selector("[data-rv]", timeout=8000)
+    print("REVIEW", pg.locator("[data-rv]").count(), pg.inner_text("#reviewbox").replace("\n", " | ")); b.close()
+PY
+python3 "$T/cvpage.py" > "$T/cvpage.txt" 2>&1
+ok "the remote page: Have Codex review the changes, its choices" "grep -q 'REVIEW 3 Have Codex review' '$T/cvpage.txt' || { tail -3 '$T/cvpage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
