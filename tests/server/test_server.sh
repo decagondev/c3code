@@ -1527,4 +1527,31 @@ python3 "$T/thpage.py" > "$T/thpage.txt" 2>&1
 ok "the remote page: thinking, under the thread" "grep -q 'Thinking: Checking the build script' '$T/thpage.txt' || { tail -3 '$T/thpage.txt'; false; }"
 wait_idle $HX >/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- what Codex says while it works (roadmap 74b): an MCP tool's progress; a reply held for a safety check; a faster model said once; on the page ---
+mkdir -p "$T/cww"
+start
+CW=$(api /api/new "{\"folder\":\"$T/cww\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$CW,\"text\":\"edit the file\"}" >/dev/null; wait_idle $CW >/dev/null   # (Codex's thread opened: "edit the file" doesn't ask for approval)
+api /api/send "{\"id\":$CW,\"text\":\"search the issues for the login bug\"}" >/dev/null
+: > "$T/cw.txt"
+for i in $(seq 1 24); do api /api/threads >> "$T/cw.txt"; echo >> "$T/cw.txt"; sleep 0.4; done
+ok "Codex while it works: an MCP tool's progress, with the step" "grep -q 'Running MCP github.search_issues: Fetched 80 of 120 issues' '$T/cw.txt'"
+ok "Codex while it works: the reply held for a safety check, with why" "grep -q 'Codex is checking the reply before it shows it (cyber)' '$T/cw.txt'"
+wait_idle $CW >/dev/null
+ok "Codex while it works: a faster model said once; nothing running after" "[ \"\$(api '/api/thread?id=$CW' | grep -o 'gpt-6.2-sol-mini.s aren.t held this way' | wc -l)\" = 1 ] && ! api /api/threads | grep -q 'checking the reply'"
+api /api/send "{\"id\":$CW,\"text\":\"search the issues again\"}" >/dev/null
+cat > "$T/cwpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CW']", timeout=8000); pg.click("[data-id='$CW']")
+    seen = []
+    for i in range(24):
+        pg.wait_for_timeout(400); seen.append(pg.inner_text("#retry"))
+    print("WHILE", " | ".join(x for x in seen if x)); b.close()
+PY
+python3 "$T/cwpage.py" > "$T/cwpage.txt" 2>&1
+ok "the remote page: an MCP tool's progress, and the held reply, under the thread" "grep -q 'Fetched [0-9]* of 120 issues' '$T/cwpage.txt' && grep -q 'Codex is checking the reply' '$T/cwpage.txt' || { tail -3 '$T/cwpage.txt'; false; }"
+wait_idle $CW >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

@@ -1331,6 +1331,18 @@ int main(void)
         if (!(listed && said)) { printf("    (70b: listed %d said %d)\n", listed, said); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("a Codex skill turned off, in c3 tui: its skills listed, one turned off, said", listed && said);
     }
+    {   /* what Codex says while it works (roadmap 74b): in the message box's title, an MCP tool's progress, then the reply held */
+        char srv[1200];
+        snprintf(srv, sizeof srv, "sleep 1; T=$(curl -s -H 'Authorization: Bearer tk' http://127.0.0.1:8783/api/threads | python3 -c 'import json,sys; print([t[\"id\"] for t in json.load(sys.stdin) if t[\"title\"].startswith(\"edit the file for setup\")][0])'); "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"text\\\":\\\"search the issues for the login bug\\\"}\" http://127.0.0.1:8783/api/send > /dev/null");
+        if (system(srv)) {}
+        pump();
+        int prog = wait_for("Fetched", 10000) && wait_for("of 120 issues", 2000);
+        int held = wait_for("Codex is checking the reply", 10000);
+        if (!(prog && held)) { printf("    (74b: progress %d held %d)\n", prog, held); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("what Codex says while it works, in c3 tui: an MCP tool's progress, then the held reply", prog && held);
+        wait_for("Found 3 open issues", 8000);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

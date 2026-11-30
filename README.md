@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.26: What Codex says while it works, part two (round 20, feature 74, slice 74b; plan of record step 68b).
+- c3code-server says an MCP tool's progress and a held reply in what's
+  running now, as the desktop does, and the faster-model note in the
+  thread; the remote page under the thread, c3 tui in the message
+  box's title (they say what's running now from the same words).
+- Round 20 is done. Round 21 (Codex reviews the changes) is researched
+  and written into ROADMAP.
+
 v2.25: What Codex says while it works, part one (round 20, feature 74, slice 74a; plan of record step 68a).
 - An MCP tool's progress is said with the step, in what's running now
   ("Running MCP github.search_issues: Fetched 80 of 120 issues").
