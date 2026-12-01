@@ -272,6 +272,29 @@ int main(int argc, char **argv) {
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd9\",\"command\":\"npm run build\",\"status\":\"completed\",\"aggregatedOutput\":\"built\",\"exitCode\":0}}}");
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Built.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "plan the db")) {   /* Codex's Plan mode (roadmap 80): a question (as Codex 0.172.0 asks it), then its plan; it says which mode the turn was in */
+                int planning = strstr(line, "\"collaborationMode\":{\"mode\":\"plan\"") != NULL;
+                if (!planning) {
+                    wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Not in Plan mode: I'd just do it.\"}}}");
+                    sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+                    continue;
+                }
+                wr("{\"method\":\"item/tool/requestUserInput\",\"id\":\"q-1\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"c1\",\"questions\":[{\"id\":\"db\",\"header\":\"Database\",\"question\":\"Which database should the app use?\",\"isOther\":true,\"isSecret\":false,\"options\":[{\"label\":\"SQLite (Recommended)\",\"description\":\"One file, no server.\"},{\"label\":\"Postgres\",\"description\":\"A server; more to run.\"}]}],\"isBlocking\":true,\"autoResolutionMs\":null}}");
+                wait_for("\"q-1\"");
+                char pick[200] = "nothing";
+                const char *pa = strstr(line, "\"db\":{\"answers\":[\"");
+                if (pa) { pa += strlen("\"db\":{\"answers\":[\""); int k = 0; while (pa[k] && pa[k] != '"' && k < 150) { pick[k] = pa[k]; k++; } pick[k] = 0; }
+                wr("{\"method\":\"serverRequest/resolved\",\"params\":{\"threadId\":\"th_fake123\",\"requestId\":\"q-1\"}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Here is the plan.\"}}}");
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"plan\",\"id\":\"p1\",\"text\":\"\"}}}");
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"plan\",\"id\":\"p1\",\"text\":\"# Add a database\\n\\n## Summary\\nUse %s, as you chose.\\n\\n## Test Plan\\n- open, write, read\\n\"}}}", pick); wr(buf);
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "Implement the plan.")) {   /* ...carried out (roadmap 80): in Default mode, with the mode's sandbox */
+                const char *sb = strstr(line, "\"sandboxPolicy\":{\"type\":\"");
+                char sbx[40] = "unchanged";
+                if (sb) { sb += strlen("\"sandboxPolicy\":{\"type\":\""); int k = 0; while (sb[k] && sb[k] != '"' && k < 38) { sbx[k] = sb[k]; k++; } sbx[k] = 0; }
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Implemented, in %s mode (sandbox %s).\"}}}", strstr(line, "\"collaborationMode\":{\"mode\":\"default\"") ? "Default" : strstr(line, "\"collaborationMode\":{\"mode\":\"plan\"") ? "Plan" : "an unsaid", sbx); wr(buf);
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (strstr(line, "deploy it")) {   /* an MCP tool, under Codex (roadmap 79): it asks to run it (as Codex 0.172.0 does), the server asks a question, then a second run, asked again unless the first answer kept it for the thread */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc1\",\"server\":\"asker\",\"tool\":\"deploy\",\"status\":\"inProgress\",\"arguments\":{\"target\":\"web-1\"}}}}");
                 wr("{\"method\":\"mcpServer/elicitation/request\",\"id\":\"mcp-1\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"serverName\":\"asker\",\"environmentId\":null,\"mode\":\"form\",\"_meta\":{\"codex_approval_kind\":\"mcp_tool_call\",\"persist\":[\"session\",\"always\"],\"tool_name\":\"deploy\",\"tool_description\":\"deploys\",\"tool_params\":{\"target\":\"web-1\"},\"tool_params_display\":[{\"name\":\"target\",\"value\":\"web-1\",\"display_name\":\"target\"}]},\"message\":\"Allow the asker MCP server to run tool \\\"deploy\\\"?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{}}}}");

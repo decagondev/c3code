@@ -383,7 +383,9 @@ void show_mode_menu(void)
                              r.left, r.bottom + S(4), 0, g_hwnd, NULL);
     DestroyMenu(m);
     if (cmd >= IDM_MODE_BASE && cmd < IDM_MODE_BASE + mode_count(g_cur->provider)) {
-        g_cur->mode = cmd - IDM_MODE_BASE;
+        int nm = cmd - IDM_MODE_BASE;
+        if (g_cur->provider == PROV_CODEX && nm == 4 && g_cur->mode != 4) g_cur->mode_before_plan = g_cur->mode + 1;   /* Codex's Plan mode (roadmap 80): where to go back to */
+        g_cur->mode = nm;
         save_index();
         update_controls();
         if (g_mode_switch) g_mode_switch(g_cur);   /* a running session switches in place (ui/model_menus.c: roadmap 57) */

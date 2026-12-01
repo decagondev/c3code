@@ -110,7 +110,14 @@ char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, con
         cJSON *sp = cJSON_AddObjectToObject(p, "sandboxPolicy");
         cJSON_AddStringToObject(sp, "type", !strcmp(c->next_sandbox, "read-only") ? "readOnly" : !strcmp(c->next_sandbox, "danger-full-access") ? "dangerFullAccess" : "workspaceWrite");
     }
-    if (c) c->next_approval[0] = c->next_sandbox[0] = 0;
+    if (c && c->next_collab[0]) {   /* Plan mode, or back to Default (roadmap 80): it stays the thread's until a turn says otherwise */
+        cJSON *cm = cJSON_AddObjectToObject(p, "collaborationMode"), *st;
+        cJSON_AddStringToObject(cm, "mode", c->next_collab);
+        st = cJSON_AddObjectToObject(cm, "settings");
+        cJSON_AddStringToObject(st, "model", o && o->model && *o->model ? o->model : c->collab_model);   /* (required, and used as it is) */
+        cJSON_AddNullToObject(st, "developer_instructions");   /* (null: Codex's own for the mode) */
+    }
+    if (c) c->next_approval[0] = c->next_sandbox[0] = c->next_collab[0] = 0;
     return request(c, "turn/start", p, &c->rpc_turn);
 }
 
@@ -270,6 +277,17 @@ void cx_request_from(const char *method, const cJSON *id, const cJSON *params, c
         if (e->kind == CX_UNSUPPORTED) e->text = dupstr(method);
         return;
     }
+    if (method && !strcmp(method, "item/tool/requestUserInput")) {   /* Codex's own questions, in Plan mode (roadmap 80) */
+        const cJSON *qs = obj(params, "questions");
+        new_ev(e, cJSON_IsArray(qs) && cJSON_GetArraySize(qs) > 0 ? CX_QUESTIONS : CX_UNSUPPORTED);
+        e->request_id = cJSON_PrintUnformatted(id);
+        if (e->kind == CX_UNSUPPORTED) { e->text = dupstr(method); return; }
+        cJSON *w = cJSON_CreateObject();
+        cJSON_AddItemToObject(w, "questions", cJSON_Duplicate(qs, 1));
+        e->body = cJSON_PrintUnformatted(w);
+        cJSON_Delete(w);
+        return;
+    }
     int cmd = method && !strcmp(method, "item/commandExecution/requestApproval"), file = method && !strcmp(method, "item/fileChange/requestApproval");
     new_ev(e, cmd || file ? CX_APPROVAL : CX_UNSUPPORTED);
     e->request_id = cJSON_PrintUnformatted(id);
@@ -281,6 +299,17 @@ void cx_request_from(const char *method, const cJSON *id, const cJSON *params, c
     else if (item && item_id && item_text && !strcmp(item, item_id)) e->text = dupstr(item_text);   /* the item it refers to */
     else e->text = dupstr(cmd ? "a command" : "file changes");
     if (reason && *reason) e->reason = dupstr(reason);
+}
+
+char *cx_user_input_answer(const char *request_id_json, const char *answers_json)
+{
+    cJSON *o = cJSON_CreateObject(), *id = cJSON_Parse(request_id_json ? request_id_json : "null"), *r = cJSON_CreateObject(), *a = cJSON_Parse(answers_json ? answers_json : "{}");
+    cJSON_AddItemToObject(o, "id", id ? id : cJSON_CreateNull());
+    cJSON_AddItemToObject(r, "answers", cJSON_IsObject(a) ? a : (cJSON_Delete(a), cJSON_CreateObject()));
+    cJSON_AddItemToObject(o, "result", r);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
 }
 
 char *cx_error_answer(const char *request_id_json, const char *message)
@@ -395,6 +424,7 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         const cJSON *item = obj(params, "item");
         const char *type = str(item, "type"), *text = str(item, "text");
         if (type && !strcmp(type, "agentMessage") && text && *text) { CxEvent *e = NEW(CX_TEXT); e->text = dupstr(text); n++; }
+        else if (type && !strcmp(type, "plan") && text && *text) { CxEvent *e = NEW(CX_PROPOSED); e->text = dupstr(text); n++; }   /* its plan, in Plan mode (roadmap 80) */
         else if (type && !strcmp(type, "exitedReviewMode")) { CxEvent *e = NEW(CX_REVIEW); e->text = dupstr(str(item, "review") ? str(item, "review") : ""); n++; }   /* its review (roadmap 75) */
         else if (type && !strcmp(type, "commandExecution")) {   /* its output, and whether it failed */
             CxEvent *e = NEW(CX_TOOL_DONE);

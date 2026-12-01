@@ -97,7 +97,7 @@ static void inbox_act(int which)   /* 0 allow, 1 always, 2 deny, 3 open, 4 allow
 static BOOL ask_row(const Thread *t, wchar_t *head, size_t hcap, wchar_t *detail, size_t dcap)   /* a question's row (roadmap 39a): who asks, and what */
 {
     if (t->session.approval_id || !t->tn.ask.id) return FALSE;
-    if (t->tn.ask.claude) _snwprintf(head, hcap - 1, L"%ls  \x00B7  %ls  \x00B7  Claude asks you", k_prov_names[t->provider], WT(t->title));
+    if (t->tn.ask.claude || t->tn.ask.codex_own) _snwprintf(head, hcap - 1, L"%ls  \x00B7  %ls  \x00B7  %hs asks you", k_prov_names[t->provider], WT(t->title), t->tn.ask.codex_own ? "Codex" : "Claude");
     else _snwprintf(head, hcap - 1, L"%ls  \x00B7  %ls  \x00B7  an MCP server (%hs) asks you", k_prov_names[t->provider], WT(t->title), t->tn.ask.server);
     head[hcap - 1] = 0;
     char l1[400];

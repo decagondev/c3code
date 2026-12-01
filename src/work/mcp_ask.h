@@ -51,5 +51,9 @@ int mcp_ask_claude_count(const char *input_json, char *first, size_t cap);
 /* the answer Claude Code takes (allow's updatedInput, a new string): the questions as they came, and `answers`, each
  * question's text to the chosen label (several joined with ", "), or your own words */
 char *mcp_ask_claude_answer(const char *input_json, const char *content_json);
+/* Codex's own questions (item/tool/requestUserInput, roadmap 80) are read as Claude's are (mcp_ask_claude_schema on
+ * {"questions": [...]}); their answer is {"<question id>": {"answers": ["<label or your words>", ...]}, ...} (a new
+ * string; the unanswered left out, "{}" for none) */
+char *mcp_ask_codex_answer(const char *input_json, const char *content_json);
 
 #endif

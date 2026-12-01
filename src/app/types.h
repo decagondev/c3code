@@ -119,6 +119,7 @@ typedef struct Thread {
     char title[384];              /* UTF-8 (phase 5): WT() for Windows APIs, wset() / wsetf() to set from wide */
     char folder[MAX_PATH * 3];
     int mode;
+    int mode_before_plan;   /* Codex's Plan mode (roadmap 80): the mode before it (+1; 0: none), to go back to as its plan is carried out */
     char model[96];
     BOOL stashed, archived, unread, has_messages;
     BOOL need_header;

@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.36: Codex's Plan mode, part one (round 26, feature 80, slice 80a; plan of record step 74a).
+- A Codex thread has a fifth mode, plan: Codex explores, asks, and
+  gives a plan, changing nothing. Its turns say Plan mode to Codex
+  (collaborationMode), with a read-only sandbox: Codex's Plan mode
+  alone doesn't stop changes (it wrote a file when tried).
+- Codex's own questions (one to three, each a choice with what it
+  means, and your own words too) come in the window Claude's do,
+  "Codex asks"; before, c3code refused them.
+- Its plan comes in the thread in full, to approve: Implement goes
+  back to the mode you were in before Plan (auto if none) and sends
+  "Implement the plan.", in Default mode; Keep planning sends what's
+  in the message box, still in Plan mode. As Codex's own app does.
+- The core's, so c3code-server gets it too; its checks, the remote
+  page and c3 tui come in 80b.
+
 v2.35: When an MCP server asks, under Codex, part two (round 25, feature 79, slice 79b; plan of record step 73b).
 - c3code-server: Codex's ask to run an MCP tool says what it is
   ("Waiting for approval to run an MCP tool: asker's tool deploy:

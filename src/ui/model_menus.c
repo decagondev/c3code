@@ -153,7 +153,7 @@ static void mode_switch(Thread *t)   /* a running session switches in place (roa
     int m = t->mode >= 0 && t->mode < mode_count(t->provider) ? t->mode : 0;
     char *id = wide_to_utf8(mode_name(t->provider, m));
     const char *label = t->provider == PROV_CLAUDE ? k_claude_words[m] : id ? id : "";
-    int cm = t->provider == PROV_CODEX && m < 4 ? m : 0;
+    int cm = t->provider == PROV_CODEX && m < mode_count(PROV_CODEX) ? m : 0;
     if (turn_set_mode(&t->tn, id, k_codex_approval[cm], k_codex_sandbox[cm], label)) {
         if (t->provider == PROV_CLAUDE && t->session.busy) {
             char msg[200];

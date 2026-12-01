@@ -96,13 +96,23 @@ void engine_approval_ui(void *c, const TurnApproval *a)   /* the desktop's appro
     Thread *t = c;
     if (t->session.approval_id) cJSON_Delete(t->session.approval_id);
     t->session.approval_id = cJSON_CreateString(a->id);   /* (the UI's mark; the engine answers it) */
-    if (a->plan) {   /* Claude's plan (roadmap 40a): in the thread in full; you approve it, or send it back */
+    if (a->plan) {   /* Claude's plan (roadmap 40a), Codex's (80): in the thread in full; you approve it, or send it back */
+        const char *who = a->codex_plan ? "Codex" : "Claude";
+        char w[300];
         t->session.approval_file = 0;
         free(t->session.approval_text);
-        t->session.approval_text = xstrdup("Claude's plan (in the thread above)");
-        log_c3(t, "plan_review", a->text ? a->text : "");
-        log_c3(t, "info", "Claude has a plan for you to approve. To keep planning instead, write what you'd change in the message box, then press Keep planning.");
-        ev_publish(EV_ATTENTION, t->id, "a plan to approve", "Claude's plan");
+        snprintf(w, sizeof w, "%s's plan (in the thread above)", who);
+        t->session.approval_text = xstrdup(w);
+        log_c3(t, a->codex_plan ? "codex_plan_review" : "plan_review", a->text ? a->text : "");   /* (its heading says whose) */
+        if (a->codex_plan) {   /* Codex's own app asks "Implement this plan?" (roadmap 80) */
+            int b = t->mode_before_plan > 0 && t->mode_before_plan - 1 != 4 ? t->mode_before_plan - 1 : 1;
+            char *mn = wide_to_utf8(mode_name(PROV_CODEX, b));
+            snprintf(w, sizeof w, "Codex has a plan for you. Implement it: back to %s mode, and Codex starts. To keep planning instead, write what you'd change in the message box, then press Keep planning.", mn ? mn : "auto");
+            free(mn);
+            log_c3(t, "info", w);
+        } else log_c3(t, "info", "Claude has a plan for you to approve. To keep planning instead, write what you'd change in the message box, then press Keep planning.");
+        snprintf(w, sizeof w, "%s's plan", who);
+        ev_publish(EV_ATTENTION, t->id, "a plan to approve", w);
         ev_publish(EV_APPROVAL, t->id, NULL, NULL);
         return;
     }
@@ -163,11 +173,11 @@ static void ce_begin(Thread *t)
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CODEX, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
-    int m = t->mode >= 0 && t->mode < 4 ? t->mode : 0;
+    int m = t->mode >= 0 && t->mode < mode_count(PROV_CODEX) ? t->mode : 0;
     wchar_t top_[MAX_PATH];
     char *mcp = mcp_config_read(WT(t->folder));   /* the project's MCP servers: in its thread's config, over stdin (roadmap 78) */
     TurnOpts o = { .mcp_json = mcp, .model = t->model_sel[0] ? t->model_sel : NULL, .approval = k_codex_approval[m], .sandbox = k_codex_sandbox[m],
-                   .fork_from = t->fork_from[0] ? t->fork_from : NULL, .daybreak = t->cyber_sel[0] != 0, .name = "Codex", .win_sandbox = 1, .agent_changes = !git_toplevel_w(WT(t->folder), top_), .revert_before = t->fork_from[0] && t->fork_revert[0] ? t->fork_revert : NULL };   /* (the desktop runs on Windows: roadmap 64a) */
+                   .fork_from = t->fork_from[0] ? t->fork_from : NULL, .daybreak = t->cyber_sel[0] != 0, .name = "Codex", .win_sandbox = 1, .agent_changes = !git_toplevel_w(WT(t->folder), top_), .revert_before = t->fork_from[0] && t->fork_revert[0] ? t->fork_revert : NULL, .codex_plan = m == 4 };   /* (the desktop runs on Windows: roadmap 64a) */
     turn_set_options(&t->tn, &o);
     free(mcp);
     thread_trace_on(t);

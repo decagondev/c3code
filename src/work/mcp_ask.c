@@ -331,6 +331,31 @@ int mcp_ask_claude_count(const char *input_json, char *first, size_t cap)
     return n;
 }
 
+char *mcp_ask_codex_answer(const char *input_json, const char *content_json)
+{
+    cJSON *in = input_json ? cJSON_Parse(input_json) : NULL, *content = content_json ? cJSON_Parse(content_json) : NULL;
+    const cJSON *qs = claude_questions(in), *q;
+    cJSON *out = cJSON_CreateObject();
+    int i = 0;
+    cJSON_ArrayForEach(q, qs) {
+        char name[16];
+        snprintf(name, sizeof name, "q%d", ++i);
+        const char *id = str(q, "id");
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(content, name), *e;
+        if (!id || !*id || !v) continue;
+        cJSON *a = cJSON_CreateArray();
+        if (cJSON_IsString(v) && *v->valuestring) cJSON_AddItemToArray(a, cJSON_CreateString(v->valuestring));
+        else if (cJSON_IsArray(v)) cJSON_ArrayForEach(e, v) if (cJSON_IsString(e) && *e->valuestring) cJSON_AddItemToArray(a, cJSON_CreateString(e->valuestring));
+        if (!cJSON_GetArraySize(a)) { cJSON_Delete(a); continue; }
+        cJSON_AddItemToObject(cJSON_AddObjectToObject(out, id), "answers", a);
+    }
+    char *s = cJSON_PrintUnformatted(out);
+    cJSON_Delete(out);
+    cJSON_Delete(in);
+    cJSON_Delete(content);
+    return s;
+}
+
 char *mcp_ask_claude_answer(const char *input_json, const char *content_json)
 {
     cJSON *in = input_json ? cJSON_Parse(input_json) : NULL, *content = content_json ? cJSON_Parse(content_json) : NULL;

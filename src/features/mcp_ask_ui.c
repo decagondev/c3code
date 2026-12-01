@@ -13,7 +13,9 @@ typedef struct {
     HWND last;                                                    /* where the keyboard was, for when it's in front again */
     int tid;
     MaForm form;
-    int url_mode, claude;
+    int url_mode, claude;   /* claude: the agent's own questions (Claude's, 39; Codex's, 80), not an MCP server's; agent says whose */
+    char agent[16];
+    int codex;   /* Codex's own */
 } MaWin;
 static MaWin g_ma[MA_WINS];
 enum { MA_SEND = IDOK, MA_CANCEL = IDCANCEL, MA_DECLINE = 3, MA_COPY = 4 };   /* (Enter: IDOK, Esc: IDCANCEL, as the dialog keys send them) */
@@ -78,7 +80,7 @@ static void ma_send(MaWin *w)
         acc_announce_a(why);
     } else {
         char *content = mcp_ask_content(&w->form, vals);
-        ma_done(w, "accept", content, w->claude ? "Sent your answers to Claude." : "Sent the answer to the MCP server.");
+        ma_done(w, "accept", content, w->claude ? (w->codex ? "Sent your answers to Codex." : "Sent your answers to Claude.") : "Sent the answer to the MCP server.");
         free(content);
     }
     for (int i = 0; i < w->form.n; i++) free(own[i]);
@@ -100,8 +102,8 @@ static LRESULT CALLBACK ma_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
         if (!w) return 0;
         if (LOWORD(wp) == MA_SEND && HIWORD(wp) == BN_CLICKED) { if (w->url_mode) ma_done(w, "accept", NULL, "Told the MCP server you've done it."); else ma_send(w); return 0; }
-        if (LOWORD(wp) == MA_DECLINE) { ma_done(w, "decline", NULL, w->claude ? "Declined Claude's questions." : "Declined the MCP server's question."); return 0; }
-        if (LOWORD(wp) == MA_CANCEL) { ma_done(w, "cancel", NULL, w->claude ? "Dismissed Claude's questions." : "Dismissed the MCP server's question."); return 0; }
+        if (LOWORD(wp) == MA_DECLINE) { ma_done(w, "decline", NULL, w->claude ? (w->codex ? "Declined Codex's questions." : "Declined Claude's questions.") : "Declined the MCP server's question."); return 0; }
+        if (LOWORD(wp) == MA_CANCEL) { ma_done(w, "cancel", NULL, w->claude ? (w->codex ? "Dismissed Codex's questions." : "Dismissed Claude's questions.") : "Dismissed the MCP server's question."); return 0; }
         if (LOWORD(wp) == MA_COPY) {
             char *u = edit_text_utf8(w->link);
             clipboard_set_utf8(u);
@@ -110,7 +112,7 @@ static LRESULT CALLBACK ma_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         return 0;
-    case WM_CLOSE: if (w) ma_done(w, "cancel", NULL, w->claude ? "Dismissed Claude's questions." : "Dismissed the MCP server's question."); else DestroyWindow(h); return 0;
+    case WM_CLOSE: if (w) ma_done(w, "cancel", NULL, w->claude ? (w->codex ? "Dismissed Codex's questions." : "Dismissed Claude's questions.") : "Dismissed the MCP server's question."); else DestroyWindow(h); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
@@ -167,11 +169,13 @@ static void ma_open(Thread *t, const TurnAsk *q)
     memset(w, 0, sizeof *w);
     w->tid = t->id;
     w->url_mode = q->url_mode;
-    w->claude = q->claude;
+    w->claude = q->claude || q->codex_own;
+    w->codex = q->codex_own;
+    snprintf(w->agent, sizeof w->agent, "%s", q->codex_own ? "Codex" : "Claude");
     if (!q->url_mode) mcp_ask_parse(q->schema, q->order, &w->form);
     else w->form.can_accept = 1;
     wchar_t title[200];
-    if (q->claude) _snwprintf(title, 199, L"Claude asks \x2014 %ls \x2014 c3code", WT(t->title));
+    if (w->claude) _snwprintf(title, 199, L"%hs asks \x2014 %ls \x2014 c3code", w->agent, WT(t->title));
     else _snwprintf(title, 199, L"%hs asks \x2014 %ls \x2014 c3code", q->server, WT(t->title));
     title[199] = 0;
     RECT pr;
@@ -183,7 +187,7 @@ static void ma_open(Thread *t, const TurnAsk *q)
     RECT rc;
     GetClientRect(w->h, &rc);
     int x = S(16), cw = rc.right - S(32), y = S(12);
-    if (!q->claude || w->form.n != 1) {   /* what it asks (one question of Claude's: its field says it) */
+    if (!w->claude || w->form.n != 1) {   /* what it asks (one question of Claude's: its field says it) */
         wchar_t *msg = utf8_to_wide(q->message ? q->message : "");
         int mh = text_height(msg ? msg : L"", cw, g_ui_font);
         if (mh > S(120)) mh = S(120);
@@ -293,10 +297,10 @@ static void mcp_ask_show(void *thread, const TurnAsk *q)
 {
     Thread *t = thread;
     char line[700];
-    if (q->claude) snprintf(line, sizeof line, "Claude asks you: %.500s", q->message ? q->message : "");
+    if (q->claude || q->codex_own) snprintf(line, sizeof line, "%s asks you: %.500s", q->codex_own ? "Codex" : "Claude", q->message ? q->message : "");
     else snprintf(line, sizeof line, "An MCP server asks you (%s): %.500s", q->server, q->message ? q->message : "");
     log_c3(t, "info", line);
-    ev_publish(EV_ATTENTION, t->id, q->claude ? "Claude asks you" : "an MCP server asks you", q->server);
+    ev_publish(EV_ATTENTION, t->id, q->codex_own ? "Codex asks you" : q->claude ? "Claude asks you" : "an MCP server asks you", q->server);
     ma_open(t, q);
     inbox_changed();   /* (everything that needs you lists it) */
 }
@@ -304,8 +308,8 @@ static void mcp_ask_gone(void *thread)
 {
     Thread *t = thread;
     MaWin *w = ma_for(t->id);
-    int claude = w ? w->claude : 0;
+    int claude = w ? w->claude : 0, codex = w && w->codex;
     if (w) { HWND h = w->h; w->h = NULL; DestroyWindow(h); }
-    log_c3(t, "info", claude ? "Claude no longer needs an answer." : "The MCP server no longer needs an answer.");
+    log_c3(t, "info", claude ? (codex ? "Codex no longer needs an answer." : "Claude no longer needs an answer.") : "The MCP server no longer needs an answer.");
     inbox_changed();
 }

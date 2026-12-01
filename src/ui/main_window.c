@@ -75,8 +75,8 @@ void update_approval_ui(void)
     const wchar_t *la = L"Allow", *lb = L"Always allow", *lc = L"Deny";
     static wchar_t b1[64], b2[64];
     if (show && g_cur->session.q_kind) q_labels(g_cur, &la, &lb, &lc, b1, b2);   /* Cursor question / plan */
-    else if (show && g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.plan) {   /* Claude's plan (roadmap 40a) */
-        la = L"Approve";
+    else if (show && g_cur->tn.appr.id && g_cur->tn.appr.plan) {   /* Claude's plan (roadmap 40a); Codex's (80): implement it, or keep planning */
+        la = g_cur->tn.appr.codex_plan ? L"Implement" : L"Approve";
         lc = L"Keep planning";
         lb = NULL;
         if (g_cur->tn.appr.plan_mode[0]) { _snwprintf(b2, 63, L"Approve, then %hs", plan_mode_words(g_cur->tn.appr.plan_mode)); b2[63] = 0; lb = b2; }
@@ -691,7 +691,7 @@ static void paint_main(HDC dc, RECT *rc)
         fill_round(dc, &g_rc_approval, C_PANEL, C_ATTENTION, S(14));
         RECT t1 = { g_rc_approval.left + S(16), g_rc_approval.top + S(10), g_rc_approval.right - S(340), g_rc_approval.top + S(32) };
         wchar_t at[96];
-        BOOL cplan = g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.plan;   /* Claude's plan (roadmap 40a) */
+        BOOL cplan = g_cur->tn.appr.id && g_cur->tn.appr.plan;   /* Claude's plan (roadmap 40a), Codex's (80) */
         BOOL mcp_run = g_cur->provider == PROV_CODEX && g_cur->tn.appr.id && g_cur->tn.appr.mcp;
         _snwprintf(at, 95, g_cur->session.q_kind == 1 ? L"%ls asks" : g_cur->session.q_kind == 2 || cplan ? L"%ls wants you to approve a plan"
                          : g_cur->session.approval_file ? L"%ls wants to change files" : IS_ACP(g_cur->provider) ? L"%ls wants permission"
@@ -874,7 +874,7 @@ void layout(void)
         SetRect(&g_rc_approval, x0 + m, bottom_limit - S(10) - ah, W - m, bottom_limit - S(10));
         int bh = S(34), by = g_rc_approval.top + (ah - bh) / 2, bx = g_rc_approval.right - S(12);
         int w_deny = S(84), w_always = S(116), w_allow = S(84), bgap = S(8);
-        if (g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.plan) { w_deny = S(124); w_always = S(220); }   /* Claude's plan: "Keep planning", "Approve, then accept edits" */
+        if (g_cur->tn.appr.id && g_cur->tn.appr.plan) { w_deny = S(124); w_always = S(220); }   /* Claude's plan: "Keep planning", "Approve, then accept edits" */
         bx -= w_deny;   place(g_appr_deny, bx, by, w_deny, bh);
         bx -= bgap + w_always; place(g_appr_always, bx, by, w_always, bh);
         bx -= bgap + w_allow;  place(g_appr_allow, bx, by, w_allow, bh);

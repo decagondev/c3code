@@ -4785,6 +4785,71 @@ static void test_codex_mcp_ask(void)   /* roadmap 79: when an MCP server asks, u
     turn_free(&t);
 }
 
+static void test_codex_plan_mode(void)   /* roadmap 80: Codex's Plan mode (as Codex 0.172.0 sent its questions and plan) */
+{
+    CxConn c = { 0 };
+    CxEvent ev[4];
+    int n = cx_parse(&c, "{\"method\":\"item/tool/requestUserInput\",\"id\":0,\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t1\",\"itemId\":\"c1\",\"questions\":[{\"id\":\"db\",\"header\":\"Database\",\"question\":\"Which database should the app use?\",\"isOther\":true,\"isSecret\":false,\"options\":[{\"label\":\"SQLite (Recommended)\",\"description\":\"One file, no server.\"},{\"label\":\"Postgres\",\"description\":\"A server; more to run.\"}]}],\"isBlocking\":true,\"autoResolutionMs\":null}}", ev, 4);
+    CHECK(n == 1 && ev[0].kind == CX_QUESTIONS && !strcmp(ev[0].request_id, "0") && strstr(ev[0].body, "{\"questions\":[{\"id\":\"db\""));
+    cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"item/tool/requestUserInput\",\"id\":1,\"params\":{\"threadId\":\"th_1\",\"questions\":[]}}", ev, 4);
+    CHECK(n == 1 && ev[0].kind == CX_UNSUPPORTED);   /* (nothing to ask: refused, not left waiting) */
+    cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"plan\",\"id\":\"p1\",\"text\":\"# Add a database\\n\\nUse SQLite.\\n\"},\"threadId\":\"th_1\"}}", ev, 4);
+    CHECK(n == 1 && ev[0].kind == CX_PROPOSED && !strcmp(ev[0].text, "# Add a database\n\nUse SQLite.\n"));
+    cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"plan\",\"id\":\"p1\",\"text\":\"\"}}}", ev, 4);
+    CHECK(n == 0);
+    char *m = cx_user_input_answer("0", "{\"db\":{\"answers\":[\"Postgres\"]}}");
+    CHECK(!strcmp(m, "{\"id\":0,\"result\":{\"answers\":{\"db\":{\"answers\":[\"Postgres\"]}}}}")); free(m);
+    m = cx_user_input_answer("\"q-1\"", "nope"); CHECK(!strcmp(m, "{\"id\":\"q-1\",\"result\":{\"answers\":{}}}")); free(m);
+    const char *qs = "{\"questions\":[{\"id\":\"db\",\"header\":\"Database\",\"question\":\"Which database?\",\"options\":[{\"label\":\"SQLite\",\"description\":\"a file\"},{\"label\":\"Postgres\",\"description\":\"a server\"}]},{\"id\":\"port\",\"header\":\"Port\",\"question\":\"Which port?\",\"options\":[{\"label\":\"8080\",\"description\":\"\"},{\"label\":\"443\",\"description\":\"\"}]}]}";
+    m = mcp_ask_codex_answer(qs, "{\"q1\":\"Postgres\",\"q2\":\"9000, my own\"}");
+    CHECK(!strcmp(m, "{\"db\":{\"answers\":[\"Postgres\"]},\"port\":{\"answers\":[\"9000, my own\"]}}")); free(m);
+    m = mcp_ask_codex_answer(qs, "{\"q1\":\"\"}"); CHECK(!strcmp(m, "{}")); free(m);   /* (unanswered: left out) */
+    /* turn/start in Plan mode, with the thread's model; Default once after it */
+    snprintf(c.next_collab, sizeof c.next_collab, "plan");
+    snprintf(c.collab_model, sizeof c.collab_model, "gpt-5.5");
+    m = cx_turn_start(&c, "th_1", "plan the db");
+    CHECK(strstr(m, "\"collaborationMode\":{\"mode\":\"plan\",\"settings\":{\"model\":\"gpt-5.5\",\"developer_instructions\":null}}") && !c.next_collab[0]); free(m);
+    m = cx_turn_start(&c, "th_1", "again"); CHECK(!strstr(m, "collaborationMode")); free(m);
+    /* through engine/turn */
+    Turn t;
+    TurnOpts o = { .approval = "on-request", .sandbox = "read-only", .codex_plan = 1 };
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, ts_sink());
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"},\"model\":\"gpt-5.5\"}}");
+    g_tw[0] = 0; g_te[0] = 0;
+    CHECK(turn_send(&t, "plan the db") && strstr(g_tw, "\"collaborationMode\":{\"mode\":\"plan\",\"settings\":{\"model\":\"gpt-5.5\"") && strstr(g_tw, "\"text\":\"plan the db\""));
+    turn_line(&t, "{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_1\",\"turn\":{\"id\":\"tp1\",\"status\":\"inProgress\"}}}");
+    turn_line(&t, "{\"method\":\"item/tool/requestUserInput\",\"id\":\"q-1\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"tp1\",\"itemId\":\"c1\",\"questions\":[{\"id\":\"db\",\"header\":\"Database\",\"question\":\"Which database should the app use?\",\"isOther\":true,\"options\":[{\"label\":\"SQLite (Recommended)\",\"description\":\"One file.\"},{\"label\":\"Postgres\",\"description\":\"A server.\"}]}],\"isBlocking\":true}}");
+    CHECK(strstr(g_te, "ask Codex: Which database should the app use? [form]") && t.ask.id && t.ask.codex_own && strstr(t.ask.schema, "\"const\":\"SQLite (Recommended)\""));
+    g_tw[0] = 0;
+    CHECK(turn_ask_answer(&t, "accept", "{\"q1\":\"Postgres\"}") && strstr(g_tw, "{\"id\":\"q-1\",\"result\":{\"answers\":{\"db\":{\"answers\":[\"Postgres\"]}}}}") && !t.ask.id);
+    turn_line(&t, "{\"method\":\"item/tool/requestUserInput\",\"id\":\"q-2\",\"params\":{\"threadId\":\"th_1\",\"questions\":[{\"id\":\"x\",\"header\":\"X\",\"question\":\"X?\",\"options\":[{\"label\":\"a\",\"description\":\"\"}]}]}}");
+    g_tw[0] = 0;
+    CHECK(turn_ask_answer(&t, "decline", NULL) && strstr(g_tw, "{\"id\":\"q-2\",\"result\":{\"answers\":{}}}"));   /* declined: no answers */
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"plan\",\"id\":\"p1\",\"text\":\"# Add a database\\n\"}}}");
+    CHECK(!t.appr.id);   /* (asked as the turn ends) */
+    g_te[0] = 0;
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"tp1\",\"status\":\"completed\",\"items\":[]}}}");
+    CHECK(strstr(g_te, "approval # Add a database") && t.appr.id && t.appr.plan && t.appr.codex_plan && t.appr.no_always && !strcmp(t.appr.id, "codex-plan"));
+    g_tw[0] = 0;
+    CHECK(turn_answer(&t, 0) && !t.appr.id && !g_tw[0]);   /* (nothing to tell Codex: the front end carries it out) */
+    CHECK(turn_set_mode(&t, "auto", "on-request", "workspace-write", "auto") && !t.cx_plan_mode);   /* back from Plan, in place */
+    g_tw[0] = 0;
+    CHECK(turn_send(&t, "Implement the plan.") && strstr(g_tw, "\"collaborationMode\":{\"mode\":\"default\"") && strstr(g_tw, "\"sandboxPolicy\":{\"type\":\"workspaceWrite\"}"));
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"tp2\",\"status\":\"completed\",\"items\":[]}}}");
+    g_tw[0] = 0;
+    CHECK(turn_send(&t, "more") && !strstr(g_tw, "collaborationMode"));   /* (Default said once) */
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"tp3\",\"status\":\"completed\",\"items\":[]}}}");
+    CHECK(turn_set_mode(&t, "plan", "on-request", "read-only", "plan") && t.cx_plan_mode);   /* into Plan, in place (the same policies as read-only would be: still a change) */
+    CHECK(turn_set_mode(&t, "read-only", "on-request", "read-only", "read-only") && !t.cx_plan_mode);
+    turn_free(&t);
+}
+
 static void test_codex_goal(void)   /* roadmap 77: Codex's own goal, as thread/goal/set and thread/goal/updated say it (checked against Codex 0.172.0) */
 {
     CgGoal g;
@@ -5737,7 +5802,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

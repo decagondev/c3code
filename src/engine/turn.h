@@ -33,6 +33,8 @@ typedef struct {   /* an approval the agent is waiting for */
     char why_kind[24];         /* Claude: why it asks ("classifier", "rule", "mode"...), when it says */
     int plan;                  /* Claude: a plan to approve (ExitPlanMode, roadmap 40): text is the plan; "always" is approve, then plan_mode */
     char plan_mode[24];        /* the mode Claude Code suggests working in once it's approved ("" if none: no second answer) */
+    int codex_plan;            /* Codex's plan, from Plan mode (roadmap 80): c3code's own question, not Codex's (id "codex-plan"); approving it is
+                                  the front end's to carry out (its mode back from Plan, then "Implement the plan."), keep planning too (your words, sent) */
 } TurnApproval;
 
 typedef struct {   /* a question waiting for you: an MCP server's (Claude: `elicitation`, roadmap 38), or Claude's own (AskUserQuestion, 39) */
@@ -46,6 +48,7 @@ typedef struct {   /* a question waiting for you: an MCP server's (Claude: `elic
     char *schema, *order;      /* the form: its JSON schema, its fields' order (JSON; NULL if none): work/mcp_ask reads them */
     char elicit_id[96];        /* the MCP server's own id for it: its completion names it (roadmap 50) */
     int codex;                 /* passed on by Codex (mcpServer/elicitation/request, roadmap 79): answered as Codex takes it */
+    int codex_own;             /* ...Codex's own questions, in Plan mode (item/tool/requestUserInput, roadmap 80): input is {"questions"} as they came */
 } TurnAsk;
 
 enum { TS_START, TS_UPDATE, TS_DONE, TS_FAILED };
@@ -66,6 +69,7 @@ typedef struct {   /* how to open the agent's thread (Codex; any may be NULL / 0
     int win_sandbox;           /* Codex: ask whether its sandbox on Windows is set up, as the thread opens (roadmap 64); the front end sets it on Windows */
     const char *name;          /* the agent's name, for messages ("Grok couldn't sign in: ...") */
     const char *mcp_json;      /* ACP: the project's MCP servers, for the session (as c3code keeps them) */
+    int codex_plan;            /* Codex: the thread is in Plan mode (roadmap 80): its turns say so (collaborationMode), with the sandbox read-only */
 } TurnOpts;
 
 typedef struct {   /* one message's extras (Codex) */
@@ -187,6 +191,8 @@ typedef struct {
     int pend_flags;                         /* 1 a model, 2 an effort, 4 a mode: asked for during the turn, sent when it ends */
     char mcp_wait[80]; int mcp_wait_ticks, mcp_wait_most;   /* an MCP server being fixed (roadmap 54): asked about until it's connected */
     int cx_mcp_login_rid, cx_mcp_reload_rid; char cx_mcp_login[80];
+    int cx_plan_mode, cx_collab_told;       /* Codex's Plan mode (roadmap 80): wanted; what its turns last said (0 nothing yet, 1 plan, 2 default) */
+    char *cx_proposed;                      /* ...its plan this turn (the `plan` item): to approve as the turn ends */
 } Turn;
 
 /* mode: Codex's approval mode ("on-request", "never", "read-only"); acp_auth: an auth method to use when asked (Cursor's

@@ -95,6 +95,7 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     snprintf(t->o_sandbox, sizeof t->o_sandbox, "%s", o && o->sandbox ? o->sandbox : "");
     snprintf(t->o_fork, sizeof t->o_fork, "%s", o && o->fork_from ? o->fork_from : "");
     t->o_daybreak = o ? o->daybreak : 0;
+    t->cx_plan_mode = o ? o->codex_plan : 0;
     t->o_winsbx = o ? o->win_sandbox : 0;
     t->o_agent_changes = o ? o->agent_changes : 0;
     snprintf(t->o_fork_at, sizeof t->o_fork_at, "%s", o && o->fork_at && o->fork_from ? o->fork_at : "");
@@ -147,11 +148,23 @@ static void skill_for(Turn *t, const char *text)   /* Codex: "$name ..." names o
     snprintf(t->cx.skill_path, sizeof t->cx.skill_path, "%s", t->cmds.c[i].path);
 }
 
+static void collab_for(Turn *t)   /* Codex's Plan mode on this turn, or Default after it (roadmap 80): with the thread's model, which it needs */
+{
+    if (t->kind != TK_CODEX) return;
+    if (t->appr.codex_plan) { clear_appr(t); if (t->sink.approval_gone) t->sink.approval_gone(t->sink.ctx); }   /* a message instead of an answer: the plan's question goes */
+    int want = t->cx_plan_mode ? 1 : t->cx_collab_told == 1 ? 2 : 0;   /* (Default said only after Plan) */
+    if (!want) return;
+    snprintf(t->cx.next_collab, sizeof t->cx.next_collab, "%s", want == 1 ? "plan" : "default");
+    snprintf(t->cx.collab_model, sizeof t->cx.collab_model, "%s", t->o_model[0] ? t->o_model : t->tr_model);
+    t->cx_collab_told = want;
+}
+
 static void send_pending(Turn *t)   /* the session is ready: the message that waited for it */
 {
     t->ready = 1;
     if (!t->pending) return;
     skill_for(t, t->pending);
+    collab_for(t);
     put(t, t->kind == TK_CODEX ? cx_turn_start(&t->cx, t->session, t->pending) : ac_prompt(&t->ac, t->session, t->pending));
     free(t->pending);
     t->pending = NULL;
@@ -661,6 +674,26 @@ static void codex_line(Turn *t, const char *line)
             if (t->sink.ask) t->sink.ask(t->sink.ctx, &t->ask);
             else put(t, cx_elicit_answer(t->ask.id, "cancel", NULL)), clear_ask(t);
             break;
+        case CX_QUESTIONS: {   /* Codex's own questions, in Plan mode (roadmap 80): as Claude's are (39) */
+            char first[600];
+            int nq = mcp_ask_claude_count(e->body, first, sizeof first);
+            char *order = NULL, *schema = mcp_ask_claude_schema(e->body, &order);
+            if (!schema) { put(t, cx_user_input_answer(e->request_id, "{}")); free(order); break; }
+            clear_ask(t);
+            t->ask.id = e->request_id; e->request_id = NULL;
+            t->ask.codex = t->ask.codex_own = 1;
+            snprintf(t->ask.server, sizeof t->ask.server, "Codex");
+            t->ask.input = e->body; e->body = NULL;
+            t->ask.schema = schema;
+            t->ask.order = order;
+            size_t L = strlen(first) + 64;
+            t->ask.message = malloc(L);
+            if (t->ask.message) { if (nq > 1) snprintf(t->ask.message, L, "Codex has %d questions for you. First: %s", nq, first); else snprintf(t->ask.message, L, "%s", first); }
+            if (t->sink.ask) t->sink.ask(t->sink.ctx, &t->ask);
+            else put(t, cx_user_input_answer(t->ask.id, "{}")), clear_ask(t);   /* nobody to ask: no answers, not left waiting */
+            break;
+        }
+        case CX_PROPOSED: free(t->cx_proposed); t->cx_proposed = e->text; e->text = NULL; break;   /* its plan (roadmap 80): to approve as the turn ends */
         case CX_RESOLVED:   /* answered, or taken back (the turn interrupted): not waiting any more */
             if (t->appr.id && e->request_id && !strcmp(t->appr.id, e->request_id)) { clear_appr(t); if (t->sink.approval_gone) t->sink.approval_gone(t->sink.ctx); }
             if (t->ask.id && e->request_id && !strcmp(t->ask.id, e->request_id)) { clear_ask(t); if (t->sink.ask_gone) t->sink.ask_gone(t->sink.ctx); }
@@ -686,6 +719,15 @@ static void codex_line(Turn *t, const char *line)
             if (e->tokens > 0 && t->trace) trace_usage(t->trace, -1, -1, -1, (long long)e->tokens);
             if (e->tokens > 0 && t->sink.usage) t->sink.usage(t->sink.ctx, e->tokens);
             end_turn(t, e->failed, e->failed ? (e->text && !strcmp(e->text, "interrupted") ? "interrupted" : "failed") : NULL, 0, 0);
+            if (t->cx_proposed && !e->failed && t->sink.approval) {   /* its plan (roadmap 80): "Implement this plan?", as Claude's is to approve (40) */
+                clear_appr(t);
+                t->appr.id = dup("codex-plan");
+                t->appr.text = t->cx_proposed; t->cx_proposed = NULL;
+                t->appr.plan = t->appr.codex_plan = 1;
+                t->appr.no_always = 1;   /* (two answers: implement it, or keep planning) */
+                t->sink.approval(t->sink.ctx, &t->appr);
+            }
+            free(t->cx_proposed); t->cx_proposed = NULL;
             break;
         case CX_RESPONSE:
             if (e->rid && e->rid == t->goal_rid) {   /* a goal set, paused, resumed or cleared (roadmap 77): as it stands now */
@@ -1098,7 +1140,9 @@ int turn_set_mode(Turn *t, const char *mode, const char *approval, const char *s
     }
     if (t->kind == TK_CODEX) {
         if (!approval || !*approval || !sandbox || !*sandbox) return 0;
-        if (!strcmp(approval, t->o_approval) && !strcmp(sandbox, t->o_sandbox)) return 1;
+        int plan = mode && !strcmp(mode, "plan");   /* Codex's Plan mode (roadmap 80): its turns say so (collaborationMode), Default after it */
+        if (!strcmp(approval, t->o_approval) && !strcmp(sandbox, t->o_sandbox) && plan == t->cx_plan_mode) return 1;
+        t->cx_plan_mode = plan;
         snprintf(t->o_approval, sizeof t->o_approval, "%s", approval);   /* (a new session starts with it too) */
         snprintf(t->o_sandbox, sizeof t->o_sandbox, "%s", sandbox);
         snprintf(t->cx.next_approval, sizeof t->cx.next_approval, "%s", approval);
@@ -1510,7 +1554,7 @@ int turn_send(Turn *t, const char *text)
     if (!text) return 0;
     tr_begin(t, text);
     if (t->kind != TK_CLAUDE && !t->ready) { free(t->pending); t->pending = dup(text); t->busy = 1; return 1; }   /* waits for the session */
-    if (t->kind == TK_CODEX) { skill_for(t, text); put(t, cx_turn_start(&t->cx, t->session, text)); }
+    if (t->kind == TK_CODEX) { skill_for(t, text); collab_for(t); put(t, cx_turn_start(&t->cx, t->session, text)); }
     else if (t->kind == TK_ACP) put(t, ac_prompt(&t->ac, t->session, text));
     else { char *m = claude_prompt(t, cs_user_message(text, t->session[0] ? t->session : NULL)); if (!m) return 0; put(t, m); }
     t->busy = 1;
@@ -1541,6 +1585,7 @@ int turn_send_with(Turn *t, const char *text, const TurnSendOpts *o)
     if (o->model && *o->model && t->trace) trace_model(t->trace, o->model);
     CxTurnOpts co = { o->model, o->effort, o->cyber, o->summary, o->image_paths, o->nimages };
     skill_for(t, text);
+    collab_for(t);
     put(t, cx_turn_start_opts(&t->cx, t->session, text, &co));
     t->busy = 1;
     return 1;
@@ -1582,6 +1627,7 @@ int turn_answer(Turn *t, int choice) { return turn_answer_why(t, choice, NULL); 
 int turn_answer_why(Turn *t, int choice, const char *why)
 {
     if (!t->appr.id || choice < 0 || choice > 2) return 0;
+    if (t->appr.codex_plan) { clear_appr(t); return 1; }   /* Codex's plan (roadmap 80): nothing to tell Codex; the front end goes on (implement, or your words) */
     if (t->kind == TK_CLAUDE && choice == 2 && why && *why) {   /* a deny in your words */
         put(t, cs_permission_deny(t->appr.id, why));
         clear_appr(t);
@@ -1607,6 +1653,10 @@ int turn_ask_answer(Turn *t, const char *action, const char *content_json)
             put(t, cs_permission_answer(t->ask.id, 0, in, NULL));
             free(in);
         } else put(t, cs_permission_deny(t->ask.id, action && !strcmp(action, "decline") ? "The user chose not to answer these questions. Go on without the answers, or ask in your reply." : "The user dismissed the questions without answering."));
+    } else if (t->ask.codex_own) {   /* Codex's own questions (roadmap 80): the answers by question, or none */
+        char *a = action && !strcmp(action, "accept") ? mcp_ask_codex_answer(t->ask.input, content_json) : NULL;
+        put(t, cx_user_input_answer(t->ask.id, a ? a : "{}"));
+        free(a);
     } else if (t->ask.codex) put(t, cx_elicit_answer(t->ask.id, action, content_json));   /* (roadmap 79) */
     else put(t, cs_elicit_answer(t->ask.id, action, content_json));
     clear_ask(t);
@@ -1631,4 +1681,4 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
 
 void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
-void turn_free(Turn *t) { free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }
+void turn_free(Turn *t) { free(t->cx_proposed); t->cx_proposed = NULL; free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }

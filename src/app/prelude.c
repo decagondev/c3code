@@ -115,15 +115,16 @@ static const wchar_t *k_mode_desc_claude[] = {
     L"bypassPermissions \x2014 allow everything (trusted folders only)",
     L"auto \x2014 a classifier reviews each action; asks you when it should",   /* roadmap 37 */
 };
-static const wchar_t *k_modes_codex[] = { L"ask", L"auto", L"read-only", L"full-access" };
+static const wchar_t *k_modes_codex[] = { L"ask", L"auto", L"read-only", L"full-access", L"plan" };   /* (plan last: the saved numbers stay) */
 static const wchar_t *k_mode_desc_codex[] = {
     L"ask \x2014 approve each command and edit",
     L"auto \x2014 work inside the folder, ask to go beyond it",
     L"read-only \x2014 no writes; ask before running commands",
     L"full-access \x2014 no sandbox, never ask (trusted folders only)",
+    L"plan \x2014 read-only planning: Codex asks, then gives a plan to approve",   /* roadmap 80 */
 };
-const char *k_codex_approval[] = { "untrusted", "on-request", "on-request", "never" };
-const char *k_codex_sandbox[]  = { "workspace-write", "workspace-write", "read-only", "danger-full-access" };
+const char *k_codex_approval[] = { "untrusted", "on-request", "on-request", "never", "on-request" };
+const char *k_codex_sandbox[]  = { "workspace-write", "workspace-write", "read-only", "danger-full-access", "read-only" };   /* (Plan mode alone doesn't stop changes: read-only with it, roadmap 80) */
 
 /* Claude Code: --model takes an alias or a full model id, --effort a level. */
 
@@ -213,7 +214,7 @@ const CxModel *cx_default(void)
     return g_ncx ? &g_cx[0] : NULL;
 }
 
-int mode_count(int prov) { return IS_ACP(prov) ? 1 : prov == PROV_CLAUDE ? 5 : 4; }   /* ACP modes come from the agent (acp_mode) */
+int mode_count(int prov) { return IS_ACP(prov) ? 1 : prov == PROV_CLAUDE ? 5 : 5; }   /* ACP modes come from the agent (acp_mode) */
 const char *plan_mode_words(const char *mode)   /* a mode Claude Code suggests after a plan (roadmap 40a), as what it'll do */
 {
     if (!mode || !*mode) return "";

@@ -295,6 +295,38 @@ void approval_answer(Thread *t, int choice)   /* 0 allow, 1 allow for session, 2
 {
     if (!t || !t->session.approval_id) return;
     if (t->session.q_kind) { q_button(t, choice); return; }   /* a Cursor question or plan */
+    if (t->provider == PROV_CODEX && t->tn.appr.id && t->tn.appr.codex_plan) {   /* Codex's plan (roadmap 80): implement it (the mode before Plan, then "Implement the plan."), or keep planning */
+        char *words = NULL;
+        if (choice == 2 && t == g_cur && g_input) {   /* what you've written in the message box goes as your next message, still in Plan mode */
+            int n = GetWindowTextLengthW(g_input);
+            wchar_t *wb = calloc((size_t)n + 1, sizeof *wb);
+            if (wb) { GetWindowTextW(g_input, wb, n + 1); words = wide_to_utf8(wb); free(wb); }
+            if (words && *words) SetWindowTextW(g_input, L"");
+        }
+        turn_answer(&t->tn, choice);
+        cJSON_Delete(t->session.approval_id);
+        t->session.approval_id = NULL;
+        if (choice == 2) {
+            log_c3(t, "info", words && *words ? "Kept planning: your words go to Codex." : "Kept planning: Codex stays in Plan mode. Say what you'd change in your next message.");
+            ev_publish(EV_APPROVAL, t->id, NULL, NULL);
+            if (words && *words) send_text(t, words, NULL, NULL);
+        } else {
+            int b = t->mode_before_plan > 0 && t->mode_before_plan - 1 != 4 ? t->mode_before_plan - 1 : 1;
+            char *mn = wide_to_utf8(mode_name(PROV_CODEX, b)), said[200];
+            snprintf(said, sizeof said, "Implementing the plan: back to %s mode.", mn ? mn : "auto");
+            free(mn);
+            t->mode = b;
+            t->mode_before_plan = 0;
+            save_index();
+            if (g_mode_switch) g_mode_switch(t);   /* in place: its next turn says Default, with the mode's sandbox (ui/model_menus.c) */
+            ev_publish(EV_CHANGED, t->id, NULL, NULL);   /* (the mode picker shows it) */
+            log_c3(t, "info", said);
+            ev_publish(EV_APPROVAL, t->id, NULL, NULL);
+            send_text(t, "Implement the plan.", NULL, NULL);
+        }
+        free(words);
+        return;
+    }
     if (t->provider == PROV_CLAUDE && t->tn.appr.id && t->tn.appr.plan) {   /* Claude's plan (roadmap 40a) */
         char said[700], *words = NULL;
         if (choice == 2) {   /* keep planning: what you've written in the message box goes with it */

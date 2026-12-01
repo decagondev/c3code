@@ -10,7 +10,7 @@
 static void perms_answer(void *thread, int codex, int ok, const char *json)
 {
     Thread *t = thread;
-    int m = t->mode >= 0 && t->mode < 4 ? t->mode : 0;
+    int m = t->mode >= 0 && t->mode < mode_count(PROV_CODEX) ? t->mode : 0;
     char *md = ok ? (codex ? perms_codex_markdown(json, k_codex_approval[m], k_codex_sandbox[m]) : perms_claude_markdown(json)) : NULL;
     if (!md) {
         char w[600];
