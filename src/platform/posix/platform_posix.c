@@ -199,6 +199,7 @@ int pl_copy_file(const char *from, const char *to)   /* keeps the times: git's c
 }
 
 int pl_delete_file(const char *path) { return unlink(path) == 0; }
+int pl_move_file(const char *from, const char *to) { return rename(from, to) == 0; }
 int pl_exists(const char *path) { struct stat st; return stat(path, &st) == 0; }
 
 /* ---------- long-running processes ---------- */

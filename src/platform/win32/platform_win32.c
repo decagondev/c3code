@@ -264,6 +264,7 @@ int pl_copy_file(const char *from, const char *to)
 }
 
 int pl_delete_file(const char *path) { wchar_t *w = wide(path); BOOL ok = DeleteFileW(w); free(w); return ok != 0; }
+int pl_move_file(const char *from, const char *to) { wchar_t *a = wide(from), *b = wide(to); BOOL ok = MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); free(a); free(b); return ok != 0; }
 int pl_exists(const char *path) { wchar_t *w = wide(path); DWORD a = GetFileAttributesW(w); free(w); return a != INVALID_FILE_ATTRIBUTES; }
 
 /* ---------- long-running processes ---------- */

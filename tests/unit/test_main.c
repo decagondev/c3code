@@ -40,6 +40,7 @@
 #include "work/hooks_list.h"
 #include "work/win_sandbox.h"
 #include "work/perm_rules.h"
+#include "work/settings_edit.h"
 #include "work/running_now.h"
 #include "work/claude_models.h"
 #include "work/ext_import.h"
@@ -4786,6 +4787,60 @@ static void test_codex_mcp_ask(void)   /* roadmap 79: when an MCP server asks, u
     turn_free(&t);
 }
 
+static void test_settings_edit(void)   /* roadmap 83: a rule taken out of a Claude Code settings file, the rest as it was */
+{
+    struct { const char *text, *beh, *rule, *want; int r; } k[] = {
+        { "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(make:*)\",\n      \"Read(./docs/**)\"\n    ]\n  }\n}\n", "allow", "Bash(make:*)",
+          "{\n  \"permissions\": {\n    \"allow\": [\n      \"Read(./docs/**)\"\n    ]\n  }\n}\n", 1 },                          /* the first of two */
+        { "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(make:*)\",\n      \"Read(./docs/**)\"\n    ]\n  }\n}\n", "allow", "Read(./docs/**)",
+          "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(make:*)\"\n    ]\n  }\n}\n", 1 },                            /* the last */
+        { "{\"permissions\":{\"allow\":[\"a\", \"b\", \"c\"]}}", "allow", "b", "{\"permissions\":{\"allow\":[\"a\", \"c\"]}}", 1 },   /* the middle, on one line */
+        { "{\n  \"permissions\": {\n    \"ask\": [\n      \"Bash(git push:*)\"\n    ],\n    \"deny\": [\"WebFetch\"]\n  },\n  \"model\": \"sonnet\"\n}\n", "ask", "Bash(git push:*)",
+          "{\n  \"permissions\": {\n    \"ask\": [],\n    \"deny\": [\"WebFetch\"]\n  },\n  \"model\": \"sonnet\"\n}\n", 1 },     /* the only one: [] */
+        { "{\r\n\t\"permissions\": {\"deny\": [\"Read(./.env)\", \"Bash(rm -rf:*)\"]}\r\n}\r\n", "deny", "Read(./.env)",
+          "{\r\n\t\"permissions\": {\"deny\": [\"Bash(rm -rf:*)\"]}\r\n}\r\n", 1 },                                                /* CRLF and tabs kept */
+        { "{\n  // mine\n  \"permissions\": { /* kept */ \"allow\": [\"x\", \"Bash(npm run test:*)\"] }\n}", "allow", "Bash(npm run test:*)",
+          "{\n  // mine\n  \"permissions\": { /* kept */ \"allow\": [\"x\"] }\n}", 1 },                                             /* comments kept */
+        { "{\"permissions\":{\"allow\":[\"Bash(echo \\\"hi\\\")\",\"Read(caf\\u00e9)\"]}}", "allow", "Read(caf\xC3\xA9)",
+          "{\"permissions\":{\"allow\":[\"Bash(echo \\\"hi\\\")\"]}}", 1 },                                                          /* escapes read as they say */
+        { "{\"model\":\"x\",\"permissions\":{\"deny\":[\"a\"],\"allow\":[\"b\"]}}", "allow", "a", NULL, 0 },                       /* the rule's kind: not in it */
+        { "{\"model\":\"x\"}", "allow", "a", NULL, 0 },                                                                                /* no permissions */
+        { "{\"permissions\":{\"allow\":[\"a\",]}}", "allow", "a", NULL, -1 },                                                         /* doesn't read as settings */
+        { "not json", "allow", "a", NULL, -1 },
+        { "{\"permissions\":{\"allow\":[\"a\",\"a\"]}}", "allow", "a", "{\"permissions\":{\"allow\":[\"a\"]}}", 1 },                 /* twice: once */
+        { "\xEF\xBB\xBF{\"permissions\":{\"allow\":[\"a\",\"b\"]}}", "allow", "a", "\xEF\xBB\xBF{\"permissions\":{\"allow\":[\"b\"]}}", 1 },   /* a byte-order mark */
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        char *out = NULL;
+        int r = se_remove_rule(k[i].text, k[i].beh, k[i].rule, &out);
+        int ok = r == k[i].r && (k[i].want ? out && !strcmp(out, k[i].want) : !out);
+        if (!ok) printf("    settings_edit %zu: %d \"%s\"\n", i, r, out ? out : "(none)");
+        CHECK(ok);
+        free(out);
+    }
+    char p[600];
+    CHECK(se_settings_file("localSettings", "C:\\proj", "C:\\Users\\tom\\.claude", p, sizeof p) && !strcmp(p, "C:\\proj\\.claude\\settings.local.json"));
+    CHECK(se_settings_file("projectSettings", "/home/a/proj/", "/home/a/.claude", p, sizeof p) && !strcmp(p, "/home/a/proj/.claude/settings.json"));
+    CHECK(se_settings_file("userSettings", "/home/a/proj", "/home/a/.claude", p, sizeof p) && !strcmp(p, "/home/a/.claude/settings.json"));
+    CHECK(!se_settings_file("session", "/p", "/u", p, sizeof p) && !se_settings_file("policySettings", "/p", "/u", p, sizeof p) && !se_settings_file("localSettings", "", "/u", p, sizeof p));
+    char f[600], why[300];   /* the file itself: whole, or left as it was */
+    pl_temp_path("c3se", ".json", f, sizeof f);
+    const char *had = "{\n  \"permissions\": {\"allow\": [\"Bash(make:*)\", \"Bash(ls:*)\"]}\n}\n";
+    pl_write_file(f, had, strlen(had));
+    CHECK(se_forget_rule(f, "allow", "Bash(make:*)", why, sizeof why) == 1);
+    char *now = pl_read_file(f, NULL);
+    CHECK(now && !strcmp(now, "{\n  \"permissions\": {\"allow\": [\"Bash(ls:*)\"]}\n}\n"));
+    free(now);
+    CHECK(se_forget_rule(f, "allow", "Bash(make:*)", why, sizeof why) == 0 && strstr(why, "isn't in the file"));
+    pl_write_file(f, "{oops", 5);
+    CHECK(se_forget_rule(f, "allow", "x", why, sizeof why) == -1 && strstr(why, "left as it was"));
+    now = pl_read_file(f, NULL);
+    CHECK(now && !strcmp(now, "{oops"));
+    free(now);
+    pl_delete_file(f);
+    CHECK(se_forget_rule(f, "allow", "x", why, sizeof why) == -1 && strstr(why, "isn't there"));
+}
+
 static void test_tool_detail(void)   /* roadmap 82: a Claude step's detail, by the tool's own fields (Claude Code 2.1.332's tools) */
 {
     struct { const char *name, *input, *want; } k[] = {
@@ -5875,7 +5930,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

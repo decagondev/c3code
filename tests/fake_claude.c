@@ -19,6 +19,15 @@ static unsigned long my_pid(void) { return (unsigned long)GetCurrentProcessId();
 static int in_worktree(void) { char d[1024]; return getcwd(d, sizeof d) && strstr(d, ".worktrees"); }
 static unsigned long my_pid(void) { return (unsigned long)getpid(); }
 #endif
+static char *slurp(const char *path)   /* a file's text, or NULL */
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    char *b = calloc(1, 65536);
+    if (b) fread(b, 1, 65535, f);
+    fclose(f);
+    return b;
+}
 static CRITICAL_SECTION out_lock;
 static HANDLE have_msg;
 static volatile LONG interrupted, pending_msgs;
@@ -117,13 +126,37 @@ static DWORD WINAPI reader(LPVOID p) {
             wr(buf);
             if (known) { snprintf(buf, sizeof buf, "{\"type\":\"system\",\"subtype\":\"status\",\"status\":null,\"permissionMode\":\"%s\",\"uuid\":\"u-pm\",\"session_id\":\"sess-fake\"}", mode); wr(buf); }
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"list_permission_rules\"")) {   /* what it may do here (roadmap 65): as the SDK's types say */
-            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[6000];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
-            snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"state\":{\"rules\":["
+            char cwd[1024] = "", cwdj[2100], local[2000] = "", *L = NULL;   /* (and the rules in its folder's local settings file, kept there: roadmap 83) */
+#ifdef _WIN32
+            GetCurrentDirectoryA(sizeof cwd, cwd);
+            L = slurp(".claude\\settings.local.json");
+#else
+            if (!getcwd(cwd, sizeof cwd)) cwd[0] = 0;
+            L = slurp(".claude/settings.local.json");
+#endif
+            { char *o = cwdj; for (char *c = cwd; *c && o < cwdj + sizeof cwdj - 3; c++) { if (*c == '\\' || *c == '"') *o++ = '\\'; *o++ = *c; } *o = 0; }
+            static const char *const kinds[] = { "allow", "ask", "deny" };
+            for (int k = 0; L && k < 3; k++) {
+                char key[16];
+                snprintf(key, sizeof key, "\"%s\"", kinds[k]);
+                char *a = strstr(L, key), *e;
+                if (!a || !(a = strchr(a, '[')) || !(e = strchr(a, ']'))) continue;
+                for (char *q2 = a; (q2 = strchr(q2, '"')) && q2 < e; ) {
+                    char *z = strchr(q2 + 1, '"');
+                    if (!z || z > e) break;
+                    size_t n0 = strlen(local);
+                    snprintf(local + n0, sizeof local - n0, "{\"behavior\":\"%s\",\"source\":\"localSettings\",\"rule\":\"%.*s\",\"editability\":\"persistent\"},", kinds[k], (int)(z - q2 - 1), q2 + 1);
+                    q2 = z + 1;
+                }
+            }
+            snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"state\":{\"rules\":[%s"
                 "{\"behavior\":\"allow\",\"source\":\"projectSettings\",\"rule\":\"Bash(npm run test:*)\",\"description\":{\"prefix\":\"Any Bash command starting with \",\"emphasis\":\"npm run test\"},\"editability\":\"persistent\"},"
-                "{\"behavior\":\"deny\",\"source\":\"userSettings\",\"rule\":\"Read(./.env)\",\"editability\":\"persistent\"}],"
-                "\"workspaceDirectories\":[{\"path\":\"C:\\\\shared\",\"source\":\"localSettings\"}],\"originalCwd\":\"C:\\\\proj\",\"managedOnly\":false,"
-                "\"errors\":[{\"file\":\"C:\\\\proj\\\\.claude\\\\settings.local.json\",\"path\":\"\",\"message\":\"Invalid JSON\"}]}}}}", id);
+                "{\"behavior\":\"deny\",\"source\":\"userSettings\",\"rule\":\"Read(./.env)\",\"editability\":\"persistent\"}%s],"
+                "\"workspaceDirectories\":[{\"path\":\"C:\\\\shared\",\"source\":\"localSettings\"}],\"originalCwd\":\"%s\",\"managedOnly\":false,"
+                "\"errors\":[%s]}}}}", id, local, L ? ",{\"behavior\":\"allow\",\"source\":\"session\",\"rule\":\"WebSearch\",\"editability\":\"session\"}" : "", cwdj, L ? "" : "{\"file\":\"C:\\\\proj\\\\.claude\\\\settings.local.json\",\"path\":\"\",\"message\":\"Invalid JSON\"}");
+            free(L);
             wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_hooks_listing\"")) {   /* which hooks run (roadmap 62): as the SDK's types say */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];

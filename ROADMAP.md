@@ -406,6 +406,9 @@ stages M and N.
 | 75 | v2.38 | *Done.* 81. Codex's web searches and the images it views, as steps everywhere: the core reads `webSearch` (a search, a page opened, text found in a page, said by its action) and `imageView` (the image's path), so c3code-server, the remote page and c3 tui show them; the desktop says them the same way, the image's path a link that opens it | 74b |
 | | | *Round 28, what Claude Code's steps say (written after v2.38, before its work; see "Round 28" below)* | |
 | 76 | v2.39 | *Done.* 82. Claude Code's steps said by what they do, everywhere: work/tool_detail (portable) gives each step's detail from the tool's own fields where the common ones (a file, a command, a pattern, an address, a query, a description) say nothing; the core, the desktop, export and search use it | 75 |
+| | | *Round 29, a rule Claude Code keeps, forgotten (written after v2.39, before its work; see "Round 29" below)* | |
+| 77a | v2.40 | *Done.* 83a. A rule Claude Code keeps, forgotten, the core and the desktop: work/settings_edit (portable) takes one rule out of the settings file it's kept in, the rest of the file as it was; "Forget a rule Claude Code keeps..." in the palette lists the rules it keeps in a file, one chosen is taken out, and Claude Code's list asked again says it's gone | 76 |
+| 77b | v2.41 | 83b. The same on c3code-server, the remote page and c3 tui | 77a |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -506,6 +509,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 80. Codex's Plan mode | Done (v2.36-v2.37). 80a: a Codex thread's Plan mode (mode 4, read-only sandbox, `collaborationMode` plan on its turns, Default once on the turn after); Codex's own questions as the form Claude's are, answered by their ids; its plan as Codex's plan to approve: Implement goes back to the mode before Plan and sends "Implement the plan.", Keep planning sends what's in the message box. Checked against Codex 0.172.0 and t138. 80b: the same on c3code-server (mode "plan", the mode before it kept across restarts, `codex_plan` in the approval, question kind "codex"), the remote page and c3 tui. |
 | 81. Codex's web searches and the images it views | Done (v2.38). |
 | 82. Claude Code's steps said by what they do | Done (v2.39): work/tool_detail (portable). |
+| 83. A rule Claude Code keeps, forgotten | Partly done (v2.40, 83a): work/settings_edit (portable) takes a rule out of its settings file, the rest as it was; on the desktop, "Forget a rule Claude Code keeps..." in the palette. Left: 83b, c3code-server, its page and c3 tui. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1642,6 +1646,47 @@ tools" (a step of each); the unit tests, a server check, a TUI check and a deskt
 
 *82 done at v2.39.* The stand-in Claude's "use the tools" says six of them by their own fields in c3code-server's
 thread, in c3 tui and on the desktop, where the notebook's path opens it.
+
+## Round 29: a rule Claude Code keeps, forgotten (written after v2.39, before its work)
+
+Research on 1 December 2026. Neither agent has a new release (Claude Code 2.1.333, its Agent SDK 0.3.333, Codex
+0.172.0; Codex 0.174.0 is still an alpha, now alpha.15). So this round takes up the item earlier rounds kept for later
+most often: changing permission rules (rounds 14, 15 and 16 kept it, 65 shows them).
+
+- **Where a rule goes.** c3code's "always allow" sends Claude Code's own suggestions back (`updatedPermissions`), and
+  most of those are kept in the project's local settings file (`.claude/settings.local.json`), for good. c3code shows
+  them (65) but can't take one back: Claude Code takes a rule out (`removeRules`) only in an answer to an approval, and
+  its `update_settings` takes only `outputStyle` and `effortLevel`. Codex's "allow for this thread" is
+  `acceptForSession`, kept nowhere, so this is Claude Code's alone.
+- **A rule taken out of its file.** Claude Code 2.1.333 was run here as c3code runs it, with rules in the user's, the
+  project's and the project's local settings files. Taking a rule out of its file, with the session running, took it
+  out of the session: `list_permission_rules` stopped listing it within two seconds, with no restart. Its answer says
+  where each rule is kept (`source`, and `editability` `persistent` for the three files) and the folder they're read
+  from (`originalCwd`), and gives each rule exactly as the file has it. (The project's settings file's allow rules
+  weren't listed at all in this run, its ask and deny rules were: Claude Code's own choice, not c3code's.)
+- **What can't be forgotten.** Rules for this session only (`session`, `cliArg`) end with the session; the others
+  (`policySettings`, `flagSettings`, a command's, an MCP server's) are fixed. 83 says so and offers only the three files.
+
+Considered, not in this round: adding a rule by hand (an approval's "always allow" already adds one, and a rule typed
+in a box is easy to get wrong), taking a session rule back in the next approval's answer (it would wait for an
+approval that may not come), Codex's subagents, Codex's guardian reviews (still unstable), and those still kept for
+later.
+
+**83. A rule Claude Code keeps, forgotten (S).** work/settings_edit (portable) takes one rule (by its kind, allow, ask
+or deny, and its text) out of a Claude Code settings file, the rest of the file as it was, byte for byte (no
+re-indenting; comments kept), and checks the result reads as the same settings less that rule, or leaves the file
+alone; it's written whole or not at all. Which file: `userSettings` is the user's `.claude/settings.json` (or
+`CLAUDE_CONFIG_DIR`'s), `projectSettings` and `localSettings` are `.claude/settings.json` and
+`.claude/settings.local.json` in `originalCwd`. "Forget a rule Claude Code keeps..." in the desktop's palette asks
+Claude Code's list, then lists the rules kept in those files (allow, ask, deny; where each is kept); one chosen is
+taken out, the list is asked again, and the thread says whether it's gone (one from the project's shared settings
+file says that it changed a file others may use). The core and the desktop first (83a); c3code-server (a route that
+forgets a rule), its page and c3 tui next (83b). tests/fake_claude lists the rules in its folder's local settings file;
+the unit tests, a desktop test, then a server check and a TUI check.
+
+*83a done at v2.40.* The stand-in Claude's rules from its folder's local settings file are listed on the desktop, one
+chosen is out of the file with the rest of it as it was, and the thread says it's gone (t141); a rule whose file isn't
+there says so.
 
 ## Rules against drift
 

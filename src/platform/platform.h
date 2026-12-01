@@ -32,6 +32,7 @@ char *pl_read_file_at(const char *path, long long offset, size_t max, size_t *le
 int pl_write_file(const char *path, const char *data, size_t len);
 int pl_copy_file(const char *from, const char *to);
 int pl_delete_file(const char *path);
+int pl_move_file(const char *from, const char *to);   /* renamed over `to` if it's there: whole, or not at all */
 int pl_exists(const char *path);
 /* A folder's entries (not "." or ".."), the folders only if dirs_only: *names gets them (free each, then the array);
  * how many, or -1 if it can't be read. */

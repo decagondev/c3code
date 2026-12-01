@@ -7,9 +7,12 @@
 #include "ui/commands.h"
 #include "work/perm_rules.h"
 
+int rule_forget_take(Thread *t, int ok, const char *json);   /* features/rule_forget.c (roadmap 83a): its answers first */
+
 static void perms_answer(void *thread, int codex, int ok, const char *json)
 {
     Thread *t = thread;
+    if (!codex && rule_forget_take(t, ok, json)) return;
     int m = t->mode >= 0 && t->mode < mode_count(PROV_CODEX) ? t->mode : 0;
     char *md = ok ? (codex ? perms_codex_markdown(json, k_codex_approval[m], k_codex_sandbox[m]) : perms_claude_markdown(json)) : NULL;
     if (!md) {

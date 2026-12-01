@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.40: A rule Claude Code keeps, forgotten, on the desktop (round 29, feature 83a; plan of record step 77a).
+- "Always allow" in an approval sends Claude Code's own suggestion
+  back, and most of those are kept for good in the project's
+  .claude/settings.local.json. c3code showed the rules ("What may the
+  agent do here?") but couldn't take one back. Now "Forget a rule
+  Claude Code keeps..." in the palette lists the rules kept in a
+  settings file (yours, the project's, the project's local one), what
+  each does and where it's kept. One chosen is taken out of that file,
+  the rest of the file as it was (indents, comments and line endings
+  kept; if what's left wouldn't read as the same settings, it's left
+  alone). Claude Code reads the file again within a second or two, and
+  the thread says once it no longer has the rule. Rules for this
+  session only end with it, and are listed, not offered.
+- c3code-server, the remote page and c3 tui next (83b).
+
 v2.39: Claude Code's steps said by what they do (round 28, feature 82; plan of record step 76).
 - A Claude step is its tool's name and one detail, found among a few
   common fields (a file, a command, a pattern, an address, a query, a
