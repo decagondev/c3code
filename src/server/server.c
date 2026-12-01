@@ -538,10 +538,11 @@ static void sk_approval(void *c, const TurnApproval *a)
         return;
     }
     char m[700];
-    snprintf(m, sizeof m, "Waiting for approval to %s: %.600s", a->file ? "edit" : "run", a->text);
+    if (a->mcp) snprintf(m, sizeof m, "Waiting for approval to run an MCP tool: %.600s", a->text);   /* Codex: an MCP server's tool (roadmap 79b) */
+    else snprintf(m, sizeof m, "Waiting for approval to %s: %.600s", a->file ? "edit" : "run", a->text);
     add_entry(c, "info", m, 1);
 }
-static void sk_approval_gone(void *c) { add_entry(c, "info", "Claude no longer needs that approval.", 1); }   /* it withdrew it (roadmap 36b) */
+static void sk_approval_gone(void *c) { add_entry(c, "info", ((HThread *)c)->tn.kind == TK_CLAUDE ? "Claude no longer needs that approval." : "Codex no longer needs that approval.", 1); }   /* it withdrew it (roadmap 36b) */
 static void sk_ask(void *c, const TurnAsk *q)   /* an MCP server asks you (roadmap 38b), or Claude does (39b): it waits, as something that needs you */
 {
     char m[800];
@@ -4634,7 +4635,8 @@ static void api_main(void *arg)
             cJSON_AddStringToObject(ap, "text", t->tn.appr.text ? t->tn.appr.text : "");
             cJSON_AddBoolToObject(ap, "file", t->tn.appr.file);
             cJSON_AddBoolToObject(ap, "question", 0);
-            cJSON_AddBoolToObject(ap, "always", is_acp(t) ? t->tn.appr.opt_always[0] != 0 : t->tn.kind == TK_CLAUDE ? !t->tn.appr.no_always : 1);   /* (Claude: only when it suggests a rule) */
+            cJSON_AddBoolToObject(ap, "always", is_acp(t) ? t->tn.appr.opt_always[0] != 0 : t->tn.kind == TK_CLAUDE || t->tn.appr.mcp ? !t->tn.appr.no_always : 1);   /* (Claude: only when it suggests a rule; Codex's MCP tool: when it offers "this thread") */
+            if (t->tn.appr.mcp) { cJSON_AddBoolToObject(ap, "mcp", 1); cJSON_AddStringToObject(ap, "always_label", "Allow for this thread"); }   /* an MCP server's tool, under Codex (roadmap 79b) */
             if (t->tn.appr.plan) {   /* Claude's plan (roadmap 40b): always is "approve, then" its mode; a deny can carry what you'd change */
                 cJSON_AddBoolToObject(ap, "plan", 1);
                 if (t->tn.appr.plan_mode[0]) cJSON_AddStringToObject(ap, "plan_mode", t->tn.appr.plan_mode);
@@ -5089,7 +5091,7 @@ static void api_main(void *arg)
         int choice = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "choice")) : -1;
         if (!t->tn.appr.id || choice < 0 || choice > 2) j->resp = err_reply(400, "nothing to approve", &j->resp_len);
         else {
-            int claude = t->tn.kind == TK_CLAUDE, plain_allow = claude && choice == 1 && t->tn.appr.no_always, plan = claude && t->tn.appr.plan;
+            int claude = t->tn.kind == TK_CLAUDE, mcp = t->tn.appr.mcp, plain_allow = (claude || mcp) && choice == 1 && t->tn.appr.no_always, plan = claude && t->tn.appr.plan;
             const char *msg = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "message")) : NULL;   /* a deny's why, in your words (roadmap 40b) */
             char said[800], pm[24];
             snprintf(pm, sizeof pm, "%s", t->tn.appr.plan_mode);
@@ -5100,7 +5102,7 @@ static void api_main(void *arg)
                 else if (choice == 1 && pm[0]) snprintf(said, sizeof said, "Plan approved; Claude Code will work in %s mode from here.", pm);
                 else snprintf(said, sizeof said, "Plan approved.");
                 add_entry(t, "info", said, 1);
-            } else add_entry(t, "info", choice == 2 ? "Declined" : choice == 1 && !plain_allow ? (claude ? "Approved, and Claude Code's own rule for it added" : "Approved for the rest of this session") : "Approved", 1);
+            } else add_entry(t, "info", choice == 2 ? "Declined" : choice == 1 && !plain_allow ? (claude ? "Approved, and Claude Code's own rule for it added" : mcp ? "Approved: Codex won't ask again for this tool in this thread" : "Approved for the rest of this session") : "Approved", 1);
             j->resp = ok_reply(&j->resp_len);
         }
     }

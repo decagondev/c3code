@@ -1630,4 +1630,28 @@ api /api/send "{\"id\":$MX,\"text\":\"edit the file\"}" >/dev/null; wait_idle $M
 ok "Codex's MCP servers: in its thread's config, whole (env, and a URL's headers)" "grep 'thread/start' '$T/cmx/fake_codex_log.txt' | grep -q '\"config\":{\"mcp_servers\":{\"docs\":{\"command\":\"docs-mcp\",\"args\":\[\"--stdio\"\],\"env\":{\"DOCS_KEY\":\"k-secret-1\"}},\"web\":{\"url\":\"https://mcp.example.com/mcp\",\"http_headers\":{\"Authorization\":\"Bearer t-secret-2\"}}}}'"
 ok "Codex's MCP servers: none of them on its command line" "[ -s '$T/cmx/fake_codex_args.txt' ] && ! grep -q 'mcp_servers\|docs-mcp\|secret' '$T/cmx/fake_codex_args.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- when an MCP server asks, under Codex (roadmap 79b): its tool's approval ("for this thread") and its question, here and on the page ---
+mkdir -p "$T/cmq" && (cd "$T/cmq" && git init -q)
+start
+MQ=$(api /api/new "{\"folder\":\"$T/cmq\",\"agent\":\"codex\"}" | num id)
+mqlog() { grep "^<< .*\"$1\"" "$T/cmq/fake_codex_log.txt" | tail -1; }
+api /api/send "{\"id\":$MQ,\"text\":\"deploy it\"}" >/dev/null; wait_appr $MQ
+ok "Codex's MCP tool: an approval here, in words (its server, tool and arguments), always for this thread, listed as needing you" "appr $MQ | python3 -c \"import json,sys; a=json.load(sys.stdin); sys.exit(0 if a['text']==\\\"asker's tool deploy: target web-1\\\" and a['mcp'] and a['always'] and a['always_label']=='Allow for this thread' else 1)\" && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [t for t in json.load(sys.stdin) if t['id']==$MQ][0]['waiting'] else 1)\" && said $MQ 'Waiting for approval to run an MCP tool: asker.s tool deploy: target web-1'"
+cat > "$T/mqpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$MQ']", timeout=8000); pg.click("[data-id='$MQ']")
+    pg.wait_for_selector("#appr .appr", timeout=8000)
+    print("APPR", pg.inner_text("#appr").replace("\n", " | ")); b.close()
+PY
+python3 "$T/mqpage.py" > "$T/mqpage.txt" 2>&1
+ok "the remote page: Allow this MCP tool?, with Allow for this thread" "grep -q 'APPR Allow this MCP tool?' '$T/mqpage.txt' && grep -q 'Allow for this thread' '$T/mqpage.txt' && ! grep -q 'Always' '$T/mqpage.txt' || { tail -3 '$T/mqpage.txt'; false; }"
+ok "for this thread: Codex told to keep it for the session, said" "api /api/approve '{\"id\":$MQ,\"choice\":1}' | grep -q ok && for i in \$(seq 1 40); do [ -n \"\$(mqlog mcp-1)\" ] && break; sleep 0.25; done && mqlog mcp-1 | grep -q '\"action\":\"accept\".*\"persist\":\"session\"' && said $MQ 'Codex won.t ask again for this tool in this thread'"
+wait_ask $MQ
+ok "then its server's question: here, its form read, listed as needing you" "asked $MQ | python3 -c \"import json,sys; a=json.load(sys.stdin); f=a['fields']; sys.exit(0 if a['server']=='asker' and a['message']=='Which environment?' and [x['name'] for x in f]==['env'] and f[0]['type']=='choice' and a['can_accept'] else 1)\" && said $MQ 'An MCP server asks you (asker): Which environment?'"
+ok "answered: Codex gets it, nothing waits; kept for the thread, so no second approval" "api /api/ask/answer '{\"id\":$MQ,\"action\":\"accept\",\"content\":{\"env\":\"prod\"}}' | grep -q ok && wait_idle $MQ && mqlog mcp-2 | grep -q '\"action\":\"accept\",\"content\":{\"env\":\"prod\"}' && said $MQ 'Sent the answer to the MCP server.' && said $MQ 'Deployed both.' && ! grep -q 'mcp-3' '$T/cmq/fake_codex_log.txt' && [ -z \"\$(asked $MQ)\" ] && [ -z \"\$(appr $MQ)\" ]"
+api /api/send "{\"id\":$MQ,\"text\":\"deploy it again\"}" >/dev/null; wait_appr $MQ
+ok "denied: Codex told, the tool refused, said" "api /api/approve '{\"id\":$MQ,\"choice\":2}' | grep -q ok && wait_idle $MQ && mqlog mcp-1 | grep -q '\"action\":\"decline\"' && said $MQ 'You declined the deploy.' && [ -z \"\$(appr $MQ)\" ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

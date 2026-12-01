@@ -174,7 +174,10 @@ static void load_thread(MainScreen *m)   /* the conversation and any approval, f
             snprintf(pbody, sizeof pbody, "%.2000s\n\nTo keep planning instead: Esc, write what you'd change in the message box, then Ctrl+Y and Keep planning.", m->appr.text);
             m->modal = m->appr.no_always ? (Modal){ "Claude's plan, for you to approve", pbody, { "Approve", "Keep planning" }, 2, 0 }
                                          : (Modal){ "Claude's plan, for you to approve", pbody, { "Approve", then, "Keep planning" }, 3, 0 };
-        } else
+        } else if (m->appr.mcp)   /* an MCP server's tool, under Codex (roadmap 79b): "always" is for this thread */
+            m->modal = m->appr.no_always ? (Modal){ "Wants to run an MCP tool", m->appr.text, { "Yes", "No" }, 2, 0 }
+                                         : (Modal){ "Wants to run an MCP tool", m->appr.text, { "Yes", "For this thread", "No" }, 3, 0 };
+        else
         m->modal = m->appr.no_always ? (Modal){ "Needs your approval", m->appr.text, { "Yes", "No" }, 2, 0 }   /* (no "always" offered) */
                                      : (Modal){ "Needs your approval", m->appr.text, { "Yes", "Always", "No" }, 3, 0 };
     } else {
@@ -1830,7 +1833,7 @@ int ms_key(MainScreen *m, const TermKey *k)
             const char *why = m->appr.plan && r == 2 && m->in.buf && m->in.len ? m->in.buf : NULL;   /* a plan sent back: with your words */
             int ok = why && m->e->answer_why ? m->e->answer_why(m->e, m->cur, r, why, err, sizeof err) : m->e->answer(m->e, m->cur, r, err, sizeof err);
             if (ok) {
-                say(m, m->appr.plan ? (r == 2 ? "Sent back to keep planning." : "Plan approved.") : r == 2 ? "Declined." : r == 1 ? "Approved, always." : "Approved.");
+                say(m, m->appr.plan ? (r == 2 ? "Sent back to keep planning." : "Plan approved.") : r == 2 ? "Declined." : r == 1 ? (m->appr.mcp ? "Approved for this thread." : "Approved, always.") : "Approved.");
                 if (why) input_set(&m->in, "");
                 m->appr_for = 0;
             }

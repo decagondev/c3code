@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.35: When an MCP server asks, under Codex, part two (round 25, feature 79, slice 79b; plan of record step 73b).
+- c3code-server: Codex's ask to run an MCP tool says what it is
+  ("Waiting for approval to run an MCP tool: asker's tool deploy:
+  target web-1"); the approval in /api/thread carries "mcp" and
+  "always_label" ("Allow for this thread"), and "always" only when
+  Codex offers the thread. Choosing it says "Codex won't ask again for
+  this tool in this thread". When Codex takes an approval back, it says
+  Codex (it used to say Claude).
+- The remote page: "Allow this MCP tool?", with Allow, "Allow for this
+  thread" and Deny.
+- c3 tui: "Wants to run an MCP tool", with Yes, For this thread and No.
+- An MCP server's own question, under Codex, already worked on all
+  three (it's the same question that waits as Claude Code's); now
+  checked there.
+- Round 25 is done.
+
 v2.34: When an MCP server asks, under Codex, part one (round 25, feature 79, slice 79a; plan of record step 73a).
 - Codex asks before it runs an MCP tool, and c3code used to say no for
   you: the tool never ran (the model was told "user rejected MCP tool

@@ -45,6 +45,7 @@ typedef struct {
     int no_always;              /* the agent offers no "always" (Claude, when it suggests no rule: roadmap 36b) */
     int plan;                   /* Claude's plan to approve (roadmap 40b): text is the plan; "always" is approve, then plan_mode */
     char plan_mode[24];
+    int mcp;                    /* an MCP server's tool, under Codex (roadmap 79b): "always" is for this thread */
     char why[24];               /* why it asks, when it says ("classifier": Claude's auto mode, roadmap 37) */
 } EngApproval;
 

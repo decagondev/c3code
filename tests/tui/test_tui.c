@@ -1369,6 +1369,24 @@ int main(void)
         if (!(asked && done)) { printf("    (77b: asked %d done %d)\n", asked, done); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Codex's own goal, in c3 tui: from the message box, a budget asked, then it works toward it and says so", asked && done);
     }
+    {   /* when an MCP server asks, under Codex (roadmap 79b): its tool's approval, "for this thread"; then its question; then a deny */
+        pl_pty_write(p, "deploy it\r", 10);
+        int appr = wait_for("Wants to run an MCP tool", 8000) && screen_has("asker's tool deploy: target web-1") && screen_has("For this thread");
+        pl_pty_write(p, "f", 1);   /* For this thread */
+        int kept = appr && wait_for("Approved for this thread.", 3000);
+        int asked = kept && wait_for("asker asks you", 6000) && screen_has("Which environment?");
+        pl_pty_write(p, "\r", 1);   /* Fill it in */
+        int f1 = asked && wait_for("Type the number: 1 staging, 2 prod", 2000);
+        pl_pty_write(p, "2\r", 2);
+        int done = f1 && wait_for("Sent to the MCP server.", 3000) && wait_for("Deployed both.", 8000);
+        wait_for("Codex \xC2\xB7 ready", 5000);
+        pl_pty_write(p, "deploy it again\r", 16);
+        int again = done && wait_for("Wants to run an MCP tool", 8000);
+        pl_pty_write(p, "n", 1);   /* No */
+        int denied = again && wait_for("You declined the deploy.", 8000);
+        if (!(appr && kept && asked && f1 && done && again && denied)) { printf("    (79b: appr %d kept %d asked %d f1 %d done %d again %d denied %d)\n", appr, kept, asked, f1, done, again, denied); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("an MCP tool under Codex, in c3 tui: asked in words, allowed for this thread, its server's question answered, then a deny", appr && kept && asked && f1 && done && again && denied);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

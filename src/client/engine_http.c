@@ -152,6 +152,7 @@ static int h_approval(Engine *e, int id, EngApproval *out)
         const char *why = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "why"));
         snprintf(out->why, sizeof out->why, "%s", why ? why : "");
         out->plan = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "plan"));
+        out->mcp = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "mcp"));
         const char *pm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "plan_mode"));
         snprintf(out->plan_mode, sizeof out->plan_mode, "%s", pm ? pm : "");
     }
