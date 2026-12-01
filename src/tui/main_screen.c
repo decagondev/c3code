@@ -168,7 +168,11 @@ static void load_thread(MainScreen *m)   /* the conversation and any approval, f
         m->appr_for = m->cur;
         m->ask_for = 0;
         static char then[64], pbody[2600];
-        if (m->appr.plan) {   /* Claude's plan (roadmap 40b): the plan is in the conversation; keep planning sends what's in the message box */
+        if (m->appr.plan && m->appr.codex_plan) {   /* Codex's plan (roadmap 80b): Implement, back to the mode before Plan; keep planning sends what's in the message box */
+            snprintf(then, sizeof then, "Implement (%s mode)", m->appr.plan_mode[0] ? m->appr.plan_mode : "on-request");
+            snprintf(pbody, sizeof pbody, "%.2000s\n\nTo keep planning instead: Esc, write what you'd change in the message box, then Ctrl+Y and Keep planning.", m->appr.text);
+            m->modal = (Modal){ "Codex's plan, for you to approve", pbody, { then, "Keep planning" }, 2, 0 };
+        } else if (m->appr.plan) {   /* Claude's plan (roadmap 40b): the plan is in the conversation; keep planning sends what's in the message box */
             const char *pm = m->appr.plan_mode;
             snprintf(then, sizeof then, "Approve, then %s", !strcmp(pm, "acceptEdits") ? "accept edits" : !strcmp(pm, "default") ? "ask first" : !strcmp(pm, "auto") ? "auto mode" : pm);
             snprintf(pbody, sizeof pbody, "%.2000s\n\nTo keep planning instead: Esc, write what you'd change in the message box, then Ctrl+Y and Keep planning.", m->appr.text);
@@ -187,7 +191,8 @@ static void load_thread(MainScreen *m)   /* the conversation and any approval, f
             if (!had_ask) { m->ask_hidden = m->ask_filling = 0; mcp_ask_parse(m->ask.url_mode ? NULL : m->ask.schema, m->ask.order[0] ? m->ask.order : NULL, &m->askf); }
             m->ask_for = m->cur;
             static char title[120], body[3200];
-            if (m->ask.claude) snprintf(title, sizeof title, "Claude asks you");
+            if (m->ask.codex) snprintf(title, sizeof title, "Codex asks you");
+            else if (m->ask.claude) snprintf(title, sizeof title, "Claude asks you");
             else snprintf(title, sizeof title, "%s asks you", m->ask.server);
             if (m->ask.url_mode) snprintf(body, sizeof body, "%s\n\nOpen this link yourself (c3 doesn't open it):\n%s", m->ask.message, m->ask.url);
             else snprintf(body, sizeof body, "%s%s", m->ask.message, m->askf.can_accept ? "" : "\n\nIt asks for something c3 can't show: decline or cancel.");
@@ -244,7 +249,7 @@ static void ask_send(MainScreen *m, const char *action)
         if (bad >= 0) { say(m, err); m->ask_filling = 1; m->ask_fi = bad; ask_field_start(m); return; }   /* back to it */
         content = mcp_ask_content(&m->askf, vals);
     }
-    if (m->e->ask_answer(m->e, m->cur, action, content, err, sizeof err)) say(m, !strcmp(action, "accept") ? (m->ask.claude ? "Sent to Claude." : "Sent to the MCP server.") : !strcmp(action, "decline") ? "Declined." : "Dismissed.");
+    if (m->e->ask_answer(m->e, m->cur, action, content, err, sizeof err)) say(m, !strcmp(action, "accept") ? (m->ask.codex ? "Sent to Codex." : m->ask.claude ? "Sent to Claude." : "Sent to the MCP server.") : !strcmp(action, "decline") ? "Declined." : "Dismissed.");
     else say(m, err[0] ? err : "Couldn't answer.");
     free(content);
     m->ask_for = 0;
@@ -1833,7 +1838,7 @@ int ms_key(MainScreen *m, const TermKey *k)
             const char *why = m->appr.plan && r == 2 && m->in.buf && m->in.len ? m->in.buf : NULL;   /* a plan sent back: with your words */
             int ok = why && m->e->answer_why ? m->e->answer_why(m->e, m->cur, r, why, err, sizeof err) : m->e->answer(m->e, m->cur, r, err, sizeof err);
             if (ok) {
-                say(m, m->appr.plan ? (r == 2 ? "Sent back to keep planning." : "Plan approved.") : r == 2 ? "Declined." : r == 1 ? (m->appr.mcp ? "Approved for this thread." : "Approved, always.") : "Approved.");
+                say(m, m->appr.codex_plan ? (r == 2 ? (why ? "Kept planning: your words went to Codex." : "Kept planning.") : "Implementing the plan.") : m->appr.plan ? (r == 2 ? "Sent back to keep planning." : "Plan approved.") : r == 2 ? "Declined." : r == 1 ? (m->appr.mcp ? "Approved for this thread." : "Approved, always.") : "Approved.");
                 if (why) input_set(&m->in, "");
                 m->appr_for = 0;
             }

@@ -45,6 +45,7 @@ typedef struct {
     int no_always;              /* the agent offers no "always" (Claude, when it suggests no rule: roadmap 36b) */
     int plan;                   /* Claude's plan to approve (roadmap 40b): text is the plan; "always" is approve, then plan_mode */
     char plan_mode[24];
+    int codex_plan;             /* ...Codex's (roadmap 80b): Implement goes back to plan_mode, and "Implement the plan." */
     int mcp;                    /* an MCP server's tool, under Codex (roadmap 79b): "always" is for this thread */
     char why[24];               /* why it asks, when it says ("classifier": Claude's auto mode, roadmap 37) */
 } EngApproval;
@@ -53,6 +54,7 @@ typedef struct {   /* a question: an MCP server's (roadmap 38b), a form (its sch
     char server[64], message[2000], url[1000], schema[8000], order[1000];
     int url_mode;
     int claude;                 /* Claude's own question */
+    int codex;                  /* Codex's own (roadmap 80b) */
 } EngAsk;
 
 typedef struct {

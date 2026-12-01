@@ -153,6 +153,7 @@ static int h_approval(Engine *e, int id, EngApproval *out)
         snprintf(out->why, sizeof out->why, "%s", why ? why : "");
         out->plan = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "plan"));
         out->mcp = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "mcp"));
+        out->codex_plan = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "codex_plan"));
         const char *pm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "plan_mode"));
         snprintf(out->plan_mode, sizeof out->plan_mode, "%s", pm ? pm : "");
     }
@@ -1534,6 +1535,7 @@ static int h_ask(Engine *e, int id, EngAsk *out)
         out->url_mode = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(a, "url_mode"));
         const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(a, "kind"));
         out->claude = kind && !strcmp(kind, "claude");
+        out->codex = kind && !strcmp(kind, "codex");
     }
     cJSON_Delete(t);
     return has;

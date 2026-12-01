@@ -1387,6 +1387,40 @@ int main(void)
         if (!(appr && kept && asked && f1 && done && again && denied)) { printf("    (79b: appr %d kept %d asked %d f1 %d done %d again %d denied %d)\n", appr, kept, asked, f1, done, again, denied); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("an MCP tool under Codex, in c3 tui: asked in words, allowed for this thread, its server's question answered, then a deny", appr && kept && asked && f1 && done && again && denied);
     }
+    {   /* Codex's Plan mode (roadmap 80b): switched to; its question; its plan: keep planning with your words, then Implement */
+        wait_for("Codex \xC2\xB7 ready", 5000);
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "switch this thread's mode", 25);
+        wait_for("\xE2\x80\xBA switch this thread's mode", 3000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("read-only", 3000) && screen_has("plan");
+        pl_pty_write(p, "plan", 4);
+        wait_for("\xE2\x80\xBA plan", 2000);
+        pl_pty_write(p, "\r", 1);
+        int moded = listed && wait_for("plan mode", 8000);
+        pl_pty_write(p, "plan the db\r", 12);
+        int asked = moded && wait_for("Codex asks you", 8000) && screen_has("Which database should the app use?");
+        pl_pty_write(p, "\r", 1);   /* Fill it in */
+        int f1 = asked && wait_for("Type", 2000);
+        pl_pty_write(p, "2\r", 2);
+        int plan = f1 && wait_for("Sent to Codex.", 3000) && wait_for("Codex's plan, for you to approve", 8000) && screen_has("Implement (on-request mode)");
+        pl_pty_write(p, "\x1b", 1);   /* hidden: your words in the message box first */
+        wait_for("Ctrl+Y to answer it", 2000);
+        pl_pty_write(p, "add a cache too, then plan the db again", 39);
+        pl_pty_write(p, "\x19", 1);   /* Ctrl+Y */
+        wait_for("Codex's plan, for you to approve", 3000);
+        pl_pty_write(p, "k", 1);   /* Keep planning */
+        int kept = plan && wait_for("Kept planning: your words went to Codex.", 3000) && wait_for("Fill it in", 8000);   /* the window, not the line in the thread */
+        pl_pty_write(p, "\r", 1);
+        wait_for("Type", 2000);
+        pl_pty_write(p, "1\r", 2);
+        int again = kept && wait_for("Implement (on-request mode)", 8000);   /* the window's button, not the heading in the thread */
+        pl_pty_write(p, "i", 1);   /* Implement */
+        int impl = again && wait_for("Implementing the plan.", 3000) && wait_for("Implemented, in Default mode (sandbox workspaceWrite).", 8000);
+        if (!(listed && moded && asked && f1 && plan && kept && again && impl)) { printf("    (80b: listed %d moded %d asked %d f1 %d plan %d kept %d again %d impl %d)\n", listed, moded, asked, f1, plan, kept, again, impl); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Codex's Plan mode in c3 tui: switched to, its question answered, its plan: kept planning with your words, then implemented", listed && moded && asked && f1 && plan && kept && again && impl);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

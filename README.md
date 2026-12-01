@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.37: Codex's Plan mode, part two (round 26, feature 80, slice 80b; plan of record step 74b).
+- c3code-server: a Codex thread's modes include plan (read-only,
+  its turns in Plan mode); the mode it was in before is kept for
+  Implement, across restarts.
+- Codex's questions say "Codex asks you", and /api/thread's question
+  has kind "codex"; answers say "Sent your answers to Codex.".
+- Codex's plan comes in the thread as "Codex's plan, for you to
+  approve"; the approval carries "codex_plan" and the mode Implement
+  goes back to ("plan_mode"). Implement (choice 0) goes back to it
+  and sends "Implement the plan."; Keep planning (choice 2) sends
+  your words ("message"), still in Plan mode.
+- The remote page: "Codex's plan, for you to approve", with
+  "Implement, back to <mode> mode" and Keep planning with your words;
+  its question window says "Codex asks you".
+- c3 tui: "Codex's plan, for you to approve", with "Implement (<mode>
+  mode)" and Keep planning (what's in the message box); "Codex asks
+  you" and "Sent to Codex.".
+
 v2.36: Codex's Plan mode, part one (round 26, feature 80, slice 80a; plan of record step 74a).
 - A Codex thread has a fifth mode, plan: Codex explores, asks, and
   gives a plan, changing nothing. Its turns say Plan mode to Codex

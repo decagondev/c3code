@@ -1654,4 +1654,28 @@ ok "answered: Codex gets it, nothing waits; kept for the thread, so no second ap
 api /api/send "{\"id\":$MQ,\"text\":\"deploy it again\"}" >/dev/null; wait_appr $MQ
 ok "denied: Codex told, the tool refused, said" "api /api/approve '{\"id\":$MQ,\"choice\":2}' | grep -q ok && wait_idle $MQ && mqlog mcp-1 | grep -q '\"action\":\"decline\"' && said $MQ 'You declined the deploy.' && [ -z \"\$(appr $MQ)\" ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Codex's Plan mode (roadmap 80b): its questions, its plan to approve, Implement and keep planning, here and on the page ---
+mkdir -p "$T/cpl" && (cd "$T/cpl" && git init -q)
+start
+PL=$(api /api/new "{\"folder\":\"$T/cpl\",\"agent\":\"codex\"}" | num id)
+plstarts() { grep '^<< .*"turn/start"' "$T/cpl/fake_codex_log.txt"; }
+ok "Codex's modes: plan among them; switched to before its session, from its next message" "api '/api/thread?id=$PL' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if 'plan' in t['modes'] else 1)\" && api /api/thread/mode '{\"id\":$PL,\"mode\":\"plan\"}' | grep -q ok && api '/api/thread?id=$PL' | grep -q '\"mode\":\"plan\"'"
+api /api/send "{\"id\":$PL,\"text\":\"plan the db\"}" >/dev/null; wait_ask $PL
+ok "in Plan mode: read-only, its turn says Plan mode; Codex's question here, Codex asks, its form read" "grep '\"thread/start\"' '$T/cpl/fake_codex_log.txt' | grep -q 'read-only' && plstarts | grep -q '\"collaborationMode\":{\"mode\":\"plan\"' && asked $PL | python3 -c \"import json,sys; a=json.load(sys.stdin); f=a['fields']; sys.exit(0 if a['kind']=='codex' and a['message']=='Which database should the app use?' and [x['name'] for x in f]==['q1'] and a['can_accept'] else 1)\" && said $PL 'Codex asks you: Which database should the app use?'"
+ok "answered: your answer to Codex by its id; then its plan, to approve, as Codex's, in the thread" "api /api/ask/answer '{\"id\":$PL,\"action\":\"accept\",\"content\":{\"q1\":\"Postgres\"}}' | grep -q ok && said $PL 'Sent your answers to Codex.' && wait_appr $PL && grep -q '\"id\":\"q-1\",\"result\":{\"answers\":{\"db\":{\"answers\":\[\"Postgres\"\]}}}' '$T/cpl/fake_codex_log.txt' && appr $PL | python3 -c \"import json,sys; a=json.load(sys.stdin); sys.exit(0 if a.get('plan') and a.get('codex_plan') and a.get('plan_mode')=='on-request' and not a.get('always') else 1)\" && said $PL 'Codex.s plan, for you to approve' && said $PL 'Use Postgres, as you chose.' || { echo \"    (80b: \$(appr $PL | head -c 400))\"; grep -c 'q-1' '$T/cpl/fake_codex_log.txt'; false; }"
+cat > "$T/plpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PL']", timeout=8000); pg.click("[data-id='$PL']")
+    pg.wait_for_selector("#planbox", timeout=8000)
+    print("PLAN", pg.inner_text("#appr").replace("\n", " | ")); b.close()
+PY
+python3 "$T/plpage.py" > "$T/plpage.txt" 2>&1
+ok "the remote page: Codex's plan, Implement (back to its mode) or keep planning" "grep -q 'PLAN Codex.*s plan, for you to approve' '$T/plpage.txt' && grep -q 'Implement, back to on-request mode' '$T/plpage.txt' && grep -q 'Keep planning' '$T/plpage.txt' && ! grep -q 'Approve' '$T/plpage.txt' || { tail -3 '$T/plpage.txt'; false; }"
+api /api/approve "{\"id\":$PL,\"choice\":2,\"message\":\"add a cache too, then plan the db again\"}" >/dev/null; wait_ask $PL
+ok "keep planning: your words go, still in Plan mode" "said $PL 'Kept planning: your words go to Codex.' && plstarts | tail -1 | grep -q 'add a cache too' && plstarts | tail -1 | grep -q '\"collaborationMode\":{\"mode\":\"plan\"' && api '/api/thread?id=$PL' | grep -q '\"mode\":\"plan\"'"
+api /api/ask/answer "{\"id\":$PL,\"action\":\"accept\",\"content\":{\"q1\":\"SQLite (Recommended)\"}}" >/dev/null; wait_appr $PL
+ok "Implement: back to on-request, Implement the plan. in Default mode with its sandbox" "api /api/approve '{\"id\":$PL,\"choice\":0}' | grep -q ok && wait_idle $PL && said $PL 'Implementing the plan: back to on-request mode.' && said $PL 'Implemented, in Default mode (sandbox workspaceWrite).' && api '/api/thread?id=$PL' | grep -q '\"mode\":\"on-request\"' && [ -z \"\$(appr $PL)\" ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

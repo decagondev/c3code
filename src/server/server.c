@@ -104,6 +104,8 @@ typedef struct {
     int gate_of;                 /* the review gate's reviewer (work/review_gate): the thread whose commit it reviews; a helper */
     int lines_seen; char *exit_msg; const char *exit_hint;   /* (roadmap 32) whether the agent said anything; how its process ended, and what fixes it */
     int ask_claude;   /* the last question was Claude's own (roadmap 39b), for what's said when it goes */
+    int ask_codex;    /* ...or Codex's own (roadmap 80b) */
+    char mode_before_plan[24];   /* a Codex thread in Plan mode: the mode Implement goes back to (roadmap 80b) */
     char *retry_line;            /* the agent retries an API error: what to say while it does (roadmap 42b), or NULL */
     int session_lost;            /* Claude Code couldn't save its session (a full disk): it can't be resumed (roadmap 43b) */
     int task_failed;             /* a background task failed: it needs you until your next message (roadmap 44b) */
@@ -240,6 +242,7 @@ static void save_index(void)
         cJSON_AddStringToObject(o, "folder", t->folder);
         cJSON_AddStringToObject(o, "session", t->session);
         cJSON_AddStringToObject(o, "mode", t->mode);
+        if (t->mode_before_plan[0]) cJSON_AddStringToObject(o, "mode_before_plan", t->mode_before_plan);
         if (t->model[0]) cJSON_AddStringToObject(o, "model", t->model);
         if (t->local_ep[0]) cJSON_AddStringToObject(o, "local_ep", t->local_ep);
         if (t->fork_from[0]) { cJSON_AddStringToObject(o, "fork_from", t->fork_from); cJSON_AddStringToObject(o, "fork_at", t->fork_at); cJSON_AddStringToObject(o, "fork_drops", t->fork_drops); cJSON_AddStringToObject(o, "fork_revert", t->fork_revert); }   /* (roadmap 67b) */
@@ -320,6 +323,7 @@ static void load_all(void)
         #define GS(k, dst) if ((v = cJSON_GetObjectItemCaseSensitive(o, k)) && cJSON_IsString(v)) snprintf(dst, sizeof dst, "%s", v->valuestring)
         GS("uid", t->uid); GS("title", t->title); GS("folder", t->folder); GS("session", t->session); GS("mode", t->mode); GS("agent", t->agent); GS("wt_main", t->wt_main); GS("wt_branch", t->wt_branch); GS("wt_base", t->wt_base); GS("owner", t->owner); GS("model", t->model); GS("local_ep", t->local_ep);
         GS("fork_from", t->fork_from); GS("fork_at", t->fork_at); GS("fork_drops", t->fork_drops); GS("fork_revert", t->fork_revert); GS("cl_uuid", t->cl_uuid);   /* (roadmap 67b) */
+        GS("mode_before_plan", t->mode_before_plan);   /* (roadmap 80b) */
         { const char *pv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "plain")); if (plain_level_parse(pv) >= 0) t->plain_own = plain_level_parse(pv) + 1; }
         if (!t->agent[0]) strcpy(t->agent, "claude");
         #undef GS
@@ -531,10 +535,10 @@ static void sk_tool(void *c, const char *x) { add_entry(c, "tool", x, 1); }
 static void sk_tool_error(void *c, const char *x) { add_entry(c, "error", x, 1); }
 static void sk_approval(void *c, const TurnApproval *a)
 {
-    if (a->plan) {   /* Claude's plan (roadmap 40b): in the thread, in full */
+    if (a->plan) {   /* Claude's plan (roadmap 40b), or Codex's (80b): in the thread, in full */
         size_t L = strlen(a->text ? a->text : "") + 120;
         char *m = malloc(L);
-        if (m) { snprintf(m, L, "**Claude's plan, for you to approve:**\n\n%s", a->text ? a->text : ""); add_entry(c, "plan_review", m, 1); free(m); }   /* its own role: Claude's plan, as Markdown, not one italic line */
+        if (m) { snprintf(m, L, "**%s's plan, for you to approve:**\n\n%s", a->codex_plan ? "Codex" : "Claude", a->text ? a->text : ""); add_entry(c, "plan_review", m, 1); free(m); }   /* its own role: Claude's plan, as Markdown, not one italic line */
         return;
     }
     char m[700];
@@ -546,14 +550,16 @@ static void sk_approval_gone(void *c) { add_entry(c, "info", ((HThread *)c)->tn.
 static void sk_ask(void *c, const TurnAsk *q)   /* an MCP server asks you (roadmap 38b), or Claude does (39b): it waits, as something that needs you */
 {
     char m[800];
-    if (q->claude) snprintf(m, sizeof m, "Claude asks you: %.600s", q->message ? q->message : "");
+    if (q->codex_own) snprintf(m, sizeof m, "Codex asks you: %.600s", q->message ? q->message : "");   /* Codex's own questions, in Plan mode (roadmap 80b) */
+    else if (q->claude) snprintf(m, sizeof m, "Claude asks you: %.600s", q->message ? q->message : "");
     else snprintf(m, sizeof m, "An MCP server asks you (%s): %.600s", q->server, q->message ? q->message : "");
-    ((HThread *)c)->ask_claude = q->claude;
+    ((HThread *)c)->ask_claude = q->claude && !q->codex_own;
+    ((HThread *)c)->ask_codex = q->codex_own;
     add_entry(c, "info", m, 1);
 }
 static const char *const *server_modes(const HThread *t)   /* the modes c3code switches for this agent (roadmap 57b), or NULL (ACP: its own) */
 {
-    static const char *const claude[] = { "default", "acceptEdits", "plan", "bypassPermissions", "auto", NULL }, *const codex[] = { "untrusted", "on-request", "never", "read-only", NULL };
+    static const char *const claude[] = { "default", "acceptEdits", "plan", "bypassPermissions", "auto", NULL }, *const codex[] = { "untrusted", "on-request", "never", "read-only", "plan", NULL };   /* plan: Codex's Plan mode, read-only (roadmap 80b) */
     return is_codex(t) ? codex : is_acp(t) ? NULL : claude;
 }
 static void sk_mode(void *c, const char *id)   /* Claude Code says its mode changed (an approved plan's, roadmap 40b): the thread's follows */
@@ -747,7 +753,7 @@ static void sk_perms(void *c, int codex, int ok, const char *json)   /* what the
     free(t->perms_md);
     t->perms_md = NULL;
     if (ok && codex) {   /* the thread's own approval and sandbox first: as engine/turn opens Codex's thread (c3code's mode, or the one switched to) */
-        int never = !strcmp(t->tn.mode, "never"), ro = !strcmp(t->tn.mode, "read-only");
+        int never = !strcmp(t->tn.mode, "never"), ro = !strcmp(t->tn.mode, "read-only") || !strcmp(t->tn.mode, "plan");
         const char *ap = t->tn.o_approval[0] ? t->tn.o_approval : never ? "never" : "on-request";
         const char *sb = t->tn.o_sandbox[0] ? t->tn.o_sandbox : never ? "danger-full-access" : ro ? "read-only" : "workspace-write";
         t->perms_md = perms_codex_markdown(json, ap, sb);
@@ -812,7 +818,7 @@ static cJSON *slim_json(void)   /* every limit an agent has warned of or reached
         }
     return a;
 }
-static void sk_ask_gone(void *c) { add_entry(c, "info", ((HThread *)c)->ask_claude ? "Claude no longer needs an answer." : "The MCP server no longer needs an answer.", 1); }
+static void sk_ask_gone(void *c) { add_entry(c, "info", ((HThread *)c)->ask_codex ? "Codex no longer needs an answer." : ((HThread *)c)->ask_claude ? "Claude no longer needs an answer." : "The MCP server no longer needs an answer.", 1); }
 /* ---- the spec and memory (work/spec_parse, work/memory_rank, roadmap 3h): SPEC.md at the repository's top (or the folder,
  * outside git); earlier threads in the same project about the same thing. As the desktop says them. ---- */
 
@@ -2830,7 +2836,8 @@ static int agent_start(HThread *t)
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
     char ntop[1024];
     TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp, .agent_changes = !git_toplevel(t->folder, ntop, sizeof ntop),   /* (no git: its changes from itself, roadmap 76b) */ .fork_from = !t->session[0] && t->fork_from[0] ? t->fork_from : NULL,   /* (a rewind the agent remembers, roadmap 67b) */
-                       .fork_at = t->fork_at[0] ? t->fork_at : NULL, .revert_before = t->fork_revert[0] ? t->fork_revert : NULL };
+                       .fork_at = t->fork_at[0] ? t->fork_at : NULL, .revert_before = t->fork_revert[0] ? t->fork_revert : NULL,
+                       .codex_plan = is_codex(t) && !strcmp(t->mode, "plan") };   /* (Codex's Plan mode, roadmap 80b) */
     turn_set_options(&t->tn, &topts);
     turn_seed_uuid(&t->tn, t->cl_uuid);
     turn_session_model(&t->tn, t->model, "");   /* what it starts with: a switch in place is from it (roadmap 55b) */
@@ -4597,7 +4604,7 @@ static void api_main(void *arg)
         if (t->gate_state) cJSON_AddItemToObject(o, "review_gate", sgate_json(t));   /* the review gate: reviewing, or waiting for you */
         if (t->tn.ask.id) {   /* a question (roadmap 38b): an MCP server's, or Claude's own (39b); what it asks, and the form as its schema (work/mcp_ask reads it), or a link */
             cJSON *aq = cJSON_AddObjectToObject(o, "ask");
-            cJSON_AddStringToObject(aq, "kind", t->tn.ask.claude ? "claude" : "mcp");
+            cJSON_AddStringToObject(aq, "kind", t->tn.ask.codex_own ? "codex" : t->tn.ask.claude ? "claude" : "mcp");   /* (codex: its own questions, roadmap 80b) */
             cJSON_AddStringToObject(aq, "server", t->tn.ask.server);
             cJSON_AddStringToObject(aq, "message", t->tn.ask.message ? t->tn.ask.message : "");
             cJSON_AddBoolToObject(aq, "url_mode", t->tn.ask.url_mode);
@@ -4635,11 +4642,14 @@ static void api_main(void *arg)
             cJSON_AddStringToObject(ap, "text", t->tn.appr.text ? t->tn.appr.text : "");
             cJSON_AddBoolToObject(ap, "file", t->tn.appr.file);
             cJSON_AddBoolToObject(ap, "question", 0);
-            cJSON_AddBoolToObject(ap, "always", is_acp(t) ? t->tn.appr.opt_always[0] != 0 : t->tn.kind == TK_CLAUDE || t->tn.appr.mcp ? !t->tn.appr.no_always : 1);   /* (Claude: only when it suggests a rule; Codex's MCP tool: when it offers "this thread") */
+            cJSON_AddBoolToObject(ap, "always", is_acp(t) ? t->tn.appr.opt_always[0] != 0 : t->tn.kind == TK_CLAUDE || t->tn.appr.mcp || t->tn.appr.codex_plan ? !t->tn.appr.no_always : 1);   /* (Claude: only when it suggests a rule; Codex's MCP tool: when it offers "this thread"; Codex's plan: never, roadmap 80b) */
             if (t->tn.appr.mcp) { cJSON_AddBoolToObject(ap, "mcp", 1); cJSON_AddStringToObject(ap, "always_label", "Allow for this thread"); }   /* an MCP server's tool, under Codex (roadmap 79b) */
             if (t->tn.appr.plan) {   /* Claude's plan (roadmap 40b): always is "approve, then" its mode; a deny can carry what you'd change */
                 cJSON_AddBoolToObject(ap, "plan", 1);
-                if (t->tn.appr.plan_mode[0]) cJSON_AddStringToObject(ap, "plan_mode", t->tn.appr.plan_mode);
+                if (t->tn.appr.codex_plan) {   /* Codex's (80b): Implement goes back to the mode before Plan */
+                    cJSON_AddBoolToObject(ap, "codex_plan", 1);
+                    cJSON_AddStringToObject(ap, "plan_mode", t->mode_before_plan[0] ? t->mode_before_plan : "on-request");
+                } else if (t->tn.appr.plan_mode[0]) cJSON_AddStringToObject(ap, "plan_mode", t->tn.appr.plan_mode);
             }
             if (t->tn.appr.why_kind[0]) cJSON_AddStringToObject(ap, "why", t->tn.appr.why_kind);   /* why it asks: "rule", "classifier"... */
         }
@@ -5030,11 +5040,13 @@ static void api_main(void *arg)
         const char *const *ms = server_modes(t);
         for (int i = 0; ms && mo && ms[i]; i++) if (!strcmp(ms[i], mo)) k = i;
         if (!ms) j->resp = err_reply(400, "This agent has modes of its own: c3code doesn't switch them here.", &j->resp_len);
-        else if (k < 0) j->resp = err_reply(400, is_codex(t) ? "Which mode: untrusted, on-request, never or read-only." : "Which mode: default, acceptEdits, plan, bypassPermissions or auto.", &j->resp_len);
+        else if (k < 0) j->resp = err_reply(400, is_codex(t) ? "Which mode: untrusted, on-request, never, read-only or plan." : "Which mode: default, acceptEdits, plan, bypassPermissions or auto.", &j->resp_len);
         else if (!strcmp(t->mode, mo)) j->resp = ok_reply(&j->resp_len);
         else {
+            if (is_codex(t) && !strcmp(mo, "plan")) snprintf(t->mode_before_plan, sizeof t->mode_before_plan, "%s", t->mode);   /* what Implement goes back to (roadmap 80b) */
+            else t->mode_before_plan[0] = 0;
             snprintf(t->mode, sizeof t->mode, "%s", mo);
-            int never = !strcmp(mo, "never"), ro = !strcmp(mo, "read-only");
+            int never = !strcmp(mo, "never"), ro = !strcmp(mo, "read-only") || !strcmp(mo, "plan");
             const char *lb = is_codex(t) ? mo : !strcmp(mo, "acceptEdits") ? "accept edits" : !strcmp(mo, "bypassPermissions") ? "bypass permissions" : mo;
             if (t->proc && turn_set_mode(&t->tn, mo, never ? "never" : !strcmp(mo, "untrusted") ? "untrusted" : "on-request", never ? "danger-full-access" : ro ? "read-only" : "workspace-write", lb)) {
                 if (t->tn.busy && !is_codex(t)) add_entry(t, "info", "Switching the mode when this turn ends, in place: no restart.", 1);
@@ -5078,9 +5090,10 @@ static void api_main(void *arg)
             }
             if (mwhy[0]) j->resp = err_reply(400, mwhy, &j->resp_len);
             else {
-                int cl = t->tn.ask.claude;
+                int cl = t->tn.ask.claude, cx = t->tn.ask.codex_own;
                 turn_ask_answer(&t->tn, action, norm);
-                if (cl) add_entry(t, "info", !strcmp(action, "accept") ? "Sent your answers to Claude." : !strcmp(action, "decline") ? "Declined Claude's questions." : "Dismissed Claude's questions.", 1);
+                if (cx) add_entry(t, "info", !strcmp(action, "accept") ? "Sent your answers to Codex." : !strcmp(action, "decline") ? "Declined Codex's questions." : "Dismissed Codex's questions.", 1);   /* (roadmap 80b) */
+                else if (cl) add_entry(t, "info", !strcmp(action, "accept") ? "Sent your answers to Claude." : !strcmp(action, "decline") ? "Declined Claude's questions." : "Dismissed Claude's questions.", 1);
                 else add_entry(t, "info", !strcmp(action, "accept") ? "Sent the answer to the MCP server." : !strcmp(action, "decline") ? "Declined the MCP server's question." : "Dismissed the MCP server's question.", 1);
                 j->resp = ok_reply(&j->resp_len);
             }
@@ -5090,6 +5103,28 @@ static void api_main(void *arg)
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/approve")) {
         int choice = in ? (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "choice")) : -1;
         if (!t->tn.appr.id || choice < 0 || choice > 2) j->resp = err_reply(400, "nothing to approve", &j->resp_len);
+        else if (t->tn.appr.codex_plan) {   /* Codex's plan (roadmap 80b): Implement, back to the mode before Plan, and "Implement the plan."; or keep planning, your words sent */
+            const char *msg = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "message")) : NULL;
+            turn_answer_why(&t->tn, choice, NULL);   /* (it only clears: nothing to tell Codex) */
+            if (choice == 2) {
+                if (msg && *msg) { add_entry(t, "info", "Kept planning: your words go to Codex.", 1); thread_send(t, msg); }
+                else add_entry(t, "info", "Kept planning: Codex stays in Plan mode. Write what you'd change, and it plans again.", 1);
+            } else {
+                char b[24], m[120];
+                snprintf(b, sizeof b, "%s", t->mode_before_plan[0] && strcmp(t->mode_before_plan, "plan") ? t->mode_before_plan : "on-request");
+                snprintf(t->mode, sizeof t->mode, "%s", b);
+                t->mode_before_plan[0] = 0;
+                int never = !strcmp(b, "never"), ro = !strcmp(b, "read-only");
+                turn_set_mode(&t->tn, b, never ? "never" : !strcmp(b, "untrusted") ? "untrusted" : "on-request", never ? "danger-full-access" : ro ? "read-only" : "workspace-write", b);
+                snprintf(m, sizeof m, "Implementing the plan: back to %s mode.", b);
+                add_entry(t, "info", m, 1);
+                t->done_rounds = 0; t->task_failed = 0;
+                thread_send(t, "Implement the plan.");
+            }
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
+        }
         else {
             int claude = t->tn.kind == TK_CLAUDE, mcp = t->tn.appr.mcp, plain_allow = (claude || mcp) && choice == 1 && t->tn.appr.no_always, plan = claude && t->tn.appr.plan;
             const char *msg = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "message")) : NULL;   /* a deny's why, in your words (roadmap 40b) */

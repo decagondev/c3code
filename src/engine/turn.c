@@ -355,7 +355,7 @@ static void acp_line(Turn *t, const char *line)
 
 static void codex_new_thread(Turn *t)   /* a fresh thread, the way the options say */
 {
-    int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only");
+    int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only") || !strcmp(t->mode, "plan");
     put(t, cx_thread_start_ex(&t->cx, t->folder, t->o_approval[0] ? t->o_approval : never ? "never" : "on-request",
                               t->o_sandbox[0] ? t->o_sandbox : never ? "danger-full-access" : ro ? "read-only" : "workspace-write",
                               t->o_model[0] ? t->o_model : NULL, t->o_daybreak, t->cx_config));
@@ -548,7 +548,7 @@ static void codex_line(Turn *t, const char *line)
         case CX_LIMIT: { cJSON *j = cJSON_Parse(e->body); AgentLimit l[2]; int k = al_from_codex(j, l); for (int q = 0; q < k; q++) limit_out(t, &l[q]); cJSON_Delete(j); break; }
         case CX_RETRY: { signed_out_say(t, e->body); cJSON *j = cJSON_Parse(e->body); retry_out(t, al_retry_codex(j)); cJSON_Delete(j); break; }
         case CX_READY: {
-            int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only");
+            int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only") || !strcmp(t->mode, "plan");
             (void)never; (void)ro;
             put(t, cx_initialized());
             if (t->session[0]) put(t, cx_thread_resume_cfg(&t->cx, t->session, t->cx_config));
