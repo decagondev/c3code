@@ -14,10 +14,10 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
-    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 },
+    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
@@ -76,7 +76,8 @@ struct MainScreen {
     EngMcp mf[8]; int nmf, mf_n, mf_what[24], mf_srv[24]; PalItem mf_items[24]; char mf_label[24][200];   /* MCP servers to fix (roadmap 54b): the choices */
     char mf_wait[80], mf_body[1600]; int mf_tick;
     char mdl[8][24], md_label[8][80]; int nmd; PalItem md_items[8];
-    char rv_label[3][300]; PalItem rv_items[3]; int nrv;   /* Codex reviews the changes: what it can review (roadmap 75b) */
+    char rv_label[3][300]; PalItem rv_items[3]; int nrv;
+    char *goal_ob; PalItem goal_items[4];   /* Codex's own goal: the objective, while its budget is asked; the budgets, or pause/resume/clear (roadmap 77b) */   /* Codex reviews the changes: what it can review (roadmap 75b) */
     EngSkill sks[32]; int nsks; char sk_label[32][300]; PalItem sk_items[32];   /* a Codex thread's skills (roadmap 70b) */
     EngSetupItem su[24]; int nsu; char su_label[26][700]; PalItem su_items[26];   /* what Codex found of Claude Code's setup (roadmap 69b) */
     EngModel ml[24]; char ml_label[25][300]; int nml; PalItem ml_items[25];   /* Claude Code's own models to pick (roadmap 68b) */
@@ -724,6 +725,29 @@ static void run_command(MainScreen *m, int c, int *quit)
         palette_open(&m->pal, levels, 5);
         m->pal.title = "Share this thread";
         m->pal_mode = 4;
+        break;
+    }
+    case C_CODEX_GOAL: {   /* Codex's own goal (roadmap 77b): from the message box, then a token budget */
+        if (!m->cur || !m->e->codex_goal) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        if (!m->in.buf || !m->in.len) { say(m, "Type the goal in the message box first, then give it to Codex."); break; }
+        free(m->goal_ob);
+        size_t gl = strlen(m->in.buf) + 1;
+        m->goal_ob = malloc(gl);
+        if (m->goal_ob) memcpy(m->goal_ob, m->in.buf, gl);
+        static const char *const bl[] = { "No token budget", "Up to 100,000 tokens", "Up to 500,000 tokens", "Up to 2,000,000 tokens" };
+        for (int i = 0; i < 4; i++) m->goal_items[i] = (PalItem){ bl[i], NULL, i + 1 };
+        palette_open(&m->pal, m->goal_items, 4);
+        m->pal.title = "Codex's goal: a token budget";
+        m->pal_mode = 25;
+        break;
+    }
+    case C_CODEX_GOAL_ACT: {
+        if (!m->cur || !m->e->codex_goal) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        static const char *const al[] = { "Pause it", "Resume it", "Clear it" };
+        for (int i = 0; i < 3; i++) m->goal_items[i] = (PalItem){ al[i], NULL, i + 1 };
+        palette_open(&m->pal, m->goal_items, 3);
+        m->pal.title = "Codex's goal";
+        m->pal_mode = 26;
         break;
     }
     case C_CODEX_REVIEW: {   /* Codex reviews the changes (roadmap 75b): what to review, then it's the thread's turn */
@@ -1649,6 +1673,23 @@ int ms_key(MainScreen *m, const TermKey *k)
             snprintf(m->to_body, sizeof m->to_body, "Asking Claude Code\xE2\x80\xA6");
             m->to_modal = (Modal){ m->to_title, m->to_body, { "Close" }, 1, 0 };
             m->to_shown = 1; m->to_tick = 0; m->to_seq = -1; m->to_end = 0;
+            return 1;
+        }
+        if (r >= 1 && (m->pal_mode == 25 || m->pal_mode == 26)) {   /* Codex's own goal (roadmap 77b): given, with its budget; or paused, resumed, cleared */
+            static const long long bud[] = { 0, 100000, 500000, 2000000 };
+            static const char *const gact[] = { "pause", "resume", "clear" };
+            char fe[300];
+            int give = m->pal_mode == 25;
+            m->pal_mode = 0;
+            if (give && r <= 4 && m->goal_ob) {
+                if (m->e->codex_goal(m->e, m->cur, m->goal_ob, bud[r - 1], NULL, fe, sizeof fe)) { input_set(&m->in, ""); say(m, "Codex works toward its goal by itself now."); }
+                else say(m, fe[0] ? fe : "Couldn't ask the server.");
+            } else if (!give && r <= 3) {
+                if (m->e->codex_goal(m->e, m->cur, NULL, 0, gact[r - 1], fe, sizeof fe)) say(m, "Asking Codex\xE2\x80\xA6");
+                else say(m, fe[0] ? fe : "Couldn't ask the server.");
+            }
+            free(m->goal_ob);
+            m->goal_ob = NULL;
             return 1;
         }
         if (r >= 1 && m->pal_mode == 24 && r - 1 < m->nrv) {   /* what Codex reviews (roadmap 75b): its review comes as its reply */

@@ -172,6 +172,7 @@ struct Engine {
     int (*skill_set)(Engine *e, int thread, const char *name, int enabled, char *err, unsigned errcap);   /* ...one turned off or on: 1, or 0 */
     int (*review_choices)(Engine *e, int thread, char (*labels)[300], int max, char *err, unsigned errcap);   /* Codex reviews the changes (roadmap 75b): what it can review, as labels; how many, or -1 */
     int (*review)(Engine *e, int thread, int choice, char *err, unsigned errcap);   /* ...one chosen: started (1), or 0 */
+    int (*codex_goal)(Engine *e, int thread, const char *objective, long long budget, const char *action, char *err, unsigned errcap);   /* Codex's own goal (roadmap 77b): given one (objective), or "pause", "resume", "clear": 1, or 0 */
     int (*setup_items)(Engine *e, int thread, EngSetupItem *out, int max, char *err, unsigned errcap);   /* Codex takes on Claude Code's setup (roadmap 69b): what it finds, asked (waits for it); how many, or -1 (err says) */
     int (*setup_import)(Engine *e, int thread, const int *chosen, int n, char *err, unsigned errcap);   /* ...the chosen ones brought over: 1, or 0 */
     int (*models)(Engine *e, int thread, EngModel *out, int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* Claude Code's own models to pick from (roadmap 68b): how many (0: none listed), or -1; cur: its model */

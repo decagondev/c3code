@@ -392,9 +392,11 @@ stages M and N.
 | | | *Round 22, a turn's changes where there's no git (written at v2.28, before its work; done at v2.30; see "Round 22" below)* | |
 | 70a | v2.29 | *Done.* 76a. A turn's changes without git, the core and the desktop: Codex's `turn/diff/updated` (its diff, counted), Claude Code's `rewind_files` dry run for the turn's own message (71), in the turn's change summary | 69b |
 | 70b | v2.30 | *Done.* 76b. The same on c3code-server, the remote page and c3 tui | 70a |
-| | | *Round 23, Codex's own goal (written at v2.30, before its work; see "Round 23" below)* | |
+| | | *Round 23, Codex's own goal (written at v2.30, before its work; done at v2.32; see "Round 23" below)* | |
 | 71a | v2.31 | *Done.* 77a. Codex's own goal, the core and the desktop: "Give Codex a goal..." (`thread/goal/set`: the objective, a token budget if you give one), how it stands (`thread/goal/updated`: active, paused, blocked, out of budget or usage, complete; tokens and time used), paused, resumed or cleared | 70b |
-| 71b | v2.32 | 77b. The same on c3code-server, the remote page and c3 tui | 71a |
+| 71b | v2.32 | *Done.* 77b. The same on c3code-server, the remote page and c3 tui | 71a |
+| | | *Round 24, a project's MCP servers for Codex, whole and off the command line (written at v2.32, before its work; see "Round 24" below)* | |
+| 72 | v2.33 | 78. A project's MCP servers for Codex, whole: sent in thread/start's `config` (over stdin), not as `-c` on its command line: each server's `env`, and servers reached by URL with their headers, now reach Codex; nothing of them is on the command line. The engine's, so the desktop and c3code-server at once | 71b |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -489,7 +491,8 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 74. What Codex says while it works | Done (v2.25, 74a; v2.26, 74b): work/running_now says an MCP tool's progress as the step's last words (`item/mcpToolCall/progress`) and a reply held for a safety check (`rn_held`, after a hook); providers/codex_rpc passes `item/mcpToolCall/progress` and `model/safetyBuffering/updated` on; engine/turn holds it while `showBufferingUi` is true, until the reply, a step or the turn's end, and says a faster model once (a note); on the desktop the status line says it. 74b: c3code-server, the remote page and c3 tui say what's running now from the same words (66b), and the note goes in the thread as other notes do; checked there. |
 | 75. Codex reviews the changes | Done (v2.27, 75a; v2.28, 75b): providers/codex_rpc writes `review/start` (what's not committed, against a branch, one commit, or custom; inline) and reads `exitedReviewMode`'s review; engine/turn's `turn_review` sends it as the thread's turn (its start answered as a turn's: refused, said why), what's running now says "Codex is reviewing ..." when nothing else is, and the review comes as its reply under a heading; on the desktop "Have Codex review the changes..." (the default branch is origin's, the last commit `git log -1`). 75b: c3code-server's GET /api/review (its choices) and POST /api/review (one started, as the thread's turn); the remote page's and c3 tui's "Have Codex review the changes...". |
 | 76. A turn's changes without git | Done (v2.29, 76a; v2.30, 76b): work/turn_changes (portable) counts a unified diff (by its hunks' lengths, so a removed "-- x" line isn't a file) and reads a RewindFilesResult, and says it as git's change summary; providers/codex_rpc passes `turn/diff/updated` on, providers/claude_stream writes the turn's dry run (`c3-rwf-chg`); engine/turn, with `TurnOpts.agent_changes` (no repository), says Codex's last diff of the turn as it ends and asks Claude Code for its turn's message as it ends, to the sink (`changes`); on the desktop it's the change summary (not a link). 76b: c3code-server starts the agent with `agent_changes` where the folder isn't a repository and says the summary as its change entry, with the files; the remote page and c3 tui show it from the thread, as git's. |
-| 77. Codex's own goal | Partly done (v2.31, 77a): work/codex_goal (portable) reads a ThreadGoal and says it (its use so far while it's active; its status when it changes); providers/codex_rpc passes `thread/goal/updated`, `thread/goal/cleared` and `turn/started` on; engine/turn's `turn_goal_set`, `turn_goal_status` and `turn_goal_clear` (origin "user"), the goal kept (`Turn.goal`) and to the sink (`goal`, `goal_failed`), and a turn Codex starts by itself made the thread's (`agent_turn`); on the desktop "Give Codex a goal..." (from the message box, with a budget), Pause, Resume and Clear. Left: 77b, c3code-server, the remote page and c3 tui |
+| 77. Codex's own goal | Done (v2.31, 77a; v2.32, 77b): work/codex_goal (portable) reads a ThreadGoal and says it (its use so far while it's active; its status when it changes); providers/codex_rpc passes `thread/goal/updated`, `thread/goal/cleared` and `turn/started` on; engine/turn's `turn_goal_set`, `turn_goal_status` and `turn_goal_clear` (origin "user"), the goal kept (`Turn.goal`) and to the sink (`goal`, `goal_failed`), and a turn Codex starts by itself made the thread's (`agent_turn`); on the desktop "Give Codex a goal..." (from the message box, with a budget), Pause, Resume and Clear. 77b: c3code-server's POST /api/codex_goal (given, paused, resumed, cleared) and `codex_goal` in the thread's JSON, its status said in the thread; the remote page's "Codex's goal..." panel; c3 tui's "Give Codex a goal..." and "Pause, resume or clear Codex's goal...". |
+| 78. A project's MCP servers for Codex, whole | Not started. Left: 78 (one slice: the engine's, the desktop and c3code-server at once) |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1144,7 +1147,10 @@ How the testing goes: as in rounds 10 to 14.
 
 Seen at v2.08: the desktop test t78 (an agent team) failed once in the whole suite, in a release that doesn't change
 it, and passed twice when run again on its own; it had passed in the five suites before. Watched: if it fails again,
-it's looked into before that release ships.
+it's looked into before that release ships. It failed again at v2.25, the same way (its last two checks: the team's merge, after its
+tasks), so it was looked into: the test waited a fixed 25 seconds for two tasks to run one after the other and the
+merge through Wine's git, which a busy machine can outlast. It now waits until the team says how it ended (up to two
+minutes).
 
 Seen at v2.19 and v2.20: the unit checks of the traces' export failed twice, at different lines, and passed when run
 again. Looked into: they start their fake collector on ports 38873 and 38874, which the desktop tests t44 and t56 use for
@@ -1156,6 +1162,16 @@ outlast. From v2.23 they wait until it answers (up to 8 s).
 
 Seen at v2.20: c3 tui's sharing check failed once, in the same run as a rewind check that failed on its own wording (fixed
 then, with the dialog's height); it passed in the next run. Watched: if it fails again, it's looked into before that
+release ships.
+
+Found at v2.15's first desktop suite (29 November 2026): the staged trees of v2.15 to v2.18 held v2.11's binaries
+(c3code.exe and c3code-server); their sources were right, but they hadn't been built again after staging, so that
+suite, and those releases' earlier server and c3 tui checks, ran the wrong program (t126 and t127 failed on it). Their
+trees were built again from clean and every check run again before any of them shipped. The scripts that run the
+checks now refuse a tree whose binaries don't say its own version.
+
+Seen at v2.16: the desktop test t102 (background work) failed once, at its first check, in a release that doesn't
+change the desktop, and passed when run again on its own. Watched: if it fails again, it's looked into before that
 release ships.
 
 ## Round 16: the agents' own models, and a rewind they remember (written at v2.10, before its work; done at v2.14)
@@ -1381,7 +1397,7 @@ dry run doesn't slow the turn's end (it's asked after; the summary comes when it
 
 How the testing goes: as in rounds 10 to 21.
 
-## Round 23: Codex's own goal (written at v2.30, before its work)
+## Round 23: Codex's own goal (written at v2.30, before its work; done at v2.32)
 
 Research on 29 November 2026. The builds are the same as round 22 (Claude Code 2.1.332, its Agent SDK 0.3.332, Codex
 0.172.0, its schema generated from that build). The largest part of Codex's app-server c3code doesn't use yet:
@@ -1410,6 +1426,33 @@ turn by itself (`turn/started`, with no `turn/start` from c3code): c3code takes 
 you'd sent a message. *To check:* what "blocked" asks of you.
 
 How the testing goes: as in rounds 10 to 22.
+
+## Round 24: a project's MCP servers for Codex, whole and off the command line (written at v2.32, before its work)
+
+Research on 30 November 2026. Claude Code is now 2.1.333 (its Agent SDK 0.3.333); Codex is still 0.172.0. The SDK's
+change that bears on c3code: it now gives Claude Code its MCP servers over stdin by default ("so server `env` and
+`headers` stay off the command line, where other users of the machine could read them"). c3code gives Claude Code its
+project's MCP servers as a file's path (`--mcp-config`), so nothing of them is on its command line. Codex is another
+matter:
+
+- **Codex gets only half of a project's MCP servers, on its command line.** c3code passes each server to Codex as
+  `-c mcp_servers.<name>.command=...` and `.args=...`: a server's `env` (where its API key usually is) isn't passed at
+  all, so such a server fails under Codex, and a server reached by URL (`url`, `headers`) isn't passed either; what is
+  passed (its arguments, which can hold a token) is on the command line. Codex's `thread/start` takes a `config` object
+  (the same settings as `-c`, over stdin). Checked with Codex 0.172.0 itself (no account, a scratch folder): servers
+  given there, one with `command`, `args` and `env`, one with `url` and `http_headers`, are each started
+  (`mcpServer/startupStatus/updated`).
+
+Considered, not in this round: the SDK's other changes (the remote-session manifests and `mcp_call` checks are for front
+ends that run Claude Code remotely or call its MCP tools themselves), and those still kept for later.
+
+**78. A project's MCP servers for Codex, whole (S).** The project's MCP servers (and the team packs', as now) go to
+Codex in `thread/start`'s and `thread/resume`'s `config`: `command`, `args`, `env`, `cwd`; or `url`, with its
+`headers` as `http_headers`. Nothing of them is on Codex's command line any more. It's engine/turn's (both front ends
+open Codex's thread through it), so one slice: the desktop and c3code-server at once. *To check:* `thread/fork` too (a
+rewind's fork, 67): it takes `config` as well, so the same goes there.
+
+How the testing goes: as in rounds 10 to 23.
 
 ## Rules against drift
 

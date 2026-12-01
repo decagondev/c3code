@@ -1599,4 +1599,27 @@ PY
 python3 "$T/ngpage.py" > "$T/ngpage.txt" 2>&1
 ok "the remote page: the turn's changes, in the conversation" "grep -q '1 file changed, +2 .*1 (app.js)' '$T/ngpage.txt' || { tail -3 '$T/ngpage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Codex's own goal (roadmap 77b): given one, Codex works toward it by itself (its own turn: busy); its use while it's active; its status said; cleared; the page's panel ---
+mkdir -p "$T/cgl"
+start
+CG=$(api /api/new "{\"folder\":\"$T/cgl\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$CG,\"text\":\"edit the file\"}" >/dev/null; wait_idle $CG >/dev/null   # (Codex's thread opened: "edit the file" doesn't ask for approval)
+ok "Codex's goal: given, from you, with its budget" "api /api/codex_goal '{\"id\":'$CG',\"objective\":\"List the files here\",\"budget\":100000}' | grep -q '\"ok\":true' && grep -q '\"tokenBudget\":100000' '$T/cgl/fake_codex_goal.txt' && grep -q '\"origin\":\"user\"' '$T/cgl/fake_codex_goal.txt'"
+: > "$T/cg.txt"
+for i in $(seq 1 8); do api /api/threads >> "$T/cg.txt"; echo >> "$T/cg.txt"; sleep 0.4; done
+ok "Codex's goal: it works toward it by itself, busy, its use so far said" "grep -q '\"busy\":true' '$T/cg.txt' && grep -q 'Codex.s goal: [0-9,]* tokens of 100,000' '$T/cg.txt'"
+wait_idle $CG >/dev/null
+ok "Codex's goal: its status said, and in the thread's JSON" "api '/api/thread?id=$CG' | grep -q 'Codex says its goal is complete: List the files here' && api '/api/thread?id=$CG' | python3 -c \"import json,sys; g=json.load(sys.stdin).get('codex_goal',{}); sys.exit(0 if g.get('status')=='complete' and g.get('budget')==100000 else 1)\""
+cat > "$T/cgpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CG']", timeout=8000); pg.click("[data-id='$CG']")
+    pg.wait_for_timeout(1500); pg.click("#goalbtn"); pg.wait_for_selector("#goalbox", timeout=8000)
+    print("GOAL", pg.inner_text("#goalbox").replace("\n", " | ")); b.close()
+PY
+python3 "$T/cgpage.py" > "$T/cgpage.txt" 2>&1
+ok "the remote page: Codex's goal, how it stands, and Clear" "grep -q 'GOAL Codex.*s goal' '$T/cgpage.txt' && grep -q 'Codex says its goal is complete' '$T/cgpage.txt' && grep -q 'Clear' '$T/cgpage.txt' || { tail -3 '$T/cgpage.txt'; false; }"
+ok "Codex's goal: cleared" "api /api/codex_goal '{\"id\":'$CG',\"action\":\"clear\"}' | grep -q '\"ok\":true' && sleep 1 && api '/api/thread?id=$CG' | grep -q 'Codex.s goal is cleared.' && ! api '/api/thread?id=$CG' | grep -q '\"codex_goal\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.32: Codex's own goal, part two (round 23, feature 77, slice 77b; plan of record step 71b).
+- c3code-server: POST /api/codex_goal gives a Codex thread a goal (with
+  a token budget if you give one), or pauses, resumes or clears it; the
+  thread's JSON has it ("codex_goal": its status, its use, in words),
+  its status is said in the thread as it changes, and its turns show as
+  the thread working.
+- The remote page: "Codex's goal..." under a Codex thread: give it one
+  (from the message box), or how it stands, with Pause, Resume, Clear.
+- c3 tui: "Give Codex a goal..." (from the message box) and "Pause,
+  resume or clear Codex's goal..." in the palette.
+- Round 23 is done. Round 24 (a project's MCP servers for Codex, whole and
+  off the command line) is researched and written into ROADMAP.
+
 v2.31: Codex's own goal, part one (round 23, feature 77, slice 77a; plan of record step 71a).
 - "Give Codex a goal..." on a Codex thread: type the goal in the
   message box, pick a token budget (or none), and Codex works toward

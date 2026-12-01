@@ -514,6 +514,18 @@ static void sk_changes(void *c, const TcSummary *x)   /* a turn's changes, as th
     if (x->n && L + 2 < sizeof m) snprintf(m + L, sizeof m - L, ")");
     add_entry(c, "changes", m, 1);
 }
+static void sk_goal(void *c, const CgGoal *g, int changed)   /* Codex's own goal (roadmap 77b): its status said as it changes; its use in the thread's JSON */
+{
+    HThread *t = c;
+    if (changed) {
+        char m[800];
+        if (g->set) cg_changed(g, m, sizeof m); else snprintf(m, sizeof m, "Codex's goal is cleared.");
+        add_entry(t, !strcmp(g->status, "blocked") ? "error" : "info", m, 1);
+    }
+    t->ev_known = 0;
+}
+static void sk_goal_failed(void *c, const char *why) { char m[600]; snprintf(m, sizeof m, "Codex refused that for its goal (%.400s).", why && *why ? why : "it didn't say why"); add_entry(c, "error", m, 1); }
+static void sk_agent_turn(void *c) { ((HThread *)c)->ev_known = 0; }   /* (a turn Codex started itself: busy, from the engine) */
 static void sk_text(void *c, const char *x) { add_entry(c, "assistant", x, 1); }
 static void sk_tool(void *c, const char *x) { add_entry(c, "tool", x, 1); }
 static void sk_tool_error(void *c, const char *x) { add_entry(c, "error", x, 1); }
@@ -2809,7 +2821,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -4561,6 +4573,17 @@ static void api_main(void *arg)
             cJSON_AddBoolToObject(o, "mirror", 1);
             if (t->mirror_appr) { cJSON *ap = cJSON_AddObjectToObject(o, "approval"); cJSON_AddStringToObject(ap, "text", t->mirror_appr); cJSON_AddBoolToObject(ap, "file", 0); cJSON_AddBoolToObject(ap, "question", 0); cJSON_AddBoolToObject(ap, "always", 1); }
         }
+        if (t->tn.goal.set) {   /* Codex's own goal (roadmap 77b) */
+            cJSON *gq = cJSON_AddObjectToObject(o, "codex_goal");
+            char gw[300];
+            cJSON_AddStringToObject(gq, "objective", t->tn.goal.objective);
+            cJSON_AddStringToObject(gq, "status", t->tn.goal.status);
+            cJSON_AddNumberToObject(gq, "used", (double)t->tn.goal.used);
+            if (t->tn.goal.budget > 0) cJSON_AddNumberToObject(gq, "budget", (double)t->tn.goal.budget);
+            cg_running(&t->tn.goal, gw, sizeof gw);
+            if (!gw[0]) cg_changed(&t->tn.goal, gw, sizeof gw);
+            cJSON_AddStringToObject(gq, "words", gw);
+        }
         if (t->declined > 0 && t->declined <= t->ne) { cJSON *dq = cJSON_AddObjectToObject(o, "declined"); cJSON_AddNumberToObject(dq, "entry", t->declined - 1); cJSON_AddStringToObject(dq, "text", t->e[t->declined - 1].text); }   /* (roadmap 72b: back in the message box) */
         cJSON *rq = cJSON_AddArrayToObject(o, "requests");   /* your requests, for rewinding to before one */
         for (int i = 0; i < t->ne; i++) if (!strcmp(t->e[i].role, "user")) {
@@ -5204,6 +5227,23 @@ static void api_main(void *arg)
         cJSON_AddStringToObject(o, "markdown", md);
         free(md);
         j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/codex_goal")) {   /* Codex's own goal (roadmap 77b): {"id", "objective", "budget"} gives it one; {"id", "action": "pause"|"resume"|"clear"} */
+        const char *ob = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "objective")), *ac = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "action"));
+        long long bud = (long long)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "budget"));
+        int ok = 0;
+        if (!is_codex(t)) j->resp = err_reply(400, "only a Codex thread has Codex's own goal", &j->resp_len);
+        else if (!t->proc) j->resp = err_reply(409, "Codex's session isn't running: send a message first", &j->resp_len);
+        else {
+            if (ob && *ob) ok = turn_goal_set(&t->tn, ob, bud > 0 ? bud : 0);
+            else if (ac && !strcmp(ac, "pause")) ok = turn_goal_status(&t->tn, "paused");
+            else if (ac && !strcmp(ac, "resume")) ok = turn_goal_status(&t->tn, "active");
+            else if (ac && !strcmp(ac, "clear")) ok = turn_goal_clear(&t->tn);
+            if (!ok) j->resp = err_reply(409, ob ? "Codex is still answering about its goal" : "no goal to do that to, or Codex is still answering about it", &j->resp_len);
+            else {
+                if (ob) { char m[900]; snprintf(m, sizeof m, "Gave Codex a goal: %.800s", ob); add_entry(t, "info", m, 1); t->ev_known = 0; }
+                j->resp = ok_reply(&j->resp_len);
+            }
+        }
     } else if (!strcmp(r->path, "/api/review")) {   /* Codex reviews the changes (roadmap 75b): GET its choices; POST {"id", "choice"} starts it, as the thread's turn */
         char top[1024], base[200] = "main", sha[64] = "", subj[200] = "";
         int code = 1, repo = is_codex(t) && git_toplevel(t->folder, top, sizeof top);
