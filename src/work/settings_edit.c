@@ -228,3 +228,91 @@ int se_forget_rule(const char *path, const char *behavior, const char *rule, cha
     if (!ok) { pl_delete_file(tmp); if (why) snprintf(why, why_cap, "the file couldn't be written; it's left as it was"); return -1; }
     return 1;
 }
+
+/* ---- what list_permission_rules says of them ---- */
+
+const char *se_where(const char *s)
+{
+    return !s ? "somewhere it didn't say" : !strcmp(s, "userSettings") ? "your settings" : !strcmp(s, "projectSettings") ? "the project's settings"
+         : !strcmp(s, "localSettings") ? "the project's local settings" : s;
+}
+
+static const char *jstr(const cJSON *o, const char *k) { return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k)); }
+static cJSON *rules_of(const char *rules_json, cJSON **root)
+{
+    *root = rules_json ? cJSON_Parse(rules_json) : NULL;
+    const cJSON *st = cJSON_GetObjectItemCaseSensitive(*root, "state");
+    if (!cJSON_IsObject(st)) st = *root;
+    cJSON *r = cJSON_GetObjectItemCaseSensitive(st, "rules");
+    return cJSON_IsArray(r) ? r : NULL;
+}
+static int kept_in_file(const cJSON *r)
+{
+    const char *s = jstr(r, "source"), *e = jstr(r, "editability"), *b = jstr(r, "behavior");
+    return s && e && b && jstr(r, "rule") && !strcmp(e, "persistent") && (!strcmp(b, "allow") || !strcmp(b, "ask") || !strcmp(b, "deny"))
+        && (!strcmp(s, "userSettings") || !strcmp(s, "projectSettings") || !strcmp(s, "localSettings"));
+}
+
+char *se_kept_rules(const char *rules_json, int *session, int *fixed)
+{
+    cJSON *root, *rules = rules_of(rules_json, &root), *r;
+    if (session) *session = 0;
+    if (fixed) *fixed = 0;
+    if (!rules) { cJSON_Delete(root); return NULL; }
+    cJSON *a = cJSON_CreateArray();
+    cJSON_ArrayForEach(r, rules) {
+        if (!kept_in_file(r)) {
+            const char *e = jstr(r, "editability");
+            if (e && !strcmp(e, "session")) { if (session) (*session)++; } else if (fixed) (*fixed)++;
+            continue;
+        }
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddStringToObject(x, "behavior", jstr(r, "behavior"));
+        cJSON_AddStringToObject(x, "source", jstr(r, "source"));
+        cJSON_AddStringToObject(x, "rule", jstr(r, "rule"));
+        cJSON_AddStringToObject(x, "where", se_where(jstr(r, "source")));
+        cJSON_AddItemToArray(a, x);
+    }
+    char *out = cJSON_PrintUnformatted(a);
+    cJSON_Delete(a);
+    cJSON_Delete(root);
+    return out;
+}
+
+int se_original_cwd(const char *rules_json, char *out, size_t cap)
+{
+    cJSON *root = rules_json ? cJSON_Parse(rules_json) : NULL;
+    const cJSON *st = cJSON_GetObjectItemCaseSensitive(root, "state");
+    if (!cJSON_IsObject(st)) st = root;
+    const char *c = jstr(st, "originalCwd");
+    int ok = c && *c && strlen(c) < cap;
+    if (ok) memcpy(out, c, strlen(c) + 1);
+    cJSON_Delete(root);
+    return ok;
+}
+
+int se_rule_listed(const char *rules_json, const char *behavior, const char *source, const char *rule)
+{
+    cJSON *root, *rules = rules_of(rules_json, &root), *r;
+    int found = rules ? 0 : -1;
+    cJSON_ArrayForEach(r, rules) {
+        const char *b = jstr(r, "behavior"), *s = jstr(r, "source"), *ru = jstr(r, "rule");
+        if (b && s && ru && behavior && source && rule && !strcmp(b, behavior) && !strcmp(s, source) && !strcmp(ru, rule)) { found = 1; break; }
+    }
+    cJSON_Delete(root);
+    return found;
+}
+
+void se_forgot_words(char *out, size_t cap, const char *behavior, const char *source, const char *rule, const char *file, int still)
+{
+    const char *b = behavior ? behavior : "";
+    const char *kind = !strcmp(b, "allow") ? "allowed without asking" : !strcmp(b, "ask") ? "asks you first" : "never allowed";
+    if (still) snprintf(out, cap, "The rule `%s` is out of `%s`, but Claude Code still lists it: it may take effect when its session starts again.", rule, file);
+    else snprintf(out, cap, "Claude Code no longer has the rule `%s` (%s): it's out of %s (`%s`).%s", rule, kind, se_where(source), file,
+                  source && !strcmp(source, "projectSettings") ? " That file is the project's shared one: others who use the project get this change with it." : "");
+}
+
+void se_couldnt_words(char *out, size_t cap, const char *rule, const char *why, const char *file)
+{
+    snprintf(out, cap, "c3code couldn't forget the rule `%.600s`: %s (`%.900s`).", rule ? rule : "", why && *why ? why : "it didn't say why", file ? file : "");
+}

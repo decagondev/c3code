@@ -28,6 +28,7 @@ typedef struct {
 
 typedef struct { char value[96], name[96], desc[200]; } EngModel;
 typedef struct { char label[600]; int chosen; } EngSetupItem;
+typedef struct { char behavior[8], source[24], rule[400], where[60]; } EngRule;   /* a rule Claude Code keeps in a settings file (roadmap 83b) */
 typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skill, on or off (roadmap 70b) */   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
 
 typedef struct { char name[64], desc[200], hint[80], insert[2]; } EngCmd;   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
@@ -173,6 +174,8 @@ struct Engine {
     int (*mcp_fix)(Engine *e, int thread, const char *server, const char *what, const char *url, char *err, unsigned errcap);   /* signin, restart, off, callback (url) */
     int (*skills)(Engine *e, int thread, EngSkill *out, int max, char *err, unsigned errcap);   /* a Codex thread's skills, on and off (roadmap 70b): how many, or -1 */
     int (*skill_set)(Engine *e, int thread, const char *name, int enabled, char *err, unsigned errcap);   /* ...one turned off or on: 1, or 0 */
+    int (*kept_rules)(Engine *e, int thread, EngRule *out, int max, int *session_only, char *err, unsigned errcap);   /* the rules Claude Code keeps in a file (roadmap 83b): how many, or -1 */
+    int (*rule_forget)(Engine *e, int thread, const EngRule *r, char *file, unsigned filecap, char *err, unsigned errcap);   /* ...one taken out of its file: 1 (file: which), or 0 */
     int (*review_choices)(Engine *e, int thread, char (*labels)[300], int max, char *err, unsigned errcap);   /* Codex reviews the changes (roadmap 75b): what it can review, as labels; how many, or -1 */
     int (*review)(Engine *e, int thread, int choice, char *err, unsigned errcap);   /* ...one chosen: started (1), or 0 */
     int (*codex_goal)(Engine *e, int thread, const char *objective, long long budget, const char *action, char *err, unsigned errcap);   /* Codex's own goal (roadmap 77b): given one (objective), or "pause", "resume", "clear": 1, or 0 */

@@ -56,6 +56,7 @@
 #include "work/plan_usage.h"
 #include "work/hooks_list.h"
 #include "work/perm_rules.h"
+#include "work/settings_edit.h"
 #include "work/claude_models.h"
 #include "work/ext_import.h"
 #include "work/pack_core.h"
@@ -113,6 +114,8 @@ typedef struct {
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
     char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;
     char *perms_md; time_t perms_at, perms_asked;   /* what the agent may do here, as last asked (roadmap 65b): the list, or why not */
+    char *perms_json;            /* (Claude Code's answer itself: the rules it keeps in a file, roadmap 83b) */
+    char rf_beh[8], rf_src[24], rf_rule[700], rf_file[1400]; int rf_tries; time_t rf_next;   /* a rule taken out of its file, until Claude Code no longer lists it (roadmap 83b) */
     char *rwf_words; int rwf_can, rwf_entry, rwf_new; time_t rwf_at, rwf_asked;   /* a rewind's files, as Claude Code last said for the dry run (roadmap 71b); the new thread its real answer is said in */
     char *hooks_md; time_t hooks_at, hooks_asked;   /* which hooks run, as last asked (roadmap 62b): the list, or why not */   /* Claude Code's own account of its context, as last asked (roadmap 59b) */
     char tout_task[64]; char *tout_text; long long tout_total; int tout_ok, tout_trunc, tout_seq;   /* a background task's output, as last asked (roadmap 60b) */
@@ -757,7 +760,22 @@ static void sk_perms(void *c, int codex, int ok, const char *json)   /* what the
         const char *ap = t->tn.o_approval[0] ? t->tn.o_approval : never ? "never" : "on-request";
         const char *sb = t->tn.o_sandbox[0] ? t->tn.o_sandbox : never ? "danger-full-access" : ro ? "read-only" : "workspace-write";
         t->perms_md = perms_codex_markdown(json, ap, sb);
-    } else if (ok) t->perms_md = perms_claude_markdown(json);
+    } else if (ok) {
+        t->perms_md = perms_claude_markdown(json);
+        free(t->perms_json);
+        t->perms_json = t->perms_md && json ? strdup(json) : NULL;
+        if (t->rf_file[0] && t->perms_json) {   /* a rule forgotten (roadmap 83b): gone yet? asked again shortly, a few times */
+            int still = se_rule_listed(json, t->rf_beh, t->rf_src, t->rf_rule) == 1;
+            if (still && ++t->rf_tries < 5) t->rf_next = time(NULL) + 1;
+            else {
+                char m[3000];
+                se_forgot_words(m, sizeof m, t->rf_beh, t->rf_src, t->rf_rule, t->rf_file, still);
+                add_entry(t, still ? "error" : "info", m, 1);
+                t->rf_file[0] = 0;
+                t->rf_next = 0;
+            }
+        }
+    }
     if (!t->perms_md) {
         char m[600];
         snprintf(m, sizeof m, "%s couldn't say what it may do here (%.400s).", codex ? "Codex" : "Claude Code", ok ? "its answer wasn't one c3code knows" : json ? json : "no answer");
@@ -3489,6 +3507,13 @@ static void stick_threads(void)   /* (the main loop) each second: an MCP server 
     if (now == last) return;
     last = now;
     for (int i = 0; i < g_nt; i++) if (g_t[i] && g_t[i]->proc) turn_tick(&g_t[i]->tn);
+    for (int i = 0; i < g_nt; i++) {   /* a rule forgotten (roadmap 83b): Claude Code asked again, to see it gone */
+        HThread *t = g_t[i];
+        if (!t || !t->rf_file[0] || !t->rf_next || now < t->rf_next) continue;
+        t->rf_next = 0;
+        if (t->proc && turn_permissions(&t->tn)) t->perms_asked = now;
+        else t->rf_file[0] = 0;
+    }
 }
 
 static void srewind_tick(void)   /* (the main loop) a rewind's fork refused: its session goes, and the message goes again with the conversation so far (roadmap 67b) */
@@ -3658,7 +3683,7 @@ static void api_main(void *arg)
     if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
     else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
         int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
-                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") ? SA_MANAGE : SA_SEND) : SA_READ;
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
         static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
         int fits = !t->mirror;
         for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
@@ -5318,6 +5343,45 @@ static void api_main(void *arg)
                 j->resp = ok_reply(&j->resp_len);
             }
         }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/permissions/forget")) {   /* a rule Claude Code keeps, forgotten (roadmap 83b): {"id", "behavior", "source", "rule"} as GET /api/permissions lists it; taken out of its file, and the thread says when it's gone */
+        const char *be = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "behavior")), *so = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "source")),
+                   *ru = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "rule"));
+        int listed = 0;
+        char *kj = t->perms_json ? se_kept_rules(t->perms_json, NULL, NULL) : NULL;
+        cJSON *kept = kj ? cJSON_Parse(kj) : NULL, *x;
+        free(kj);
+        cJSON_ArrayForEach(x, kept) {
+            const char *b = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "behavior")), *sc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "source")), *rl = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "rule"));
+            if (be && so && ru && b && sc && rl && !strcmp(b, be) && !strcmp(sc, so) && !strcmp(rl, ru)) listed = 1;
+        }
+        cJSON_Delete(kept);
+        char cwd[1100], user[1100], file[1400], fwhy[400];
+        const char *cd = getenv("CLAUDE_CONFIG_DIR"), *home = getenv("HOME");
+        if (cd && *cd) snprintf(user, sizeof user, "%s", cd);
+        else snprintf(user, sizeof user, "%s/.claude", home ? home : "");
+        if (!se_original_cwd(t->perms_json, cwd, sizeof cwd)) snprintf(cwd, sizeof cwd, "%s", t->folder);
+        if (t->tn.kind != TK_CLAUDE && strcmp(t->agent, "claude")) j->resp = err_reply(400, "only Claude Code keeps rules in its settings files", &j->resp_len);
+        else if (!t->proc) j->resp = err_reply(409, "Claude Code's session isn't running: send a message first, then forget a rule", &j->resp_len);
+        else if (!listed) j->resp = err_reply(404, "no such rule kept in a settings file (GET /api/permissions)", &j->resp_len);
+        else if (t->rf_file[0]) j->resp = err_reply(409, "a rule is being forgotten: wait a moment", &j->resp_len);
+        else if (!se_settings_file(so, cwd, user, file, sizeof file)) j->resp = err_reply(400, "that rule isn't kept in a file c3code changes", &j->resp_len);
+        else if (se_forget_rule(file, be, ru, fwhy, sizeof fwhy) != 1) {
+            char m[2400];
+            se_couldnt_words(m, sizeof m, ru, fwhy, file);
+            add_entry(t, "error", m, 1);
+            t->ev_known = 0;
+            j->resp = err_reply(409, m, &j->resp_len);
+        } else {
+            snprintf(t->rf_beh, sizeof t->rf_beh, "%s", be);
+            snprintf(t->rf_src, sizeof t->rf_src, "%s", so);
+            snprintf(t->rf_rule, sizeof t->rf_rule, "%s", ru);
+            snprintf(t->rf_file, sizeof t->rf_file, "%s", file);
+            t->rf_tries = 0;
+            t->rf_next = time(NULL) + 2;   /* (Claude Code reads the file again within a second or two) */
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "file", file);
+            j->resp = reply(200, o, &j->resp_len);
+        }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/skill")) {   /* a Codex skill turned off or on (roadmap 70b): {"id", "name", "enabled"}; what took effect is said in the thread */
         const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name"));
         int k = nm ? ac_find(&t->tn.cmds, nm) : -1;
@@ -5381,7 +5445,17 @@ static void api_main(void *arg)
     } else if (!strcmp(r->path, "/api/permissions")) {   /* what the agent may do here (roadmap 65b): the agent is asked; asked again shortly, its answer */
         cJSON *o = cJSON_CreateObject();
         if (!t->proc || (t->tn.kind != TK_CLAUDE && t->tn.kind != TK_CODEX)) cJSON_AddStringToObject(o, "markdown", t->proc ? "This agent doesn't say what it may do." : "Its session isn't running: send a message first, then ask what it may do.");
-        else if (t->perms_md && time(NULL) - t->perms_at <= 10 && t->perms_at >= t->perms_asked) cJSON_AddStringToObject(o, "markdown", t->perms_md);
+        else if (t->perms_md && time(NULL) - t->perms_at <= 10 && t->perms_at >= t->perms_asked) {
+            cJSON_AddStringToObject(o, "markdown", t->perms_md);
+            int ses = 0, fix = 0;
+            char *kj = t->tn.kind == TK_CLAUDE && t->perms_json ? se_kept_rules(t->perms_json, &ses, &fix) : NULL;   /* the rules it keeps in a file, to forget (roadmap 83b) */
+            if (kj) {
+                cJSON_AddItemToObject(o, "rules", cJSON_Parse(kj));
+                cJSON_AddNumberToObject(o, "session_only", ses);
+                cJSON_AddNumberToObject(o, "fixed", fix);
+                free(kj);
+            }
+        }
         else {
             if (time(NULL) - t->perms_asked > 3 && turn_permissions(&t->tn)) t->perms_asked = time(NULL);
             cJSON_AddBoolToObject(o, "asking", 1);

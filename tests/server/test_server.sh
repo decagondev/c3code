@@ -1332,6 +1332,28 @@ with sync_playwright() as p:
 PY
 python3 "$T/permspage.py" > "$T/permspage.txt" 2>&1
 ok "the remote page: What may the agent do here?, its answer" "grep -q 'PERMS What the agent may do here Close' '$T/permspage.txt' && grep -q 'Claude Code has 2 rules here' '$T/permspage.txt' || { tail -3 '$T/permspage.txt'; false; }"
+# --- a rule Claude Code keeps, forgotten (roadmap 83b): /api/permissions lists those kept in a file; one forgotten is out of it, the rest as it was; the thread says it's gone; the page's Forget ---
+mkdir -p "$T/hkc/.claude"
+printf '{\n  "permissions": {\n    "allow": [\n      "Bash(make:*)",\n      "Bash(ls:*)"\n    ]\n  }\n}\n' > "$T/hkc/.claude/settings.local.json"
+sleep 11; api "/api/permissions?id=$HC" >/dev/null; sleep 1
+ok "forget: the rules it keeps in a file, listed with where; the session's counted" "api '/api/permissions?id=$HC' | python3 -c \"import json,sys; o=json.load(sys.stdin); r=o.get('rules',[]); sys.exit(0 if {'behavior':'allow','source':'localSettings','rule':'Bash(make:*)','where':\\\"the project's local settings\\\"} in r and any(x['rule']=='Read(./.env)' and x['where']=='your settings' for x in r) and o.get('session_only')==1 else 1)\""
+printf '{\n  "permissions": {\n    "allow": [\n      "Bash(ls:*)"\n    ]\n  }\n}\n' > "$T/rf_want.json"
+ok "forget: one chosen, out of its file, the rest of it as it was" "api /api/permissions/forget '{\"id\":$HC,\"behavior\":\"allow\",\"source\":\"localSettings\",\"rule\":\"Bash(make:*)\"}' | grep -q 'settings.local.json' && cmp -s '$T/rf_want.json' '$T/hkc/.claude/settings.local.json'"
+rf_said() { for i in $(seq 1 40); do said $HC "$1" && return 0; sleep 0.25; done; return 1; }
+ok "forget: asked again, the thread says it's gone" "rf_said 'Claude Code no longer has the rule .Bash(make:\*). (allowed without asking): it.s out of the project.s local settings'"
+ok "forget: a rule it doesn't keep in a file: refused" "api /api/permissions/forget '{\"id\":$HC,\"behavior\":\"allow\",\"source\":\"session\",\"rule\":\"WebSearch\"}' | grep -q 'no such rule kept in a settings file'"
+cat > "$T/rfpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$HC']", timeout=8000); pg.click("[data-id='$HC']")
+    pg.wait_for_timeout(11000)   # (the last answer is old: it's asked again)
+    pg.click("#permsbtn"); pg.wait_for_selector("#rfbox", timeout=8000); print("RULES", pg.inner_text("#rfbox").replace("\n", " | "))
+    pg.click("#rfbox button.cmd"); pg.wait_for_timeout(1500); print("AFTER", pg.inner_text("#rfbox").replace("\n", " | ")); b.close()
+PY
+python3 "$T/rfpage.py" > "$T/rfpage.txt" 2>&1
+ok "the remote page: the rules it keeps, each to forget; one forgotten" "grep -q 'RULES Forget a rule it keeps | Allowed: Bash(ls:\*) · the project.s local settings Forget' '$T/rfpage.txt' && grep -q 'AFTER .*Taken out of .*settings.local.json' '$T/rfpage.txt' && grep -q '\"allow\": \[\]' '$T/hkc/.claude/settings.local.json' || { tail -3 '$T/rfpage.txt'; cat '$T/hkc/.claude/settings.local.json'; false; }"
+rm -rf "$T/hkc/.claude"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a message while it works (roadmap 61b): into the running turn (Claude Code: priority next; Codex: turn/steer); Codex's turn just ended: the next message ---
 mkdir -p "$T/stc" "$T/stx"

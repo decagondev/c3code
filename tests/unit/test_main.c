@@ -4839,6 +4839,26 @@ static void test_settings_edit(void)   /* roadmap 83: a rule taken out of a Clau
     free(now);
     pl_delete_file(f);
     CHECK(se_forget_rule(f, "allow", "x", why, sizeof why) == -1 && strstr(why, "isn't there"));
+    const char *ans = "{\"state\":{\"rules\":[{\"behavior\":\"allow\",\"source\":\"localSettings\",\"rule\":\"Bash(make:*)\",\"editability\":\"persistent\"},"   /* what Claude Code says of them */
+        "{\"behavior\":\"deny\",\"source\":\"userSettings\",\"rule\":\"Read(./.env)\",\"editability\":\"persistent\"},{\"behavior\":\"allow\",\"source\":\"session\",\"rule\":\"WebSearch\",\"editability\":\"session\"},"
+        "{\"behavior\":\"deny\",\"source\":\"policySettings\",\"rule\":\"Bash(curl:*)\",\"editability\":\"readonly\"}],\"originalCwd\":\"C:\\\\proj\"}}";
+    int ses = -1, fix = -1;
+    char *kept = se_kept_rules(ans, &ses, &fix);
+    CHECK_STR(kept, "[{\"behavior\":\"allow\",\"source\":\"localSettings\",\"rule\":\"Bash(make:*)\",\"where\":\"the project's local settings\"},{\"behavior\":\"deny\",\"source\":\"userSettings\",\"rule\":\"Read(./.env)\",\"where\":\"your settings\"}]");
+    CHECK(ses == 1 && fix == 1);
+    free(kept);
+    CHECK(!se_kept_rules("{\"x\":1}", NULL, NULL));
+    CHECK(se_original_cwd(ans, p, sizeof p) && !strcmp(p, "C:\\proj"));
+    CHECK(se_rule_listed(ans, "allow", "localSettings", "Bash(make:*)") == 1 && se_rule_listed(ans, "deny", "localSettings", "Bash(make:*)") == 0 && se_rule_listed("nope", "allow", "x", "y") == -1);
+    char w[1000];
+    se_forgot_words(w, sizeof w, "allow", "localSettings", "Bash(make:*)", "C:\\proj\\.claude\\settings.local.json", 0);
+    CHECK_STR(w, "Claude Code no longer has the rule `Bash(make:*)` (allowed without asking): it's out of the project's local settings (`C:\\proj\\.claude\\settings.local.json`).");
+    se_forgot_words(w, sizeof w, "deny", "projectSettings", "WebFetch", "/p/.claude/settings.json", 0);
+    CHECK(strstr(w, "(never allowed): it's out of the project's settings") && strstr(w, "the project's shared one"));
+    se_forgot_words(w, sizeof w, "ask", "userSettings", "Bash(git push:*)", "/u/settings.json", 1);
+    CHECK_STR(w, "The rule `Bash(git push:*)` is out of `/u/settings.json`, but Claude Code still lists it: it may take effect when its session starts again.");
+    se_couldnt_words(w, sizeof w, "X", "the file isn't there, or can't be read", "/p/f.json");
+    CHECK_STR(w, "c3code couldn't forget the rule `X`: the file isn't there, or can't be read (`/p/f.json`).");
 }
 
 static void test_tool_detail(void)   /* roadmap 82: a Claude step's detail, by the tool's own fields (Claude Code 2.1.332's tools) */

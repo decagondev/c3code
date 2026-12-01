@@ -1227,6 +1227,27 @@ int main(void)
         { struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL); }
         check("what the agent may do, in c3 tui: its own answer", listed);
     }
+    {   /* a rule Claude Code keeps, forgotten (roadmap 83b): those kept in a file, listed; one chosen, out of its file; the thread says it's gone */
+        char cmd5[1600];
+        snprintf(cmd5, sizeof cmd5, "for d in %s/proj %s/askp; do mkdir -p $d/.claude && printf '{\\n  \"permissions\": {\\n    \"allow\": [\"Bash(make:*)\", \"Bash(ls:*)\"]\\n  }\\n}\\n' > $d/.claude/settings.local.json; done; sleep 11", dir, dir);
+        if (system(cmd5)) {}
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "forget a rule", 13);
+        wait_for("\xE2\x80\xBA forget a rule", 3000);
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Allowed: Bash(make:*) \xC2\xB7 the project's local settings", 8000) && screen_has("Never allowed: Read(./.env) \xC2\xB7 your settings");
+        if (!listed) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "\r", 1);
+        int out = wait_for("Taken out of", 5000) && wait_for("settings.local.json", 2000);
+        int gone = wait_for("no longer has the rule", 10000);
+        snprintf(cmd5, sizeof cmd5, "cat %s/proj/.claude/settings.local.json %s/askp/.claude/settings.local.json | grep -c '\"allow\": \\[\"Bash(ls:\\*)\"\\]' | grep -q 1", dir, dir);
+        int file_ok = system(cmd5) == 0;
+        snprintf(cmd5, sizeof cmd5, "rm -rf %s/proj/.claude %s/askp/.claude", dir, dir);
+        if (system(cmd5)) {}
+        check("forget a rule from c3 tui: those kept in a file, listed with where", listed);
+        check("...one chosen, out of its file, the rest as it was; the thread says it's gone", out && gone && file_ok);
+    }
     {   /* a message while it works (roadmap 61b): the composer says Enter sends it in now; sent, it's taken in that turn */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=600 FAKE_STEPS=4 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

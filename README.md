@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.41: A rule Claude Code keeps, forgotten, from c3code-server, the remote page and c3 tui (round 29, feature 83b; plan of record step 77b).
+- GET /api/permissions also lists the rules Claude Code keeps in a
+  settings file (each one's kind, where it's kept, and its text), and
+  how many are for this session only. POST /api/permissions/forget
+  takes one of them out of its file, the rest of the file as it was;
+  the server asks Claude Code again, and the thread says once it no
+  longer has the rule. Only the thread's owner can do it: it changes a
+  settings file on the server's computer, which may be the owner's own.
+- The remote page's "What may the agent do here?" has a Forget button
+  by each such rule; c3 tui has "Forget a rule Claude Code keeps...".
+- The desktop says the same words as the server (they're shared now).
+
 v2.40: A rule Claude Code keeps, forgotten, on the desktop (round 29, feature 83a; plan of record step 77a).
 - "Always allow" in an approval sends Claude Code's own suggestion
   back, and most of those are kept for good in the project's
@@ -15,8 +27,6 @@ v2.40: A rule Claude Code keeps, forgotten, on the desktop (round 29, feature 83
   alone). Claude Code reads the file again within a second or two, and
   the thread says once it no longer has the rule. Rules for this
   session only end with it, and are listed, not offered.
-- c3code-server, the remote page and c3 tui next (83b).
-
 v2.39: Claude Code's steps said by what they do (round 28, feature 82; plan of record step 76).
 - A Claude step is its tool's name and one detail, found among a few
   common fields (a file, a command, a pattern, an address, a query, a

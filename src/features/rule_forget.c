@@ -11,23 +11,6 @@
 
 static struct { char uid[40]; int stage; char beh[8], src[24], rule[700], file[1400]; int tries; } g_rf;   /* 1: asked, to list; 2: taken out, to see it gone */
 
-static const char *rf_kind(const char *b) { return !strcmp(b, "allow") ? "allowed without asking" : !strcmp(b, "ask") ? "asks you first" : "never allowed"; }
-static const char *rf_where(const char *s)
-{
-    return !strcmp(s, "userSettings") ? "your settings" : !strcmp(s, "projectSettings") ? "the project's settings" : "the project's local settings";
-}
-static int rf_kept_in_file(const cJSON *r)
-{
-    const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "source")), *e = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "editability"));
-    return s && e && !strcmp(e, "persistent") && (!strcmp(s, "userSettings") || !strcmp(s, "projectSettings") || !strcmp(s, "localSettings"))
-        && cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "rule")) && cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "behavior"));
-}
-static const cJSON *rf_state(const cJSON *j)
-{
-    const cJSON *st = cJSON_GetObjectItemCaseSensitive(j, "state");
-    return cJSON_IsObject(st) ? st : j;
-}
-
 static void rf_user_dir(char *out, size_t cap)   /* Claude Code's own folder: CLAUDE_CONFIG_DIR, or .claude in the user's */
 {
     const wchar_t *c = _wgetenv(L"CLAUDE_CONFIG_DIR"), *h = _wgetenv(L"USERPROFILE");
@@ -48,28 +31,27 @@ static void CALLBACK rf_again(HWND h, UINT m, UINT_PTR id, DWORD now)
     if (!t || !t->session.agent.running || !turn_permissions(&t->tn)) g_rf.stage = 0;
 }
 
-static void rf_pick(Thread *t, const cJSON *st)
+static void rf_pick(Thread *t, const char *json)
 {
-    const cJSON *rules = cJSON_GetObjectItemCaseSensitive(st, "rules"), *r;
-    const char *cwd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "originalCwd"));
-    const cJSON *pick[200];
-    int n = 0, session = 0, fixed = 0;
+    int session = 0, fixed = 0;
+    char *kj = se_kept_rules(json, &session, &fixed), cwd[MAX_PATH * 3] = "";
+    cJSON *kept = kj ? cJSON_Parse(kj) : NULL, *r;
+    free(kj);
+    se_original_cwd(json, cwd, sizeof cwd);
+    int n = 0;
     HMENU m = CreatePopupMenu();
-    cJSON_ArrayForEach(r, rules) {
-        const char *ed = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "editability"));
-        if (!rf_kept_in_file(r)) { if (ed && !strcmp(ed, "session")) session++; else fixed++; continue; }
-        if (n >= 200) continue;
+    cJSON_ArrayForEach(r, kept) {
         char line[1200];
         const char *b = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "behavior"));
         snprintf(line, sizeof line, "%s: %s\t%s", !strcmp(b, "allow") ? "Allowed" : !strcmp(b, "ask") ? "Asks first" : "Never allowed",
-                 cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "rule")), rf_where(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "source"))));
+                 cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "rule")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "where")));
         wchar_t *w = utf8_to_wide(line);
-        AppendMenuW(m, MF_STRING, 1 + n, w ? w : L"");
+        AppendMenuW(m, MF_STRING, 1 + n++, w ? w : L"");
         free(w);
-        pick[n++] = r;
     }
     if (!n) {
         DestroyMenu(m);
+        cJSON_Delete(kept);
         char msg[400];
         snprintf(msg, sizeof msg, "Claude Code keeps no rules in a settings file here%s%s.", session ? "; those for this session only end with it" : "",
                  fixed ? (session ? ", and the others are fixed" : "; the ones it has are fixed") : "");
@@ -87,17 +69,16 @@ static void rf_pick(Thread *t, const cJSON *st)
     GetWindowRect(g_input, &rc);
     int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_NONOTIFY, rc.left, rc.top - S(4), 0, g_hwnd, NULL);
     DestroyMenu(m);
-    if (cmd < 1 || cmd > n) return;
-    r = pick[cmd - 1];
+    r = cmd >= 1 && cmd <= n ? cJSON_GetArrayItem(kept, cmd - 1) : NULL;
     const char *b = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "behavior")), *src = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "source")),
                *rule = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "rule"));
     char user[MAX_PATH * 3], file[1400], why[400], msg[2400];
     rf_user_dir(user, sizeof user);
-    if (!se_settings_file(src, cwd && *cwd ? cwd : t->folder, user, file, sizeof file)) return;
-    int done = se_forget_rule(file, b, rule, why, sizeof why);
-    if (done != 1) {
-        snprintf(msg, sizeof msg, "c3code couldn't forget the rule `%.600s`: %s (`%.900s`).", rule, why, file);
+    if (!r || !se_settings_file(src, cwd[0] ? cwd : t->folder, user, file, sizeof file)) { cJSON_Delete(kept); return; }
+    if (se_forget_rule(file, b, rule, why, sizeof why) != 1) {
+        se_couldnt_words(msg, sizeof msg, rule, why, file);
         log_c3(t, "error", msg);
+        cJSON_Delete(kept);
         return;
     }
     snprintf(g_rf.beh, sizeof g_rf.beh, "%s", b);
@@ -105,26 +86,19 @@ static void rf_pick(Thread *t, const cJSON *st)
     snprintf(g_rf.rule, sizeof g_rf.rule, "%s", rule);
     snprintf(g_rf.file, sizeof g_rf.file, "%s", file);
     snprintf(g_rf.uid, sizeof g_rf.uid, "%s", t->uid);
+    cJSON_Delete(kept);
     g_rf.stage = 2;
     g_rf.tries = 0;
     SetTimer(g_hwnd, 0xF083, 1200, rf_again);   /* (Claude Code reads the file again within a second or two) */
 }
 
-static void rf_check(Thread *t, const cJSON *st)
+static void rf_check(Thread *t, const char *json)
 {
-    const cJSON *r;
-    int still = 0;
-    cJSON_ArrayForEach(r, cJSON_GetObjectItemCaseSensitive(st, "rules")) {
-        const char *b = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "behavior")), *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "source")),
-                   *ru = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "rule"));
-        if (b && s && ru && !strcmp(b, g_rf.beh) && !strcmp(s, g_rf.src) && !strcmp(ru, g_rf.rule)) still = 1;
-    }
+    int still = se_rule_listed(json, g_rf.beh, g_rf.src, g_rf.rule) == 1;
     if (still && ++g_rf.tries < 5) { SetTimer(g_hwnd, 0xF083, 1000, rf_again); return; }
     g_rf.stage = 0;
     char msg[3000];
-    if (still) snprintf(msg, sizeof msg, "The rule `%s` is out of `%s`, but Claude Code still lists it: it may take effect when its session starts again.", g_rf.rule, g_rf.file);
-    else snprintf(msg, sizeof msg, "Claude Code no longer has the rule `%s` (%s): it's out of %s (`%s`).%s", g_rf.rule, rf_kind(g_rf.beh), rf_where(g_rf.src), g_rf.file,
-                  !strcmp(g_rf.src, "projectSettings") ? " That file is the project's shared one: others who use the project get this change with it." : "");
+    se_forgot_words(msg, sizeof msg, g_rf.beh, g_rf.src, g_rf.rule, g_rf.file, still);
     log_c3(t, still ? "error" : "info", msg);
 }
 
@@ -134,16 +108,13 @@ int rule_forget_take(Thread *t, int ok, const char *json)
     if (!g_rf.stage || strcmp(t->uid, g_rf.uid)) return 0;
     int stage = g_rf.stage;
     if (stage == 1) g_rf.stage = 0;
-    cJSON *j = ok && json ? cJSON_Parse(json) : NULL;
-    const cJSON *st = rf_state(j);
-    if (!j || !cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(st, "rules"))) {
+    if (!ok || se_rule_listed(json, "", "", "") < 0) {
         char msg[600];
         g_rf.stage = 0;
         snprintf(msg, sizeof msg, "Claude Code couldn't say which rules it keeps (%.400s).", ok ? "its answer wasn't one c3code knows" : json ? json : "no answer");
         log_c3(t, "error", msg);
-    } else if (stage == 1) rf_pick(t, st);
-    else rf_check(t, st);
-    cJSON_Delete(j);
+    } else if (stage == 1) rf_pick(t, json);
+    else rf_check(t, json);
     return 1;
 }
 

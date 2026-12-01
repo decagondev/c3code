@@ -21,7 +21,7 @@ int share_allows(int level, int owner, int admin, int action, const char **why)
     if (!why) why = &dummy;
     *why = NULL;
     if (owner || admin) return 1;   /* theirs, or the server's owner */
-    if (action == SA_MANAGE) { *why = "Only the thread's owner can share, rename, archive or delete it."; return 0; }
+    if (action == SA_MANAGE) { *why = "Only the thread's owner can share, rename, archive or delete it, or forget a rule its agent keeps."; return 0; }
     int need = action == SA_READ ? SH_WATCH : action == SA_COMMENT ? SH_COMMENT : action == SA_APPROVE ? SH_APPROVE : SH_CONTROL;
     if (level >= need) return 1;
     *why = level == SH_PRIVATE ? "That thread isn't shared with you."

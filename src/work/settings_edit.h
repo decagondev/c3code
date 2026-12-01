@@ -20,4 +20,22 @@ int se_settings_file(const char *source, const char *project, const char *user_d
  * 1: done; 0: it isn't in the file (why says so); -1: couldn't (why says why). */
 int se_forget_rule(const char *path, const char *behavior, const char *rule, char *why, size_t why_cap);
 
+/* ---- what list_permission_rules says of them (its answer, or the state in it) ---- */
+
+/* Where a rule's source keeps it, in words ("the project's local settings"...). */
+const char *se_where(const char *source);
+/* The rules kept in a settings file, as a JSON array of {behavior, source, rule, where}, in the answer's order;
+ * *session: how many for this session only, *fixed: the others (either may be NULL). NULL if it isn't such an answer.
+ * malloc'd. */
+char *se_kept_rules(const char *rules_json, int *session, int *fixed);
+/* The folder its project files are read from (originalCwd) into out; 0 if it doesn't say. */
+int se_original_cwd(const char *rules_json, char *out, size_t cap);
+/* 1 if the answer lists the rule kept there (its kind, its source, its text); 0 if not; -1 if it isn't such an answer. */
+int se_rule_listed(const char *rules_json, const char *behavior, const char *source, const char *rule);
+
+/* What the thread says: the rule gone (still 0), or still listed once the file has no more of it (still 1); or that it
+ * couldn't be forgotten (why, from se_forget_rule). */
+void se_forgot_words(char *out, size_t cap, const char *behavior, const char *source, const char *rule, const char *file, int still);
+void se_couldnt_words(char *out, size_t cap, const char *rule, const char *why, const char *file);
+
 #endif
