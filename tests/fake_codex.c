@@ -272,6 +272,30 @@ int main(int argc, char **argv) {
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd9\",\"command\":\"npm run build\",\"status\":\"completed\",\"aggregatedOutput\":\"built\",\"exitCode\":0}}}");
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Built.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "deploy it")) {   /* an MCP tool, under Codex (roadmap 79): it asks to run it (as Codex 0.172.0 does), the server asks a question, then a second run, asked again unless the first answer kept it for the thread */
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc1\",\"server\":\"asker\",\"tool\":\"deploy\",\"status\":\"inProgress\",\"arguments\":{\"target\":\"web-1\"}}}}");
+                wr("{\"method\":\"mcpServer/elicitation/request\",\"id\":\"mcp-1\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"serverName\":\"asker\",\"environmentId\":null,\"mode\":\"form\",\"_meta\":{\"codex_approval_kind\":\"mcp_tool_call\",\"persist\":[\"session\",\"always\"],\"tool_name\":\"deploy\",\"tool_description\":\"deploys\",\"tool_params\":{\"target\":\"web-1\"},\"tool_params_display\":[{\"name\":\"target\",\"value\":\"web-1\",\"display_name\":\"target\"}]},\"message\":\"Allow the asker MCP server to run tool \\\"deploy\\\"?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{}}}}");
+                wait_for("\"mcp-1\"");
+                int kept = strstr(line, "\"persist\":\"session\"") != NULL, ok = strstr(line, "\"accept\"") != NULL;
+                wr("{\"method\":\"serverRequest/resolved\",\"params\":{\"threadId\":\"th_fake123\",\"requestId\":\"mcp-1\"}}");
+                if (!ok) {
+                    wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc1\",\"server\":\"asker\",\"tool\":\"deploy\",\"status\":\"failed\",\"error\":{\"message\":\"user rejected MCP tool call\"}}}}");
+                    wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"You declined the deploy.\"}}}");
+                    sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+                    continue;
+                }
+                wr("{\"method\":\"mcpServer/elicitation/request\",\"id\":\"mcp-2\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"serverName\":\"asker\",\"mode\":\"form\",\"_meta\":null,\"message\":\"Which environment?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{\"env\":{\"type\":\"string\",\"title\":\"Environment\",\"enum\":[\"staging\",\"prod\"]}},\"required\":[\"env\"]}}}");
+                wait_for("\"mcp-2\"");
+                wr("{\"method\":\"serverRequest/resolved\",\"params\":{\"threadId\":\"th_fake123\",\"requestId\":\"mcp-2\"}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc1\",\"server\":\"asker\",\"tool\":\"deploy\",\"status\":\"completed\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"deployed\"}]}}}}");
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc2\",\"server\":\"asker\",\"tool\":\"deploy\",\"status\":\"inProgress\",\"arguments\":{\"target\":\"web-2\"}}}}");
+                if (!kept) {
+                    wr("{\"method\":\"mcpServer/elicitation/request\",\"id\":\"mcp-3\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"serverName\":\"asker\",\"mode\":\"form\",\"_meta\":{\"codex_approval_kind\":\"mcp_tool_call\",\"persist\":[\"session\",\"always\"],\"tool_name\":\"deploy\",\"tool_params\":{\"target\":\"web-2\"},\"tool_params_display\":[{\"name\":\"target\",\"value\":\"web-2\",\"display_name\":\"target\"}]},\"message\":\"Allow?\",\"requestedSchema\":{\"type\":\"object\",\"properties\":{}}}}");
+                    wait_for("\"mcp-3\"");
+                }
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc2\",\"server\":\"asker\",\"tool\":\"deploy\",\"status\":\"completed\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"deployed\"}]}}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Deployed both.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (strstr(line, "edit the file")) {   /* an edit with its diff (the engine's richer events, end to end) */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"fileChange\",\"id\":\"fc1\",\"changes\":[{\"path\":\"app.js\",\"diff\":\"@@ -1 +1 @@\\n-const port = 3000;\\n+const port = process.env.PORT || 3000;\"}]}}}");
                 wr("{\"method\":\"turn/diff/updated\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"diff\":\"diff --git a/app.js b/app.js\\n--- a/app.js\\n+++ b/app.js\\n@@ -1 +1,2 @@\\n-const port = 3000;\\n+const port = process.env.PORT || 3000;\\n+app.listen(port);\\n\"}}");   /* the turn's diff (roadmap 76) */

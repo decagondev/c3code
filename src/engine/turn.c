@@ -642,9 +642,29 @@ static void codex_line(Turn *t, const char *line)
                 snprintf(t->appr.text, L, "%s  \xC2\xB7  %s", e->text, e->reason);
             } else t->appr.text = dup(e->text);
             t->appr.file = e->file;
+            t->appr.mcp = e->mcp;
+            t->appr.no_always = e->mcp && e->no_always;
             if (t->sink.approval) t->sink.approval(t->sink.ctx, &t->appr);
+            else if (e->mcp) put(t, cx_mcp_approval_answer(t->appr.id, 2)), clear_appr(t);   /* nobody to ask: declined, not left waiting */
             break;
         }
+        case CX_ASK:   /* an MCP server asks you, through Codex (roadmap 79): as Claude Code's (38) */
+            clear_ask(t);
+            t->ask.id = e->request_id; e->request_id = NULL;
+            t->ask.codex = 1;
+            snprintf(t->ask.server, sizeof t->ask.server, "%.63s", e->item_id);
+            t->ask.message = e->text; e->text = NULL;
+            t->ask.url_mode = e->file;
+            t->ask.url = e->raw; e->raw = NULL;
+            t->ask.schema = e->body; e->body = NULL;
+            snprintf(t->ask.elicit_id, sizeof t->ask.elicit_id, "%.95s", e->id);
+            if (t->sink.ask) t->sink.ask(t->sink.ctx, &t->ask);
+            else put(t, cx_elicit_answer(t->ask.id, "cancel", NULL)), clear_ask(t);
+            break;
+        case CX_RESOLVED:   /* answered, or taken back (the turn interrupted): not waiting any more */
+            if (t->appr.id && e->request_id && !strcmp(t->appr.id, e->request_id)) { clear_appr(t); if (t->sink.approval_gone) t->sink.approval_gone(t->sink.ctx); }
+            if (t->ask.id && e->request_id && !strcmp(t->ask.id, e->request_id)) { clear_ask(t); if (t->sink.ask_gone) t->sink.ask_gone(t->sink.ctx); }
+            break;
         case CX_PLAN:   /* Codex's plan (roadmap 46): kept; passed on as the turn ends, so its every change isn't a new checklist */
             free(t->cx_plan); t->cx_plan = e->text; e->text = NULL;
             if (e->reason) { free(t->cx_plan_why); t->cx_plan_why = e->reason; e->reason = NULL; }
@@ -1572,6 +1592,7 @@ int turn_answer_why(Turn *t, int choice, const char *why)
                         : t->appr.opt_allow[0] ? t->appr.opt_allow : t->appr.opt_always;   /* no "allow once": "always" is an allow */
         put(t, ac_permission_answer(t->appr.id, opt[0] ? opt : NULL));
     } else if (t->kind == TK_CLAUDE) put(t, cs_permission_answer(t->appr.id, choice == 1 && t->appr.no_always ? 0 : choice, t->appr.input, t->appr.suggest));
+    else if (t->appr.mcp) put(t, cx_mcp_approval_answer(t->appr.id, choice == 1 && t->appr.no_always ? 0 : choice));   /* an MCP tool's run (roadmap 79) */
     else put(t, cx_approval_answer(t->appr.id, choice));
     clear_appr(t);
     return 1;
@@ -1586,7 +1607,8 @@ int turn_ask_answer(Turn *t, const char *action, const char *content_json)
             put(t, cs_permission_answer(t->ask.id, 0, in, NULL));
             free(in);
         } else put(t, cs_permission_deny(t->ask.id, action && !strcmp(action, "decline") ? "The user chose not to answer these questions. Go on without the answers, or ask in your reply." : "The user dismissed the questions without answering."));
-    } else put(t, cs_elicit_answer(t->ask.id, action, content_json));
+    } else if (t->ask.codex) put(t, cx_elicit_answer(t->ask.id, action, content_json));   /* (roadmap 79) */
+    else put(t, cs_elicit_answer(t->ask.id, action, content_json));
     clear_ask(t);
     return 1;
 }

@@ -184,8 +184,92 @@ static char *changes_text(const cJSON *changes)   /* "update app.js, add test.js
 static CxEvent *new_ev(CxEvent *e, CxKind k) { memset(e, 0, sizeof *e); e->kind = k; return e; }
 #define NEW(k) new_ev(&ev[n], (k))
 
+char *cx_mcp_approval_answer(const char *request_id_json, int choice)
+{
+    cJSON *o = cJSON_CreateObject(), *id = cJSON_Parse(request_id_json ? request_id_json : "null"), *r = cJSON_CreateObject();
+    cJSON_AddItemToObject(o, "id", id ? id : cJSON_CreateNull());
+    cJSON_AddStringToObject(r, "action", choice == 2 ? "decline" : "accept");
+    if (choice != 2) cJSON_AddObjectToObject(r, "content");
+    if (choice == 1) cJSON_AddStringToObject(cJSON_AddObjectToObject(r, "_meta"), "persist", "session");   /* not asked again in this thread */
+    cJSON_AddItemToObject(o, "result", r);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+char *cx_elicit_answer(const char *request_id_json, const char *action, const char *content_json)
+{
+    const char *a = action && (!strcmp(action, "accept") || !strcmp(action, "decline")) ? action : "cancel";
+    cJSON *o = cJSON_CreateObject(), *id = cJSON_Parse(request_id_json ? request_id_json : "null"), *r = cJSON_CreateObject();
+    cJSON_AddItemToObject(o, "id", id ? id : cJSON_CreateNull());
+    cJSON_AddStringToObject(r, "action", a);
+    if (!strcmp(a, "accept")) {
+        cJSON *c = content_json ? cJSON_Parse(content_json) : NULL;
+        cJSON_AddItemToObject(r, "content", c ? c : cJSON_CreateObject());
+    }
+    cJSON_AddItemToObject(o, "result", r);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
+static void mcp_request_from(const cJSON *params, CxEvent *e)   /* mcpServer/elicitation/request (roadmap 79) */
+{
+    const cJSON *meta = obj(params, "_meta");
+    const char *server = str(params, "serverName"), *kind = str(meta, "codex_approval_kind");
+    if (kind && !strcmp(kind, "mcp_tool_call")) {   /* Codex asks before it runs an MCP tool: an approval */
+        e->kind = CX_APPROVAL;
+        e->mcp = 1;
+        const char *tool = str(meta, "tool_name");
+        size_t cap = 1200, L = 0;
+        char *b = malloc(cap);
+        if (!b) return;
+        L = (size_t)snprintf(b, cap, "%.60s's tool %.120s", server ? server : "an MCP server", tool ? tool : "(unnamed)");
+        const cJSON *disp = obj(meta, "tool_params_display"), *p;
+        int k = 0;
+        if (cJSON_IsArray(disp) && cJSON_GetArraySize(disp) > 0) {
+            cJSON_ArrayForEach(p, disp) {
+                const char *nm = str(p, "display_name") ? str(p, "display_name") : str(p, "name");
+                const cJSON *v = obj(p, "value");
+                char *vs = cJSON_IsString(v) ? NULL : (v ? cJSON_PrintUnformatted(v) : NULL);
+                if (L < cap) L += (size_t)snprintf(b + L, cap - L, "%s%.60s %.200s", k++ ? ", " : ": ", nm ? nm : "?", cJSON_IsString(v) ? v->valuestring : vs ? vs : "");
+                free(vs);
+            }
+        } else {
+            const cJSON *tp = obj(meta, "tool_params");
+            char *ps = cJSON_IsObject(tp) && cJSON_GetArraySize(tp) > 0 ? cJSON_PrintUnformatted(tp) : NULL;
+            if (ps && L < cap) L += (size_t)snprintf(b + L, cap - L, ": %.900s", ps);
+            free(ps);
+        }
+        e->text = b;
+        const cJSON *ps = obj(meta, "persist"), *x;
+        e->no_always = 1;
+        cJSON_ArrayForEach(x, ps) if (cJSON_IsString(x) && !strcmp(x->valuestring, "session")) e->no_always = 0;
+        return;
+    }
+    e->kind = CX_ASK;   /* the server's own question: a form, or a link to open */
+    snprintf(e->item_id, sizeof e->item_id, "%s", server ? server : "an MCP server");
+    e->text = dupstr(str(params, "message") ? str(params, "message") : "");
+    const char *mode = str(params, "mode");
+    if (mode && !strcmp(mode, "url")) {
+        e->file = 1;
+        e->raw = dupstr(str(params, "url") ? str(params, "url") : "");
+        if (str(params, "elicitationId")) snprintf(e->id, sizeof e->id, "%s", str(params, "elicitationId"));
+    } else {
+        const cJSON *sc = obj(params, "requestedSchema");
+        e->body = sc ? cJSON_PrintUnformatted(sc) : dupstr("{\"type\":\"object\",\"properties\":{}}");
+    }
+}
+
 void cx_request_from(const char *method, const cJSON *id, const cJSON *params, const char *item_id, const char *item_text, CxEvent *e)
 {
+    if (method && !strcmp(method, "mcpServer/elicitation/request")) {
+        new_ev(e, CX_UNSUPPORTED);
+        e->request_id = cJSON_PrintUnformatted(id);
+        mcp_request_from(params, e);
+        if (e->kind == CX_UNSUPPORTED) e->text = dupstr(method);
+        return;
+    }
     int cmd = method && !strcmp(method, "item/commandExecution/requestApproval"), file = method && !strcmp(method, "item/fileChange/requestApproval");
     new_ev(e, cmd || file ? CX_APPROVAL : CX_UNSUPPORTED);
     e->request_id = cJSON_PrintUnformatted(id);
@@ -295,6 +379,9 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         CxEvent *e = NEW(CX_TURN_STARTED);
         snprintf(e->id, sizeof e->id, "%s", tid ? tid : "");
         n++;
+    } else if (method && !strcmp(method, "serverRequest/resolved") && params && max > 0) {   /* a request of its answered or taken back (roadmap 79) */
+        const cJSON *rq = obj(params, "requestId");
+        if (rq) { CxEvent *e = NEW(CX_RESOLVED); e->request_id = cJSON_PrintUnformatted(rq); n++; }
     } else if (method && (!strcmp(method, "thread/goal/updated") || !strcmp(method, "thread/goal/cleared")) && params && max > 0) {   /* its own goal (roadmap 77) */
         CxEvent *e = NEW(CX_GOAL);
         const cJSON *g = obj(params, "goal");

@@ -120,6 +120,20 @@ void engine_approval_ui(void *c, const TurnApproval *a)   /* the desktop's appro
     ev_publish(EV_APPROVAL, t->id, NULL, NULL);
 }
 
+extern void (*g_mcp_ask_show)(void *thread, const TurnAsk *q);   /* (providers/claude_engine.c; features: the MCP server's question, roadmap 38; Codex's too, 79) */
+extern void (*g_mcp_ask_gone)(void *thread);
+static void ce_ask(void *c, const TurnAsk *q) { if (g_mcp_ask_show) g_mcp_ask_show(c, q); else turn_ask_answer(&((Thread *)c)->tn, "cancel", NULL); }
+static void ce_ask_gone(void *c) { if (g_mcp_ask_gone) g_mcp_ask_gone(c); }
+static void ce_approval_gone(void *c)   /* Codex took its request back (the turn interrupted, say): nothing waits now (roadmap 79) */
+{
+    Thread *t = c;
+    if (!t->session.approval_id) return;
+    cJSON_Delete(t->session.approval_id);
+    t->session.approval_id = NULL;
+    log_c3(t, "info", "Codex no longer needs that approval.");
+    ev_publish(EV_APPROVAL, t->id, NULL, NULL);
+}
+
 void (*g_steer_failed)(void *thread, const char *text, const char *why);   /* (ui/history.c: roadmap 61a) */
 static void ce_steer_failed(void *c, const char *text, const char *why) { if (g_steer_failed) g_steer_failed(c, text, why); }
 void (*g_sandbox_show)(void *thread, int ws, const char *words);   /* (features/win_sandbox_ui.c: roadmap 64a) */
@@ -144,7 +158,7 @@ static void ce_begin(Thread *t)
     clear_codex_state(t);
     turn_free(&t->tn);
     TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = ce_write, .raw = ce_raw, .session = ce_session, .model = ce_model, .notice = ce_notice,
-                    .error = ce_error, .response = ce_response, .opened = ce_opened, .approval = engine_approval_ui, .interrupt_ack = ce_interrupt_ack,
+                    .error = ce_error, .response = ce_response, .opened = ce_opened, .approval = engine_approval_ui, .approval_gone = ce_approval_gone, .ask = ce_ask, .ask_gone = ce_ask_gone, .interrupt_ack = ce_interrupt_ack,
                     .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import, .skill_set = ce_skill_set , .changes = engine_changes, .goal = ce_goal, .goal_failed = ce_goal_failed, .agent_turn = ce_agent_turn };   /* (roadmap 42a) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CODEX, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);

@@ -70,7 +70,7 @@ static void inbox_act(int which)   /* 0 allow, 1 always, 2 deny, 3 open, 4 allow
         return;
     }
     if (which == 4) {
-        if (t->session.approval_file || t->session.q_kind || !t->session.approval_text) {   /* only commands become rules */
+        if (t->session.approval_file || t->session.q_kind || !t->session.approval_text || (t->tn.appr.id && t->tn.appr.mcp)) {   /* only commands become rules (not an MCP tool's run: roadmap 79) */
             MessageBeep(MB_OK);
             SetWindowTextW(g_inbox, L"Approval inbox \x2014 only commands can be remembered (file edits and questions always ask)");
             return;

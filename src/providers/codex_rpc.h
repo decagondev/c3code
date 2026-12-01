@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK, CX_LIMIT, CX_RETRY, CX_NOTE, CX_MCP, CX_PLAN, CX_SKILLS_CHANGED, CX_MCP_LOGIN, CX_PROGRESS, CX_REVIEW, CX_DIFF, CX_GOAL } CxKind;   /* CX_GOAL: body is thread/goal/updated's goal (JSON), or NULL for thread/goal/cleared (roadmap 77) */   /* CX_DIFF: text is turn/diff/updated's diff (roadmap 76) */   /* CX_REVIEW: a review turn's end (`exitedReviewMode`), text its review (roadmap 75) */   /* CX_PROGRESS: body is {"method","params"} for item/commandExecution/outputDelta or hook/started (roadmap 66) */   /* CX_LIMIT: body is `account/rateLimits/updated`'s rateLimits (JSON); CX_RETRY: body is an `error` notification's params, when it will retry (roadmap 42); CX_NOTE: body is {"method","params"} for `model/rerouted`, `warning` or `deprecationNotice` (roadmap 43); CX_MCP: body is `mcpServer/startupStatus/updated`'s params (roadmap 45); CX_MCP_LOGIN: body is `mcpServer/oauthLogin/completed`'s (roadmap 54); CX_PLAN: text is its plan, a line a step ("x " done, "> " now, "  " to do), reason why it changed (roadmap 46) */
+typedef enum { CX_READY, CX_THREAD, CX_TURN_STARTED, CX_TEXT, CX_TOOL, CX_APPROVAL, CX_TURN_DONE, CX_ERROR, CX_UNSUPPORTED, CX_TOOL_DONE, CX_THOUGHT, CX_RESPONSE, CX_INTERRUPT_ACK, CX_LIMIT, CX_RETRY, CX_NOTE, CX_MCP, CX_PLAN, CX_SKILLS_CHANGED, CX_MCP_LOGIN, CX_PROGRESS, CX_REVIEW, CX_DIFF, CX_GOAL, CX_ASK, CX_RESOLVED } CxKind;   /* CX_ASK: an MCP server asks you (mcpServer/elicitation/request, roadmap 79): text its message, body its form's schema (JSON), raw its link (url mode, file = 1), item_id the server, id its elicitationId; CX_RESOLVED: serverRequest/resolved, request_id the one it names */   /* CX_GOAL: body is thread/goal/updated's goal (JSON), or NULL for thread/goal/cleared (roadmap 77) */   /* CX_DIFF: text is turn/diff/updated's diff (roadmap 76) */   /* CX_REVIEW: a review turn's end (`exitedReviewMode`), text its review (roadmap 75) */   /* CX_PROGRESS: body is {"method","params"} for item/commandExecution/outputDelta or hook/started (roadmap 66) */   /* CX_LIMIT: body is `account/rateLimits/updated`'s rateLimits (JSON); CX_RETRY: body is an `error` notification's params, when it will retry (roadmap 42); CX_NOTE: body is {"method","params"} for `model/rerouted`, `warning` or `deprecationNotice` (roadmap 43); CX_MCP: body is `mcpServer/startupStatus/updated`'s params (roadmap 45); CX_MCP_LOGIN: body is `mcpServer/oauthLogin/completed`'s (roadmap 54); CX_PLAN: text is its plan, a line a step ("x " done, "> " now, "  " to do), reason why it changed (roadmap 46) */
 
 typedef struct {
     CxKind kind;
@@ -21,7 +21,8 @@ typedef struct {
     int mcp;                      /* CX_TOOL: an MCP tool call */
     int rid;                      /* CX_RESPONSE: the request it answers (one the front end made); CX_ERROR: the request that failed (0: none) */
     double tokens;                /* CX_TURN_DONE: what the turn used, if Codex said */
-    char *raw;                    /* CX_TOOL: a command, as it is (the text is its summary, "Shell ...") */
+    char *raw;                    /* CX_TOOL: a command, as it is (the text is its summary, "Shell ..."); CX_ASK: its link */
+    int no_always;                /* CX_APPROVAL (mcp): Codex can't keep the answer for the thread */
 } CxEvent;
 
 typedef struct { int next, rpc_init, rpc_thread, rpc_turn, rpc_interrupt; const char *item_id, *item_text;
@@ -51,6 +52,10 @@ char *cx_review_start(CxConn *c, const char *thread_id, const char *kind, const 
 char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, const CxTurnOpts *opts);   /* images first; text if any */
 char *cx_turn_interrupt(CxConn *c, const char *thread_id, const char *turn_id);
 char *cx_approval_answer(const char *request_id_json, int choice);   /* 0 accept, 1 for the session, 2 decline */
+/* an MCP server's ask (roadmap 79): an MCP tool's approval (0 accept, 1 for the thread: persist "session", 2 decline);
+ * a server's question: action "accept" (content: JSON, its values), "decline" or "cancel" */
+char *cx_mcp_approval_answer(const char *request_id_json, int choice);
+char *cx_elicit_answer(const char *request_id_json, const char *action, const char *content_json);
 
 /* A request from codex, already parsed: an approval (CX_APPROVAL), or one c3code doesn't handle (CX_UNSUPPORTED, to be
  * answered with cx_error_answer so codex isn't left waiting). item_id / item_text: the last item codex started, if known;

@@ -323,6 +323,8 @@ void approval_answer(Thread *t, int choice)   /* 0 allow, 1 allow for session, 2
     static const char *labels[] = { "Approved", "Approved for the rest of this session", "Declined" };
     if (t->provider == PROV_CLAUDE && choice == 1) labels[1] = "Approved, and Claude Code's own rule for it added";   /* (Claude's "always": the rule it suggested) */
     else labels[1] = "Approved for the rest of this session";
+    if (t->provider == PROV_CODEX && t->tn.appr.id && t->tn.appr.mcp && choice == 1)   /* an MCP tool's run (roadmap 79) */
+        labels[1] = t->tn.appr.no_always ? "Approved" : "Approved: Codex won't ask again for this tool in this thread";
     const ProviderOps *ops = provider_ops(t->provider);
     if (ops->answer) ops->answer(t, choice);   /* providers/provider_ops.c */
     cJSON_Delete(t->session.approval_id);

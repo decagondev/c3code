@@ -65,6 +65,7 @@ void allow_menu(Thread *t, POINT pt)   /* the project's allowed commands; choose
 BOOL allow_auto(Thread *t)
 {
     if (t->session.approval_file || t->session.q_kind || !t->session.approval_text) return FALSE;
+    if (t->tn.appr.id && t->tn.appr.mcp) return FALSE;   /* an MCP tool's run (roadmap 79): the project's rules are for commands */
     const char *rule = allow_match(t, t->session.approval_text);
     if (!rule) return FALSE;
     char line[400];

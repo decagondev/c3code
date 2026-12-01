@@ -82,6 +82,7 @@ void update_approval_ui(void)
         if (g_cur->tn.appr.plan_mode[0]) { _snwprintf(b2, 63, L"Approve, then %hs", plan_mode_words(g_cur->tn.appr.plan_mode)); b2[63] = 0; lb = b2; }
     }
     else if (show && g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.no_always) lb = NULL;   /* Claude offers no rule for it */
+    else if (show && g_cur->provider == PROV_CODEX && g_cur->tn.appr.id && g_cur->tn.appr.mcp) lb = g_cur->tn.appr.no_always ? NULL : L"Allow for this thread";   /* an MCP tool's run (roadmap 79) */
     SetWindowTextW(g_appr_allow, la);
     if (lb) SetWindowTextW(g_appr_always, lb);
     SetWindowTextW(g_appr_deny, lc);
@@ -691,8 +692,10 @@ static void paint_main(HDC dc, RECT *rc)
         RECT t1 = { g_rc_approval.left + S(16), g_rc_approval.top + S(10), g_rc_approval.right - S(340), g_rc_approval.top + S(32) };
         wchar_t at[96];
         BOOL cplan = g_cur->provider == PROV_CLAUDE && g_cur->tn.appr.id && g_cur->tn.appr.plan;   /* Claude's plan (roadmap 40a) */
+        BOOL mcp_run = g_cur->provider == PROV_CODEX && g_cur->tn.appr.id && g_cur->tn.appr.mcp;
         _snwprintf(at, 95, g_cur->session.q_kind == 1 ? L"%ls asks" : g_cur->session.q_kind == 2 || cplan ? L"%ls wants you to approve a plan"
                          : g_cur->session.approval_file ? L"%ls wants to change files" : IS_ACP(g_cur->provider) ? L"%ls wants permission"
+                         : mcp_run ? L"%ls wants to run an MCP tool"   /* (roadmap 79) */
                                                                              : L"%ls wants to run a command", k_prov_names[g_cur->provider]);
         at[95] = 0;
         draw_text(dc, at, &t1, g_ui_bold, C_ATTENTION, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
@@ -703,10 +706,11 @@ static void paint_main(HDC dc, RECT *rc)
             SelectObject(dc, of);
             RECT kr = { t1.left + tsz.cx + S(14), t1.top, t1.right, t1.bottom };
             draw_text(dc, g_cur->session.q_kind == 1 ? L"Alt+A  \x00B7  Alt+Y  \x00B7  Alt+S skip" : cplan ? (g_cur->tn.appr.plan_mode[0] ? L"Alt+A  \x00B7  Alt+Y  \x00B7  Alt+D" : L"Alt+A  \x00B7  Alt+D")
+                      : mcp_run ? (g_cur->tn.appr.no_always ? L"Alt+A allow  \x00B7  Alt+D deny" : L"Alt+A allow  \x00B7  Alt+Y for this thread  \x00B7  Alt+D deny")
                       : L"Alt+A allow  \x00B7  Alt+Y always  \x00B7  Alt+D deny",
                       &kr, g_small_font, C_DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             SetRectEmpty(&g_rc_allowrule);
-            if (!g_cur->session.approval_file && !g_cur->session.q_kind && !cplan && g_cur->session.approval_text) {   /* (a plan: no rule) */
+            if (!g_cur->session.approval_file && !g_cur->session.q_kind && !cplan && !mcp_run && g_cur->session.approval_text) {   /* (a plan, an MCP tool: no rule) */
                 char rule[120];
                 allow_rule_for(g_cur->session.approval_text, rule, sizeof rule);
                 if (rule[0]) {

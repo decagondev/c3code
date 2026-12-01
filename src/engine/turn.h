@@ -27,7 +27,8 @@ typedef struct {   /* an approval the agent is waiting for */
     int file;                  /* an edit, not a command */
     int command;               /* ACP: it runs a command (an allow list applies to those) */
     char opt_allow[64], opt_always[64], opt_deny[64];   /* ACP: the agent's own option ids for each answer */
-    int no_always;             /* Claude: don't offer "always" (it has no rule to suggest, or says not to) */
+    int no_always;             /* Claude (and Codex's MCP tools, roadmap 79): don't offer "always" (it has no rule to suggest, or says not to) */
+    int mcp;                   /* Codex: an MCP tool's run (text: "asker's tool deploy: target web-1"); "always" is for this thread (roadmap 79) */
     char *input, *suggest;     /* Claude: the tool's input and its suggested rules (JSON), sent back with the answer */
     char why_kind[24];         /* Claude: why it asks ("classifier", "rule", "mode"...), when it says */
     int plan;                  /* Claude: a plan to approve (ExitPlanMode, roadmap 40): text is the plan; "always" is approve, then plan_mode */
@@ -44,6 +45,7 @@ typedef struct {   /* a question waiting for you: an MCP server's (Claude: `elic
     char *url;
     char *schema, *order;      /* the form: its JSON schema, its fields' order (JSON; NULL if none): work/mcp_ask reads them */
     char elicit_id[96];        /* the MCP server's own id for it: its completion names it (roadmap 50) */
+    int codex;                 /* passed on by Codex (mcpServer/elicitation/request, roadmap 79): answered as Codex takes it */
 } TurnAsk;
 
 enum { TS_START, TS_UPDATE, TS_DONE, TS_FAILED };

@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.34: When an MCP server asks, under Codex, part one (round 25, feature 79, slice 79a; plan of record step 73a).
+- Codex asks before it runs an MCP tool, and c3code used to say no for
+  you: the tool never ran (the model was told "user rejected MCP tool
+  call"). Now it's an approval like a command's: "Waiting for approval
+  to run: asker's tool deploy: target web-1", with Allow, "Allow for
+  this thread" (Codex doesn't ask again for that tool in the thread),
+  and Deny. The project's rules for commands don't apply to it.
+- An MCP server's own question, under Codex (a few values to fill in,
+  or a link to open), is the same form Claude Code's are shown in;
+  before, it was declined for you.
+- When Codex takes back what it asked (the turn interrupted, say), the
+  approval or the question goes.
+- The core's, so c3code-server gets it too; its checks come in 79b.
+- Round 25 (when an MCP server asks, under Codex) is researched and
+  written into ROADMAP: found by running Codex 0.172.0 itself against a
+  stand-in for the model.
+
 v2.33: A project's MCP servers for Codex, whole (round 24, feature 78; plan of record step 72).
 - Codex gets the project's MCP servers (and the team packs') whole:
   each server's environment (where its API key usually is) and servers
