@@ -6,6 +6,7 @@
 #include "work/agent_health.h"
 #include "work/win_sandbox.h"
 #include "work/running_now.h"
+#include "engine/agent_cmd.h"
 #include "work/ext_import.h"
 #include "platform/platform.h"
 #include "cJSON.h"
@@ -101,6 +102,8 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     snprintf(t->name, sizeof t->name, "%s", o && o->name ? o->name : "");
     free(t->mcp_json);
     t->mcp_json = o && o->mcp_json ? dup(o->mcp_json) : NULL;
+    free(t->cx_config);
+    t->cx_config = codex_mcp_config(t->mcp_json);   /* (Codex: its MCP servers in thread/start's config, roadmap 78) */
 }
 
 static const char *agent_name_of(const Turn *t) { return t->name[0] ? t->name : t->kind == TK_CODEX ? "Codex" : t->kind == TK_CLAUDE ? "Claude" : "The agent"; }
@@ -342,7 +345,7 @@ static void codex_new_thread(Turn *t)   /* a fresh thread, the way the options s
     int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only");
     put(t, cx_thread_start_ex(&t->cx, t->folder, t->o_approval[0] ? t->o_approval : never ? "never" : "on-request",
                               t->o_sandbox[0] ? t->o_sandbox : never ? "danger-full-access" : ro ? "read-only" : "workspace-write",
-                              t->o_model[0] ? t->o_model : NULL, t->o_daybreak));
+                              t->o_model[0] ? t->o_model : NULL, t->o_daybreak, t->cx_config));
 }
 
 static void cx_opened(Turn *t, int resumed, int forked)   /* Codex's thread is open: what c3code asks of it, then what waited */
@@ -535,8 +538,8 @@ static void codex_line(Turn *t, const char *line)
             int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only");
             (void)never; (void)ro;
             put(t, cx_initialized());
-            if (t->session[0]) put(t, cx_thread_resume(&t->cx, t->session));
-            else if (t->o_fork[0]) put(t, cx_thread_fork(&t->cx, t->o_fork, t->o_model[0] ? t->o_model : NULL));
+            if (t->session[0]) put(t, cx_thread_resume_cfg(&t->cx, t->session, t->cx_config));
+            else if (t->o_fork[0]) put(t, cx_thread_fork(&t->cx, t->o_fork, t->o_model[0] ? t->o_model : NULL, t->cx_config));
             else codex_new_thread(t);
             break;
         }
@@ -1606,4 +1609,4 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
 
 void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
-void turn_free(Turn *t) { free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = NULL; }
+void turn_free(Turn *t) { free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }

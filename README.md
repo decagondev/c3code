@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.33: A project's MCP servers for Codex, whole (round 24, feature 78; plan of record step 72).
+- Codex gets the project's MCP servers (and the team packs') whole:
+  each server's environment (where its API key usually is) and servers
+  reached by a URL, with their headers. Before, it got only each
+  server's command and arguments, so one that needed its environment
+  failed under Codex, and one reached by a URL wasn't there at all.
+- They go to Codex over its connection (in its thread's settings), not
+  on its command line, where other users of the machine could read
+  them. On the desktop and c3code-server alike.
+- Round 24 is done.
+
 v2.32: Codex's own goal, part two (round 23, feature 77, slice 77b; plan of record step 71b).
 - c3code-server: POST /api/codex_goal gives a Codex thread a goal (with
   a token budget if you give one), or pauses, resumes or clears it; the

@@ -151,9 +151,11 @@ static void ce_begin(Thread *t)
     free(folder);
     int m = t->mode >= 0 && t->mode < 4 ? t->mode : 0;
     wchar_t top_[MAX_PATH];
-    TurnOpts o = { .model = t->model_sel[0] ? t->model_sel : NULL, .approval = k_codex_approval[m], .sandbox = k_codex_sandbox[m],
+    char *mcp = mcp_config_read(WT(t->folder));   /* the project's MCP servers: in its thread's config, over stdin (roadmap 78) */
+    TurnOpts o = { .mcp_json = mcp, .model = t->model_sel[0] ? t->model_sel : NULL, .approval = k_codex_approval[m], .sandbox = k_codex_sandbox[m],
                    .fork_from = t->fork_from[0] ? t->fork_from : NULL, .daybreak = t->cyber_sel[0] != 0, .name = "Codex", .win_sandbox = 1, .agent_changes = !git_toplevel_w(WT(t->folder), top_), .revert_before = t->fork_from[0] && t->fork_revert[0] ? t->fork_revert : NULL };   /* (the desktop runs on Windows: roadmap 64a) */
     turn_set_options(&t->tn, &o);
+    free(mcp);
     thread_trace_on(t);
     turn_opened(&t->tn);
 }

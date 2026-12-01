@@ -38,10 +38,11 @@ typedef struct {                  /* a turn's extras (any may be NULL / 0) */
 char *cx_initialize(CxConn *c);
 char *cx_initialized(void);
 char *cx_thread_start(CxConn *c, const char *cwd, const char *approval_policy, const char *sandbox, const char *model);
-char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval_policy, const char *sandbox, const char *model, int daybreak);   /* + Codex's extra setting */
-char *cx_thread_fork(CxConn *c, const char *from_thread, const char *model);   /* a new thread from another one's history */
+char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval_policy, const char *sandbox, const char *model, int daybreak, const char *config);   /* + Codex's extra setting; config: its settings for the thread as JSON (the project's MCP servers, roadmap 78), or NULL */
+char *cx_thread_fork(CxConn *c, const char *from_thread, const char *model, const char *config);   /* a new thread from another one's history */
 char *cx_call(CxConn *c, const char *method, const char *params_json, int *id);   /* any request (the model catalogue...); *id: its id */
 char *cx_thread_resume(CxConn *c, const char *thread_id);
+char *cx_thread_resume_cfg(CxConn *c, const char *thread_id, const char *config);
 char *cx_turn_start(CxConn *c, const char *thread_id, const char *text);
 /* Codex reviews the changes (roadmap 75): review/start, inline on the thread; kind "uncommittedChanges", "baseBranch"
  * (arg: the branch), "commit" (arg: its sha; title its subject) or "custom" (arg: what to review). Its answer is a

@@ -20,46 +20,31 @@ static void addf(Out *o, const char *fmt, const char *a)
     add(o, tmp);
 }
 
-static void toml_str(const char *s, char *out, size_t cap)   /* a TOML string inside a quoted command-line argument */
-{
-    size_t k = 0;
-    out[k++] = '\\'; out[k++] = '"';
-    for (; *s && k + 8 < cap; s++) {
-        if (*s == '\\') { out[k++] = '\\'; out[k++] = '\\'; }
-        else if (*s == '"') { out[k++] = '\\'; out[k++] = '\\'; out[k++] = '\\'; out[k++] = '"'; }
-        else out[k++] = *s;
-    }
-    out[k++] = '\\'; out[k++] = '"';
-    out[k] = 0;
-}
 
-int codex_mcp_overrides(const char *mcp_json, char *out, size_t cap)
+char *codex_mcp_config(const char *mcp_json)
 {
-    Out o = { out, cap, 0, 0 };
-    out[0] = 0;
-    cJSON *root = mcp_json ? cJSON_Parse(mcp_json) : NULL, *srv;
+    cJSON *root = mcp_json ? cJSON_Parse(mcp_json) : NULL, *srv, *out = cJSON_CreateObject(), *all = cJSON_AddObjectToObject(out, "mcp_servers");
+    int n = 0;
     cJSON_ArrayForEach(srv, cJSON_GetObjectItemCaseSensitive(root, "mcpServers")) {
-        const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(srv, "command");
-        if (!cJSON_IsString(cmd) || !srv->string) continue;
-        char v[600], arg[900];
-        toml_str(cmd->valuestring, v, sizeof v);
-        snprintf(arg, sizeof arg, "-c \"mcp_servers.%s.command=%s\" ", srv->string, v);
-        add(&o, arg);
-        char list[1500] = "[";
-        size_t ll = 1;
-        const cJSON *a;
-        cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(srv, "args")) if (cJSON_IsString(a)) {
-            toml_str(a->valuestring, v, sizeof v);
-            ll += (size_t)snprintf(list + ll, sizeof list - ll, "%s%s", ll > 1 ? "," : "", v);
-            if (ll >= sizeof list - 2) { o.full = 1; break; }
-        }
-        snprintf(list + ll, sizeof list - ll, "]");
-        char arg2[1700];
-        snprintf(arg2, sizeof arg2, "-c \"mcp_servers.%s.args=%s\" ", srv->string, list);
-        add(&o, arg2);
+        if (!srv->string || !cJSON_IsObject(srv)) continue;
+        const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(srv, "command"), *url = cJSON_GetObjectItemCaseSensitive(srv, "url");
+        cJSON *one = cJSON_CreateObject();
+        if (cJSON_IsString(cmd) && *cmd->valuestring) {   /* one it runs: its command, arguments, environment, folder */
+            cJSON_AddStringToObject(one, "command", cmd->valuestring);
+            static const char *const keep[] = { "args", "env", "cwd" };
+            for (int k = 0; k < 3; k++) { const cJSON *x = cJSON_GetObjectItemCaseSensitive(srv, keep[k]); if (x) cJSON_AddItemToObject(one, keep[k], cJSON_Duplicate(x, 1)); }
+        } else if (cJSON_IsString(url) && *url->valuestring) {   /* one it reaches: its address, and its headers as Codex names them */
+            cJSON_AddStringToObject(one, "url", url->valuestring);
+            const cJSON *h = cJSON_GetObjectItemCaseSensitive(srv, "headers");
+            if (cJSON_IsObject(h)) cJSON_AddItemToObject(one, "http_headers", cJSON_Duplicate(h, 1));
+        } else { cJSON_Delete(one); continue; }
+        cJSON_AddItemToObject(all, srv->string, one);
+        n++;
     }
     cJSON_Delete(root);
-    return !o.full;
+    char *r = n ? cJSON_PrintUnformatted(out) : NULL;
+    cJSON_Delete(out);
+    return r;
 }
 
 int agent_cmd_claude(const AgentCmd *c, char *out, size_t cap)
@@ -93,9 +78,7 @@ int agent_cmd_codex(const AgentCmd *c, char *out, size_t cap)
 {
     Out o = { out, cap, 0, 0 };
     out[0] = 0;
-    char mc[4096];
-    if (!codex_mcp_overrides(c->mcp_json, mc, sizeof mc)) return 0;
-    add(&o, mc);   /* -c overrides before the subcommand */
+    /* (the project's MCP servers go in thread/start's config, over stdin, not here: roadmap 78) */
     if (c->sandbox_args && *c->sandbox_args) { add(&o, c->sandbox_args); add(&o, " "); }
     add(&o, "app-server");
     return !o.full;

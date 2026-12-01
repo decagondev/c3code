@@ -42,9 +42,12 @@ char *cx_thread_start(CxConn *c, const char *cwd, const char *approval, const ch
     return request(c, "thread/start", p, &c->rpc_thread);
 }
 
-char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval, const char *sandbox, const char *model, int daybreak)
+static void add_config(cJSON *p, const char *config) { cJSON *c = config ? cJSON_Parse(config) : NULL; if (cJSON_IsObject(c)) cJSON_AddItemToObject(p, "config", c); else cJSON_Delete(c); }
+
+char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval, const char *sandbox, const char *model, int daybreak, const char *config)
 {
     cJSON *p = cJSON_CreateObject();
+    add_config(p, config);
     cJSON_AddStringToObject(p, "cwd", cwd ? cwd : ".");
     cJSON_AddStringToObject(p, "approvalPolicy", approval ? approval : "on-request");
     cJSON_AddStringToObject(p, "sandbox", sandbox ? sandbox : "workspace-write");
@@ -53,18 +56,21 @@ char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval, const
     return request(c, "thread/start", p, &c->rpc_thread);
 }
 
-char *cx_thread_fork(CxConn *c, const char *from_thread, const char *model)
+char *cx_thread_fork(CxConn *c, const char *from_thread, const char *model, const char *config)
 {
     cJSON *p = cJSON_CreateObject();
+    add_config(p, config);
     cJSON_AddStringToObject(p, "threadId", from_thread);
     if (model && *model) cJSON_AddStringToObject(p, "model", model);
     return request(c, "thread/fork", p, &c->rpc_thread);
 }
 
-char *cx_thread_resume(CxConn *c, const char *thread_id)
+char *cx_thread_resume(CxConn *c, const char *thread_id) { return cx_thread_resume_cfg(c, thread_id, NULL); }
+char *cx_thread_resume_cfg(CxConn *c, const char *thread_id, const char *config)
 {
     cJSON *p = cJSON_CreateObject();
     cJSON_AddStringToObject(p, "threadId", thread_id);
+    add_config(p, config);
     return request(c, "thread/resume", p, &c->rpc_thread);
 }
 

@@ -1622,4 +1622,12 @@ python3 "$T/cgpage.py" > "$T/cgpage.txt" 2>&1
 ok "the remote page: Codex's goal, how it stands, and Clear" "grep -q 'GOAL Codex.*s goal' '$T/cgpage.txt' && grep -q 'Codex says its goal is complete' '$T/cgpage.txt' && grep -q 'Clear' '$T/cgpage.txt' || { tail -3 '$T/cgpage.txt'; false; }"
 ok "Codex's goal: cleared" "api /api/codex_goal '{\"id\":'$CG',\"action\":\"clear\"}' | grep -q '\"ok\":true' && sleep 1 && api '/api/thread?id=$CG' | grep -q 'Codex.s goal is cleared.' && ! api '/api/thread?id=$CG' | grep -q '\"codex_goal\"'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a project's MCP servers for Codex, whole (roadmap 78): in its thread's config, over stdin (env and headers too); none of them on its command line ---
+mkdir -p "$T/cmx" && (cd "$T/cmx" && git init -q) && printf '{"mcpServers":{"docs":{"command":"docs-mcp","args":["--stdio"],"env":{"DOCS_KEY":"k-secret-1"}},"web":{"type":"http","url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer t-secret-2"}}}}' > "$T/cmx/.mcp.json"
+start
+MX=$(api /api/new "{\"folder\":\"$T/cmx\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$MX,\"text\":\"edit the file\"}" >/dev/null; wait_idle $MX >/dev/null
+ok "Codex's MCP servers: in its thread's config, whole (env, and a URL's headers)" "grep 'thread/start' '$T/cmx/fake_codex_log.txt' | grep -q '\"config\":{\"mcp_servers\":{\"docs\":{\"command\":\"docs-mcp\",\"args\":\[\"--stdio\"\],\"env\":{\"DOCS_KEY\":\"k-secret-1\"}},\"web\":{\"url\":\"https://mcp.example.com/mcp\",\"http_headers\":{\"Authorization\":\"Bearer t-secret-2\"}}}}'"
+ok "Codex's MCP servers: none of them on its command line" "[ -s '$T/cmx/fake_codex_args.txt' ] && ! grep -q 'mcp_servers\|docs-mcp\|secret' '$T/cmx/fake_codex_args.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

@@ -145,6 +145,7 @@ typedef struct {
     int loading;               /* ACP: a session reopening replays its history first: not passed on (nothing twice) */
     int can_images;            /* ACP: the agent takes images in a prompt */
     char *mcp_json;            /* TurnOpts.mcp_json, kept */
+    char *cx_config;           /* ...as Codex's config, for its thread (roadmap 78) */
     char last_error[400];      /* the turn's error, if it ended in one (the front end words it) */
     char interrupt_id[32];     /* Claude: the last interrupt's request id (its answer names it) */
     int ready, busy, can_load, can_resume, interrupt_seq;

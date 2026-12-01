@@ -11,7 +11,8 @@ probe() { (cd "$W/proj" && wine 'C:\c3\acc_probe.exe' "$@" </dev/null >/dev/null
 launch C3_TEST_MENU_DUMP='C:\proj\menu.txt'
 sleep 3
 composer "edit the file"; sleep 5
-palette "have codex review"; sleep 2
+palette "have codex review"
+for i in $(seq 1 50); do [ -s "$W/proj/menu.txt" ] && break; sleep 0.2; done; sleep 0.5   # (it asks git first: the menu can take a moment)
 cp "$W/proj/menu.txt" "$W/proj/menu1.txt"
 key Down; sleep 0.5; key Return; sleep 0.5      # what's not committed
 for i in $(seq 1 6); do probe "C:\\proj\\acc_v$i.json"; sleep 0.4; done

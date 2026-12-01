@@ -3931,8 +3931,32 @@ static void test_agent_cmd(void)
     char small[60];
     CHECK(!agent_cmd_claude(&c, small, sizeof small));   /* too long: refused, not cut short */
     AgentCmd x = { .mcp_json = "{\"mcpServers\":{\"docs\":{\"command\":\"docs-mcp\",\"args\":[\"--stdio\",\"say \\\"hi\\\"\"]}}}", .sandbox_args = "-c sandbox_mode=workspace-write" };
-    CHECK(agent_cmd_codex(&x, out, sizeof out));
-    CHECK(strstr(out, "-c \"mcp_servers.docs.command=\\\"docs-mcp\\\"\"") && strstr(out, "mcp_servers.docs.args=[\\\"--stdio\\\",\\\"say \\\\\\\"hi\\\\\\\"\\\"]") && strstr(out, "-c sandbox_mode=workspace-write app-server"));
+    CHECK(agent_cmd_codex(&x, out, sizeof out) && !strcmp(out, "-c sandbox_mode=workspace-write app-server"));   /* (its MCP servers aren't on its command line: in its thread's config, roadmap 78) */
+    {   /* a project's MCP servers as Codex's config (roadmap 78): one it runs, whole (env too); one it reaches, its headers as Codex names them */
+        char *cfg = codex_mcp_config("{\"mcpServers\":{\"docs\":{\"type\":\"stdio\",\"command\":\"docs-mcp\",\"args\":[\"--stdio\"],\"env\":{\"DOCS_KEY\":\"k1\"},\"cwd\":\"/w\"},"
+                                     "\"web\":{\"type\":\"http\",\"url\":\"https://mcp.example.com/mcp\",\"headers\":{\"Authorization\":\"Bearer t\"}},\"bad\":{\"type\":\"stdio\"}}}");
+        CHECK(cfg && !strcmp(cfg, "{\"mcp_servers\":{\"docs\":{\"command\":\"docs-mcp\",\"args\":[\"--stdio\"],\"env\":{\"DOCS_KEY\":\"k1\"},\"cwd\":\"/w\"},"
+                                  "\"web\":{\"url\":\"https://mcp.example.com/mcp\",\"http_headers\":{\"Authorization\":\"Bearer t\"}}}}"));
+        free(cfg);
+        CHECK(!codex_mcp_config("{\"mcpServers\":{}}") && !codex_mcp_config(NULL) && !codex_mcp_config("nope"));
+        Turn ct;
+        TurnSink cs = ts_sink();
+        turn_init(&ct, TK_CODEX, "/w", "on-request", NULL, NULL, cs);
+        TurnOpts co = { .mcp_json = "{\"mcpServers\":{\"docs\":{\"command\":\"docs-mcp\",\"env\":{\"DOCS_KEY\":\"k1\"}}}}" };
+        turn_set_options(&ct, &co);
+        g_tw[0] = 0;
+        turn_opened(&ct);
+        turn_line(&ct, "{\"id\":1,\"result\":{}}");
+        CHECK(strstr(g_tw, "\"method\":\"thread/start\"") && strstr(g_tw, "\"config\":{\"mcp_servers\":{\"docs\":{\"command\":\"docs-mcp\",\"env\":{\"DOCS_KEY\":\"k1\"}}}}"));
+        turn_free(&ct);
+        turn_init(&ct, TK_CODEX, "/w", "on-request", "th_9", NULL, cs);   /* resumed: the same */
+        turn_set_options(&ct, &co);
+        g_tw[0] = 0;
+        turn_opened(&ct);
+        turn_line(&ct, "{\"id\":1,\"result\":{}}");
+        CHECK(strstr(g_tw, "\"method\":\"thread/resume\"") && strstr(g_tw, "\"DOCS_KEY\":\"k1\""));
+        turn_free(&ct);
+    }
     AgentCmd none = { 0 };
     CHECK(agent_cmd_codex(&none, out, sizeof out) && !strcmp(out, "app-server"));
 }

@@ -20,6 +20,9 @@ typedef struct {
 
 int agent_cmd_claude(const AgentCmd *o, char *out, size_t cap);   /* its arguments; 1, or 0 if they wouldn't fit */
 int agent_cmd_codex(const AgentCmd *o, char *out, size_t cap);
-int codex_mcp_overrides(const char *mcp_json, char *out, size_t cap);   /* -c "mcp_servers.<name>.command=..." ...; 1, or 0 */
+/* A project's MCP servers (its .mcp.json, {"mcpServers": ...}) as Codex's config (roadmap 78): {"mcp_servers": {name:
+ * {"command", "args", "env", "cwd"} or {"url", "http_headers"}}}, for thread/start's, thread/resume's and thread/fork's
+ * "config" (over stdin: nothing of them on its command line). A new string, or NULL if there are none. */
+char *codex_mcp_config(const char *mcp_json);
 
 #endif
