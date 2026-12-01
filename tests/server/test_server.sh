@@ -1677,5 +1677,7 @@ api /api/approve "{\"id\":$PL,\"choice\":2,\"message\":\"add a cache too, then p
 ok "keep planning: your words go, still in Plan mode" "said $PL 'Kept planning: your words go to Codex.' && plstarts | tail -1 | grep -q 'add a cache too' && plstarts | tail -1 | grep -q '\"collaborationMode\":{\"mode\":\"plan\"' && api '/api/thread?id=$PL' | grep -q '\"mode\":\"plan\"'"
 api /api/ask/answer "{\"id\":$PL,\"action\":\"accept\",\"content\":{\"q1\":\"SQLite (Recommended)\"}}" >/dev/null; wait_appr $PL
 ok "Implement: back to on-request, Implement the plan. in Default mode with its sandbox" "api /api/approve '{\"id\":$PL,\"choice\":0}' | grep -q ok && wait_idle $PL && said $PL 'Implementing the plan: back to on-request mode.' && said $PL 'Implemented, in Default mode (sandbox workspaceWrite).' && api '/api/thread?id=$PL' | grep -q '\"mode\":\"on-request\"' && [ -z \"\$(appr $PL)\" ]"
+api /api/send "{\"id\":$PL,\"text\":\"search the web\"}" >/dev/null; sleep 1; wait_idle $PL
+ok "Codex's web searches and the image it viewed, as steps named as Claude's are (roadmap 81)" "said $PL 'WebSearch.. .sqlite wal mode' && said $PL 'WebFetch.. .https://sqlite.org/wal.html' && said $PL \"WebFetch.. .'checkpoint' in https://sqlite.org/wal.html\" && said $PL 'ViewImage.. .C:' && said $PL 'shot.png' && said $PL 'WAL mode it is' || { api '/api/thread?id=$PL' | grep -o 'search the web.*' | head -c 600; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

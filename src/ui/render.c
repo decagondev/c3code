@@ -370,7 +370,9 @@ static void render_event(Thread *t, const cJSON *j)
                 char line[512];
                 first_line(detail, line, sizeof line, 300);
                 out("  ", &ST_TOOL_ARG);
-                out(line, &ST_TOOL_ARG);
+                Style da = ST_TOOL_ARG;
+                if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "path")) && path_linkable(line, strlen(line))) da.link = TRUE;   /* a file it viewed: click to open (roadmap 81) */
+                out(line, &da);
             }
             out("\n", &ST_TOOL_ARG);
             if (body && *body) render_code_block(lang ? lang : "", lang ? strlen(lang) : 0, body, strlen(body), TW(160));

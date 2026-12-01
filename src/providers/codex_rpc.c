@@ -156,6 +156,24 @@ char *cx_approval_answer(const char *request_id_json, int choice)
 static const char *str(const cJSON *o, const char *k) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k); return cJSON_IsString(v) ? v->valuestring : NULL; }
 static const cJSON *obj(const cJSON *o, const char *k) { return cJSON_GetObjectItemCaseSensitive(o, k); }
 
+/* A web search or an image viewed, as words (roadmap 81): by its action; Codex's own `query` says each in short */
+char *cx_web_step_text(const cJSON *item)
+{
+    const char *type = str(item, "type"), *q = str(item, "query");
+    char b[1200];
+    if (type && !strcmp(type, "imageView")) snprintf(b, sizeof b, "ViewImage %.1000s", str(item, "path") ? str(item, "path") : "");
+    else {
+        const cJSON *a = obj(item, "action");
+        const char *at = str(a, "type"), *url = str(a, "url"), *pat = str(a, "pattern");
+        if (at && !strcmp(at, "openPage") && url && *url) snprintf(b, sizeof b, "WebFetch %.1000s", url);
+        else if (at && !strcmp(at, "findInPage") && url && *url && pat && *pat) snprintf(b, sizeof b, "WebFetch '%.300s' in %.800s", pat, url);
+        else if (q && *q) snprintf(b, sizeof b, "WebSearch %.1000s", q);
+        else if (at && !strcmp(at, "search") && str(a, "query")) snprintf(b, sizeof b, "WebSearch %.1000s", str(a, "query"));
+        else snprintf(b, sizeof b, "WebSearch");
+    }
+    return dupstr(b);
+}
+
 static char *command_text(const cJSON *cmd)   /* a string, or an argv array joined with spaces */
 {
     if (cJSON_IsString(cmd)) return dupstr(cmd->valuestring);
@@ -393,6 +411,12 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
                 dl += L2;
             }
             n++;
+        } else if (type && (!strcmp(type, "webSearch") || !strcmp(type, "imageView"))) {   /* its web searches and the images it views (roadmap 81) */
+            CxEvent *e = NEW(CX_TOOL);
+            snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");
+            e->text = cx_web_step_text(item);
+            snprintf(e->step_kind, sizeof e->step_kind, "%s", type[0] == 'w' ? "web" : "read");
+            n++;
         } else if (type && !strcmp(type, "mcpToolCall")) {
             CxEvent *e = NEW(CX_TOOL);
             e->mcp = 1;
@@ -426,6 +450,11 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         if (type && !strcmp(type, "agentMessage") && text && *text) { CxEvent *e = NEW(CX_TEXT); e->text = dupstr(text); n++; }
         else if (type && !strcmp(type, "plan") && text && *text) { CxEvent *e = NEW(CX_PROPOSED); e->text = dupstr(text); n++; }   /* its plan, in Plan mode (roadmap 80) */
         else if (type && !strcmp(type, "exitedReviewMode")) { CxEvent *e = NEW(CX_REVIEW); e->text = dupstr(str(item, "review") ? str(item, "review") : ""); n++; }   /* its review (roadmap 75) */
+        else if (type && (!strcmp(type, "webSearch") || !strcmp(type, "imageView"))) {   /* (roadmap 81) */
+            CxEvent *e = NEW(CX_TOOL_DONE);
+            snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");
+            n++;
+        }
         else if (type && !strcmp(type, "commandExecution")) {   /* its output, and whether it failed */
             CxEvent *e = NEW(CX_TOOL_DONE);
             snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");

@@ -134,10 +134,23 @@ static void codex_item_started(Thread *t, const cJSON *item)
         cJSON_AddStringToObject(o, "detail", detail);
         emit_c3(t, o);
         if (args) cJSON_free(args);
-    } else if (!strcmp(type, "webSearch")) {
+    } else if (!strcmp(type, "webSearch")) {   /* by its action (roadmap 81): a search, a page opened, text found in a page */
+        const cJSON *ac = cJSON_GetObjectItemCaseSensitive(item, "action");
+        const char *at = jstr(ac, "type"), *url = jstr(ac, "url"), *pat = jstr(ac, "pattern");
+        char d[1200];
+        BOOL fetch = at && (!strcmp(at, "openPage") || !strcmp(at, "findInPage")) && url && *url;
+        if (fetch && !strcmp(at, "findInPage") && pat && *pat) snprintf(d, sizeof d, "'%.300s' in %.800s", pat, url);
+        else if (fetch) snprintf(d, sizeof d, "%.1000s", url);
+        else snprintf(d, sizeof d, "%.1000s", jstr(item, "query") ? jstr(item, "query") : "");
         cJSON *o = c3_event("tool", "");
-        cJSON_AddStringToObject(o, "name", "WebSearch");
-        cJSON_AddStringToObject(o, "detail", jstr(item, "query") ? jstr(item, "query") : "");
+        cJSON_AddStringToObject(o, "name", fetch ? "WebFetch" : "WebSearch");
+        cJSON_AddStringToObject(o, "detail", d);
+        emit_c3(t, o);
+    } else if (!strcmp(type, "imageView")) {   /* an image it viewed (roadmap 81): its path, a link that opens it */
+        cJSON *o = c3_event("tool", "");
+        cJSON_AddStringToObject(o, "name", "ViewImage");
+        cJSON_AddStringToObject(o, "detail", jstr(item, "path") ? jstr(item, "path") : "");
+        cJSON_AddBoolToObject(o, "path", 1);
         emit_c3(t, o);
     }
 }

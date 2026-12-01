@@ -272,6 +272,17 @@ int main(int argc, char **argv) {
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd9\",\"command\":\"npm run build\",\"status\":\"completed\",\"aggregatedOutput\":\"built\",\"exitCode\":0}}}");
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Built.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "search the web")) {   /* its web searches and an image it viewed (roadmap 81), as Codex 0.172.0 sends them */
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_1\",\"query\":\"sqlite wal mode\",\"action\":{\"type\":\"search\",\"query\":\"sqlite wal mode\",\"queries\":null},\"results\":null}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_1\",\"query\":\"sqlite wal mode\",\"action\":{\"type\":\"search\",\"query\":\"sqlite wal mode\",\"queries\":null},\"results\":null}}}");
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_2\",\"query\":\"https://sqlite.org/wal.html\",\"action\":{\"type\":\"openPage\",\"url\":\"https://sqlite.org/wal.html\"},\"results\":null}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_2\",\"query\":\"https://sqlite.org/wal.html\",\"action\":{\"type\":\"openPage\",\"url\":\"https://sqlite.org/wal.html\"},\"results\":null}}}");
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_3\",\"query\":\"'checkpoint' in https://sqlite.org/wal.html\",\"action\":{\"type\":\"findInPage\",\"url\":\"https://sqlite.org/wal.html\",\"pattern\":\"checkpoint\"},\"results\":null}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_3\",\"query\":\"'checkpoint' in https://sqlite.org/wal.html\",\"action\":{\"type\":\"findInPage\",\"url\":\"https://sqlite.org/wal.html\",\"pattern\":\"checkpoint\"},\"results\":null}}}");
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"imageView\",\"id\":\"iv_1\",\"path\":\"C:\\\\proj\\\\shot.png\"}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"imageView\",\"id\":\"iv_1\",\"path\":\"C:\\\\proj\\\\shot.png\"}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"WAL mode it is; the screenshot agrees.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (strstr(line, "plan the db")) {   /* Codex's Plan mode (roadmap 80): a question (as Codex 0.172.0 asks it), then its plan; it says which mode the turn was in */
                 int planning = strstr(line, "\"collaborationMode\":{\"mode\":\"plan\"") != NULL;
                 if (!planning) {

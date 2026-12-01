@@ -19,6 +19,7 @@ typedef struct {
     char model[96];               /* CX_THREAD: the model Codex chose, if it said */
     char *body;                   /* CX_TOOL: an edit's diff; CX_TOOL_DONE: a command's output (new strings, or NULL) */
     int mcp;                      /* CX_TOOL: an MCP tool call */
+    char step_kind[8];            /* CX_TOOL: c3code's kind when it's neither of those: "web", "read" (roadmap 81) */
     int rid;                      /* CX_RESPONSE: the request it answers (one the front end made); CX_ERROR: the request that failed (0: none) */
     double tokens;                /* CX_TURN_DONE: what the turn used, if Codex said */
     char *raw;                    /* CX_TOOL: a command, as it is (the text is its summary, "Shell ..."); CX_ASK: its link */
@@ -69,5 +70,7 @@ char *cx_error_answer(const char *request_id_json, const char *message);
 /* A line from codex's stdout: its events (up to max). */
 int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max);
 void cx_free(CxEvent *ev, int n);
+
+char *cx_web_step_text(const cJSON *item);   /* a webSearch or imageView item as words (roadmap 81); the caller frees it */
 
 #endif

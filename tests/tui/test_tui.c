@@ -1421,6 +1421,13 @@ int main(void)
         if (!(listed && moded && asked && f1 && plan && kept && again && impl)) { printf("    (80b: listed %d moded %d asked %d f1 %d plan %d kept %d again %d impl %d)\n", listed, moded, asked, f1, plan, kept, again, impl); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Codex's Plan mode in c3 tui: switched to, its question answered, its plan: kept planning with your words, then implemented", listed && moded && asked && f1 && plan && kept && again && impl);
     }
+    {   /* Codex's web searches and the image it viewed (roadmap 81): steps, as Claude's are */
+        wait_for("Codex \xC2\xB7 ready", 5000);
+        pl_pty_write(p, "search the web\r", 15);
+        int said = wait_for("WAL mode it is", 8000) && screen_has("WebSearch") && screen_has("sqlite wal mode") && screen_has("WebFetch") && screen_has("https://sqlite.org/wal.html") && screen_has("'checkpoint' in https://sqlite.org/wal.html") && screen_has("ViewImage");
+        if (!said) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Codex's web searches and the image it viewed, in c3 tui: as steps", said);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

@@ -588,7 +588,7 @@ static void codex_line(Turn *t, const char *line)
             t->cx.item_id = t->item_id;
             t->cx.item_text = t->item_text;
             if (t->sink.tool) t->sink.tool(t->sink.ctx, e->text);
-            step(t, e->item_id, e->file ? "edit" : e->mcp ? "mcp" : "command", e->text, e->body, e->body ? "diff" : NULL, TS_START);
+            step(t, e->item_id, e->step_kind[0] ? e->step_kind : e->file ? "edit" : e->mcp ? "mcp" : "command", e->text, e->body, e->body ? "diff" : NULL, TS_START);
             rn_step(&t->rn, e->item_id, e->text, rn_now());   /* what's running now (roadmap 66) */
             rn_out(t);
             break;

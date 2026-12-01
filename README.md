@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.38: Codex's web searches and the images it views (round 27, feature 81; plan of record step 75).
+- Codex searches the web and views images with its default settings;
+  c3code-server, the remote page and c3 tui showed neither, and the
+  desktop showed every web step as a search. Now each is a step
+  everywhere, named as Claude's are: WebSearch with what it searched
+  for, WebFetch with the page it opened (or "'<text>' in <url>" for
+  text it found in one), and ViewImage with the image's path.
+- On the desktop, the image's path is a link that opens it.
+
 v2.37: Codex's Plan mode, part two (round 26, feature 80, slice 80b; plan of record step 74b).
 - c3code-server: a Codex thread's modes include plan (read-only,
   its turns in Plan mode); the mode it was in before is kept for
