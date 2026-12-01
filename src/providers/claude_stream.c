@@ -1,4 +1,5 @@
 /* c3code providers: Claude Code's stream-json protocol (see claude_stream.h). */
+#include "work/tool_detail.h"
 #include "providers/claude_stream.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -21,9 +22,9 @@ static char *strdup_s(const char *s) { size_t n = strlen(s); char *r = malloc(n 
 
 static char *tool_summary(const char *name, const cJSON *in)   /* "Read src/app.js", "Bash npm test" */
 {
-    static const char *keys[] = { "file_path", "command", "pattern", "path", "url", "query", "description", NULL };
-    const char *arg = NULL;
-    for (int i = 0; keys[i] && !arg; i++) arg = str(in, keys[i]);
+    static const char *const keys[] = { "file_path", "command", "pattern", "path", "url", "query", "description", NULL };
+    char own[320];
+    const char *arg = td_detail(name, in, keys, own, sizeof own);   /* (a tool's own detail, roadmap 82) */
     char buf[400];
     snprintf(buf, sizeof buf, "%s%s%.300s", name ? name : "tool", arg ? " " : "", arg ? arg : "");
     for (char *c = buf; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';

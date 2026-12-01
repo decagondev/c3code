@@ -1679,5 +1679,9 @@ api /api/ask/answer "{\"id\":$PL,\"action\":\"accept\",\"content\":{\"q1\":\"SQL
 ok "Implement: back to on-request, Implement the plan. in Default mode with its sandbox" "api /api/approve '{\"id\":$PL,\"choice\":0}' | grep -q ok && wait_idle $PL && said $PL 'Implementing the plan: back to on-request mode.' && said $PL 'Implemented, in Default mode (sandbox workspaceWrite).' && api '/api/thread?id=$PL' | grep -q '\"mode\":\"on-request\"' && [ -z \"\$(appr $PL)\" ]"
 api /api/send "{\"id\":$PL,\"text\":\"search the web\"}" >/dev/null; sleep 1; wait_idle $PL
 ok "Codex's web searches and the image it viewed, as steps named as Claude's are (roadmap 81)" "said $PL 'WebSearch.. .sqlite wal mode' && said $PL 'WebFetch.. .https://sqlite.org/wal.html' && said $PL \"WebFetch.. .'checkpoint' in https://sqlite.org/wal.html\" && said $PL 'ViewImage.. .C:' && said $PL 'shot.png' && said $PL 'WAL mode it is' || { api '/api/thread?id=$PL' | grep -o 'search the web.*' | head -c 600; false; }"
+mkdir -p "$T/ctools" && (cd "$T/ctools" && git init -q)
+CTL=$(api /api/new "{\"folder\":\"$T/ctools\"}" | num id)
+api /api/send "{\"id\":$CTL,\"text\":\"use the tools\"}" >/dev/null; sleep 1; wait_idle $CTL
+ok "Claude's steps said by what they do: a skill, a wake-up, a schedule, a message, a notebook, a worktree (roadmap 82)" "said $CTL 'Skill.. .pdf' && said $CTL 'ScheduleWakeup.. .in 20 min: watching CI' && said $CTL 'CronCreate.. .0 9 \\* \\* 1-5 check the build' && said $CTL 'SendMessage.. .to researcher' && said $CTL 'NotebookEdit.. .analysis.ipynb' && said $CTL 'ExitWorktree.. .keep it' || { api '/api/thread?id=$CTL' | grep -o 'use the tools.*' | head -c 700; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

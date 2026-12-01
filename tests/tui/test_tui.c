@@ -1267,6 +1267,16 @@ int main(void)
         check("thinking as it goes, in c3 tui: in the message box's title, with about how much so far", thinking);
         wait_for("Message \xC2\xB7", 10000);
     }
+    {   /* Claude's steps said by what they do (roadmap 82): the tool's own detail */
+        char srv[1200];
+        snprintf(srv, sizeof srv, "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"use the tools\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir);
+        if (system(srv)) {}
+        pump();
+        int said = wait_for("keep it", 30000) && screen_has("in 20 min: watching CI") && screen_has("to researcher") && screen_has("analysis.ipynb");
+        if (!said) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Claude's steps in c3 tui, said by what they do: a wake-up, a message, a notebook, a worktree", said);
+        wait_for("Message \xC2\xB7", 30000);
+    }
     {   /* Claude Code's own model list (roadmap 68b): "Use another model on this thread..." picks from it */
         char srv[2400];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STEPS=1 FAKE_MODELS='[{\"value\":\"default\",\"displayName\":\"Default (recommended)\",\"description\":\"Opus 5.5 for most work\"},{\"value\":\"opus\",\"displayName\":\"Opus 5.5\",\"description\":\"Most capable for complex work\"},{\"value\":\"fable\",\"displayName\":\"Fable 5.2\",\"description\":\"For the hardest problems\"}]' "

@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.39: Claude Code's steps said by what they do (round 28, feature 82; plan of record step 76).
+- A Claude step is its tool's name and one detail, found among a few
+  common fields (a file, a command, a pattern, an address, a query, a
+  description). Ten of the tools Claude Code 2.1.332 offers have none
+  of them, so their steps were a bare name. Now each says its own:
+  Skill the skill, ScheduleWakeup "in 20 min: <reason>", CronCreate
+  the schedule and its prompt, SendMessage "to <who>", NotebookEdit
+  the notebook, ExitWorktree "keep it" or "remove it", and so on
+  (TaskCreate its subject, TaskUpdate "#3 completed", ReportFindings
+  how many), everywhere: the desktop, c3code-server, the remote page,
+  c3 tui, Markdown export and search.
+
 v2.38: Codex's web searches and the images it views (round 27, feature 81; plan of record step 75).
 - Codex searches the web and views images with its default settings;
   c3code-server, the remote page and c3 tui showed neither, and the

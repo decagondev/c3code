@@ -90,6 +90,7 @@
 #include "work/memory_rank.h"
 #include "work/linear_api.h"
 #include "work/insights_calc.h"
+#include "work/tool_detail.h"
 #include "git/git_core.h"
 #include "platform/platform.h"
 #include <unistd.h>
@@ -4785,6 +4786,51 @@ static void test_codex_mcp_ask(void)   /* roadmap 79: when an MCP server asks, u
     turn_free(&t);
 }
 
+static void test_tool_detail(void)   /* roadmap 82: a Claude step's detail, by the tool's own fields (Claude Code 2.1.332's tools) */
+{
+    struct { const char *name, *input, *want; } k[] = {
+        { "Skill", "{\"skill\":\"pdf\",\"args\":\"report.pdf\"}", "pdf report.pdf" },
+        { "ScheduleWakeup", "{\"delaySeconds\":1200,\"reason\":\"watching CI\"}", "in 20 min: watching CI" },
+        { "ScheduleWakeup", "{\"delaySeconds\":5400}", "in 1 h 30 min" },
+        { "ScheduleWakeup", "{\"delaySeconds\":7200,\"reason\":\"x\"}", "in 2 h: x" },
+        { "ScheduleWakeup", "{\"stop\":true}", "stop" },
+        { "CronCreate", "{\"cron\":\"0 9 * * 1-5\",\"prompt\":\"check the build\\nand say\"}", "0 9 * * 1-5 check the build and say" },
+        { "CronDelete", "{\"id\":\"c-7\"}", "c-7" },
+        { "TaskGet", "{\"taskId\":\"3\"}", "#3" },
+        { "TaskStop", "{\"shell_id\":\"bash_2\"}", "bash_2" },
+        { "PushNotification", "{\"message\":\"Build is done\"}", "Build is done" },
+        { "SendMessage", "{\"to\":\"researcher\",\"message\":\"go on\"}", "to researcher" },
+        { "NotebookEdit", "{\"notebook_path\":\"nb/a.ipynb\",\"new_source\":\"x\"}", "nb/a.ipynb" },
+        { "ExitWorktree", "{\"action\":\"remove\"}", "remove it" },
+        { "EnterWorktree", "{\"name\":\"fix-login\"}", "fix-login" },
+        { "Workflow", "{\"title\":\"Release\",\"description\":\"the steps\"}", "Release" },
+        { "TaskCreate", "{\"subject\":\"Write the tests\",\"description\":\"all of them\"}", "Write the tests" },
+        { "TaskUpdate", "{\"taskId\":\"3\",\"status\":\"completed\"}", "#3 completed" },
+        { "ReportFindings", "{\"findings\":[{},{},{}]}", "3 findings" },
+        { "ReportFindings", "{\"findings\":[]}", "no findings" },
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        cJSON *in = cJSON_Parse(k[i].input);
+        char out[200];
+        int ok = td_own(k[i].name, in, out, sizeof out) && !strcmp(out, k[i].want);
+        if (!ok) printf("    tool_detail %s: \"%s\"\n", k[i].name, out);
+        CHECK(ok);
+        cJSON_Delete(in);
+    }
+    static const char *const keys[] = { "file_path", "command", "description", NULL };
+    char buf[100];
+    cJSON *in = cJSON_Parse("{\"file_path\":\"a.c\"}");
+    CHECK(!td_own("Read", in, buf, sizeof buf) && !strcmp(td_detail("Read", in, keys, buf, sizeof buf), "a.c"));   /* (the common fields, as before) */
+    cJSON_Delete(in);
+    in = cJSON_Parse("{\"skill\":\"\"}");
+    CHECK(!td_own("Skill", in, buf, sizeof buf) && !td_detail("Skill", in, keys, buf, sizeof buf));   /* (nothing to say: a bare name) */
+    cJSON_Delete(in);
+    CsEvent ev[4];   /* the core's step says it */
+    int n = cs_parse("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Skill\",\"input\":{\"skill\":\"pdf\"}}]}}", ev, 4);
+    CHECK(n == 1 && ev[0].kind == CS_TOOL && !strcmp(ev[0].text, "Skill pdf"));
+    cs_free(ev, n);
+}
+
 static void test_codex_web_steps(void)   /* roadmap 81: Codex's web searches and the images it views (as Codex 0.172.0 sent them) */
 {
     CxConn c = { 0 };
@@ -5829,7 +5875,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

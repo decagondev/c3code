@@ -1,4 +1,5 @@
 #include "app/c3.h"
+#include "work/tool_detail.h"
 
 /* this file's own functions */
 static void event_text(const cJSON *j, char **b, size_t *l, size_t *c);
@@ -37,6 +38,8 @@ static void event_text(const cJSON *j, char **b, size_t *l, size_t *c)
                 const char *keys[] = { "command", "file_path", "pattern", "description" };
                 const cJSON *in = cJSON_GetObjectItemCaseSensitive(blk, "input");
                 for (int i = 0; i < 4; i++) if (jstr(in, keys[i])) { buf_add(b, l, c, jstr(in, keys[i]), strlen(jstr(in, keys[i]))); buf_add(b, l, c, " ", 1); }
+                char own[400];
+                if (td_own(jstr(blk, "name"), in, own, sizeof own)) { buf_add(b, l, c, own, strlen(own)); buf_add(b, l, c, " ", 1); }   /* (a tool's own detail, roadmap 82) */
             }
         }
     }

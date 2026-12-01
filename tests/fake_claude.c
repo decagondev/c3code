@@ -442,6 +442,23 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                     Sleep(1500);
                 }
             }
+            if (strstr(g_last_text, "use the tools")) {   /* steps whose detail is the tool's own (roadmap 82): inputs as Claude Code 2.1.332's tools take them */
+                static const char *const tu[] = {
+                    "\"name\":\"Skill\",\"input\":{\"skill\":\"pdf\"}",
+                    "\"name\":\"ScheduleWakeup\",\"input\":{\"delaySeconds\":1200,\"reason\":\"watching CI\",\"prompt\":\"check CI\"}",
+                    "\"name\":\"CronCreate\",\"input\":{\"cron\":\"0 9 * * 1-5\",\"prompt\":\"check the build\"}",
+                    "\"name\":\"SendMessage\",\"input\":{\"to\":\"researcher\",\"message\":\"go on\"}",
+                    "\"name\":\"NotebookEdit\",\"input\":{\"notebook_path\":\"analysis.ipynb\",\"new_source\":\"print(1)\"}",
+                    "\"name\":\"ExitWorktree\",\"input\":{\"action\":\"keep\"}",
+                };
+                for (int k = 0; k < 6; k++) {
+                    char tb[600];
+                    snprintf(tb, sizeof tb, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_own%d\",%s}]}}", k, tu[k]);
+                    wr(tb);
+                    snprintf(tb, sizeof tb, "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_own%d\",\"content\":\"done\"}]}}", k);
+                    wr(tb);
+                }
+            }
             if (getenv("FAKE_PROGRESS")) {   /* what's running now (roadmap 66): a slow step, a hook before it, its seconds so far (as the SDK's types say) */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_slow\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run build\"}}]}}");
                 wr("{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h9\",\"hook_name\":\"lint\",\"hook_event\":\"PreToolUse\",\"uuid\":\"u1\",\"session_id\":\"s\"}");

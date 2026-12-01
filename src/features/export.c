@@ -1,4 +1,5 @@
 #include "app/c3.h"
+#include "work/tool_detail.h"
 
 /* this file's own functions */
 static void md_para(char **b, size_t *l, size_t *c);
@@ -176,11 +177,11 @@ char *thread_to_markdown_range(Thread *t, int from, int to, BOOL header)
                         if (need_header) { md_add(&b, &l, &c, agent); need_header = FALSE; }
                         md_quote(&b, &l, &c, "**Thinking:** ", jstr(block, "thinking"));
                     } else if (!strcmp(bt, "tool_use")) {
-                        static const char *keys[] = { "description", "file_path", "path", "pattern", "url", "query", "command", NULL };
+                        static const char *const keys[] = { "description", "file_path", "path", "pattern", "url", "query", "command", NULL };
                         const char *name = jstr(block, "name");
                         const cJSON *input = cJSON_GetObjectItemCaseSensitive(block, "input");
-                        const char *detail = NULL;
-                        for (int i = 0; keys[i] && !detail; i++) detail = jstr(input, keys[i]);
+                        char own[400];
+                        const char *detail = td_detail(name, input, keys, own, sizeof own);   /* (roadmap 82) */
                         remember_tool(t, jstr(block, "id"), name);
                         char *body = NULL;
                         size_t bl = 0, bc = 0;

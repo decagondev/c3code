@@ -1,4 +1,5 @@
 #include "app/c3.h"
+#include "work/tool_detail.h"
 #include "work/onboarding.h"
 
 /* this file's own functions */
@@ -91,11 +92,11 @@ static void render_todos(const cJSON *input)
 
 static void render_tool_use(Thread *t, const cJSON *block)
 {
-    static const char *keys[] = { "description", "file_path", "path", "pattern", "url", "query", "command", NULL };
+    static const char *const keys[] = { "description", "file_path", "path", "pattern", "url", "query", "command", NULL };
     const char *name = jstr(block, "name");
     const cJSON *input = cJSON_GetObjectItemCaseSensitive(block, "input");
-    const char *detail = NULL;
-    for (int i = 0; keys[i] && !detail; i++) detail = jstr(input, keys[i]);
+    char own[400];
+    const char *detail = td_detail(name, input, keys, own, sizeof own);   /* (a tool's own detail, roadmap 82) */
     remember_tool(t, jstr(block, "id"), name);
 
     out_para(0, TW(70), TW(20));
