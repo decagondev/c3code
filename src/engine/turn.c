@@ -1513,6 +1513,14 @@ int turn_hooks(Turn *t)
     return 1;
 }
 
+int turn_set_autocompact(Turn *t, int on)   /* (roadmap 86): then how full, again, so the meter says it */
+{
+    if (t->kind != TK_CLAUDE || !t->sink.write) return 0;
+    put(t, cs_set_autocompact(on));
+    if (t->sink.fill) put(t, cs_context_fill());
+    return 1;
+}
+
 int turn_context(Turn *t)
 {
     if (t->kind != TK_CLAUDE || !t->sink.write) return 0;

@@ -283,6 +283,7 @@ void split_paint(HDC dc);
 BOOL compact_native(const Thread *t);
 void codex_compact_now(Thread *t);
 void compact_start(Thread *t);
+void compact_choose(Thread *t, const char *choice);   /* where Claude Code compacts, for this thread (roadmap 86) */
 void handoff_finish(Thread *t);
 void proc_stop(BgProc *bp);
 void proc_start(const wchar_t *folder, const char *cmd);

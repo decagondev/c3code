@@ -71,7 +71,18 @@ int agent_cmd_claude(const AgentCmd *c, char *out, size_t cap)
     }
     if (c->mcp_path && *c->mcp_path) addf(&o, " --mcp-config \"%s\"", c->mcp_path);
     if (c->sandbox_args && *c->sandbox_args) addf(&o, " %s", c->sandbox_args);
+    if (c->settings && *c->settings) {   /* one --settings (given twice, Claude Code uses only the last): {...}, its quotes as \" so Windows and a shell both pass them */
+        add(&o, " --settings \"{");
+        for (const char *p = c->settings; *p; p++) { char ch[3] = { '\\', *p, 0 }; add(&o, *p == '"' ? ch : ch + 1); }
+        add(&o, "}\"");
+    }
     return !o.full;
+}
+
+/* A Claude session's settings, as JSON members: the sandbox's and where it compacts (roadmap 86), joined. */
+void agent_cmd_join_settings(char *out, size_t cap, const char *a, const char *b)
+{
+    snprintf(out, cap, "%s%s%s", a ? a : "", a && *a && b && *b ? "," : "", b ? b : "");
 }
 
 int agent_cmd_codex(const AgentCmd *c, char *out, size_t cap)

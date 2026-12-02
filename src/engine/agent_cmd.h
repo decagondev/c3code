@@ -16,10 +16,12 @@ typedef struct {
     const char *mcp_path;      /* Claude: the project's .mcp.json (it reads the file) */
     const char *mcp_json;      /* Codex: the project's .mcp.json, its text (as -c overrides) */
     const char *sandbox_args;  /* the sandbox plan's arguments (work/sandbox_policy), if any */
+    const char *settings;      /* Claude: its settings as JSON members (the sandbox's, where it compacts: roadmap 86), given as one --settings */
 } AgentCmd;
 
 int agent_cmd_claude(const AgentCmd *o, char *out, size_t cap);   /* its arguments; 1, or 0 if they wouldn't fit */
 int agent_cmd_codex(const AgentCmd *o, char *out, size_t cap);
+void agent_cmd_join_settings(char *out, size_t cap, const char *a, const char *b);   /* two sets of JSON members as one (roadmap 86) */
 /* A project's MCP servers (its .mcp.json, {"mcpServers": ...}) as Codex's config (roadmap 78): {"mcp_servers": {name:
  * {"command", "args", "env", "cwd"} or {"url", "http_headers"}}}, for thread/start's, thread/resume's and thread/fork's
  * "config" (over stdin: nothing of them on its command line). A new string, or NULL if there are none. */

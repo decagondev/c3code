@@ -13,7 +13,7 @@ typedef struct { int active;            /* there is a policy */
 
 enum { SBX_NONE, SBX_PARTIAL, SBX_ENFORCED };
 enum { SBA_CLAUDE, SBA_CODEX, SBA_OTHER };
-typedef struct { int level; char args[600]; char describe[300]; int refuse; } SandboxPlan;
+typedef struct { int level; char args[600]; char describe[300]; int refuse; char settings[300]; } SandboxPlan;   /* settings: Claude Code's, as JSON members for its one --settings (engine/agent_cmd, roadmap 86) */
 
 /* {"files": "project" | "anywhere", "network": false, "strict": true}. 1 usable; 0 not (p->error). */
 int sandbox_parse(const char *json, SandboxPolicy *p);

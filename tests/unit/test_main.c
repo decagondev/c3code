@@ -2424,7 +2424,7 @@ static void test_sandbox_policy(void)
     sandbox_plan(&p, SBA_CODEX, 1, &o);
     CHECK(o.level == SBX_PARTIAL && strstr(o.describe, "weaker"));   /* Windows: said so */
     sandbox_plan(&p, SBA_CLAUDE, 0, &o);
-    CHECK(o.level == SBX_ENFORCED && strstr(o.args, "\"enabled\":true") && strstr(o.args, "\"allowUnsandboxedCommands\":false") && !strstr(o.args, "failIfUnavailable"));
+    CHECK(o.level == SBX_ENFORCED && strstr(o.settings, "\"enabled\":true") && strstr(o.settings, "\"allowUnsandboxedCommands\":false") && !strstr(o.settings, "failIfUnavailable") && !o.args[0]);   /* (in its one --settings, roadmap 86) */
     sandbox_plan(&p, SBA_CLAUDE, 1, &o);
     CHECK(o.level == SBX_NONE && !o.args[0] && strstr(o.describe, "native Windows") && !o.refuse);   /* none, and it says why */
     sandbox_plan(&p, SBA_OTHER, 0, &o);
@@ -2433,7 +2433,7 @@ static void test_sandbox_policy(void)
     sandbox_plan(&p, SBA_CLAUDE, 1, &o);
     CHECK(o.refuse && strstr(o.describe, "won't start"));   /* strict: not unprotected */
     sandbox_plan(&p, SBA_CLAUDE, 0, &o);
-    CHECK(!o.refuse && strstr(o.args, "failIfUnavailable"));   /* strict on Linux: Claude fails closed if its sandbox is missing */
+    CHECK(!o.refuse && strstr(o.settings, "failIfUnavailable"));   /* strict on Linux: Claude fails closed if its sandbox is missing */
     sandbox_parse("{\"files\":\"anywhere\",\"network\":true}", &p);
     sandbox_plan(&p, SBA_CODEX, 0, &o);
     CHECK(strstr(o.args, "danger-full-access") && o.level == SBX_ENFORCED);
@@ -3697,6 +3697,8 @@ static void test_context_claude(void)   /* roadmap 59: Claude Code's own account
         g_fill[0] = 0;
         turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-fill\",\"error\":\"not now\"}}");
         CHECK(!g_fill[0] && !strstr(g_te, "not now"));
+        g_tw[0] = 0;   /* auto-compact off, in the running session (roadmap 86): then how full, again */
+        CHECK(turn_set_autocompact(&ft, 0) && strstr(g_tw, "\"apply_flag_settings\"") && strstr(g_tw, "\"autoCompactEnabled\":false") && strstr(g_tw, "\"request_id\":\"c3-fill\""));
         turn_free(&ft);
         turn_init(&ft, TK_CLAUDE, "/w", "default", NULL, NULL, ts_sink());   /* a front end that doesn't ask: not asked */
         turn_send(&ft, "hi");
@@ -3976,6 +3978,31 @@ static void test_agent_cmd(void)
     CHECK(agent_cmd_claude(&c, out, sizeof out));
     CHECK(!strcmp(out, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --include-hook-events --permission-prompt-tool stdio --permission-mode plan --resume s-1 --model opus --effort high"
                        " --add-dir \"C:\\api\" --add-dir \"C:\\web\" --mcp-config \"C:\\proj\\.mcp.json\" --settings '{}'"));   /* as the desktop always built it */
+    {   /* its one --settings: the sandbox's and where it compacts, joined, its quotes for Windows and a shell (roadmap 86) */
+        char cmp[100], set[300];
+        CHECK(compact_choice_settings("300000", cmp, sizeof cmp) && !strcmp(cmp, "\"autoCompactWindow\":300000"));
+        agent_cmd_join_settings(set, sizeof set, "\"sandbox\":{\"enabled\":true}", cmp);
+        AgentCmd sc = { .settings = set };
+        CHECK(agent_cmd_claude(&sc, out, sizeof out) && strstr(out, " --settings \"{\\\"sandbox\\\":{\\\"enabled\\\":true},\\\"autoCompactWindow\\\":300000}\"") && !strstr(strstr(out, "--settings") + 1, "--settings"));
+        agent_cmd_join_settings(set, sizeof set, "", cmp);
+        CHECK(!strcmp(set, "\"autoCompactWindow\":300000"));
+        agent_cmd_join_settings(set, sizeof set, "\"sandbox\":{}", "");
+        CHECK(!strcmp(set, "\"sandbox\":{}"));
+        AgentCmd ns = { .settings = "" };
+        CHECK(agent_cmd_claude(&ns, out, sizeof out) && !strstr(out, "--settings"));
+        char w[60]; int on;   /* the choices, in words, and what a change needs */
+        CHECK(compact_choice_settings("off", cmp, sizeof cmp) && !strcmp(cmp, "\"autoCompactEnabled\":false"));
+        CHECK(compact_choice_settings("auto", cmp, sizeof cmp) && !strcmp(cmp, "\"autoCompactWindow\":\"auto\""));
+        CHECK(!compact_choice_settings("", cmp, sizeof cmp) && !cmp[0] && !compact_choice_settings("5000", cmp, sizeof cmp) && !compact_choice_settings("12ab", cmp, sizeof cmp));
+        CHECK(compact_choice_valid("") && compact_choice_valid("250000") && !compact_choice_valid("99999") && !compact_choice_valid("x") && !compact_choice_valid(NULL));
+        compact_choice_words("300000", w, sizeof w); CHECK(!strcmp(w, "a 300K window"));
+        compact_choice_words("", w, sizeof w); CHECK(!strcmp(w, "Claude Code's own setting"));
+        compact_choice_words("auto", w, sizeof w); CHECK(!strcmp(w, "the window tuned for the model"));
+        compact_choice_words("off", w, sizeof w); CHECK(!strcmp(w, "auto-compact off"));
+        CHECK(compact_choice_change("", "off", &on) == 1 && !on && compact_choice_change("off", "", &on) == 1 && on);   /* off and on: live */
+        CHECK(compact_choice_change("", "300000", &on) == 2 && compact_choice_change("300000", "off", &on) == 2 && compact_choice_change("auto", "400000", &on) == 2);   /* a window: a new session */
+        CHECK(compact_choice_change("300000", "300000", &on) == 0);
+    }
     AgentCmd f = { .fork_from = "parent-9" };
     CHECK(agent_cmd_claude(&f, out, sizeof out) && strstr(out, "--permission-mode default --resume parent-9 --fork-session") && !strstr(out, "--model"));
     char small[60];

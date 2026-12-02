@@ -66,6 +66,7 @@ char *cs_stop_task(const char *task_id);
  * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */
 char *cs_set_model(const char *model);
 char *cs_set_effort(const char *effort);
+char *cs_set_autocompact(int on);   /* auto-compact off or on, in the running session (roadmap 86) */
 char *cs_set_mode(const char *mode);
 char *cs_task_output(const char *task_id);
 char *cs_context_usage(void);

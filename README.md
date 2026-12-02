@@ -2,6 +2,25 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.45: Where Claude Code compacts, chosen for a thread, on the desktop (round 32, feature 86a; plan of record step 81).
+- Ctrl+K, "Where Claude Code compacts...", on a Claude Code thread:
+  Claude Code's own setting (as before: nothing given), a window of
+  the thread's own (200K, 300K, 400K or 600K), the window Claude Code
+  tunes for the model, or auto-compact off. It's kept with the thread.
+- Auto-compact off (or back on) goes to the running session at once,
+  and the meter says "won't compact". A window is something Claude
+  Code takes only as a session starts, so the session resumes with it
+  on your next message (its conversation kept); the meter then says
+  where it compacts.
+- When it won't compact by itself and is getting full, the offer says
+  so: "Context 82% full, auto-compact is off — Compact now".
+- c3code gives Claude Code one --settings: Claude Code uses only the
+  last one it's given, so a project's sandbox policy and where it
+  compacts go in the same one. Its quotes now work on Windows as well
+  as under a shell.
+- Still to come (86b, v2.46): the same in c3code-server, the remote
+  page and c3 tui.
+
 v2.44: How full, by Claude Code's own measure, everywhere else (round 31, feature 85b; plan of record step 80). Feature 85 is done.
 - c3code-server now asks Claude Code after each turn, as the desktop
   has since v2.43, and keeps its window and where it compacts for each

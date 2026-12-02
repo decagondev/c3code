@@ -38,6 +38,7 @@ static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
 static char g_answer[4096];
 static volatile LONG g_uuid_n;
 static int g_refused;
+static int g_ac_on = 1; static double g_ac_win;   /* where it compacts (roadmap 86): auto-compact on; its --settings window (0: as it is) */
 static void wr(const char *s)   /* (its main conversation's entries carry a uuid, as Claude Code's do: roadmap 67) */
 {
     EnterCriticalSection(&out_lock);
@@ -108,6 +109,9 @@ static DWORD WINAPI reader(LPVOID p) {
                 if (strstr(model, "nope")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Model '%s' not found\",\"error_code\":\"not_found\"}}", id, model);
                 else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"model\":\"%s\"}}}", id, model);
             } else if (strstr(line, "\"apply_flag_settings\"")) {
+                if (strstr(line, "\"autoCompactEnabled\":false")) g_ac_on = 0;   /* auto-compact off or on, at once (roadmap 86), as 2.1.334 does */
+                if (strstr(line, "\"autoCompactEnabled\":true")) g_ac_on = 1;
+                { FILE *ff = fopen("fake_claude_flags.txt", "a"); if (ff) { fprintf(ff, "%s", line); fclose(ff); } }
                 char *e = strstr(line, "\"effortLevel\":\"");
                 if (e) { e += 15; int k = 0; while (*e && *e != '"' && k < 31) effort[k++] = *e++; effort[k] = 0; }
                 if (!strcmp(effort, "ludicrous")) effort[0] = 0;   /* (taken without a word, and not applied: as 2.1.332 does) */
@@ -182,7 +186,8 @@ static DWORD WINAPI reader(LPVOID p) {
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
             double fu = 32783, fw = 1000000, fc = 967000;   /* how full (roadmap 85): its folder's fake_context, "used window threshold" (-1: it won't compact) */
-            { FILE *fx = fopen("fake_context", "r"); if (fx) { if (fscanf(fx, "%lf %lf %lf", &fu, &fw, &fc) != 3) fc = 0; fclose(fx); } }
+            { FILE *fx = fopen("fake_context", "r"); if (fx) { if (fscanf(fx, "%lf %lf %lf", &fu, &fw, &fc) != 3) fc = 0; fclose(fx); } else if (g_ac_win > 0) { fw = g_ac_win; fc = fw - 33000; } }   /* (its --settings window, roadmap 86) */
+            if (!g_ac_on) fc = -1;
             char thr[64];
             if (fc > 0) snprintf(thr, sizeof thr, "\"autoCompactThreshold\":%.0f,", fc); else thr[0] = 0;
             if (getenv("FAKE_CONTEXT_FAIL")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Context usage is unavailable before the first message\"}}", id);
@@ -317,6 +322,11 @@ int main(void) {
     }
     if (getenv("FAKE_FAIL_START")) { fprintf(stderr, "%s\n    at main (cli.js:1:1)\n", getenv("FAKE_FAIL_START")); fflush(stderr); return 1; }   /* as claude -p does since 2.1.314 */
     InitializeCriticalSection(&out_lock);
+    {   /* where it compacts, from its --settings (roadmap 86): its window, or auto-compact off */
+        const char *cl = GetCommandLineA(), *w = strstr(cl, "autoCompactWindow"), *e = strstr(cl, "autoCompactEnabled");
+        if (w) { w += 17; while (*w && strchr("\\\": ", *w)) w++; g_ac_win = atof(w); }
+        if (e) { e += 18; while (*e && strchr("\\\": ", *e)) e++; if (!strncmp(e, "false", 5)) g_ac_on = 0; }
+    }
     { FILE *a = fopen("fake_claude_args.txt", "a"); if (a) { fprintf(a, "%s\n", GetCommandLineA()); fclose(a); } }
     {   /* it won't start, for the reason its folder's fake_startup_failure names (roadmap 84), as Claude Code 2.1.332+ says it:
          * stderr, and a result only with CLAUDE_CODE_STARTUP_FAILURE_RESULTS (config_file_invalid always); "resume_old":

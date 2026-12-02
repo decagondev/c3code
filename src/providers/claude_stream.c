@@ -396,6 +396,14 @@ char *cs_set_effort(const char *effort)
     cJSON_AddItemToObject(r, "settings", st);
     return control("c3-set-effort", r);
 }
+char *cs_set_autocompact(int on)   /* auto-compact off or on, in the running session (roadmap 86): its window is a launch setting */
+{
+    cJSON *r = cJSON_CreateObject(), *st = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "apply_flag_settings");
+    cJSON_AddBoolToObject(st, "autoCompactEnabled", on);
+    cJSON_AddItemToObject(r, "settings", st);
+    return control("c3-autocompact", r);
+}
 char *cs_get_settings(void)
 {
     cJSON *r = cJSON_CreateObject();

@@ -160,3 +160,49 @@ int context_getting_full(double used, double window, double compact_at)
     if (compact_at > 0) return used >= compact_at - window * 0.1 ? 2 : 0;
     return used / window >= 0.8 ? 1 : 0;
 }
+
+/* ---- where Claude Code compacts, chosen for a thread (roadmap 86) ---- */
+const char *const k_compact_choices[] = { "", "200000", "300000", "400000", "600000", "auto", "off", NULL };
+
+static int compact_window_of(const char *c)   /* the window it's given at launch: 0 none, -1 "auto", else tokens */
+{
+    if (!c || !*c || !strcmp(c, "off")) return 0;
+    if (!strcmp(c, "auto")) return -1;
+    return atoi(c);
+}
+
+int compact_choice_valid(const char *choice)
+{
+    if (!choice) return 0;
+    for (int i = 0; k_compact_choices[i]; i++) if (!strcmp(choice, k_compact_choices[i])) return 1;
+    for (const char *p = choice; *p; p++) if (*p < '0' || *p > '9') return 0;
+    return strlen(choice) <= 8 && atoi(choice) >= 100000;   /* (Claude Code takes at least 100000) */
+}
+
+int compact_choice_settings(const char *choice, char *out, size_t cap)
+{
+    if (cap) out[0] = 0;
+    if (!compact_choice_valid(choice) || !*choice) return 0;
+    if (!strcmp(choice, "off")) snprintf(out, cap, "\"autoCompactEnabled\":false");
+    else if (!strcmp(choice, "auto")) snprintf(out, cap, "\"autoCompactWindow\":\"auto\"");
+    else snprintf(out, cap, "\"autoCompactWindow\":%d", atoi(choice));
+    return 1;
+}
+
+void compact_choice_words(const char *choice, char *out, size_t cap)
+{
+    int w = compact_window_of(choice);
+    if (!compact_choice_valid(choice) || !*choice) snprintf(out, cap, "Claude Code's own setting");
+    else if (!strcmp(choice, "off")) snprintf(out, cap, "auto-compact off");
+    else if (w < 0) snprintf(out, cap, "the window tuned for the model");
+    else if (w % 1000 == 0) snprintf(out, cap, "a %dK window", w / 1000);
+    else snprintf(out, cap, "a %d-token window", w);
+}
+
+int compact_choice_change(const char *from, const char *to, int *on)
+{
+    if (on) *on = !(to && !strcmp(to, "off"));
+    if (compact_window_of(from) != compact_window_of(to)) return 2;
+    int was_off = from && !strcmp(from, "off"), off = to && !strcmp(to, "off");
+    return was_off != off ? 1 : 0;
+}

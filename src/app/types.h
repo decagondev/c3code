@@ -213,6 +213,7 @@ typedef struct Thread {
     BOOL selected;                /* multi-select in the sidebar (Ctrl/Shift+click) */
     double ctx_used, ctx_window;  /* context window fill (tokens) */
     double ctx_compact;           /* where Claude Code compacts by itself (tokens; -1 it won't, 0 unknown) (roadmap 85) */
+    char compact_sel[12];         /* where Claude Code compacts, chosen for it: "" its own setting, a window, "auto", "off" (roadmap 86) */
     BOOL ctx_own;                 /* the window is Claude Code's own measure (get_context_usage), not the model's (roadmap 85) */
     BOOL git_repo;                /* git status of the thread's folder (refreshed in the background) */
     char git_branch[96];

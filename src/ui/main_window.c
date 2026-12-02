@@ -629,6 +629,8 @@ static void paint_main(HDC dc, RECT *rc)
                 int pct = g_cur->ctx_window > 0 ? (int)(g_cur->ctx_used * 100.0 / g_cur->ctx_window + 0.5) : 80;
                 if (g_cur->ctx_own && g_cur->ctx_compact > 0)   /* it will compact by itself soon (roadmap 85): now, if you'd rather */
                     _snwprintf(lab_buf, 199, L"Context %d%% full, compacts at %d%% \x2014 Compact now", pct, (int)(g_cur->ctx_compact * 100.0 / g_cur->ctx_window + 0.5));
+                else if (g_cur->ctx_own && g_cur->ctx_compact < 0)   /* it won't compact by itself (roadmap 86: Ctrl+K, Where Claude Code compacts, turns it on) */
+                    _snwprintf(lab_buf, 199, L"Context %d%% full, auto-compact is off \x2014 Compact now", pct);
                 else _snwprintf(lab_buf, 199, compact_native(g_cur) ? L"Context %d%% full \x2014 Compact" : L"Context %d%% full \x2014 continue in a fresh thread", pct);
                 lab_buf[199] = 0;
                 lab = lab_buf;

@@ -28,4 +28,16 @@ void context_fill_words(double used, double window, double compact_at, char *out
  * isn't known either); 2 it will compact by itself soon (within a tenth of the window of where it does). */
 int context_getting_full(double used, double window, double compact_at);
 
+/* Where Claude Code compacts, chosen for a thread (roadmap 86): "" Claude Code's own setting (nothing given), a window in
+ * tokens ("300000"), "auto" (the window tuned for the model) or "off". */
+extern const char *const k_compact_choices[];   /* the choices offered, "" first; NULL-ended */
+int compact_choice_valid(const char *choice);
+/* Its settings for --settings, as JSON members ("\"autoCompactWindow\":300000"); "" for Claude Code's own. 1 if any. */
+int compact_choice_settings(const char *choice, char *out, size_t cap);
+/* In words: "Claude Code's own setting", "a 300K window", "the window tuned for the model", "auto-compact off". */
+void compact_choice_words(const char *choice, char *out, size_t cap);
+/* What a change from one choice to another needs: 0 nothing, 1 auto-compact turned off or on in the running session
+ * (apply_flag_settings: *on says which), 2 the session started again (its window is given only at launch). */
+int compact_choice_change(const char *from, const char *to, int *on);
+
 #endif

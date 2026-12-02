@@ -52,7 +52,7 @@ void sandbox_plan(const SandboxPolicy *p, int agent, int windows, SandboxPlan *o
         snprintf(o->describe, sizeof o->describe, windows ? "Sandbox (partial): %s, by Codex's Windows sandbox (its network blocking is weaker than on Linux or macOS)."
                                                          : "Sandboxed: %s, enforced by Codex's OS-level sandbox.", what);
     } else if (agent == SBA_CLAUDE && !windows) {   /* Claude Code's sandbox: bubblewrap (Linux, WSL2) or Seatbelt (macOS) */
-        snprintf(o->args, sizeof o->args, "--settings '{\"sandbox\":{\"enabled\":true,\"allowUnsandboxedCommands\":false%s}}'", p->strict ? ",\"failIfUnavailable\":true" : "");
+        snprintf(o->settings, sizeof o->settings, "\"sandbox\":{\"enabled\":true,\"allowUnsandboxedCommands\":false%s}", p->strict ? ",\"failIfUnavailable\":true" : "");   /* (in its one --settings: engine/agent_cmd) */
         o->level = p->files_project ? SBX_ENFORCED : SBX_PARTIAL;
         snprintf(o->describe, sizeof o->describe, "Sandboxed: %s, enforced by Claude Code's OS-level sandbox%s.", p->files_project ? "files in the project only" : "files anywhere",
                  p->network ? "" : " (each new network domain needs your approval)");

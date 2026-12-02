@@ -224,6 +224,7 @@ void turn_session_mode(Turn *t, const char *mode);
 int  turn_task_output(Turn *t, const char *task_id);
 /* Claude Code's own account of its context (roadmap 59), through sink.context. 1 if asked. */
 int  turn_context(Turn *t);
+int  turn_set_autocompact(Turn *t, int on);   /* Claude: auto-compact off or on in the running session (roadmap 86); 0 if it can't */
 /* Which hooks run (roadmap 62): Claude Code's get_hooks_listing, Codex's hooks/list for the thread; through sink.hooks. 1 if asked. */
 int  turn_hooks(Turn *t);
 /* A message while it works (roadmap 61): into the running turn (Claude Code: priority "next"; Codex: turn/steer). 1 if sent
