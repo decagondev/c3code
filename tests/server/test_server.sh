@@ -1371,6 +1371,33 @@ rm -f "$T/sfb/fake_startup_failure"
 api /api/send "{\"id\":$SFB,\"text\":\"third\"}" >/dev/null; wait_idle $SFB >/dev/null
 ok "the next message: a new conversation, and it answers" "grep -q -- '--resume' '$T/sfb/fake_claude_args.txt' && tail -1 '$T/sfb/fake_claude_args.txt' | grep -vq -- '--resume' && said $SFB 'Done in'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- how full, by Claude Code's own measure (roadmap 85b): asked after each turn, kept for the thread (saved too), said in its JSON and the list's; the page says it ---
+mkdir -p "$T/cfl"
+echo "340000 400000 367000" > "$T/cfl/fake_context"
+start
+CF=$(api /api/new "{\"folder\":\"$T/cfl\"}" | num id)
+api /api/send "{\"id\":$CF,\"text\":\"hello\"}" >/dev/null; wait_idle $CF >/dev/null
+cfx() { for i in $(seq 1 40); do api "/api/thread?id=$CF" | grep -q '"context"' && break; sleep 0.25; done; api "/api/thread?id=$CF"; }
+ok "how full: Claude Code's window and where it compacts, in the thread's JSON; near it, it will compact soon" "cfx | python3 -c \"import json,sys; c=json.load(sys.stdin)['context']; sys.exit(0 if c['used']==340000 and c['window']==400000 and c['percent']==85 and c['compacts_at']==92 and c['words']=='Context 85% · compacts at 92%' and c['full']==2 and 'compact it by itself soon' in c['full_words'] else 1)\" || { cfx | head -c 400; false; }"
+ok "how full: in the list too, and kept in the index" "api /api/threads | python3 -c \"import json,sys; t=[x for x in json.load(sys.stdin) if x['id']==$CF][0]; sys.exit(0 if t['context']['percent']==85 else 1)\" && python3 -c \"import json; t=[x for x in json.load(open('$T/data/index.json'))['threads'] if x.get('folder')=='$T/cfl'][0]; assert t['ctx_window']==400000 and t['ctx_compact']==367000, t\""
+cat > "$T/cfpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CF']", timeout=8000); pg.click("[data-id='$CF']")
+    pg.wait_for_function("document.getElementById('fill').textContent.length > 0", timeout=8000)
+    print("FILL", pg.inner_text("#fill")); b.close()
+PY
+python3 "$T/cfpage.py" > "$T/cfpage.txt" 2>&1
+ok "the remote page: how full, and that it will compact soon" "grep -q 'FILL Context 85% · compacts at 92% — Claude Code will compact it by itself soon' '$T/cfpage.txt' || { tail -3 '$T/cfpage.txt'; false; }"
+echo "330000 400000 -1" > "$T/cfl/fake_context"
+api /api/send "{\"id\":$CF,\"text\":\"more\"}" >/dev/null; wait_idle $CF >/dev/null
+for i in $(seq 1 40); do api "/api/thread?id=$CF" | grep -q '"used":330000' && break; sleep 0.25; done
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+ok "auto-compact off: it won't compact, getting full at 80%; kept over a restart" "api '/api/thread?id=$CF' | python3 -c \"import json,sys; c=json.load(sys.stdin)['context']; sys.exit(0 if c['used']==330000 and c.get('wont_compact') and 'compacts_at' not in c and c['words']==\\\"Context 83% · won't compact\\\" and c['full']==1 else 1)\" || { api '/api/thread?id=$CF' | grep -o '\"context\".\{0,300\}'; false; }"
+rm -f "$T/cfl/fake_context"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a message while it works (roadmap 61b): into the running turn (Claude Code: priority next; Codex: turn/steer); Codex's turn just ended: the next message ---
 mkdir -p "$T/stc" "$T/stx"
 rm -f "$T/in.log"; export FAKE_STREAM_MS=400 FAKE_STEPS=3; start; unset FAKE_STREAM_MS FAKE_STEPS

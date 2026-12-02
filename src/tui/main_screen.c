@@ -2355,7 +2355,7 @@ void ms_draw(MainScreen *m, Screen *s)
     Rect pi = box_inner(m->r_comp);
     pi.x += 1; pi.w -= 2;
     input_draw(&m->in, s, pi, th, m->focus == F_COMPOSER && !m->pal.open && !m->asking_folder, t ? "Type a message, Enter to send" : "Ctrl+N starts a thread");
-    char left[260];
+    char left[420];
     if (m->status[0] && time(NULL) - m->status_at < 5) snprintf(left, sizeof left, "%s", m->status);
     else if (t) snprintf(left, sizeof left, "%s%s%s%s%s%s%s%s \xC2\xB7 %s%s%s", t->agent, t->local[0] ? " \xC2\xB7 " : "", t->local[0] ? (t->model[0] ? t->model : "default") : "", t->local[0] ? " (local)" : "", !t->mine && t->owner[0] ? " \xC2\xB7 " : "", !t->mine && t->owner[0] ? t->owner : "",
                          !t->mine && t->owner[0] ? "'s" : "", t->share[0] && strcmp(t->share, "private") ? (!strcmp(t->share, "watch") ? " \xC2\xB7 shared: watch" : !strcmp(t->share, "comment") ? " \xC2\xB7 shared: comment"
@@ -2363,6 +2363,10 @@ void ms_draw(MainScreen *m, Screen *s)
                          t->waiting || t->busy ? "" : t->done == 2 ? " \xC2\xB7 \xE2\x9C\x97 not done" : t->done == 1 ? " \xC2\xB7 \xE2\x9C\x93 done" : "",
                          t->sandbox == 2 ? " \xC2\xB7 \xF0\x9F\x94\x92 sandboxed" : t->sandbox == 1 ? " \xC2\xB7 partly sandboxed" : t->sandbox == 0 ? " \xC2\xB7 not sandboxed" : "");   /* only when a policy applies */
     else snprintf(left, sizeof left, "c3");
+    if (t && t->fill[0] && !(m->status[0] && time(NULL) - m->status_at < 5)) {   /* how full, by Claude Code's own measure (roadmap 85b) */
+        size_t L = strlen(left);
+        snprintf(left + L, sizeof left - L, " \xC2\xB7 %s%s", t->fill, t->full == 2 ? ", soon" : t->full == 1 ? " \xE2\x80\x94 getting full" : "");
+    }
     char hints[300];   /* from the keymap: rebind a key and the hint follows */
     snprintf(hints, sizeof hints, "%s commands \xC2\xB7 %s keys \xC2\xB7 %s new \xC2\xB7 %s review \xC2\xB7 %s focus \xC2\xB7 %s quit", keymap_label(&m->km, A_PALETTE), keymap_label(&m->km, A_HELP),
              keymap_label(&m->km, A_NEW), keymap_label(&m->km, A_REVIEW), keymap_label(&m->km, A_FOCUS_NEXT), keymap_label(&m->km, A_QUIT));

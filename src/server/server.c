@@ -113,6 +113,7 @@ typedef struct {
     int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
     char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;
+    double ctx_used, ctx_window, ctx_compact;   /* how full, by Claude Code's own measure after its last turn (roadmap 85b): window 0 not known; compact -1 it won't, 0 not said */
     char *perms_md; time_t perms_at, perms_asked;   /* what the agent may do here, as last asked (roadmap 65b): the list, or why not */
     char *perms_json;            /* (Claude Code's answer itself: the rules it keeps in a file, roadmap 83b) */
     char rf_beh[8], rf_src[24], rf_rule[700], rf_file[1400]; int rf_tries; time_t rf_next;   /* a rule taken out of its file, until Claude Code no longer lists it (roadmap 83b) */
@@ -254,6 +255,7 @@ static void save_index(void)
         cJSON_AddStringToObject(o, "agent", t->agent);
         if (t->wt_branch[0]) { cJSON_AddStringToObject(o, "wt_main", t->wt_main); cJSON_AddStringToObject(o, "wt_branch", t->wt_branch); cJSON_AddStringToObject(o, "wt_base", t->wt_base); }
         cJSON_AddNumberToObject(o, "cost", t->cost);
+        if (t->ctx_window > 0) { cJSON_AddNumberToObject(o, "ctx_used", t->ctx_used); cJSON_AddNumberToObject(o, "ctx_window", t->ctx_window); cJSON_AddNumberToObject(o, "ctx_compact", t->ctx_compact); }   /* (roadmap 85b) */
         cJSON_AddNumberToObject(o, "updated", (double)t->updated);
         if (t->board_stage) cJSON_AddNumberToObject(o, "board_stage", t->board_stage);
         cJSON_AddStringToObject(o, "owner", t->owner);
@@ -332,6 +334,8 @@ static void load_all(void)
         #undef GS
         t->cost = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "cost"));
         if (t->cost != t->cost) t->cost = 0;
+        { const cJSON *cu = cJSON_GetObjectItemCaseSensitive(o, "ctx_used"), *cw = cJSON_GetObjectItemCaseSensitive(o, "ctx_window"), *cc = cJSON_GetObjectItemCaseSensitive(o, "ctx_compact");   /* (roadmap 85b) */
+          if (cJSON_IsNumber(cw) && cw->valuedouble > 0) { t->ctx_window = cw->valuedouble; t->ctx_used = cJSON_IsNumber(cu) ? cu->valuedouble : 0; t->ctx_compact = cJSON_IsNumber(cc) ? cc->valuedouble : 0; } }
         t->updated = (long long)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "updated"));
         const cJSON *bs = cJSON_GetObjectItemCaseSensitive(o, "board_stage");
         if (cJSON_IsNumber(bs)) t->board_stage = bs->valueint;
@@ -835,6 +839,31 @@ static cJSON *slim_json(void)   /* every limit an agent has warned of or reached
             cJSON_AddItemToArray(a, o);
         }
     return a;
+}
+static void sk_fill(void *c, double used, double window, double compact_at)   /* how full, by Claude Code's own measure, after its turn (roadmap 85b): kept, saved, said */
+{
+    HThread *t = c;
+    t->ctx_window = window;
+    t->ctx_compact = compact_at;
+    if (used > 0) t->ctx_used = used;
+    save_index();
+    t->ev_known = 0;
+}
+static void context_fill_json(cJSON *o, const HThread *t)   /* the thread's "context": how full, in numbers and words (roadmap 85b) */
+{
+    if (t->ctx_window <= 0) return;
+    cJSON *x = cJSON_AddObjectToObject(o, "context");
+    char w[100];
+    int full = context_getting_full(t->ctx_used, t->ctx_window, t->ctx_compact);
+    context_fill_words(t->ctx_used, t->ctx_window, t->ctx_compact, w, sizeof w);
+    cJSON_AddNumberToObject(x, "used", t->ctx_used);
+    cJSON_AddNumberToObject(x, "window", t->ctx_window);
+    cJSON_AddNumberToObject(x, "percent", (int)(t->ctx_used * 100 / t->ctx_window + 0.5));
+    if (t->ctx_compact > 0) cJSON_AddNumberToObject(x, "compacts_at", (int)(t->ctx_compact * 100 / t->ctx_window + 0.5));
+    if (t->ctx_compact < 0) cJSON_AddBoolToObject(x, "wont_compact", 1);
+    cJSON_AddStringToObject(x, "words", w);
+    cJSON_AddNumberToObject(x, "full", full);
+    if (full) cJSON_AddStringToObject(x, "full_words", full == 2 ? "Claude Code will compact it by itself soon" : "it's getting full, and Claude Code won't compact it by itself");
 }
 static void sk_ask_gone(void *c) { add_entry(c, "info", ((HThread *)c)->ask_codex ? "Codex no longer needs an answer." : ((HThread *)c)->ask_claude ? "Claude no longer needs an answer." : "The MCP server no longer needs an answer.", 1); }
 /* ---- the spec and memory (work/spec_parse, work/memory_rank, roadmap 3h): SPEC.md at the repository's top (or the folder,
@@ -2848,7 +2877,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill };
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -3883,6 +3912,7 @@ static void api_main(void *arg)
             { int nb = 0; for (int k = 0; k < x->tn.tasks.n; k++) nb += x->tn.tasks.t[k].state == AT_RUNNING && x->tn.tasks.t[k].background; if (nb) cJSON_AddNumberToObject(o, "background", nb); }   /* (roadmap 44b) */
             if (x->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
             if (x->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);
+            context_fill_json(o, x);   /* how full (roadmap 85b) */
             if (x->declined > 0 && x->declined <= x->ne) { cJSON *dq = cJSON_AddObjectToObject(o, "declined"); cJSON_AddNumberToObject(dq, "entry", x->declined - 1); cJSON_AddStringToObject(dq, "text", x->e[x->declined - 1].text); }   /* (roadmap 72b) */
             cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
@@ -4567,6 +4597,7 @@ static void api_main(void *arg)
         { char rw[300]; if (running_words(t, rw, sizeof rw)) cJSON_AddStringToObject(o, "running", rw); }   /* what's running now (roadmap 66b) */
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
+        context_fill_json(o, t);   /* how full, by Claude Code's own measure (roadmap 85b) */
         if (t->tout_text) {   /* a background task's output, as last asked (roadmap 60b) */
             cJSON *x = cJSON_AddObjectToObject(o, "task_output");
             cJSON_AddStringToObject(x, "task", t->tout_task);

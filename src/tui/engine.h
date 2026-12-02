@@ -24,6 +24,7 @@ typedef struct {
     int mcp_trouble;            /* an MCP server didn't start (roadmap 45b) */
     int declined_entry;         /* the request the model declined, no other model taking it: its entry + 1 (0 none), and its words, for the message box (roadmap 72b) */
     char declined[1200];
+    char fill[100]; int full;   /* how full, by Claude Code's own measure ("" not known), and whether it's getting full: 1, and it won't compact; 2 it compacts soon (roadmap 85b) */
 } EngThread;
 
 typedef struct { char value[96], name[96], desc[200]; } EngModel;

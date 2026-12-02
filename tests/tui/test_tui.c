@@ -1264,6 +1264,22 @@ int main(void)
         if (!fix) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("why Claude Code didn't start, in c3 tui: its words and the fix", shown && fix);
     }
+    {   /* how full, by Claude Code's own measure (roadmap 85b): the status line says it, and that it will compact soon (on the
+         * asking thread: a new one would put the threads the later checks walk to out of their reach) */
+        char cmd7[1600];
+        snprintf(cmd7, sizeof cmd7, "echo '340000 400000 367000' > %s/askp/fake_context && "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"fill check\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; "
+                 "for i in $(seq 1 60); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q '\"percent\":85' && break; sleep 0.3; done; rm -f %s/askp/fake_context", dir, dir, dir, dir);
+        if (system(cmd7)) {}
+        pump();
+        int shown = 0;
+        for (int tries = 0; tries < 40 && !shown; tries++) {
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3A" : "\x1b[1;3B", 6);
+            shown = wait_for("Context 85% \xC2\xB7 compacts at 92%, soon", 500);
+        }
+        if (!shown) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("how full, in c3 tui: by Claude Code's own measure, and that it compacts soon", shown);
+    }
     {   /* a message while it works (roadmap 61b): the composer says Enter sends it in now; sent, it's taken in that turn */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=600 FAKE_STEPS=4 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

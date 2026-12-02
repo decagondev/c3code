@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.44: How full, by Claude Code's own measure, everywhere else (round 31, feature 85b; plan of record step 80). Feature 85 is done.
+- c3code-server now asks Claude Code after each turn, as the desktop
+  has since v2.43, and keeps its window and where it compacts for each
+  thread (in its index, so a restart keeps them). The thread's JSON
+  and the threads list give them as "context": the tokens, the window,
+  the percentages, the words ("Context 85% · compacts at 92%", or
+  "won't compact"), and whether it's getting full.
+- The remote page says it under the thread's title, with "Claude Code
+  will compact it by itself soon" near where it compacts, or "it's
+  getting full, and Claude Code won't compact it by itself" at 80%
+  when auto-compact is off.
+- c3 tui's status line says it too ("Context 85% · compacts at 92%,
+  soon"). Neither showed how full a thread was before.
+
 v2.43: How full, by Claude Code's own measure, on the desktop (round 31, feature 85a; plan of record step 79).
 - The context meter measured against the model's window, but Claude
   Code fills a window of its own: an auto-compact window (what

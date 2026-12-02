@@ -106,6 +106,8 @@ static void refresh_list(Http *h)
         if (e->background < 0) e->background = 0;
         e->task_failed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "task_failed"));
         e->mcp_trouble = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "mcp_trouble"));
+        { const cJSON *cx = cJSON_GetObjectItemCaseSensitive(t, "context"); const char *cw = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cx, "words"));   /* (roadmap 85b) */
+          if (cw) { snprintf(e->fill, sizeof e->fill, "%s", cw); e->full = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(cx, "full")); } }
         { const cJSON *dq = cJSON_GetObjectItemCaseSensitive(t, "declined"); const char *dt = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dq, "text"));   /* (roadmap 72b) */
           if (dt) { e->declined_entry = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(dq, "entry")) + 1; snprintf(e->declined, sizeof e->declined, "%s", dt); } }
         e->waiting = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "waiting"));

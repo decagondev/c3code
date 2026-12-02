@@ -2014,6 +2014,11 @@ static void test_main_screen(void)
     CHECK(strstr(d, "Ctrl+K commands"));
     CHECK(strstr(d, "\xF0\x9F\x94\x92 sandboxed") != NULL);   /* its policy's protection, on the status line */
     free(d);
+    snprintf(g_fk[0].fill, sizeof g_fk[0].fill, "Context 85%% \xC2\xB7 compacts at 92%%"); g_fk[0].full = 2;   /* how full, by Claude Code's own measure (roadmap 85b) */
+    screen_clear(s, STYLE_PLAIN); ms_draw(m, s); d = screen_dump(s);
+    CHECK(strstr(d, "sandboxed \xC2\xB7 Context 85% \xC2\xB7 compacts at 92%, soon") != NULL);
+    free(d);
+    g_fk[0].fill[0] = 0; g_fk[0].full = 0;
     typeit(m, "hi there");
     TermKey k = key_(K_ENTER, 0, 0); ms_key(m, &k);
     CHECK(g_fk_send_id == 1 && !strcmp(g_fk_sent, "hi there"));   /* sent to the thread shown */
