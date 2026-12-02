@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.46: Where Claude Code compacts, chosen everywhere else (round 32, feature 86b; plan of record step 82). Feature 86 is done.
+- c3code-server keeps each Claude Code thread's choice and gives it
+  to Claude Code in its one --settings, with the sandbox's. The
+  thread's JSON gives the choice and the choices ("compact",
+  "compact_words", "compact_choices"); POST /api/thread/compact
+  {"id", "compact"} sets it: "" (Claude Code's own setting), a window
+  in tokens, "auto" or "off".
+- Off (or back on) goes to the running session at once. A window
+  ends the session between turns, and it resumes with it on your next
+  message; while a turn runs, it's refused until the turn is over.
+- The remote page: a "Compacts" choice beside the model and mode.
+- c3 tui: Ctrl+K, "Where Claude Code compacts...".
+
 v2.45: Where Claude Code compacts, chosen for a thread, on the desktop (round 32, feature 86a; plan of record step 81).
 - Ctrl+K, "Where Claude Code compacts...", on a Claude Code thread:
   Claude Code's own setting (as before: nothing given), a window of

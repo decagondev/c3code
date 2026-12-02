@@ -28,6 +28,7 @@ typedef struct {
 } EngThread;
 
 typedef struct { char value[96], name[96], desc[200]; } EngModel;
+typedef struct { char value[12], words[60]; } EngCompact;   /* where Claude Code compacts, a choice (roadmap 86b) */
 typedef struct { char label[600]; int chosen; } EngSetupItem;
 typedef struct { char behavior[8], source[24], rule[400], where[60]; } EngRule;   /* a rule Claude Code keeps in a settings file (roadmap 83b) */
 typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skill, on or off (roadmap 70b) */   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
@@ -185,6 +186,8 @@ struct Engine {
     int (*models)(Engine *e, int thread, EngModel *out, int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* Claude Code's own models to pick from (roadmap 68b): how many (0: none listed), or -1; cur: its model */
     int (*modes)(Engine *e, int thread, char (*out)[24], int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* the modes to switch to (roadmap 57b): how many, or -1; cur: its mode */
     int (*set_mode)(Engine *e, int thread, const char *mode, char *err, unsigned errcap);
+    int (*compacts)(Engine *e, int thread, EngCompact *out, int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* where Claude Code compacts (roadmap 86b): the choices, how many (0: not a Claude thread), or -1; cur: its choice */
+    int (*set_compact)(Engine *e, int thread, const char *choice, char *err, unsigned errcap);
     int (*task_output)(Engine *e, int thread, const char *task, char *err, unsigned errcap);
     int (*plans)(Engine *e, char *out, unsigned cap, int *asking);
     char *(*permissions)(Engine *e, int thread);   /* what the agent may do here (roadmap 65b): the agent's answer, as Markdown (a new string), or NULL */

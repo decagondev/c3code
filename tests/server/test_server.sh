@@ -1398,6 +1398,29 @@ start
 ok "auto-compact off: it won't compact, getting full at 80%; kept over a restart" "api '/api/thread?id=$CF' | python3 -c \"import json,sys; c=json.load(sys.stdin)['context']; sys.exit(0 if c['used']==330000 and c.get('wont_compact') and 'compacts_at' not in c and c['words']==\\\"Context 83% · won't compact\\\" and c['full']==1 else 1)\" || { api '/api/thread?id=$CF' | grep -o '\"context\".\{0,300\}'; false; }"
 rm -f "$T/cfl/fake_context"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- where Claude Code compacts, chosen for a thread (roadmap 86b): the choices in its JSON; off at once; a window as its session resumes, in one --settings; kept; the page's select ---
+mkdir -p "$T/ccp"
+start
+CP=$(api /api/new "{\"folder\":\"$T/ccp\"}" | num id)
+api /api/send "{\"id\":$CP,\"text\":\"hello\"}" >/dev/null; wait_idle $CP >/dev/null; sleep 1
+cpx() { api "/api/thread?id=$CP" | python3 -c "import json,sys; t=json.load(sys.stdin); c=t.get('context',{}); print(t.get('compact'), c.get('window'), c.get('compacts_at'), c.get('wont_compact'))"; }
+ok "where it compacts: the choices in the thread's JSON, its own setting chosen" "api '/api/thread?id=$CP' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if t['compact']=='' and t['compact_words']==\\\"Claude Code's own setting\\\" and [c['value'] for c in t['compact_choices']]==['','200000','300000','400000','600000','auto','off'] else 1)\""
+ok "where it compacts: a choice it doesn't take, refused" "api /api/thread/compact '{\"id\":$CP,\"compact\":\"5000\"}' | grep -q 'at least 100000'"
+ok "off: to the running session at once, said; it won't compact" "api /api/thread/compact '{\"id\":$CP,\"compact\":\"off\"}' | grep -q ok && for i in \$(seq 1 40); do [ \"\$(cpx)\" = 'off 1000000 None True' ] && break; sleep 0.25; done && [ \"\$(cpx)\" = 'off 1000000 None True' ] && grep -q '\"autoCompactEnabled\":false' '$T/ccp/fake_claude_flags.txt' && said $CP 'Auto-compact is off for this thread now' || { cpx; false; }"
+ok "a window: its session resumes with it, in one --settings, said" "api /api/thread/compact '{\"id\":$CP,\"compact\":\"300000\"}' | grep -q ok && said $CP 'Where Claude Code compacts: a 300K window. Its session resumes with it on your next message.' && api /api/send '{\"id\":$CP,\"text\":\"more\"}' >/dev/null && wait_idle $CP && for i in \$(seq 1 40); do [ \"\$(cpx)\" = '300000 300000 89 None' ] && break; sleep 0.25; done && [ \"\$(cpx)\" = '300000 300000 89 None' ] && tail -1 '$T/ccp/fake_claude_args.txt' | grep -q 'autoCompactWindow\":300000' && tail -1 '$T/ccp/fake_claude_args.txt' | grep -q -- '--resume' && [ \$(tail -1 '$T/ccp/fake_claude_args.txt' | grep -o -- '--settings' | wc -l) -eq 1 ] || { cpx; tail -1 '$T/ccp/fake_claude_args.txt'; false; }"
+ok "kept with the thread" "python3 -c \"import json; t=[x for x in json.load(open('$T/data/index.json'))['threads'] if x.get('folder')=='$T/ccp'][0]; assert t['compact']=='300000', t\""
+cat > "$T/cppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CP']", timeout=8000); pg.click("[data-id='$CP']")
+    pg.wait_for_selector("#cmpsel", timeout=8000)
+    print("OPTS", " | ".join(pg.eval_on_selector_all("#cmpsel option", "os => os.map(o => (o.selected ? '*' : '') + o.textContent)")))
+    pg.select_option("#cmpsel", "auto"); pg.wait_for_timeout(1500); b.close()
+PY
+python3 "$T/cppage.py" > "$T/cppage.txt" 2>&1
+ok "the remote page: where it compacts, to choose; one chosen" "grep -q 'OPTS Claude Code.s own setting | A 200K window | \*A 300K window | A 400K window | A 600K window | The window tuned for the model | Auto-compact off' '$T/cppage.txt' && api '/api/thread?id=$CP' | grep -q '\"compact\":\"auto\"' || { tail -3 '$T/cppage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a message while it works (roadmap 61b): into the running turn (Claude Code: priority next; Codex: turn/steer); Codex's turn just ended: the next message ---
 mkdir -p "$T/stc" "$T/stx"
 rm -f "$T/in.log"; export FAKE_STREAM_MS=400 FAKE_STEPS=3; start; unset FAKE_STREAM_MS FAKE_STEPS

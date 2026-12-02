@@ -113,6 +113,7 @@ typedef struct {
     int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
     char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;
+    char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
     double ctx_used, ctx_window, ctx_compact;   /* how full, by Claude Code's own measure after its last turn (roadmap 85b): window 0 not known; compact -1 it won't, 0 not said */
     char *perms_md; time_t perms_at, perms_asked;   /* what the agent may do here, as last asked (roadmap 65b): the list, or why not */
     char *perms_json;            /* (Claude Code's answer itself: the rules it keeps in a file, roadmap 83b) */
@@ -255,6 +256,7 @@ static void save_index(void)
         cJSON_AddStringToObject(o, "agent", t->agent);
         if (t->wt_branch[0]) { cJSON_AddStringToObject(o, "wt_main", t->wt_main); cJSON_AddStringToObject(o, "wt_branch", t->wt_branch); cJSON_AddStringToObject(o, "wt_base", t->wt_base); }
         cJSON_AddNumberToObject(o, "cost", t->cost);
+        if (t->compact[0]) cJSON_AddStringToObject(o, "compact", t->compact);   /* (roadmap 86b) */
         if (t->ctx_window > 0) { cJSON_AddNumberToObject(o, "ctx_used", t->ctx_used); cJSON_AddNumberToObject(o, "ctx_window", t->ctx_window); cJSON_AddNumberToObject(o, "ctx_compact", t->ctx_compact); }   /* (roadmap 85b) */
         cJSON_AddNumberToObject(o, "updated", (double)t->updated);
         if (t->board_stage) cJSON_AddNumberToObject(o, "board_stage", t->board_stage);
@@ -329,6 +331,7 @@ static void load_all(void)
         GS("uid", t->uid); GS("title", t->title); GS("folder", t->folder); GS("session", t->session); GS("mode", t->mode); GS("agent", t->agent); GS("wt_main", t->wt_main); GS("wt_branch", t->wt_branch); GS("wt_base", t->wt_base); GS("owner", t->owner); GS("model", t->model); GS("local_ep", t->local_ep);
         GS("fork_from", t->fork_from); GS("fork_at", t->fork_at); GS("fork_drops", t->fork_drops); GS("fork_revert", t->fork_revert); GS("cl_uuid", t->cl_uuid);   /* (roadmap 67b) */
         GS("mode_before_plan", t->mode_before_plan);   /* (roadmap 80b) */
+        GS("compact", t->compact); if (!compact_choice_valid(t->compact)) t->compact[0] = 0;   /* (roadmap 86b) */
         { const char *pv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "plain")); if (plain_level_parse(pv) >= 0) t->plain_own = plain_level_parse(pv) + 1; }
         if (!t->agent[0]) strcpy(t->agent, "claude");
         #undef GS
@@ -2863,9 +2866,11 @@ static int agent_start(HThread *t)
     else if (!strcmp(t->agent, "goose")) snprintf(cmd, sizeof cmd, "\"%s\" acp", g_goose);
     else if (!strcmp(t->agent, "copilot")) snprintf(cmd, sizeof cmd, "\"%s\" --acp", g_copilot);
     else {   /* engine/agent_cmd: as the desktop builds it (the project's MCP servers included) */
-        char mcpp[1200];
+        char mcpp[1200], cset[600], cmp[100];
+        compact_choice_settings(t->compact, cmp, sizeof cmp);   /* where it compacts (roadmap 86b), with the sandbox's */
+        agent_cmd_join_settings(cset, sizeof cset, sb.settings, cmp);
         char *probe = smcp(t->folder, mcpp, sizeof mcpp);   /* the project's MCP servers, the team packs' too */
-        AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = sb.settings,   /* (the sandbox's, in its one --settings: roadmap 86) */
+        AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset,   /* (the sandbox's and where it compacts, in its one --settings: roadmap 86) */
                         .model = t->model[0] ? t->model : NULL };
         free(probe);
         if (!agent_cmd_claude(&ac, args, sizeof args)) { add_entry(t, "error", "Claude's command line would be too long, so it wasn't started.", 1); return 0; }
@@ -4598,6 +4603,20 @@ static void api_main(void *arg)
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
         context_fill_json(o, t);   /* how full, by Claude Code's own measure (roadmap 85b) */
+        if (!strcmp(t->agent, "claude")) {   /* where it compacts, chosen for it, and the choices (roadmap 86b) */
+            char w[60];
+            compact_choice_words(t->compact, w, sizeof w);
+            cJSON_AddStringToObject(o, "compact", t->compact);
+            cJSON_AddStringToObject(o, "compact_words", w);
+            cJSON *a = cJSON_AddArrayToObject(o, "compact_choices");
+            for (int k = 0; k_compact_choices[k]; k++) {
+                cJSON *x = cJSON_CreateObject();
+                compact_choice_words(k_compact_choices[k], w, sizeof w);
+                cJSON_AddStringToObject(x, "value", k_compact_choices[k]);
+                cJSON_AddStringToObject(x, "words", w);
+                cJSON_AddItemToArray(a, x);
+            }
+        }
         if (t->tout_text) {   /* a background task's output, as last asked (roadmap 60b) */
             cJSON *x = cJSON_AddObjectToObject(o, "task_output");
             cJSON_AddStringToObject(x, "task", t->tout_task);
@@ -5113,6 +5132,30 @@ static void api_main(void *arg)
                 snprintf(m, sizeof m, "This thread works in %s mode from its next message.", lb);
                 add_entry(t, "info", m, 1);
             }
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
+        }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/compact")) {   /* where Claude Code compacts (roadmap 86b): off and on in the running session; a window as it resumes */
+        const char *cv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "compact"));
+        int on, how = cv ? compact_choice_change(t->compact, cv, &on) : 0;
+        if (strcmp(t->agent, "claude")) j->resp = err_reply(400, "Only Claude Code's threads choose where it compacts.", &j->resp_len);
+        else if (!cv || !compact_choice_valid(cv)) j->resp = err_reply(400, "Which: \"\" (Claude Code's own setting), a window in tokens (at least 100000), \"auto\" or \"off\".", &j->resp_len);
+        else if (!strcmp(t->compact, cv)) j->resp = ok_reply(&j->resp_len);
+        else if (how == 2 && t->proc && t->tn.busy) j->resp = err_reply(409, "It's working: choose its window when the turn is over.", &j->resp_len);
+        else {
+            char now[60], m[400];
+            compact_choice_words(cv, now, sizeof now);
+            snprintf(t->compact, sizeof t->compact, "%s", cv);
+            if (how == 1 && t->proc && turn_set_autocompact(&t->tn, on))   /* at once */
+                snprintf(m, sizeof m, on ? "Auto-compact is on again for this thread: Claude Code compacts by itself when it's nearly full."
+                                         : "Auto-compact is off for this thread now: Claude Code won't compact by itself (Compact still does).");
+            else if (how == 2 && t->proc) {   /* a window: given only as a session starts, so it resumes with it */
+                pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn);
+                snprintf(m, sizeof m, "Where Claude Code compacts: %s. Its session resumes with it on your next message.", now);
+            } else snprintf(m, sizeof m, "Where Claude Code compacts: %s, from your next message.", now);
+            add_entry(t, "info", m, 1);
             t->ev_known = 0;
             save_index();
             j->resp = ok_reply(&j->resp_len);
