@@ -139,6 +139,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*task_output)(void *ctx, const char *task, int ok, const char *text, long long total, int truncated);   /* a background task's output, as asked (roadmap 60): its end (ok), or why not (text) */
     void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1), an effort (2) or a mode (3, roadmap 57) switched in place, or refused, with what to say (roadmap 55) */
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
+    int draws_results;   /* the front end draws a result's words and fix itself (the desktop's render): not said again (roadmap 84) */
 } TurnSink;
 
 typedef struct {

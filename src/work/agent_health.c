@@ -330,3 +330,59 @@ int agent_auth_state(const AhAuth *a, long long now, char *msg, size_t cap)
     }
     return AH_FINE;
 }
+
+/* ---- Claude Code's error result (roadmap 84) ---- */
+
+static const struct { const char *reason, *fix; } k_start_fix[] = {
+    { "cwd_unavailable", "The thread's folder is gone, or can't be read: put it back (or let c3code read it), or start the thread again in another folder." },
+    { "shell_tool_missing", "Claude Code runs commands with Git for Windows' Git Bash, and it isn't installed: install Git for Windows (git-scm.com), or set CLAUDE_CODE_USE_POWERSHELL_TOOL=1 for PowerShell instead, then send again." },
+    { "bypass_root", "Claude Code won't skip approvals when it runs as root (or with sudo): choose another approval mode for this thread, then send again." },
+    { "resume_target_not_found", "Claude Code no longer has this conversation (its file was deleted or moved, or can't be reached now). Your next message starts a new one, without what was said before." },
+    { "gateway_signin_required", "Sign in again: claude auth login in a terminal, then send again." },
+    { "org_config_refused", "Your organization's settings were refused for this sign-in: sign in again (claude auth login in a terminal), or ask whoever manages Claude Code there." },
+    { "org_verify_failed", "Your sign-in's organization couldn't be checked (the network, or a sign-in that ended): sign in again if it keeps happening." },
+    { "org_config_required_unavailable", "Claude Code couldn't load your organization's settings (the network, a proxy, or Anthropic's end): send again in a minute." },
+    { "consumer_terms_review_in_terminal", "Anthropic's updated Consumer Terms need your answer: run claude in a terminal once to review them, then send again." },
+    { "consumer_terms_accept_on_web", "Anthropic's updated Consumer Terms need your answer: accept them on claude.ai (the address is in Claude Code's words above), then send again." },
+    { "cli_version_too_old", "This Claude Code is older than Anthropic allows: update it (claude update in a terminal), then send again." },
+    { "temp_dir_unusable", "Claude Code's temporary folder is unsafe or couldn't be made: check TEMP (TMPDIR outside Windows), then send again." },
+    { "proxy_invalid", "A proxy setting (HTTPS_PROXY or the like) isn't a complete address: correct it, then send again." },
+    { "sandbox_required_unavailable", "Your organization requires Claude Code's sandbox, and it can't run here: ask whoever manages Claude Code there." },
+    { "session_held_by_background", "This conversation is running as a Claude Code background session: stop that one, then send again." },
+    { "worktree_unverified", "Claude Code couldn't check this session's worktree just now: send again in a minute." },
+};
+
+int agent_result_failure(const cJSON *r, char *words, size_t wcap, char *fix, size_t fcap)
+{
+    if (wcap) words[0] = 0;
+    if (fcap) fix[0] = 0;
+    const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "type")), *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "subtype"));
+    if (!ty || strcmp(ty, "result") || !(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "is_error")) || (sub && strncmp(sub, "success", 7)))) return 0;
+    int f = 0;
+    size_t k = 0;
+    const cJSON *e;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(r, "errors")) {
+        const char *s = cJSON_GetStringValue(e);
+        if (!s || !*s || k + 2 >= wcap) continue;
+        k += snprintf(words + k, wcap - k, "%s%s", k ? "\n" : "", s);
+        if (k >= wcap) k = wcap - 1;
+    }
+    while (k && (words[k - 1] == '\n' || words[k - 1] == ' ')) words[--k] = 0;
+    if (k) f |= AR_WORDS;
+    const char *why = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "startup_failure_reason"));
+    if (why && *why) f |= AR_STARTUP;
+    if ((why && !strcmp(why, "resume_target_not_found")) || (!why && has(words, "No conversation found with session ID"))) {
+        f |= AR_GONE | AR_STARTUP;
+        why = "resume_target_not_found";
+    }
+    for (size_t i = 0; why && i < sizeof k_start_fix / sizeof *k_start_fix; i++)
+        if (!strcmp(why, k_start_fix[i].reason)) { snprintf(fix, fcap, "%s", k_start_fix[i].fix); break; }
+    if (why && !strcmp(why, "config_file_invalid")) {   /* the file, and the backup it found (to check before it's copied over) */
+        const cJSON *ic = cJSON_GetObjectItemCaseSensitive(r, "invalid_config_file");
+        const char *p = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ic, "path")), *b = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ic, "backup_path"));
+        if (p && b) snprintf(fix, fcap, "Claude Code won't start while %s isn't valid JSON. It found a backup, %s: check that it's whole, then copy it over the file (or mend the file), and send again.", p, b);
+        else if (p) snprintf(fix, fcap, "Claude Code won't start while %s isn't valid JSON: mend the file, then send again.", p);
+        else snprintf(fix, fcap, "One of Claude Code's settings files isn't valid JSON (its words say which): mend it, then send again.");
+    }
+    return f;
+}

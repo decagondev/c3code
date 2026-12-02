@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.42: Why Claude Code didn't start, from Claude Code (round 30, feature 84; plan of record step 78).
+- When Claude Code can't start (the thread's folder is gone, Git for
+  Windows is missing, a settings file isn't valid JSON, approvals
+  skipped as root, a sign-in or the updated terms to answer...), it
+  says why as a reason, not only in its error output. c3code now asks
+  it for that and says its own words in the thread, "Claude Code
+  didn't start: ...", with the fix for the reasons a c3code user
+  meets (a broken config file: the file, and the backup Claude Code
+  found to check first).
+- A turn that fails says Claude Code's words too, where it said only
+  "Turn failed (error_during_execution)" or "Stopped in 0.0s".
+- A conversation Claude Code no longer has (its file deleted or
+  moved) is forgotten, and the next message starts a new one. The
+  desktop used to forget it whenever Claude Code didn't start, even
+  when only the folder or a file was the trouble; c3code-server never
+  did, so such a thread failed on every message.
+- On the desktop, c3code-server, the remote page and c3 tui.
+
 v2.41: A rule Claude Code keeps, forgotten, from c3code-server, the remote page and c3 tui (round 29, feature 83b; plan of record step 77b).
 - GET /api/permissions also lists the rules Claude Code keeps in a
   settings file (each one's kind, where it's kept, and its text), and

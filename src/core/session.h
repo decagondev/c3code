@@ -12,6 +12,7 @@ typedef struct {
     Agent agent;
     char id[128];                 /* the agent's session / thread id (resume uses it) */
     BOOL busy, got_init, stopping;   /* a turn is running; the handshake is done; stopping on purpose */
+    int start_failed;             /* Claude Code said why it didn't start (work/agent_health's AR_* flags, roadmap 84a) */
     DWORD turn_start;             /* when the running turn began */
     BOOL restart_pending;         /* relaunch with new flags once the turn ends (a model change) */
     BOOL quiet_stop;              /* stopped for a relaunch: don't log "session ended" */

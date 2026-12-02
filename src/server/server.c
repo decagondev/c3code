@@ -2503,6 +2503,7 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
         add_entry(t, "error", t->exit_msg ? t->exit_msg : "The agent stopped before finishing the turn.", 1);
         if (t->exit_hint) add_entry(t, "info", t->exit_hint, 1);
     }
+    else if (t->tn.kind == TK_CLAUDE && why && !strcmp(why, "didn't start")) ;   /* (its words and the fix are said: roadmap 84b) */
     else if (t->tn.kind == TK_CLAUDE) {
         t->cost += cost;
         snprintf(m, sizeof m, "%s in %.1fs \xC2\xB7 $%.4f", failed ? "Stopped" : "Done", secs, cost);
@@ -2840,6 +2841,7 @@ static int agent_start(HThread *t)
         free(probe);
         if (!agent_cmd_claude(&ac, args, sizeof args)) { add_entry(t, "error", "Claude's command line would be too long, so it wasn't started.", 1); return 0; }
         snprintf(cmd, sizeof cmd, "\"%s\" %s", g_claude, args);
+        setenv("CLAUDE_CODE_STARTUP_FAILURE_RESULTS", "1", 1);   /* why it didn't start, said as a result (roadmap 84b) */
         setenv("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1", 1);   /* its own checkpoints of the files it changes: a rewind without git puts them back (roadmap 71b) */
     }
     path_of(errp, sizeof errp, t, ".stderr");

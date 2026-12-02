@@ -1363,8 +1363,28 @@ static void claude_line(Turn *t, const char *line)
             }
             if (t->sink.credential && (ev[i].expires[0] || !ev[i].is_error)) t->sink.credential(t->sink.ctx, agent_iso_time(ev[i].expires), 0);   /* when its sign-in ends, or (0) it answered: signed in (roadmap 53) */
             if (ev[i].is_error) signed_out_say(t, ev[i].text);   /* "Failed to authenticate: OAuth session expired..." (roadmap 51) */
+            int rf = 0;
+            if (ev[i].is_error) {   /* its words (an error result's `errors`), and why it didn't start, with the fix (roadmap 84b) */
+                cJSON *rj = cJSON_Parse(line);
+                char w[1500], fx[700], m[2300];
+                rf = agent_result_failure(rj, w, sizeof w, fx, sizeof fx);
+                cJSON_Delete(rj);
+                if (t->sink.draws_results) ;   /* (said already, by the front end, from the result) */
+                else if ((rf & AR_STARTUP) && t->sink.error) {
+                    snprintf(m, sizeof m, "Claude Code didn't start: %s", rf & AR_WORDS ? w : "it didn't say why");
+                    t->sink.error(t->sink.ctx, m);
+                } else if ((rf & AR_WORDS) && !t->signout_said && t->sink.error) {   /* (unless its own error said it already, roadmap 53) */
+                    snprintf(m, sizeof m, "The turn failed: %s", w);
+                    t->sink.error(t->sink.ctx, m);
+                }
+                if (fx[0] && rf && !t->sink.draws_results && t->sink.notice) t->sink.notice(t->sink.ctx, fx);
+                if (rf & AR_GONE) {   /* the conversation is gone: the next message starts a new one (its fix said so) */
+                    t->session[0] = 0;
+                    if (t->sink.session) t->sink.session(t->sink.ctx, "");
+                }
+            }
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
-            end_turn(t, ev[i].is_error, ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0);
+            end_turn(t, ev[i].is_error, rf & AR_STARTUP ? "didn't start" : ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0);
             if (t->o_agent_changes && t->cl_prompt[0] && t->sink.changes && t->sink.write) put(t, cs_turn_changes(t->cl_prompt));   /* its changes, where there's no git (roadmap 76): asked now, said when it answers */
             t->cl_prompt[0] = 0;
             break;

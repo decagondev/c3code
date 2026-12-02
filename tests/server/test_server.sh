@@ -1354,6 +1354,22 @@ PY
 python3 "$T/rfpage.py" > "$T/rfpage.txt" 2>&1
 ok "the remote page: the rules it keeps, each to forget; one forgotten" "grep -q 'RULES Forget a rule it keeps | Allowed: Bash(ls:\*) · the project.s local settings Forget' '$T/rfpage.txt' && grep -q 'AFTER .*Taken out of .*settings.local.json' '$T/rfpage.txt' && grep -q '\"allow\": \[\]' '$T/hkc/.claude/settings.local.json' || { tail -3 '$T/rfpage.txt'; cat '$T/hkc/.claude/settings.local.json'; false; }"
 rm -rf "$T/hkc/.claude"
+# --- why Claude Code didn't start, from Claude Code (roadmap 84): its words and the fix; a conversation it no longer has, forgotten, the next message a new one ---
+mkdir -p "$T/sfa" "$T/sfb"
+echo cwd_unavailable > "$T/sfa/fake_startup_failure"
+SFA=$(api /api/new "{\"folder\":\"$T/sfa\"}" | num id)
+SFB=$(api /api/new "{\"folder\":\"$T/sfb\"}" | num id)
+api /api/send "{\"id\":$SFA,\"text\":\"hello\"}" >/dev/null; wait_idle $SFA >/dev/null; sleep 1
+ok "it didn't start: Claude Code's words (asked for), and the fix" "said $SFA \"Claude Code didn't start: The current directory no longer exists\" && said $SFA 'The thread.s folder is gone, or can.t be read' && ! said $SFA 'Stopped in'"
+api /api/send "{\"id\":$SFB,\"text\":\"hello\"}" >/dev/null; wait_idle $SFB >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
+echo resume_old > "$T/sfb/fake_startup_failure"; rm -f "$T/sfb/fake_claude_args.txt"
+start
+api /api/send "{\"id\":$SFB,\"text\":\"again\"}" >/dev/null; wait_idle $SFB >/dev/null; sleep 1
+ok "a conversation it no longer has (the words before 2.1.334): said, and forgotten" "said $SFB 'No conversation found with session ID: sess-fake' && said $SFB 'Your next message starts a new one' && python3 -c \"import json; j=json.load(open('$T/data/index.json')); t=[x for x in j['threads'] if x.get('folder')=='$T/sfb'][0]; assert t.get('session','')=='', t\""
+rm -f "$T/sfb/fake_startup_failure"
+api /api/send "{\"id\":$SFB,\"text\":\"third\"}" >/dev/null; wait_idle $SFB >/dev/null
+ok "the next message: a new conversation, and it answers" "grep -q -- '--resume' '$T/sfb/fake_claude_args.txt' && tail -1 '$T/sfb/fake_claude_args.txt' | grep -vq -- '--resume' && said $SFB 'Done in'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a message while it works (roadmap 61b): into the running turn (Claude Code: priority next; Codex: turn/steer); Codex's turn just ended: the next message ---
 mkdir -p "$T/stc" "$T/stx"

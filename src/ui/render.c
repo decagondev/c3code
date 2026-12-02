@@ -1,6 +1,7 @@
 #include "app/c3.h"
 #include "work/tool_detail.h"
 #include "work/onboarding.h"
+#include "work/agent_health.h"
 
 /* this file's own functions */
 static const char *tool_name_for(Thread *t, const char *id);
@@ -502,11 +503,21 @@ static void render_event(Thread *t, const cJSON *j)
         BOOL is_error = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "is_error"));
         char buf[512];
         out_para(0, TW(110), TW(60));
-        if (is_error) {
+        char words[1500], fix[700];
+        int rf = is_error ? agent_result_failure(j, words, sizeof words, fix, sizeof fix) : 0;
+        if (is_error && (rf & AR_STARTUP)) {   /* it didn't start: Claude Code's own words, and the fix (roadmap 84a) */
+            char line[2300];
+            snprintf(line, sizeof line, "Claude Code didn't start: %s\n", rf & AR_WORDS ? words : "it didn't say why");
+            out(line, &ST_ERR);
+            if (fix[0]) { snprintf(line, sizeof line, "%s\n", fix); out(line, &ST_INFO); }
+        } else if (is_error) {
             const char *res = jstr(j, "result"), *sub = jstr(j, "subtype");
+            if (!res && (rf & AR_WORDS)) res = words;   /* an error result's words are its errors (roadmap 84a) */
             if (res && own[0] && !strcmp(res, own)) snprintf(buf, sizeof buf, "Turn failed.\n");   /* (its words are in the error above: roadmap 53) */
-            else snprintf(buf, sizeof buf, "Turn failed (%s) %s\n", sub ? sub : "error", res ? res : "");
+            else if (res && *res) snprintf(buf, sizeof buf, "Turn failed: %.480s\n", res);
+            else snprintf(buf, sizeof buf, "Turn failed (%s)\n", sub ? sub : "error");
             out(buf, &ST_ERR);
+            if (fix[0]) { snprintf(buf, sizeof buf, "%.500s\n", fix); out(buf, &ST_INFO); }
         } else {
             snprintf(buf, sizeof buf, "Done in %.1fs  \xC2\xB7  $%.4f\n",
                      cJSON_IsNumber(dur) ? dur->valuedouble / 1000.0 : 0.0,

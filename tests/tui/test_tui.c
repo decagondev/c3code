@@ -1248,6 +1248,22 @@ int main(void)
         check("forget a rule from c3 tui: those kept in a file, listed with where", listed);
         check("...one chosen, out of its file, the rest as it was; the thread says it's gone", out && gone && file_ok);
     }
+    {   /* why Claude Code didn't start, from Claude Code (roadmap 84): its words and the fix, in the conversation */
+        char cmd6[1600];
+        snprintf(cmd6, sizeof cmd6, "mkdir -p %s/sfail && echo cwd_unavailable > %s/sfail/fake_startup_failure && "
+                 "T=$(curl -s -H 'Authorization: Bearer tk' -d '{\"folder\":\"%s/sfail\"}' http://127.0.0.1:8783/api/new | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"id\"])'); "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"text\\\":\\\"start check\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 2", dir, dir, dir);
+        if (system(cmd6)) {}
+        pump();
+        int shown = 0;
+        for (int tries = 0; tries < 40 && !shown; tries++) {   /* the new thread: Alt+Up, then Alt+Down, through the list to it */
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3A" : "\x1b[1;3B", 6);
+            shown = wait_for("Claude Code didn't start", 500);
+        }
+        int fix = shown && wait_for("folder is gone", 2000);
+        if (!fix) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("why Claude Code didn't start, in c3 tui: its words and the fix", shown && fix);
+    }
     {   /* a message while it works (roadmap 61b): the composer says Enter sends it in now; sent, it's taken in that turn */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=600 FAKE_STEPS=4 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
@@ -1468,7 +1484,8 @@ int main(void)
         if (system(srv)) {}
         pump();
         int said = 0;
-        for (int tries = 0; tries < 40 && !said; tries++) {   /* back to the Claude thread */
+        for (int tries = 0; tries < 40 && !said; tries++) {   /* back to the Claude thread (past the Codex one's approval, hidden if it's up: it takes the keys) */
+            if (screen_has("Needs your approval")) { pl_pty_write(p, "\x1b", 1); wait_for("Approval hidden", 1000); }
             pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
             said = wait_for("blocked a step", 500);
         }

@@ -314,6 +314,37 @@ int main(void) {
     if (getenv("FAKE_FAIL_START")) { fprintf(stderr, "%s\n    at main (cli.js:1:1)\n", getenv("FAKE_FAIL_START")); fflush(stderr); return 1; }   /* as claude -p does since 2.1.314 */
     InitializeCriticalSection(&out_lock);
     { FILE *a = fopen("fake_claude_args.txt", "a"); if (a) { fprintf(a, "%s\n", GetCommandLineA()); fclose(a); } }
+    {   /* it won't start, for the reason its folder's fake_startup_failure names (roadmap 84), as Claude Code 2.1.332+ says it:
+         * stderr, and a result only with CLAUDE_CODE_STARTUP_FAILURE_RESULTS (config_file_invalid always); "resume_old":
+         * a conversation it doesn't have, as before 2.1.334 (no reason); the resume ones only when it's resuming */
+        char *why = slurp("fake_startup_failure"), *cl = GetCommandLineA(), sid[80] = "";
+        if (why) { char *e = why + strcspn(why, "\r\n"); *e = 0; }
+        const char *rs = cl ? strstr(cl, "--resume ") : NULL;
+        if (rs) sscanf(rs + 9 + (rs[9] == '"'), "%79[^ \"]", sid);
+        int resume = why && (!strcmp(why, "resume_target_not_found") || !strcmp(why, "resume_old"));
+        if (why && *why && (!resume || sid[0])) {
+            char words[600], extra[600] = "", line[2000];
+            const char *reason = !strcmp(why, "resume_old") ? NULL : why;
+            if (resume) snprintf(words, sizeof words, "No conversation found with session ID: %s", sid);
+            else if (!strcmp(why, "cwd_unavailable")) snprintf(words, sizeof words, "The current directory no longer exists (it was deleted or moved). Start Claude Code from an existing directory.");
+            else if (!strcmp(why, "shell_tool_missing")) snprintf(words, sizeof words, "Claude Code on Windows requires git-bash (https://git-scm.com/downloads/win).");
+            else if (!strcmp(why, "config_file_invalid")) {
+                snprintf(words, sizeof words, "Configuration error in C:\\\\fake\\\\.claude.json: JSON Parse error: Expected '}'");
+                snprintf(extra, sizeof extra, ",\"invalid_config_file\":{\"path\":\"C:\\\\fake\\\\.claude.json\",\"is_global\":true,\"backup_searched\":true,\"backup_path\":\"C:\\\\fake\\\\backups\\\\.claude.json.backup.1\"}");
+            } else snprintf(words, sizeof words, "Claude Code couldn't start (%s).", why);
+            fprintf(stderr, "%s\n", words);
+            fflush(stderr);
+            if (getenv("CLAUDE_CODE_STARTUP_FAILURE_RESULTS") || !strcmp(why, "config_file_invalid") || resume) {
+                char r[200] = "";
+                if (reason) snprintf(r, sizeof r, ",\"startup_failure_reason\":\"%s\"", reason);
+                snprintf(line, sizeof line, "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"duration_ms\":0,\"is_error\":true,\"num_turns\":0,\"session_id\":\"fake-start\",\"total_cost_usd\":0,\"errors\":[\"%s\"]%s%s}\n", words, r, extra);
+                fputs(line, stdout);
+                fflush(stdout);
+            }
+            return 1;
+        }
+        free(why);
+    }
     {   /* a local model's environment, as it was started with it (work/local_models) */
         static const char *const ev[] = { "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "C3_LOCAL_API_KEY", "OPENAI_BASE_URL", "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", NULL };
         FILE *ef = NULL;

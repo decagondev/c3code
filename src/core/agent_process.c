@@ -1,6 +1,7 @@
 #include "app/c3.h"
 #include "work/sandbox_policy.h"
 #include "engine/agent_cmd.h"
+#include "work/agent_health.h"
 
 /* this file's own functions */
 static void deliver_line(void *arg);
@@ -425,6 +426,7 @@ BOOL agent_start(Thread *t)
         wcscat(path, L".stderr");
         err8 = wide_to_utf8(path);
     }
+    if (t->provider == PROV_CLAUDE) SetEnvironmentVariableW(L"CLAUDE_CODE_STARTUP_FAILURE_RESULTS", L"1");   /* why it didn't start, said as a result (roadmap 84a) */
     if (t->provider == PROV_CLAUDE) SetEnvironmentVariableW(L"CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", L"1");   /* its own checkpoints of the files it changes: a rewind's files where there's no git (roadmap 71a) */
     char *cmd8 = wide_to_utf8(cmd), *cwd8 = xstrdup(t->folder), perr[120];
     wchar_t *saved[8] = { 0 };   /* a local model's environment: set for the agent as it starts, then as it was */
@@ -453,6 +455,7 @@ BOOL agent_start(Thread *t)
     t->session.agent.proc = proc;
     t->session.agent.running = TRUE;
     t->session.got_init = FALSE;
+    t->session.start_failed = 0;
 
     char *uf = xstrdup(t->folder), *um = wide_to_utf8(mode_name(t->provider, t->mode)), msg[MAX_PATH * 3 + 96];
     char choice[160] = "";
@@ -501,7 +504,11 @@ static void agent_on_exited(Thread *t)
     t->session.quiet_stop = FALSE;
     if (quiet) turn_finished(t);
     char *how = NULL;   /* how it ended, for a turn's trace still open (roadmap 41) */
-    if (!quiet && !t->session.stopping && code != 0) {   /* it ended by itself, with an error: how, from its stderr (roadmap 32) */
+    int said = t->session.start_failed;   /* Claude Code said why it didn't start (roadmap 84a): said in the thread already */
+    t->session.start_failed = 0;
+    if (said && !quiet && !t->session.stopping) {
+        how = xstrdup("Claude Code didn't start (it said why)");
+    } else if (!quiet && !t->session.stopping && code != 0) {   /* it ended by itself, with an error: how, from its stderr (roadmap 32) */
         wchar_t path[MAX_PATH];
         thread_log_path(t, path);
         wcscat(path, L".stderr");
@@ -517,7 +524,8 @@ static void agent_on_exited(Thread *t)
     if (!quiet) turn_trace_closed(&t->tn, how);   /* the turn's trace, if it's still open: written, with how it ended, as c3code-server's */
     free(how);
     clear_codex_state(t);
-    if (!t->session.got_init && t->session.id[0] && !t->session.stopping) {
+    if (said & AR_GONE) t->session.id[0] = 0;   /* the conversation is gone: the next message starts a new one (its words said so) */
+    else if (!said && !t->session.got_init && t->session.id[0] && !t->session.stopping) {   /* (a reason other than that: it's still there) */
         log_c3(t, "info", "Couldn't resume the previous session. Your next message starts a new one.");
         t->session.id[0] = 0;
     }

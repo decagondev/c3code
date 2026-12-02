@@ -5775,6 +5775,52 @@ static void test_agent_account(void)   /* roadmap 53: why Claude Code failed, as
 
 static void test_agent_health(void)
 {
+    {   /* Claude Code's error result (roadmap 84): its words, the reason's fix, and a conversation that's gone */
+        char w[1500], f[700];
+        cJSON *r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"The current directory no longer exists (it was deleted or moved). Start Claude Code from an existing directory.\"],\"startup_failure_reason\":\"cwd_unavailable\"}");
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP));
+        CHECK_STR(w, "The current directory no longer exists (it was deleted or moved). Start Claude Code from an existing directory.");
+        CHECK(!strncmp(f, "The thread's folder is gone", 27));
+        cJSON_Delete(r);
+        r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"No conversation found with session ID: abc\"]}");   /* before 2.1.334: no reason */
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP | AR_GONE) && strstr(f, "Your next message starts a new one"));
+        cJSON_Delete(r);
+        r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"gone\"],\"startup_failure_reason\":\"resume_target_not_found\"}");
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP | AR_GONE));
+        cJSON_Delete(r);
+        r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"Configuration error in /h/.claude.json\",\"more\"],\"startup_failure_reason\":\"config_file_invalid\",\"invalid_config_file\":{\"path\":\"/h/.claude.json\",\"is_global\":true,\"backup_path\":\"/h/b.1\"}}");
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP));
+        CHECK_STR(w, "Configuration error in /h/.claude.json\nmore");
+        CHECK_STR(f, "Claude Code won't start while /h/.claude.json isn't valid JSON. It found a backup, /h/b.1: check that it's whole, then copy it over the file (or mend the file), and send again.");
+        cJSON_Delete(r);
+        r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"Pinned org\"],\"startup_failure_reason\":\"org_pin_mismatch\"}");   /* no fix of c3code's: its words alone */
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP) && !f[0]);
+        cJSON_Delete(r);
+        r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":true,\"errors\":[\"Reached maximum number of turns (5)\"]}");   /* mid-session: words, not a start */
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == AR_WORDS && !f[0]);
+        cJSON_Delete(r);
+        r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}");
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == 0 && !w[0]);
+        cJSON_Delete(r);
+    }
+    {   /* the engine (roadmap 84b): its words and the fix said, the turn ended as "didn't start"; a conversation gone, forgotten */
+        Turn st;
+        g_tw[0] = g_te[0] = 0;
+        turn_init(&st, TK_CLAUDE, "/w", "default", NULL, NULL, ts_sink());
+        snprintf(st.session, sizeof st.session, "old-1");
+        turn_send(&st, "hi");
+        turn_line(&st, "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"total_cost_usd\":0,\"errors\":[\"No conversation found with session ID: old-1\"],\"startup_failure_reason\":\"resume_target_not_found\"}");
+        CHECK(strstr(g_te, "error Claude Code didn't start: No conversation found with session ID: old-1") && strstr(g_te, "notice Claude Code no longer has this conversation"));
+        CHECK(!st.session[0] && strstr(g_te, "session "));
+        CHECK(strstr(g_te, "done 1 didn't start"));
+        turn_free(&st);
+        g_tw[0] = g_te[0] = 0;   /* mid-session: its words, once */
+        turn_init(&st, TK_CLAUDE, "/w", "default", NULL, NULL, ts_sink());
+        turn_send(&st, "hi");
+        turn_line(&st, "{\"type\":\"result\",\"subtype\":\"error_max_budget_usd\",\"is_error\":true,\"total_cost_usd\":1,\"errors\":[\"Reached maximum budget ($1)\"]}");
+        CHECK(strstr(g_te, "error The turn failed: Reached maximum budget ($1)") && strstr(g_te, "done 1 stopped"));
+        turn_free(&st);
+    }
     /* signed out (roadmap 51): the words Claude Code and Codex use, read as such; others not */
     CHECK(agent_signed_out("Failed to authenticate: OAuth session expired and could not be refreshed"));
     CHECK(agent_signed_out("Your access token could not be refreshed. Please log out and sign in again."));
