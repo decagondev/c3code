@@ -32,6 +32,14 @@ static CRITICAL_SECTION out_lock;
 static HANDLE have_msg;
 static volatile LONG interrupted, pending_msgs;
 static char g_steer[160];   /* a message while it works (roadmap 61) */
+static char g_steer_uuid[64]; static int g_steer_in;   /* its uuid, and taken in already (roadmap 88) */
+static void wr(const char *s);
+static void lifecycle(const char *u, const char *state)   /* (roadmap 88) as 2.1.334 says of a message given a uuid */
+{
+    char b[300];
+    snprintf(b, sizeof b, "{\"type\":\"command_lifecycle\",\"command_uuid\":\"%s\",\"state\":\"%s\",\"uuid\":\"fake-lc\",\"session_id\":\"sess-fake\"}", u, state);
+    wr(b);
+}
 static char g_last_text[256];   /* the last user message's text, roughly (roadmap 48: /usage) */
 static char g_last_uuid[64];
 static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
@@ -161,6 +169,15 @@ static DWORD WINAPI reader(LPVOID p) {
                 "\"workspaceDirectories\":[{\"path\":\"C:\\\\shared\",\"source\":\"localSettings\"}],\"originalCwd\":\"%s\",\"managedOnly\":false,"
                 "\"errors\":[%s]}}}}", id, local, L ? ",{\"behavior\":\"allow\",\"source\":\"session\",\"rule\":\"WebSearch\",\"editability\":\"session\"}" : "", cwdj, L ? "" : "{\"file\":\"C:\\\\proj\\\\.claude\\\\settings.local.json\",\"path\":\"\",\"message\":\"Invalid JSON\"}");
             free(L);
+            wr(buf);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"cancel_async_message\"")) {   /* a message sent while it works, taken back while it waits (roadmap 88), as 2.1.334 answers; FAKE_UNSTEER_LATE: it had just taken it in */
+            char id[96] = "?", u[64] = "", *q = strstr(line, "\"request_id\":\""), buf[400];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            if ((q = strstr(line, "\"message_uuid\":\""))) { q += 16; int k = 0; while (*q && *q != '"' && k < 63) u[k++] = *q++; u[k] = 0; }
+            int waits = g_steer[0] && !g_steer_in && !strcmp(u, g_steer_uuid);
+            if (waits && getenv("FAKE_UNSTEER_LATE")) { lifecycle(u, "started"); g_steer_in = 1; waits = 0; }
+            if (waits) { g_steer[0] = 0; lifecycle(u, "cancelled"); snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"cancelled\":true,\"message_uuid\":\"%s\"}}}", id, u); }
+            else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"cancelled\":false}}}", id);
             wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"side_question\"")) {   /* a question on the side (roadmap 87), as 2.1.334 answers: started, then its answer; FAKE_SIDE_MS: how long it takes; FAKE_SIDE_FAIL: an error */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[1400], qs[300] = "";
@@ -309,6 +326,9 @@ static DWORD WINAPI reader(LPVOID p) {
                 snprintf(g_steer, sizeof g_steer, "%.150s", tx ? tx + 11 : "");
                 char *e = strchr(g_steer, '"');
                 if (e) *e = 0;
+                snprintf(g_steer_uuid, sizeof g_steer_uuid, "%s", g_last_uuid);
+                g_steer_in = 0;
+                if (g_steer_uuid[0]) lifecycle(g_steer_uuid, "queued");
                 continue;
             }
             InterlockedIncrement(&pending_msgs);
@@ -683,8 +703,12 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 }
             }
             done_turn:
+            char took[64] = "";
             if (g_steer[0]) {   /* (what it was told while it worked: answered in this turn, roadmap 61) */
                 char sb[400];
+                if (g_steer_uuid[0] && !g_steer_in) lifecycle(g_steer_uuid, "started");   /* (taken in, at its next step: roadmap 88) */
+                snprintf(took, sizeof took, "%s", g_steer_uuid);
+                g_steer_uuid[0] = 0;
                 snprintf(sb, sizeof sb, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Taking that into account: %s\"}]}}", g_steer);
                 g_steer[0] = 0;
                 wr(sb);
@@ -696,6 +720,7 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr(rb);
             }
             else wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":6100,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":0},\"modelUsage\":{\"claude-opus-5-5\":{\"costUSD\":0.0123,\"contextWindow\":200000}}}");
+            if (took[0]) lifecycle(took, "completed");
         }
     }
 }

@@ -80,6 +80,8 @@ typedef struct {   /* one message's extras (Codex) */
     const CsImage *claude_images; int nclaude_images;   /* Claude: images, as data, in its own format */
 } TurnSendOpts;
 
+enum { TS_STEER_WAITS = 1, TS_STEER_TAKEN, TS_STEER_BACK, TS_STEER_LATE, TS_STEER_FAILED };   /* (roadmap 88) sent and waiting; taken in; taken back; too late; it couldn't */
+#define TURN_MAX_WAITING 8
 typedef struct {   /* the front end's side: what happens with each event (any may be NULL, except write) */
     void *ctx;
     void (*write)(void *ctx, const char *line);                 /* a line to the agent (JSON; the newline is the sink's) */
@@ -140,6 +142,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1), an effort (2) or a mode (3, roadmap 57) switched in place, or refused, with what to say (roadmap 55) */
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
     void (*side)(void *ctx, int ok, const char *text);   /* a question on the side, answered (roadmap 87): ok, its answer; else why not */
+    void (*steer_state)(void *ctx, int what, const char *text);   /* a message sent while Claude Code works (roadmap 88): TS_STEER_*, and the message */
     void (*fill)(void *ctx, double used, double window, double compact_at);   /* how full, by Claude Code's own measure, after each turn (roadmap 85): compact_at -1 when it won't compact, 0 unsaid */
     int draws_results;   /* the front end draws a result's words and fix itself (the desktop's render): not said again (roadmap 84) */
 } TurnSink;
@@ -190,6 +193,7 @@ typedef struct {
     int ext_det_rid, ext_imp_rid, skill_rid; char skill_name[64];   /* (roadmap 69; skills/config/write asked, and for which skill, 70) */   /* Codex: externalAgentConfig/detect and /import asked (roadmap 69) */
     int perms_rid;   /* Codex: config/read asked (roadmap 65) */
     int hooks_rid, steer_rid; char *steer_text;   /* Codex: hooks/list asked (roadmap 62); a turn/steer and its message, until it answers (61) */
+    struct { char uuid[40]; char *text; int cancelling, taken; } cl_wait[TURN_MAX_WAITING]; int cl_nwait;   /* Claude: messages sent while it works, not yet taken in (roadmap 88) */
                              /* Codex: hooks/list asked (roadmap 62) */
     int pend_flags;                         /* 1 a model, 2 an effort, 4 a mode: asked for during the turn, sent when it ends */
     char mcp_wait[80]; int mcp_wait_ticks, mcp_wait_most;   /* an MCP server being fixed (roadmap 54): asked about until it's connected */
@@ -232,6 +236,11 @@ int  turn_hooks(Turn *t);
 /* A message while it works (roadmap 61): into the running turn (Claude Code: priority "next"; Codex: turn/steer). 1 if sent
  * (Codex may still refuse it: sink.steer_failed), 0 if not (not working; another agent): send it as the next one. */
 int  turn_steer(Turn *t, const char *text);   /* Claude: the mode it starts in (its command line) */
+/* Take back the last message sent while Claude Code works that it hasn't taken in yet (roadmap 88): cancel_async_message;
+ * said through sink.steer_state (TS_STEER_BACK, or TS_STEER_LATE if it had just taken it in). 1 if asked, 0 if none waits. */
+int  turn_unsteer(Turn *t);
+int  turn_steer_waiting(const Turn *t);   /* how many sent while it works wait to be taken in (not being taken back) */
+void turn_steer_words(int what, const char *text, int in_box, char *out, unsigned cap);   /* what to say of sink.steer_state's TS_STEER_* (in_box: the text was put back in the message box) */
 /* Codex: set up its sandbox on Windows (roadmap 64), as an administrator (elevated: Windows asks) or as you; said through
  * sink.sandbox (WS_SETUP_STARTED, then WS_SETUP_DONE or WS_SETUP_FAILED). 0 if not (not Codex; no session yet). */
 int  turn_sandbox_setup(Turn *t, int elevated);

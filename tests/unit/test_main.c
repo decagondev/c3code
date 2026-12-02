@@ -4379,8 +4379,8 @@ static char g_steerf[400];
 static void ts_steerf(void *c, const char *text, const char *why) { (void)c; snprintf(g_steerf, sizeof g_steerf, "%s | %s", text, why ? why : ""); }
 static void test_steer(void)   /* roadmap 61: a message while it works, as Claude Code's SDK types and Codex's turn/steer say */
 {
-    char *l = cs_user_message_next("use port 8080", "s1");
-    CHECK(l && strstr(l, "\"content\":\"use port 8080\"") && strstr(l, "\"priority\":\"next\"") && strstr(l, "\"session_id\":\"s1\""));
+    char *l = cs_user_message_next("use port 8080", "s1", NULL);
+    CHECK(l && strstr(l, "\"content\":\"use port 8080\"") && strstr(l, "\"priority\":\"next\"") && strstr(l, "\"session_id\":\"s1\"") && !strstr(l, "uuid"));
     free(l);
     Turn t;
     TurnSink sk = ts_sink();
@@ -4410,6 +4410,78 @@ static void test_steer(void)   /* roadmap 61: a message while it works, as Claud
     turn_init(&t, TK_ACP, "/w", NULL, NULL, NULL, sk);
     CHECK(!turn_steer(&t, "x"));
     turn_free(&t);
+}
+
+static char g_sst[2000]; static int g_sst_n;
+static void ts_sst(void *c, int what, const char *text) { (void)c; g_sst_n++; size_t L = strlen(g_sst); snprintf(g_sst + L, sizeof g_sst - L, "%d:%s;", what, text ? text : ""); }
+static void wait_uuid(const char *w, char *u)   /* the uuid the last line written gave its message */
+{
+    const char *q = strstr(w, "\"uuid\":\""); u[0] = 0;
+    if (q) { q += 8; int k = 0; while (*q && *q != '"' && k < 39) u[k++] = *q++; u[k] = 0; }
+}
+static void test_unsteer(void)   /* roadmap 88: a message sent while it works, taken back while it waits, as Claude Code 2.1.334 says */
+{
+    char *l = cs_user_message_next("x", "s1", "11111111-1111-4111-8111-111111111111");
+    CHECK(l && strstr(l, "\"uuid\":\"11111111-1111-4111-8111-111111111111\"") && strstr(l, "\"priority\":\"next\""));
+    free(l);
+    l = cs_cancel_async("22222222-2222-4222-8222-222222222222");
+    CHECK(l && strstr(l, "\"type\":\"control_request\"") && strstr(l, "\"request_id\":\"c3-unsteer\"") && strstr(l, "\"subtype\":\"cancel_async_message\"") && strstr(l, "\"message_uuid\":\"22222222-2222-4222-8222-222222222222\""));
+    free(l);
+    CHECK(cs_cancel_answer("{\"cancelled\":true,\"message_uuid\":\"a\"}") == 1 && cs_cancel_answer("{\"cancelled\":false}") == 0 && cs_cancel_answer(NULL) == 0);
+    char u[64];
+    CHECK(cs_lifecycle("{\"type\":\"command_lifecycle\",\"command_uuid\":\"abc\",\"state\":\"started\",\"uuid\":\"z\",\"session_id\":\"s\"}", u, sizeof u) == CS_LC_STARTED && !strcmp(u, "abc"));
+    CHECK(cs_lifecycle("{\"type\":\"command_lifecycle\",\"command_uuid\":\"abc\",\"state\":\"queued\"}", u, sizeof u) == CS_LC_QUEUED);
+    CHECK(cs_lifecycle("{\"type\":\"command_lifecycle\",\"command_uuid\":\"abc\",\"state\":\"cancelled\"}", u, sizeof u) == CS_LC_CANCELLED);
+    CHECK(cs_lifecycle("{\"type\":\"command_lifecycle\",\"command_uuid\":\"abc\",\"state\":\"completed\"}", u, sizeof u) == CS_LC_COMPLETED);
+    CHECK(!cs_lifecycle("{\"type\":\"system\",\"subtype\":\"status\"}", u, sizeof u) && !cs_lifecycle(NULL, u, sizeof u) && !cs_lifecycle("{\"type\":\"command_lifecycle\",\"state\":\"started\"}", u, sizeof u));
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.steer_state = ts_sst;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    turn_opened(&t);
+    turn_send(&t, "go");
+    CHECK(!turn_unsteer(&t) && turn_steer_waiting(&t) == 0);   /* (none waits) */
+    char u1[40], u2[40], ln[300];
+    g_tw[0] = 0; CHECK(turn_steer(&t, "first")); wait_uuid(g_tw, u1);
+    g_tw[0] = 0; CHECK(turn_steer(&t, "second")); wait_uuid(g_tw, u2);
+    CHECK(strlen(u1) == 36 && strlen(u2) == 36 && strcmp(u1, u2) && turn_steer_waiting(&t) == 2);
+    g_sst[0] = 0; g_sst_n = 0;
+    snprintf(ln, sizeof ln, "{\"type\":\"command_lifecycle\",\"command_uuid\":\"%s\",\"state\":\"queued\"}", u1); turn_line(&t, ln);
+    CHECK(g_sst_n == 0 && turn_steer_waiting(&t) == 2);
+    g_tw[0] = 0;
+    CHECK(turn_unsteer(&t) && strstr(g_tw, "cancel_async_message") && strstr(g_tw, u2));   /* the last one */
+    CHECK(!turn_unsteer(&t) && turn_steer_waiting(&t) == 1);   /* (one at a time) */
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-unsteer\",\"response\":{\"cancelled\":true}}}");
+    CHECK(!strcmp(g_sst, "3:second;") && turn_steer_waiting(&t) == 1);
+    g_sst[0] = 0;
+    snprintf(ln, sizeof ln, "{\"type\":\"command_lifecycle\",\"command_uuid\":\"%s\",\"state\":\"started\"}", u1); turn_line(&t, ln);
+    CHECK(!strcmp(g_sst, "2:first;") && turn_steer_waiting(&t) == 0 && !turn_unsteer(&t));   /* taken in */
+    g_tw[0] = 0; CHECK(turn_steer(&t, "third")); wait_uuid(g_tw, u1);
+    CHECK(turn_unsteer(&t));
+    g_sst[0] = 0;
+    snprintf(ln, sizeof ln, "{\"type\":\"command_lifecycle\",\"command_uuid\":\"%s\",\"state\":\"started\"}", u1); turn_line(&t, ln);
+    CHECK(!g_sst[0]);   /* (being taken back: its answer says) */
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-unsteer\",\"response\":{\"cancelled\":false}}}");
+    CHECK(!strcmp(g_sst, "4:third;") && turn_steer_waiting(&t) == 0);
+    g_tw[0] = 0; CHECK(turn_steer(&t, "fourth"));
+    CHECK(turn_unsteer(&t));
+    g_sst[0] = 0;
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-unsteer\",\"error\":\"Unknown subtype\"}}");
+    CHECK(!strcmp(g_sst, "5:Unknown subtype;") && turn_steer_waiting(&t) == 1);   /* (it still waits) */
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    CHECK(!turn_unsteer(&t));
+    turn_free(&t);    char w[400];
+    turn_steer_words(TS_STEER_TAKEN, "use port 8080\nand more", 0, w, sizeof w);
+    CHECK(!strcmp(w, "Claude Code took in your message: use port 8080"));
+    turn_steer_words(TS_STEER_BACK, "use port 8080", 1, w, sizeof w);
+    CHECK(!strcmp(w, "Taken back: Claude Code hadn't taken it in, so it isn't part of the conversation. It's back in the message box: use port 8080"));
+    turn_steer_words(TS_STEER_BACK, "use port 8080", 0, w, sizeof w);
+    CHECK(!strcmp(w, "Taken back: Claude Code hadn't taken it in, so it isn't part of the conversation: use port 8080"));
+    turn_steer_words(TS_STEER_LATE, "use port 8080", 0, w, sizeof w);
+    CHECK(!strcmp(w, "Too late to take it back: Claude Code had just taken it in. use port 8080"));
+    turn_steer_words(TS_STEER_FAILED, "Unknown subtype", 0, w, sizeof w);
+    CHECK(!strcmp(w, "It wasn't taken back: Unknown subtype"));
 }
 
 static char g_sbxw[800]; static int g_sbx = -1, g_sbxn;
@@ -6116,7 +6188,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

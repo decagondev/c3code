@@ -318,7 +318,7 @@ char *cs_user_message(const char *text, const char *session)
     return s;
 }
 
-char *cs_user_message_next(const char *text, const char *session)
+char *cs_user_message_next(const char *text, const char *session, const char *uuid)
 {
     cJSON *root = cJSON_CreateObject(), *msg = cJSON_AddObjectToObject(root, "message");
     cJSON_AddStringToObject(root, "type", "user");
@@ -327,6 +327,7 @@ char *cs_user_message_next(const char *text, const char *session)
     cJSON_AddNullToObject(root, "parent_tool_use_id");
     cJSON_AddStringToObject(root, "session_id", session && *session ? session : "default");
     cJSON_AddStringToObject(root, "priority", "next");
+    if (uuid && *uuid) cJSON_AddStringToObject(root, "uuid", uuid);   /* (its lifecycle is said by it, and it can be taken back while it waits: roadmap 88) */
     char *s = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return s;
@@ -433,6 +434,34 @@ char *cs_side_history_add(const char *history_json, const char *question, const 
     char *s = cJSON_PrintUnformatted(h);
     cJSON_Delete(h);
     return s;
+}
+char *cs_cancel_async(const char *message_uuid)   /* (roadmap 88): a message sent while it works, taken back while it waits */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "cancel_async_message");
+    cJSON_AddStringToObject(r, "message_uuid", message_uuid ? message_uuid : "");
+    return control("c3-unsteer", r);
+}
+int cs_cancel_answer(const char *response_json)   /* {"cancelled": true, "message_uuid": ...}: 1; cancelled false (already taken in): 0 */
+{
+    cJSON *j = response_json ? cJSON_Parse(response_json) : NULL;
+    int c = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "cancelled"));
+    cJSON_Delete(j);
+    return c;
+}
+int cs_lifecycle(const char *line, char *uuid, unsigned ucap)   /* (roadmap 88) a message's command_lifecycle: its state (CS_LC_*) and the message's uuid; 0 if the line isn't one */
+{
+    if (!line || !strstr(line, "\"command_lifecycle\"")) return 0;
+    cJSON *j = cJSON_Parse(line);
+    const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "type")), *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "command_uuid")),
+               *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "state"));
+    int r = 0;
+    if (ty && !strcmp(ty, "command_lifecycle") && u && *u && st) {
+        r = !strcmp(st, "queued") ? CS_LC_QUEUED : !strcmp(st, "started") ? CS_LC_STARTED : !strcmp(st, "completed") ? CS_LC_COMPLETED : !strcmp(st, "cancelled") ? CS_LC_CANCELLED : 0;
+        if (r && uuid && ucap) snprintf(uuid, ucap, "%s", u);
+    }
+    cJSON_Delete(j);
+    return r;
 }
 char *cs_get_settings(void)
 {

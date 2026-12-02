@@ -60,7 +60,11 @@ char *cs_user_message(const char *text, const char *session);
 typedef struct { const char *media, *data; } CsImage;   /* "image/png", base64 */
 char *cs_user_message_images(const char *text, const char *session, const CsImage *im, int n);   /* images first, then the text */
 char *cs_interrupt(const char *request_id);
-char *cs_user_message_next(const char *text, const char *session);   /* a message while it works (roadmap 61): priority "next", taken at its next step */
+char *cs_user_message_next(const char *text, const char *session, const char *uuid);   /* a message while it works (roadmap 61): priority "next", taken at its next step; its uuid (roadmap 88), or NULL */
+char *cs_cancel_async(const char *message_uuid);   /* cancel_async_message: one sent while it works, taken back while it waits (roadmap 88) */
+int cs_cancel_answer(const char *response_json);   /* 1 if it was taken back; 0 if Claude Code had already taken it in */
+enum { CS_LC_QUEUED = 1, CS_LC_STARTED, CS_LC_COMPLETED, CS_LC_CANCELLED };
+int cs_lifecycle(const char *line, char *uuid, unsigned ucap);   /* a command_lifecycle line: CS_LC_* and its message's uuid; else 0 */
 char *cs_stop_task(const char *task_id);
 /* A model or an effort, in a running session (roadmap 55): set_model (model NULL or "": the default), apply_flag_settings
  * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */

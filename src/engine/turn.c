@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+static void wait_drop(Turn *t, int i);   /* (roadmap 88) */
 static void put(Turn *t, char *line) { if (line) { t->sink.write(t->sink.ctx, line); free(line); } }   /* the engine's lines are its own: freed here */
 static void clear_appr(Turn *t) { free(t->appr.id); free(t->appr.text); free(t->appr.input); free(t->appr.suggest); memset(&t->appr, 0, sizeof t->appr); }
 static char *dup(const char *s) { if (!s) return NULL; size_t L = strlen(s); char *r = malloc(L + 1); memcpy(r, s, L + 1); return r; }
@@ -1051,6 +1052,23 @@ static void model_answer(Turn *t, const char *rid, const char *body)
         cJSON_Delete(hj);
         return;
     }
+    if (rid && !strcmp(rid, "c3-unsteer")) {   /* a message sent while it works, taken back, or too late (roadmap 88) */
+        cJSON *uj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(uj, "subtype"));
+        int ok = sub && !strcmp(sub, "success"), i = -1;
+        for (int k = 0; k < t->cl_nwait; k++) if (t->cl_wait[k].cancelling) i = k;
+        char *r = ok ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(uj, "response")) : NULL;
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(uj, "error"));
+        if (i >= 0) {
+            int what = !ok ? TS_STEER_FAILED : cs_cancel_answer(r) ? TS_STEER_BACK : TS_STEER_LATE;
+            if (t->sink.steer_state) t->sink.steer_state(t->sink.ctx, what, what == TS_STEER_FAILED ? (er && *er ? er : "Claude Code couldn't say") : t->cl_wait[i].text);
+            if (what == TS_STEER_FAILED && !t->cl_wait[i].taken) t->cl_wait[i].cancelling = 0;   /* (still waiting) */
+            else wait_drop(t, i);
+        }
+        free(r);
+        cJSON_Delete(uj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-side")) {   /* a question on the side, answered (roadmap 87) */
         cJSON *sj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sj, "subtype"));
@@ -1226,8 +1244,29 @@ static char *claude_prompt(Turn *t, char *m)   /* Claude: the message gets its o
     return r;
 }
 
+static void wait_drop(Turn *t, int i)
+{
+    free(t->cl_wait[i].text);
+    memmove(&t->cl_wait[i], &t->cl_wait[i + 1], sizeof t->cl_wait[0] * (size_t)(t->cl_nwait - i - 1));
+    t->cl_nwait--;
+}
+static int wait_find(const Turn *t, const char *uuid) { for (int i = 0; i < t->cl_nwait; i++) if (!strcmp(t->cl_wait[i].uuid, uuid)) return i; return -1; }
+static int claude_lifecycle(Turn *t, const char *line)   /* (roadmap 88) a message sent while it works: taken in, or done with */
+{
+    char u[64];
+    int st = cs_lifecycle(line, u, sizeof u), i = st ? wait_find(t, u) : -1;
+    if (!st) return 0;
+    if (i < 0) return 1;
+    if (st == CS_LC_STARTED || st == CS_LC_COMPLETED) {
+        if (t->cl_wait[i].cancelling) { t->cl_wait[i].taken = 1; return 1; }   /* (being taken back: its answer says it was too late) */
+        if (t->sink.steer_state) t->sink.steer_state(t->sink.ctx, TS_STEER_TAKEN, t->cl_wait[i].text);
+        wait_drop(t, i);
+    }
+    return 1;   /* (cancelled: its answer says so) */
+}
 static void claude_line(Turn *t, const char *line)
 {
+    if (claude_lifecycle(t, line)) return;
     claude_uuid(t, line);
     CsEvent ev[16];
     int n = cs_parse(line, ev, 16);
@@ -1433,7 +1472,17 @@ void turn_line(Turn *t, const char *line)
 int turn_steer(Turn *t, const char *text)
 {
     if (!t->busy || !t->sink.write || !text || !*text) return 0;
-    if (t->kind == TK_CLAUDE) { put(t, cs_user_message_next(text, t->session)); return 1; }
+    if (t->kind == TK_CLAUDE) {   /* its uuid, so Claude Code says when it takes it in, and it can be taken back until then (roadmap 88) */
+        char u[40];
+        new_uuid(u);
+        if (t->cl_nwait == TURN_MAX_WAITING) { free(t->cl_wait[0].text); memmove(&t->cl_wait[0], &t->cl_wait[1], sizeof t->cl_wait[0] * (TURN_MAX_WAITING - 1)); t->cl_nwait--; }
+        snprintf(t->cl_wait[t->cl_nwait].uuid, sizeof t->cl_wait[0].uuid, "%s", u);
+        t->cl_wait[t->cl_nwait].text = dup(text);
+        t->cl_wait[t->cl_nwait].cancelling = t->cl_wait[t->cl_nwait].taken = 0;
+        t->cl_nwait++;
+        put(t, cs_user_message_next(text, t->session, u));
+        return 1;
+    }
     if (t->kind != TK_CODEX || !t->session[0] || !t->turn_id[0] || t->steer_rid) return 0;
     cJSON *p = cJSON_CreateObject(), *in = cJSON_AddArrayToObject(p, "input"), *it = cJSON_CreateObject();
     cJSON_AddStringToObject(p, "threadId", t->session);
@@ -1526,6 +1575,35 @@ int turn_hooks(Turn *t)
     return 1;
 }
 
+int turn_steer_waiting(const Turn *t)
+{
+    int n = 0;
+    for (int i = 0; i < t->cl_nwait; i++) if (!t->cl_wait[i].cancelling) n++;
+    return n;
+}
+void turn_steer_words(int what, const char *text, int in_box, char *out, unsigned cap)   /* (roadmap 88) the same words on the desktop, c3code-server and c3 tui */
+{
+    char line[160];
+    const char *s = text && *text ? text : "(the message)";
+    size_t k = 0;
+    while (s[k] && s[k] != '\n' && k < 120) k++;
+    snprintf(line, sizeof line, "%.*s%s", (int)k, s, s[k] && s[k] != '\n' ? "\xE2\x80\xA6" : "");
+    if (what == TS_STEER_TAKEN) snprintf(out, cap, "Claude Code took in your message: %s", line);
+    else if (what == TS_STEER_BACK) snprintf(out, cap, "Taken back: Claude Code hadn't taken it in, so it isn't part of the conversation%s %s", in_box ? ". It's back in the message box:" : ":", line);
+    else if (what == TS_STEER_LATE) snprintf(out, cap, "Too late to take it back: Claude Code had just taken it in. %s", line);
+    else snprintf(out, cap, "It wasn't taken back: %s", text && *text ? text : "Claude Code couldn't say");
+}
+int turn_unsteer(Turn *t)   /* (roadmap 88): the last one that still waits; one at a time */
+{
+    if (t->kind != TK_CLAUDE || !t->sink.write) return 0;
+    for (int i = 0; i < t->cl_nwait; i++) if (t->cl_wait[i].cancelling) return 0;
+    for (int i = t->cl_nwait - 1; i >= 0; i--) {
+        t->cl_wait[i].cancelling = 1;
+        put(t, cs_cancel_async(t->cl_wait[i].uuid));
+        return 1;
+    }
+    return 0;
+}
 int turn_side_question(Turn *t, const char *question, const char *history_json)   /* (roadmap 87) */
 {
     if (t->kind != TK_CLAUDE || !t->sink.write || !question || !*question) return 0;
@@ -1741,4 +1819,4 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
 
 void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
-void turn_free(Turn *t) { free(t->cx_proposed); t->cx_proposed = NULL; free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }
+void turn_free(Turn *t) { for (int i = 0; i < t->cl_nwait; i++) free(t->cl_wait[i].text); t->cl_nwait = 0; free(t->cx_proposed); t->cx_proposed = NULL; free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }

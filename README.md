@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.49: A message sent while it works, taken back while it waits, on the desktop (round 34, feature 88a; plan of record step 85).
+- Each message c3code sends Claude Code while it works now carries its
+  own id, and Claude Code says when it takes it in (at its next step:
+  after a tool, or when a long reply ends). The thread says so:
+  "Claude Code took in your message: ...".
+- Until then, Ctrl+K, "Take back the message sent while it works",
+  asks Claude Code to drop the last one that still waits. Taken back,
+  it isn't part of the conversation, the thread says so, and its text
+  is back in the message box (if that was empty) to change or send
+  again. If Claude Code had just taken it in, the thread says it was
+  too late. A screen reader is told each of these.
+- Only offered while a Claude Code thread has one waiting: Codex
+  takes a message sent while it works at once.
+
 v2.48: A question on the side, everywhere else (round 33, feature 87b; plan of record step 84). Feature 87 is done.
 - c3code-server asks Claude Code on the side: POST /api/thread/side
   {"id", "question"}, or "/btw" and the question sent as a message
