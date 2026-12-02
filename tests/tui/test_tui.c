@@ -1325,6 +1325,28 @@ int main(void)
         if (!(says && taken)) printf("    (61b: says %d taken %d)\n", says, taken);
         check("a message while it works, in c3 tui: said, sent into the turn, taken", says && taken);
     }
+    {   /* a message sent while it works, taken back while it waits (roadmap 88b): from Ctrl+K; the thread says it was taken back */
+        char srv[2000];
+        snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=1500 FAKE_STEPS=4 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"one more long one\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir, dir, dir, dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        for (int tries = 0; tries < 40 && !screen_has("one more long one"); tries++) {
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3B" : "\x1b[1;3A", 6);
+            wait_for("one more long one", 300);
+        }
+        int shown = screen_has("one more long one") && wait_for("Enter sends it in now", 3000);
+        pl_pty_write(p, "use port 9090\r", 14);
+        int sent = wait_for("use port 9090", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "take back the message", 21); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Taking it back", 4000);
+        int back = wait_for("Taken back: Claude Code", 8000);
+        if (!(shown && sent && asked && back)) { printf("    (88b: shown %d sent %d asked %d back %d)\n", shown, sent, asked, back); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a message sent while it works, taken back from c3 tui's Ctrl+K: said", shown && sent && asked && back);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

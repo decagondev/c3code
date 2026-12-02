@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.50: A message sent while it works, taken back, everywhere else (round 34, feature 88b; plan of record step 86). Feature 88 is done.
+- c3code-server: POST /api/thread/unsteer {"id"} takes back the last
+  message sent while Claude Code works that it hasn't taken in yet.
+  What happens comes in the thread: taken back (not part of the
+  conversation), taken in, or too late. The thread's JSON gives how
+  many wait ("steer_waiting") and the last one taken back
+  ("taken_back"). Codex threads refuse it: Codex takes them in at
+  once; with none waiting, it says there's nothing to take back.
+- The remote page shows "Take it back" while one waits; taken back,
+  its text goes back in the message box (if that's empty).
+- c3 tui: Ctrl+K, "Take back the message sent while it works".
+- The desktop, the server and c3 tui say it in the same words (the
+  core's turn_steer_words).
+
 v2.49: A message sent while it works, taken back while it waits, on the desktop (round 34, feature 88a; plan of record step 85).
 - Each message c3code sends Claude Code while it works now carries its
   own id, and Claude Code says when it takes it in (at its next step:

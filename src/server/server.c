@@ -114,6 +114,7 @@ typedef struct {
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
     char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;
     char *side_q, *side_next, *side_hist; int side_waiting;
+    char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
     double ctx_used, ctx_window, ctx_compact;   /* how full, by Claude Code's own measure after its last turn (roadmap 85b): window 0 not known; compact -1 it won't, 0 not said */
@@ -890,6 +891,15 @@ static int side_send(HThread *t, const char *q, char *why, size_t cap)   /* (roa
     add_entry(t, "info", "Asked on the side: Claude Code is answering. It isn't added to the conversation.", 1);
     t->ev_known = 0;
     return 1;
+}
+static void sk_steer_state(void *c, int what, const char *text)   /* a message sent while Claude Code works (roadmap 88b): taken in, taken back, too late */
+{
+    HThread *t = c;
+    char say[700];
+    turn_steer_words(what, text, 0, say, sizeof say);
+    add_entry(t, "info", say, 1);
+    if (what == TS_STEER_BACK) { free(t->back_text); t->back_text = strdup(text ? text : ""); t->back_n++; }
+    t->ev_known = 0;
 }
 static void sk_side(void *c, int ok, const char *text)   /* its answer, or why there isn't one: in the thread, set apart, never sent as a message */
 {
@@ -2937,7 +2947,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .steer_state = sk_steer_state };
     side_end(t);   /* (a question on the side: the new session starts with none before it, roadmap 87b) */
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
@@ -4680,6 +4690,8 @@ static void api_main(void *arg)
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
         context_fill_json(o, t);   /* how full, by Claude Code's own measure (roadmap 85b) */
         if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
+        if (t->proc && t->tn.kind == TK_CLAUDE && turn_steer_waiting(&t->tn)) cJSON_AddNumberToObject(o, "steer_waiting", turn_steer_waiting(&t->tn));   /* sent while it works, not yet taken in (roadmap 88b) */
+        if (t->back_n) { cJSON *x = cJSON_AddObjectToObject(o, "taken_back"); cJSON_AddNumberToObject(x, "n", t->back_n); cJSON_AddStringToObject(x, "text", t->back_text); }   /* (the last taken back: for the page's message box) */
         if (t->side_n) { cJSON *x = cJSON_AddObjectToObject(o, "side_last"); cJSON_AddNumberToObject(x, "n", t->side_n); cJSON_AddBoolToObject(x, "ok", t->side_last_ok); cJSON_AddStringToObject(x, "text", t->side_last); }   /* (the last answer, to say) */
         if (!strcmp(t->agent, "claude")) {   /* where it compacts, chosen for it, and the choices (roadmap 86b) */
             char w[60];
@@ -5220,6 +5232,11 @@ static void api_main(void *arg)
             save_index();
             j->resp = ok_reply(&j->resp_len);
         }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/unsteer")) {   /* a message sent while Claude Code works, taken back while it waits (roadmap 88b); what happens comes in the thread */
+        if (strcmp(t->agent, "claude")) j->resp = err_reply(400, "Only Claude Code's messages sent while it works can be taken back: Codex takes them in at once.", &j->resp_len);
+        else if (!t->proc || !turn_unsteer(&t->tn)) j->resp = err_reply(409, "Nothing to take back: Claude Code has taken in every message sent while it works, or one is being taken back.", &j->resp_len);
+        else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/side")) {   /* a question on the side, to Claude Code (roadmap 87b): {question}; its answer comes in the thread */
         const char *sq = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "question"));

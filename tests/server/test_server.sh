@@ -1476,6 +1476,45 @@ api /api/send "{\"id\":$SX,\"text\":\"and the tests\"}" >/dev/null; sleep 2; wai
 ok "its turn had just ended: said, and it goes as the next message" "said $SX 'That turn had just ended, so it goes as your next message.' && [ \$(grep -c '\"text\":\"and the tests\"' '$T/stx/fake_codex_log.txt') -ge 2 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 rm -rf "$T"
+# --- a message sent while it works, taken back while it waits (roadmap 88b): POST /api/thread/unsteer; in the thread's JSON while it waits; taken back, taken in, too late, said; Codex refused; the page's "Take it back" ---
+mkdir -p "$T/usc" "$T/usx"
+rm -f "$T/in.log"; SLOW_MS=2000 SLOW_STEPS=4 start
+UC=$(api /api/new "{\"folder\":\"$T/usc\"}" | num id)
+UX=$(api /api/new "{\"folder\":\"$T/usx\",\"agent\":\"codex\"}" | num id)
+us_said() { for i in $(seq 1 40); do said $UC "$1" && return 0; sleep 0.25; done; return 1; }
+ok "nothing waits: refused, said why" "api /api/thread/unsteer '{\"id\":'$UC'}' | grep -q 'Nothing to take back'"
+api /api/send "{\"id\":$UC,\"text\":\"hello\"}" >/dev/null; sleep 1
+api /api/send "{\"id\":$UC,\"text\":\"use port 8080\"}" >/dev/null; sleep 0.5
+ok "while it waits: in the thread's JSON; then taken back, by its uuid" "api '/api/thread?id=$UC' | grep -q '\"steer_waiting\":1' && api /api/thread/unsteer '{\"id\":'$UC'}' | grep -q '\"ok\":true' && us_said 'part of the conversation: use port 8080' && grep -q '\"subtype\":\"cancel_async_message\"' '$T/in.log' && grep '\"content\":\"use port 8080\"' '$T/in.log' | grep -q '\"uuid\":\"'"
+ok "its text for the message box; none waits now" "api '/api/thread?id=$UC' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if t['taken_back']=={'n':1,'text':'use port 8080'} and 'steer_waiting' not in t else 1)\""
+api /api/send "{\"id\":$UC,\"text\":\"use port 9090\"}" >/dev/null; wait_idle $UC >/dev/null
+ok "sent again: taken in, said, and answered in that turn; the one taken back never" "us_said 'Claude Code took in your message: use port 9090' && said $UC 'Taking that into account: use port 9090' && ! said $UC 'Taking that into account: use port 8080'"
+ok "a Codex thread: refused, it takes them in at once" "api /api/thread/unsteer '{\"id\":'$UX'}' | grep -q 'Codex takes them in at once'"
+api /api/send "{\"id\":$UC,\"text\":\"once more\"}" >/dev/null; sleep 1
+api /api/send "{\"id\":$UC,\"text\":\"use port 7070\"}" >/dev/null
+cat > "$T/uspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$UC']", timeout=8000); pg.click("[data-id='$UC']")
+    pg.wait_for_selector("#unsteer:not(.hide)", timeout=5000)
+    print("LABEL", pg.get_attribute("#unsteer", "aria-label"))
+    pg.click("#unsteer")
+    pg.wait_for_function("document.getElementById('box').value.length > 0", timeout=8000)
+    print("BOX", pg.input_value("#box"))
+    pg.wait_for_selector("#unsteer.hide", state="attached", timeout=5000)
+    print("HIDDEN", True); b.close()
+PY
+python3 "$T/uspage.py" > "$T/uspage.txt" 2>&1
+ok "the remote page: Take it back, while one waits; its text back in the message box" "grep -q 'LABEL Take back the message you sent while it works' '$T/uspage.txt' && grep -q 'BOX use port 7070' '$T/uspage.txt' && grep -q 'HIDDEN True' '$T/uspage.txt' && us_said 'part of the conversation: use port 7070' || { tail -4 '$T/uspage.txt'; false; }"
+wait_idle $UC >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_UNSTEER_LATE=1; SLOW_MS=800 SLOW_STEPS=4 start; unset FAKE_UNSTEER_LATE
+api /api/send "{\"id\":$UC,\"text\":\"and again\"}" >/dev/null; sleep 1
+api /api/send "{\"id\":$UC,\"text\":\"use port 6060\"}" >/dev/null; sleep 0.5
+ok "Claude Code had just taken it in: too late, said, and it was answered" "api /api/thread/unsteer '{\"id\":'$UC'}' | grep -q '\"ok\":true' && us_said 'Too late to take it back: Claude Code had just taken it in. use port 6060' && for i in \$(seq 1 80); do said $UC 'Taking that into account: use port 6060' && break; sleep 0.25; done && said $UC 'Taking that into account: use port 6060'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+rm -rf "$T"
 # --- what's running now (roadmap 66b): a hook while it runs, then the step with its seconds so far, or a Codex command's last line of output; in the thread's JSON and its events; the page says it ---
 mkdir -p "$T/rnc" "$T/rnx"
 export FAKE_PROGRESS=1 FAKE_STEPS=1; start; unset FAKE_PROGRESS FAKE_STEPS

@@ -418,7 +418,9 @@ stages M and N.
 | 83 | v2.47 | *Done.* 87a. A question on the side, to Claude Code while it works: the engine and the desktop | 82 |
 | 84 | v2.48 | *Done.* 87b. The same, in c3code-server, the remote page and c3 tui | 83 |
 | 85 | v2.49 | *Done.* 88a. A message sent while Claude Code works, taken back while it waits: the engine and the desktop | 84 |
-| 86 | v2.50 | 88b. The same, in c3code-server, the remote page and c3 tui | 85 |
+| 86 | v2.50 | *Done.* 88b. The same, in c3code-server, the remote page and c3 tui | 85 |
+| 87 | v2.51 | 89a. Fast, chosen for a thread: the engine and the desktop | 86 |
+| 88 | v2.52 | 89b. The same, in c3code-server, the remote page and c3 tui | 87 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -524,7 +526,8 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 85. How full, by Claude Code's own measure | Done (v2.43, v2.44): the engine asks after each Claude Code turn; the desktop's meter, offer and insights go by its window and where it compacts (85a); c3code-server keeps them for each thread and says them, and the remote page and c3 tui show them (85b). |
 | 86. Where Claude Code compacts, chosen for a thread | Done (v2.45, v2.46): the choice kept with the thread, given in the one --settings, off and on in the running session, a window as it resumes; on the desktop in Ctrl+K (86a); c3code-server keeps it and gives it in the thread's JSON, POST /api/thread/compact sets it, the remote page and c3 tui offer it (86b). |
 | 87. A question on the side | Done (v2.47, v2.48): the engine and the desktop; c3code-server, the remote page and c3 tui. |
-| 88. A message sent while it works, taken back while it waits | Partly done: 88a done (v2.49), the engine and the desktop. Left: 88b at v2.50 (c3code-server, the remote page, c3 tui). |
+| 88. A message sent while it works, taken back while it waits | Done (v2.49, v2.50): the engine and the desktop; c3code-server, the remote page and c3 tui. |
+| 89. Fast, chosen for a thread | Not started (round 35, written after v2.48): 89a at v2.51, 89b at v2.52. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1920,6 +1923,57 @@ next step (a time its environment gives), says its lifecycle and answers `cancel
 desktop test, then a server check and a TUI check.
 
 *88a done at v2.49.* A message sent while the stand-in Claude works carries its uuid; taken back from Ctrl+K before its next step, it's said and back in the message box, and sent again it's taken in and said; when the stand-in had just taken it in, it's too late, and said (t146).
+
+*88b done at v2.50.* c3code-server takes one back (POST /api/thread/unsteer), says what happened in the thread, and gives how many wait and the last taken back in its JSON; Codex threads refuse it; the remote page's "Take it back" puts its text back in the message box; c3 tui's Ctrl+K takes it back (server and TUI checks).
+
+## Round 35: fast, chosen for a thread (written after v2.48, before its work)
+
+Research on 2 December 2026. Neither agent has a new release since round 34 (Claude Code 2.1.334; Codex 0.173.0, its
+next an alpha, now 0.175.0-alpha.10). Round 34 went through what Claude Code takes that c3code doesn't send, so this
+round did the same for Codex 0.173.0: the app-server methods, and the fields of the requests c3code already sends.
+Most of the methods are Codex's own app (thread sections, attachments, plugin sharing, its marketplace) or already
+considered (`thread/shellCommand`, `command/exec`, `fuzzyFileSearch`, `mcpServer/tool/call`, `thread/name/set`); of the
+fields, one has a counterpart in Claude Code that c3code doesn't use either: a faster tier. Both were run here:
+
+- **Codex.** `model/list` gives each model its tiers: every model now has `{"id":"priority","name":"Fast"}` with its
+  own words ("2x speed, increased usage", "1.5x speed"), and some have it as their default (`defaultServiceTier`).
+  `thread/start` (and `thread/resume`) take `serviceTier` and answer the tier that applies (`priority`; `"fast"` is
+  taken as `priority`, `"default"` is standard speed, a tier it doesn't know is dropped). `turn/start`'s `serviceTier`
+  changes it for that turn and those after.
+- **Claude Code.** It has a fast mode (`/fast`, "Toggle fast mode (Opus 5.5)"; `initialize` says which models take
+  it, `supportsFastMode`). Under c3code (`-p`, stream-json) it's off and can't be turned on: the init answer and every
+  `result` say `"fast_mode_state":"off","fast_mode_disabled_reason":"sdk_opt_in_required"`, and `/fast on` says
+  "Fast mode is not available in the Agent SDK". The opt-in is `"fastMode":true` in the flag settings at launch
+  (`--settings`); it also turns fast mode on ("When true, fast mode is enabled"). `apply_flag_settings` with it is
+  accepted but doesn't opt a running session in. Opted in, `/fast off` turns it off in the session at once ("Fast mode
+  OFF (this session only)") and `/fast on` back on. Where it can't serve, the state stays off with Claude Code's
+  reason (`extra_usage_disabled`, `model_not_allowed`, `not_first_party`, `network_error`, `pending`, ...): on this
+  machine's account, "Fast mode unavailable: Fast mode requires usage credits". Each result's `usage.speed` says
+  `standard` or `fast`. (Fast mode actually on wasn't seen here, for that reason.)
+- **What c3code does today.** Neither: no `serviceTier`, no `fastMode`. A Codex model whose default is the fast tier
+  runs fast without c3code saying so, and "/fast" from c3code's list of Claude Code's commands says it isn't available.
+
+Considered, not in this round: Codex's `thread/inject_items` (items added to what the model sees with no turn: no
+request a person makes needs it yet), `thread/turns/list` and `thread/items/list` (c3code keeps its own log),
+`permissionProfile/list` (c3code's sandbox policy chooses for both agents), `outputSchema` (a reply's JSON shape: for
+programs, not people), Codex's `thread/approveGuardianDeniedAction` (guardian reviews, still unstable), and those still
+kept for later.
+
+**89. Fast, chosen for a thread (S).** A thread can be Fast, or not, or left to the agent (the default, and today's:
+nothing given). The choice is kept with the thread. For Codex, c3code gives `serviceTier` with each turn (`priority`
+when Fast, `default` when turned off), says when Codex runs fast by itself (a model whose own default is the fast tier:
+`thread/start` answers `priority`), and offers Fast only for a model whose `model/list` gives it, with Codex's words
+for it. For Claude Code, c3code gives
+`"fastMode":true` in the one `--settings` at launch (merged with the sandbox's and where it compacts, 86); a change in a
+running session goes when the session next starts (resumed, its conversation kept), and c3code says so. c3code reads
+`fast_mode_state` and `fast_mode_disabled_reason` from the init answer and each result: chosen Fast but off, the thread
+says why once in plain words (needs usage credits, not this model, not this provider, ...); on, the thread shows Fast
+where it shows the model, and a turn's cost line says it ran fast (`usage.speed`). On the desktop it's "Fast" in Ctrl+K
+(on and off) and beside the model in the thread's header. The core (providers/claude_stream and codex_rpc read and
+give it; engine/agent_cmd's settings; work/fast_mode (portable) words the states) and the desktop first (89a); then
+c3code-server (the thread's JSON, `POST /api/thread/fast`), the remote page and c3 tui (89b). tests/fake_claude logs
+`--settings` and answers with a fast state (one its environment gives) and tests/fake_codex logs `serviceTier` and
+lists a model with the tier; the unit tests, a desktop test, then a server check and a TUI check.
 
 ## Rules against drift
 
