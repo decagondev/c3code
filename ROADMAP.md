@@ -419,7 +419,7 @@ stages M and N.
 | 84 | v2.48 | *Done.* 87b. The same, in c3code-server, the remote page and c3 tui | 83 |
 | 85 | v2.49 | *Done.* 88a. A message sent while Claude Code works, taken back while it waits: the engine and the desktop | 84 |
 | 86 | v2.50 | *Done.* 88b. The same, in c3code-server, the remote page and c3 tui | 85 |
-| 87 | v2.51 | 89a. Fast, chosen for a thread: the engine and the desktop | 86 |
+| 87 | v2.51 | *Done.* 89a. Fast, chosen for a thread: the engine and the desktop | 86 |
 | 88 | v2.52 | 89b. The same, in c3code-server, the remote page and c3 tui | 87 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
@@ -527,7 +527,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 86. Where Claude Code compacts, chosen for a thread | Done (v2.45, v2.46): the choice kept with the thread, given in the one --settings, off and on in the running session, a window as it resumes; on the desktop in Ctrl+K (86a); c3code-server keeps it and gives it in the thread's JSON, POST /api/thread/compact sets it, the remote page and c3 tui offer it (86b). |
 | 87. A question on the side | Done (v2.47, v2.48): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 88. A message sent while it works, taken back while it waits | Done (v2.49, v2.50): the engine and the desktop; c3code-server, the remote page and c3 tui. |
-| 89. Fast, chosen for a thread | Not started (round 35, written after v2.48): 89a at v2.51, 89b at v2.52. |
+| 89. Fast, chosen for a thread | Partly done: 89a done (v2.51): work/fast_mode (portable) words it and reads Claude Code's state; the engine gives Codex's serviceTier and says what each agent says of it; the desktop's "Turn on Fast". Left: 89b at v2.52 (c3code-server, the remote page and c3 tui). |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1974,6 +1974,8 @@ give it; engine/agent_cmd's settings; work/fast_mode (portable) words the states
 c3code-server (the thread's JSON, `POST /api/thread/fast`), the remote page and c3 tui (89b). tests/fake_claude logs
 `--settings` and answers with a fast state (one its environment gives) and tests/fake_codex logs `serviceTier` and
 lists a model with the tier; the unit tests, a desktop test, then a server check and a TUI check.
+
+*89a done at v2.51.* "Turn on Fast" resumes the stand-in Claude's session with "fastMode" in its one --settings; it says it's on (said; its result ran fast), and, when the stand-in says why not, that's said in plain words; the stand-in Codex's next turn asks for its fast tier and says it, in its words, and a model fast by itself is said and turned off (t147).
 
 ## Rules against drift
 

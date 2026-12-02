@@ -68,6 +68,8 @@ void (*g_side_show)(void *thread, int ok, const char *text);   /* (features/side
 void (*g_side_ended)(void *thread);
 static void cle_side(void *c, int ok, const char *text) { if (g_side_show) g_side_show(c, ok, text); }
 void (*g_steer_state)(void *thread, int what, const char *text);   /* (features/steer_back.c: roadmap 88a) */
+void (*g_fast_state)(void *thread, int on, const char *state, const char *reason);   /* (features/fast_mode.c: roadmap 89a) */
+void engine_fast_state(void *c, int on, const char *state, const char *reason) { if (g_fast_state) g_fast_state(c, on, state, reason); }
 static void cle_steer_state(void *c, int what, const char *text) { if (g_steer_state) g_steer_state(c, what, text); }
 static void cle_fill(void *c, double used, double window, double compact_at)   /* how full, by its own measure (roadmap 85): the meter and the offer follow */
 {
@@ -113,12 +115,12 @@ static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .side = cle_side, .steer_state = cle_steer_state, .fill = cle_fill, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files, .changes = engine_changes, .draws_results = 1 };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .side = cle_side, .steer_state = cle_steer_state, .fast_state = engine_fast_state, .fill = cle_fill, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files, .changes = engine_changes, .draws_results = 1 };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
     wchar_t top_[MAX_PATH];
-    TurnOpts o = { .name = "Claude", .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .agent_changes = !git_toplevel_w(WT(t->folder), top_) };   /* (no git: its changes from itself, roadmap 76a) */   /* (a fork up to there: its first result says if it took, roadmap 67a) */
+    TurnOpts o = { .name = "Claude", .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .agent_changes = !git_toplevel_w(WT(t->folder), top_), .fast = t->fast_sel };   /* (no git: its changes from itself, roadmap 76a) */   /* (a fork up to there: its first result says if it took, roadmap 67a) */
     turn_set_options(&t->tn, &o);
     turn_seed_uuid(&t->tn, t->cl_uuid);   /* (its last entry, kept: roadmap 67a) */
     turn_session_model(&t->tn, t->model_sel, t->effort_sel);   /* what it starts with (its command line): a switch is from these (roadmap 55) */

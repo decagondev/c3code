@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.51: Fast, chosen for a thread, on the desktop (round 35, feature 89a; plan of record step 87).
+- Ctrl+K, "Turn on Fast" (and "Turn off Fast"), in a Claude Code or a
+  Codex thread. The choice is kept with the thread.
+- Claude Code: its fast mode. Claude Code takes it only as a session
+  starts ("fastMode" in its settings), so its session resumes with it
+  on your next message (or after the turn that's running). The thread
+  then says it's on, and a turn's line says it ran fast; or it says
+  why it isn't, in plain words (it needs usage credits on your
+  account, the model doesn't have it, it isn't available through this
+  provider...).
+- Codex: its fast tier, offered for a model that has one, from your
+  next message, in Codex's words ("1.5x speed, increased usage").
+  Some models run fast by themselves; the thread says so, and "Turn
+  off Fast" asks Codex for its standard speed.
+- "Fast" shows beside the model while it runs fast. A screen reader
+  is told each of these.
+
 v2.50: A message sent while it works, taken back, everywhere else (round 34, feature 88b; plan of record step 86). Feature 88 is done.
 - c3code-server: POST /api/thread/unsteer {"id"} takes back the last
   message sent while Claude Code works that it hasn't taken in yet.

@@ -288,6 +288,10 @@ static void codex_on_response(Thread *t, int id, const cJSON *j)   /* answers to
                 strncpy(c->name, jstr(m, "displayName") ? jstr(m, "displayName") : slug, sizeof c->name - 1);
                 if (jstr(m, "description")) strncpy(c->desc, jstr(m, "description"), sizeof c->desc - 1);
                 if (jstr(m, "defaultReasoningEffort")) strncpy(c->def_effort, jstr(m, "defaultReasoningEffort"), sizeof c->def_effort - 1);
+                const cJSON *tv;   /* its fast tier, in its words (roadmap 89) */
+                cJSON_ArrayForEach(tv, cJSON_GetObjectItemCaseSensitive(m, "serviceTiers"))
+                    if (fast_codex_is_fast(jstr(tv, "id"))) snprintf(c->fast, sizeof c->fast, "%s", jstr(tv, "description") ? jstr(tv, "description") : jstr(tv, "name") ? jstr(tv, "name") : "faster");
+                c->fast_default = fast_codex_is_fast(jstr(m, "defaultServiceTier"));
                 c->is_default = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "isDefault"));
                 const cJSON *e;
                 cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(m, "supportedReasoningEfforts")) {

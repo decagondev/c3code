@@ -43,6 +43,7 @@
 #include "work/settings_edit.h"
 #include "work/running_now.h"
 #include "work/claude_models.h"
+#include "work/fast_mode.h"
 #include "work/ext_import.h"
 #include "work/onboarding.h"
 #include "work/focus.h"
@@ -4419,6 +4420,87 @@ static void wait_uuid(const char *w, char *u)   /* the uuid the last line writte
     const char *q = strstr(w, "\"uuid\":\""); u[0] = 0;
     if (q) { q += 8; int k = 0; while (*q && *q != '"' && k < 39) u[k++] = *q++; u[k] = 0; }
 }
+static char g_fst[400]; static int g_fst_n;
+static void ts_fst(void *c, int on, const char *state, const char *reason) { (void)c; size_t L = strlen(g_fst); snprintf(g_fst + L, sizeof g_fst - L, "%d:%s:%s;", on, state, reason ? reason : "-"); g_fst_n++; }
+static void test_fast(void)   /* roadmap 89: Fast, chosen for a thread, as Claude Code 2.1.334 and Codex 0.173.0 say it */
+{
+    char st[16], why[32], w[400];
+    CHECK(fast_choice_valid(FAST_AGENT) && fast_choice_valid(FAST_ON) && fast_choice_valid(FAST_OFF) && !fast_choice_valid(3) && !fast_choice_valid(-1));
+    CHECK(!strcmp(fast_claude_settings(FAST_ON), "\"fastMode\":true") && !*fast_claude_settings(FAST_OFF) && !*fast_claude_settings(FAST_AGENT));
+    CHECK(!strcmp(fast_codex_tier(FAST_ON), "priority") && !strcmp(fast_codex_tier(FAST_OFF), "default") && !fast_codex_tier(FAST_AGENT));
+    CHECK(fast_codex_is_fast("priority") && fast_codex_is_fast("fast") && !fast_codex_is_fast("default") && !fast_codex_is_fast("") && !fast_codex_is_fast(NULL));
+    CHECK(fast_from_claude("{\"type\":\"result\",\"subtype\":\"success\",\"fast_mode_state\":\"off\",\"fast_mode_disabled_reason\":\"extra_usage_disabled\",\"usage\":{\"speed\":\"standard\"}}", st, sizeof st, why, sizeof why) && !strcmp(st, "off") && !strcmp(why, "extra_usage_disabled"));
+    CHECK(fast_from_claude("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-init\",\"response\":{\"commands\":[],\"fast_mode_state\":\"on\"}}}", st, sizeof st, why, sizeof why) && !strcmp(st, "on") && !why[0]);
+    CHECK(!fast_from_claude("{\"type\":\"result\"}", st, sizeof st, why, sizeof why) && !fast_from_claude(NULL, st, sizeof st, why, sizeof why) && !fast_from_claude("{\"fast_mode_state\":", st, sizeof st, why, sizeof why));
+    fast_reason_words("extra_usage_disabled", w, sizeof w); CHECK(!strcmp(w, "it needs usage credits on your account"));
+    fast_reason_words("model_not_allowed", w, sizeof w); CHECK(strstr(w, "this model doesn't have it") != NULL);
+    fast_reason_words("something_new", w, sizeof w); CHECK(!strcmp(w, "Claude Code says \"something_new\""));
+    fast_reason_words("", w, sizeof w); CHECK(!strcmp(w, "Claude Code didn't say why"));
+    fast_state_words(0, FAST_ON, 1, "on", "", NULL, w, sizeof w); CHECK(!strcmp(w, "Fast is on: Claude Code runs in fast mode."));
+    fast_state_words(0, FAST_ON, 0, "off", "extra_usage_disabled", NULL, w, sizeof w); CHECK(!strcmp(w, "Fast isn't on: it needs usage credits on your account. Claude Code runs at standard speed."));
+    fast_state_words(0, FAST_ON, 0, "cooldown", "", NULL, w, sizeof w); CHECK(!strncmp(w, "Fast is paused:", 15));
+    fast_state_words(0, FAST_AGENT, 0, "off", "sdk_opt_in_required", NULL, w, sizeof w); CHECK(!w[0]);   /* (not chosen: nothing to say) */
+    fast_state_words(1, FAST_ON, 1, "priority", NULL, "2x speed, increased usage", w, sizeof w); CHECK(!strcmp(w, "Fast is on: Codex runs at its fast tier (2x speed, increased usage)."));
+    fast_state_words(1, FAST_AGENT, 1, "priority", NULL, NULL, w, sizeof w); CHECK(!strcmp(w, "Codex runs this model at its fast tier by itself; Fast can turn it off."));
+    fast_state_words(1, FAST_ON, 0, "", NULL, NULL, w, sizeof w); CHECK(!strncmp(w, "Fast isn't on: Codex's model has no fast tier", 45));
+    fast_state_words(1, FAST_OFF, 0, "default", NULL, NULL, w, sizeof w); CHECK(!w[0]);
+    fast_choice_words(0, FAST_ON, 1, 0, NULL, w, sizeof w); CHECK(!strcmp(w, "Fast is on for this thread. Claude Code's session resumes with it on your next message."));
+    fast_choice_words(0, FAST_OFF, 1, 1, NULL, w, sizeof w); CHECK(!strcmp(w, "Fast is off for this thread. Claude Code's session resumes without it after this turn."));
+    fast_choice_words(0, FAST_ON, 0, 0, NULL, w, sizeof w); CHECK(!strcmp(w, "Fast is on for this thread, from your next message."));
+    fast_choice_words(1, FAST_ON, 1, 0, "1.5x speed", w, sizeof w); CHECK(!strcmp(w, "Fast is on for this thread, from your next message: 1.5x speed."));
+    fast_choice_words(1, FAST_OFF, 1, 0, NULL, w, sizeof w); CHECK(!strcmp(w, "Fast is off for this thread: Codex runs at standard speed from your next message."));
+    /* Claude Code's --settings, joined with the others' */
+    char a[200], b[200];
+    agent_cmd_join_settings(a, sizeof a, "\"sandbox\":{\"enabled\":true}", "\"autoCompactEnabled\":false");
+    agent_cmd_join_settings(b, sizeof b, a, fast_claude_settings(FAST_ON));
+    CHECK(!strcmp(b, "\"sandbox\":{\"enabled\":true},\"autoCompactEnabled\":false,\"fastMode\":true"));
+    agent_cmd_join_settings(b, sizeof b, "", fast_claude_settings(FAST_ON)); CHECK(!strcmp(b, "\"fastMode\":true"));
+    /* Codex: serviceTier asked for, and the tier that applies read back */
+    CxConn c; memset(&c, 0, sizeof c);
+    char *l = cx_turn_start(&c, "th", "hi"); CHECK(l && !strstr(l, "serviceTier")); free(l);
+    snprintf(c.tier, sizeof c.tier, "priority");
+    l = cx_turn_start(&c, "th", "hi"); CHECK(l && strstr(l, "\"serviceTier\":\"priority\"")); free(l);
+    l = cx_thread_start_ex(&c, "/w", "on-request", "workspace-write", NULL, 0, NULL); CHECK(l && strstr(l, "\"serviceTier\":\"priority\"")); free(l);
+    l = cx_thread_resume_cfg(&c, "th", NULL); CHECK(l && strstr(l, "\"serviceTier\":\"priority\"")); free(l);
+    CxEvent ev[4]; char ln[300];
+    snprintf(ln, sizeof ln, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th1\"},\"model\":\"gpt-6-sol\",\"serviceTier\":\"priority\"}}", c.rpc_thread);
+    int n = cx_parse(&c, ln, ev, 4);
+    CHECK(n == 1 && ev[0].kind == CX_THREAD && !strcmp(ev[0].tier, "priority")); cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"thread/settings/updated\",\"params\":{\"threadId\":\"th1\",\"threadSettings\":{\"serviceTier\":\"default\",\"model\":\"gpt-6-sol\"}}}", ev, 4);
+    CHECK(n == 1 && ev[0].kind == CX_TIER && !strcmp(ev[0].tier, "default")); cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"thread/settings/updated\",\"params\":{\"threadId\":\"th1\",\"threadSettings\":{\"serviceTier\":null}}}", ev, 4);
+    CHECK(n == 1 && ev[0].kind == CX_TIER && !ev[0].tier[0]); cx_free(ev, n);
+    /* the engine: said to the front end when it changes, and again for a new session or a new choice */
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.fast_state = ts_fst;
+    turn_init(&t, TK_CLAUDE, "/w", "default", NULL, NULL, sk);
+    TurnOpts o = { .fast = FAST_ON };
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    g_fst[0] = 0; g_fst_n = 0;
+    turn_line(&t, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-init\",\"response\":{\"commands\":[],\"fast_mode_state\":\"off\",\"fast_mode_disabled_reason\":\"pending\"}}}");
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":5,\"total_cost_usd\":0,\"fast_mode_state\":\"off\",\"fast_mode_disabled_reason\":\"pending\"}");
+    CHECK(!strcmp(g_fst, "0:off:pending;") && g_fst_n == 1);   /* (once, while it's the same) */
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":5,\"total_cost_usd\":0,\"fast_mode_state\":\"on\",\"usage\":{\"speed\":\"fast\"}}");
+    CHECK(!strcmp(g_fst, "0:off:pending;1:on:;"));
+    CHECK(turn_set_fast(&t, FAST_OFF) && !turn_set_fast(&t, 7));
+    turn_line(&t, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":5,\"total_cost_usd\":0,\"fast_mode_state\":\"on\"}");
+    CHECK(g_fst_n == 3);   /* (said again after a new choice) */
+    turn_free(&t);
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_set_options(&t, &o);
+    CHECK(!strcmp(t.cx.tier, "priority"));
+    turn_opened(&t);
+    CHECK(!strcmp(t.cx.tier, "priority"));   /* (kept through a new connection) */
+    g_fst[0] = 0; g_fst_n = 0;
+    turn_line(&t, "{\"method\":\"thread/settings/updated\",\"params\":{\"threadId\":\"th1\",\"threadSettings\":{\"serviceTier\":\"priority\"}}}");
+    CHECK(!strcmp(g_fst, "1:priority:-;"));
+    CHECK(turn_set_fast(&t, FAST_OFF) && !strcmp(t.cx.tier, "default"));
+    CHECK(turn_set_fast(&t, FAST_AGENT) && !t.cx.tier[0]);
+    turn_free(&t);
+}
+
 static void test_unsteer(void)   /* roadmap 88: a message sent while it works, taken back while it waits, as Claude Code 2.1.334 says */
 {
     char *l = cs_user_message_next("x", "s1", "11111111-1111-4111-8111-111111111111");
@@ -6188,7 +6270,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

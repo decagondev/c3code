@@ -96,6 +96,8 @@ typedef struct {
     int neff;
     BOOL is_default, hidden;
     char cyber[4][16];            /* accepted cyber access programs, e.g. "daybreakBlue" */
+    char fast[120];               /* its fast tier's words, "" when it has none (model/list's serviceTiers: roadmap 89) */
+    BOOL fast_default;            /* the fast tier is its own default */
     int ncyber;
 } CxModel;
 
@@ -217,6 +219,8 @@ typedef struct Thread {
     char *side_hist;              /* the earlier ones and their answers, since its session started: a JSON array of {question, response} */
     BOOL side_waiting;
     char compact_sel[12];         /* where Claude Code compacts, chosen for it: "" its own setting, a window, "auto", "off" (roadmap 86) */
+    int fast_sel;                 /* Fast, chosen for it (roadmap 89): FAST_AGENT (0), FAST_ON, FAST_OFF */
+    int fast_on;                  /* (not saved) the agent says it runs fast now (roadmap 89) */
     BOOL ctx_own;                 /* the window is Claude Code's own measure (get_context_usage), not the model's (roadmap 85) */
     BOOL git_repo;                /* git status of the thread's folder (refreshed in the background) */
     char git_branch[96];

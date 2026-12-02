@@ -26,6 +26,14 @@ static void wr(const char *s) { fputs(s, stdout); fputc('\n', stdout); fflush(st
 static int g_pdf_on = 1, g_old_on = 0;   /* its skills, on or off (roadmap 70) */
 static int get_id(void) { char *p = strstr(line, "\"id\":"); return p ? atoi(p + 5) : -1; }
 static void wait_for(const char *needle) { while (rd()) if (strstr(line, needle)) return; exit(0); }
+static char g_tier[16];   /* the tier that applies (roadmap 89) */
+static void tier_of(const char *l)
+{
+    const char *q = strstr(l, "\"serviceTier\":\"");
+    if (q) { q += 15; int k = 0; char t[16]; while (*q && *q != '"' && k < 15) t[k++] = *q++; t[k] = 0;
+             snprintf(g_tier, sizeof g_tier, "%s", !strcmp(t, "fast") || !strcmp(t, "priority") ? "priority" : !strcmp(t, "default") ? "default" : ""); }
+    else if (!g_tier[0] && getenv("FAKE_CODEX_TIER")) snprintf(g_tier, sizeof g_tier, "%s", getenv("FAKE_CODEX_TIER"));
+}
 int main(int argc, char **argv) {
 #ifndef _WIN32
     {   /* what it was started with: /proc/self/cmdline, NULs between the arguments */
@@ -63,7 +71,7 @@ int main(int argc, char **argv) {
     while (rd()) {
         if (strstr(line, "\"model/list\"")) {
             sprintf(buf, "{\"id\":%d,\"result\":{\"data\":["
-                "{\"id\":\"gpt-5.5-codex\",\"model\":\"gpt-5.5-codex\",\"displayName\":\"GPT-5.5 Codex\",\"description\":\"Best for agentic coding\",\"hidden\":false,\"isDefault\":true,\"defaultReasoningEffort\":\"medium\",\"availableAccessPrograms\":{\"cyber\":[\"standard\",\"daybreakBlue\"]},"
+                "{\"id\":\"gpt-5.5-codex\",\"model\":\"gpt-5.5-codex\",\"displayName\":\"GPT-5.5 Codex\",\"description\":\"Best for agentic coding\",\"hidden\":false,\"isDefault\":true,\"defaultReasoningEffort\":\"medium\",\"availableAccessPrograms\":{\"cyber\":[\"standard\",\"daybreakBlue\"]},\"serviceTiers\":[{\"id\":\"priority\",\"name\":\"Fast\",\"description\":\"1.5x speed, increased usage\"}],\"defaultServiceTier\":null,"
                 "\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\",\"description\":\"Fast responses with lighter reasoning\"},{\"reasoningEffort\":\"medium\",\"description\":\"Balanced speed and depth\"},{\"reasoningEffort\":\"high\",\"description\":\"Deeper reasoning for complex tasks\"},{\"reasoningEffort\":\"xhigh\",\"description\":\"Maximum reasoning depth\"}]},"
                 "{\"id\":\"gpt-5.5-mini\",\"model\":\"gpt-5.5-mini\",\"displayName\":\"GPT-5.5 Mini\",\"description\":\"Cheaper, faster\",\"hidden\":false,\"isDefault\":false,\"defaultReasoningEffort\":\"low\",\"availableAccessPrograms\":{\"cyber\":[\"standard\"]},"
                 "\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"minimal\",\"description\":\"Fastest\"},{\"reasoningEffort\":\"low\",\"description\":\"Light reasoning\"}]},"
@@ -179,7 +187,8 @@ int main(int argc, char **argv) {
         } else if (strstr(line, "\"thread/metadata/update\"")) {
             sprintf(buf, "{\"id\":%d,\"result\":{}}", get_id()); wr(buf);
         } else if (strstr(line, "\"thread/start\"") || strstr(line, "\"thread/resume\"")) {
-            sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fake123\"},\"model\":\"gpt-5-codex\"}}", get_id()); wr(buf);
+            tier_of(line);   /* the tier that applies, as 0.173.0 answers (roadmap 89): FAKE_CODEX_TIER is the model's own default */
+            sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fake123\"},\"model\":\"gpt-5-codex\",\"serviceTier\":%s%s%s}}", get_id(), g_tier[0] ? "\"" : "", g_tier[0] ? g_tier : "null", g_tier[0] ? "\"" : ""); wr(buf);
             wr("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"th_fake123\"}}}");
             if (getenv("FAKE_WARNINGS")) {   /* its warnings about its own setup (roadmap 63): as the schema says */
                 wr("{\"method\":\"configWarning\",\"params\":{\"summary\":\"Unknown key `sandbox_mod` in config\",\"details\":\"Did you mean `sandbox_mode`?\",\"path\":\"C:\\\\Users\\\\tom\\\\.codex\\\\config.toml\",\"range\":{\"start\":{\"line\":4,\"column\":1},\"end\":{\"line\":4,\"column\":12}}}}");
@@ -188,6 +197,11 @@ int main(int argc, char **argv) {
             }
         } else if (strstr(line, "\"turn/start\"")) {
             static int turn = 0; turn++;
+            if (strstr(line, "\"serviceTier\"")) {   /* a tier changed by a turn: said, as thread/settings/updated (roadmap 89) */
+                char was[16]; snprintf(was, sizeof was, "%s", g_tier);
+                tier_of(line);
+                if (strcmp(was, g_tier)) { char sb[300]; snprintf(sb, sizeof sb, "{\"method\":\"thread/settings/updated\",\"params\":{\"threadId\":\"th_fake123\",\"threadSettings\":{\"model\":\"gpt-5-codex\",\"serviceTier\":\"%s\"}}}", g_tier); wr(sb); }
+            }
             if (strstr(line, "\"type\":\"skill\"")) { FILE *sf = fopen("fake_codex_skills.txt", "a"); if (sf) { const char *q = strstr(line, "\"type\":\"skill\""); fprintf(sf, "%.200s\n", q); fclose(sf); } }   /* a skill sent with the turn (roadmap 48) */
             sprintf(buf, "{\"id\":%d,\"result\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\",\"items\":[]}}}", get_id(), turn); wr(buf);
             sprintf(buf, "{\"method\":\"turn/started\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\"}}}", turn); wr(buf);

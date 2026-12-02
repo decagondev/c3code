@@ -53,6 +53,7 @@ void model_label(const Thread *t, wchar_t *out, int n)
         size_t at = wcslen(out);
         _snwprintf(out + at, n - at, L" \x00B7 %ls", !strcmp(t->cyber_sel, "daybreakRed") ? L"Daybreak Red" : L"Daybreak");
     }
+    if (t->fast_on) { size_t at = wcslen(out); _snwprintf(out + at, n - at, L" \x00B7 Fast"); }   /* it runs fast (roadmap 89a) */
     out[n - 1] = 0;
 }
 

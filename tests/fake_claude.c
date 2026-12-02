@@ -46,6 +46,7 @@ static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
 static char g_answer[4096];
 static volatile LONG g_uuid_n;
 static int g_refused;
+static int g_fast_opt;   /* Fast (roadmap 89): its --settings opt in ("fastMode":true) */
 static int g_ac_on = 1; static double g_ac_win;   /* where it compacts (roadmap 86): auto-compact on; its --settings window (0: as it is) */
 static void wr(const char *s)   /* (its main conversation's entries carry a uuid, as Claude Code's do: roadmap 67) */
 {
@@ -359,6 +360,7 @@ int main(void) {
         if (w) { w += 17; while (*w && strchr("\\\": ", *w)) w++; g_ac_win = atof(w); }
         if (e) { e += 18; while (*e && strchr("\\\": ", *e)) e++; if (!strncmp(e, "false", 5)) g_ac_on = 0; }
     }
+    { const char *f = strstr(GetCommandLineA(), "fastMode"); if (f) { f += 8; while (*f && strchr("\\\": ", *f)) f++; g_fast_opt = !strncmp(f, "true", 4); } }
     { FILE *a = fopen("fake_claude_args.txt", "a"); if (a) { fprintf(a, "%s\n", GetCommandLineA()); fclose(a); } }
     {   /* it won't start, for the reason its folder's fake_startup_failure names (roadmap 84), as Claude Code 2.1.332+ says it:
          * stderr, and a result only with CLAUDE_CODE_STARTUP_FAILURE_RESULTS (config_file_invalid always); "resume_old":
@@ -719,7 +721,14 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 snprintf(rb, sizeof rb, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":6100,\"total_cost_usd\":0.0123,\"credential_expires_at\":\"%s\"}", getenv("FAKE_CRED_EXPIRES"));
                 wr(rb);
             }
-            else wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":6100,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":0},\"modelUsage\":{\"claude-opus-5-5\":{\"costUSD\":0.0123,\"contextWindow\":200000}}}");
+            else {   /* its fast state, as 2.1.334 says it in each result (roadmap 89): on when its --settings opt in, unless FAKE_FAST_REASON says why not */
+                const char *why = g_fast_opt ? getenv("FAKE_FAST_REASON") : "sdk_opt_in_required";
+                int on = g_fast_opt && !why;
+                char rb[900], wy[80] = "";
+                if (why) snprintf(wy, sizeof wy, ",\"fast_mode_disabled_reason\":\"%.40s\"", why);
+                snprintf(rb, sizeof rb, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"duration_ms\":6100,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":1200,\"output_tokens\":300,\"cache_read_input_tokens\":4000,\"cache_creation_input_tokens\":0,\"speed\":\"%s\"},\"modelUsage\":{\"claude-opus-5-5\":{\"costUSD\":0.0123,\"contextWindow\":200000}},\"fast_mode_state\":\"%s\"%s}", on ? "fast" : "standard", on ? "on" : "off", wy);
+                wr(rb);
+            }
             if (took[0]) lifecycle(took, "completed");
         }
     }

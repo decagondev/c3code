@@ -399,9 +399,10 @@ BOOL agent_start(Thread *t)
         free(m8);
         wchar_t mcp[MAX_PATH];
         if (mcp_config_path_agent(WT(t->folder), mcp)) { char *p8 = wide_to_utf8(mcp); if (p8) { snprintf(mcp8, sizeof mcp8, "%s", p8); free(p8); } }
-        char cset[600], cmp[100];   /* its one --settings: the sandbox's, and where it compacts (roadmap 86) */
+        char cset[600], cmp[100], cs2[600];   /* its one --settings: the sandbox's, where it compacts (roadmap 86), and Fast (89) */
         compact_choice_settings(t->compact_sel, cmp, sizeof cmp);
-        agent_cmd_join_settings(cset, sizeof cset, sb.settings, cmp);
+        agent_cmd_join_settings(cs2, sizeof cs2, sb.settings, cmp);
+        agent_cmd_join_settings(cset, sizeof cset, cs2, fast_claude_settings(t->fast_sel));
         AgentCmd ac = { .mode = mode8, .session = t->session.id[0] ? t->session.id : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL,
                         .model = t->model_sel[0] ? t->model_sel : NULL, .effort = t->effort_sel[0] ? t->effort_sel : NULL, .add_dirs = t->extra_dirs,
                         .mcp_path = mcp8[0] ? mcp8 : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset };

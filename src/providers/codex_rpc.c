@@ -39,6 +39,7 @@ char *cx_thread_start(CxConn *c, const char *cwd, const char *approval, const ch
     cJSON_AddStringToObject(p, "approvalPolicy", approval ? approval : "on-request");
     cJSON_AddStringToObject(p, "sandbox", sandbox ? sandbox : "workspace-write");
     if (model && *model) cJSON_AddStringToObject(p, "model", model);
+    if (c && c->tier[0]) cJSON_AddStringToObject(p, "serviceTier", c->tier);
     return request(c, "thread/start", p, &c->rpc_thread);
 }
 
@@ -53,6 +54,7 @@ char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval, const
     cJSON_AddStringToObject(p, "sandbox", sandbox ? sandbox : "workspace-write");
     if (model && *model) cJSON_AddStringToObject(p, "model", model);
     if (daybreak) cJSON_AddBoolToObject(p, "daybreakEnabled", 1);
+    if (c && c->tier[0]) cJSON_AddStringToObject(p, "serviceTier", c->tier);   /* Fast, or not (roadmap 89) */
     return request(c, "thread/start", p, &c->rpc_thread);
 }
 
@@ -62,6 +64,7 @@ char *cx_thread_fork(CxConn *c, const char *from_thread, const char *model, cons
     add_config(p, config);
     cJSON_AddStringToObject(p, "threadId", from_thread);
     if (model && *model) cJSON_AddStringToObject(p, "model", model);
+    if (c && c->tier[0]) cJSON_AddStringToObject(p, "serviceTier", c->tier);
     return request(c, "thread/fork", p, &c->rpc_thread);
 }
 
@@ -71,6 +74,7 @@ char *cx_thread_resume_cfg(CxConn *c, const char *thread_id, const char *config)
     cJSON *p = cJSON_CreateObject();
     cJSON_AddStringToObject(p, "threadId", thread_id);
     add_config(p, config);
+    if (c && c->tier[0]) cJSON_AddStringToObject(p, "serviceTier", c->tier);
     return request(c, "thread/resume", p, &c->rpc_thread);
 }
 
@@ -105,6 +109,7 @@ char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, con
     if (o && o->effort && *o->effort) cJSON_AddStringToObject(p, "effort", o->effort);
     if (o && o->cyber && *o->cyber) cJSON_AddStringToObject(p, "cyberAccessProgram", o->cyber);
     if (o && o->summary && *o->summary) cJSON_AddStringToObject(p, "summary", o->summary);
+    if (c && c->tier[0]) cJSON_AddStringToObject(p, "serviceTier", c->tier);   /* Fast, or not (roadmap 89): this turn and those after */
     if (c && c->next_approval[0]) cJSON_AddStringToObject(p, "approvalPolicy", c->next_approval);   /* a mode switched in place (roadmap 57): this turn on */
     if (c && c->next_sandbox[0]) {   /* (turn/start takes the policy itself, not thread/start's name for it) */
         cJSON *sp = cJSON_AddObjectToObject(p, "sandboxPolicy");
@@ -360,6 +365,8 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             snprintf(e->id, sizeof e->id, "%s", tid ? tid : "");
             const char *mdl = str(res, "model") ? str(res, "model") : str(obj(res, "thread"), "model");
             if (mdl) snprintf(e->model, sizeof e->model, "%s", mdl);
+            const char *tier = str(res, "serviceTier");   /* the tier that applies (roadmap 89) */
+            if (tier) snprintf(e->tier, sizeof e->tier, "%s", tier);
             n++;
         } else if (rid == c->rpc_turn) {
             const char *tid = str(obj(res, "turn"), "id");
@@ -506,6 +513,11 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
     } else if (method && !strcmp(method, "mcpServer/oauthLogin/completed") && params && max > 0) {   /* an MCP server's sign-in, done (roadmap 54) */
         CxEvent *e = NEW(CX_MCP_LOGIN);
         e->body = cJSON_PrintUnformatted(params);
+        n++;
+    } else if (method && !strcmp(method, "thread/settings/updated") && params && max > 0) {   /* its settings, changed by a turn: the tier (roadmap 89) */
+        CxEvent *e = NEW(CX_TIER);
+        const char *tier = str(obj(params, "threadSettings"), "serviceTier");
+        if (tier) snprintf(e->tier, sizeof e->tier, "%s", tier);
         n++;
     } else if (method && !strcmp(method, "mcpServer/startupStatus/updated") && params && max > 0) {   /* an MCP server, starting or not (roadmap 45) */
         CxEvent *e = NEW(CX_MCP);

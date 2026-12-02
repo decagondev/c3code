@@ -533,9 +533,10 @@ static void render_event(Thread *t, const cJSON *j)
             out(buf, &ST_ERR);
             if (fix[0]) { snprintf(buf, sizeof buf, "%.500s\n", fix); out(buf, &ST_INFO); }
         } else {
-            snprintf(buf, sizeof buf, "Done in %.1fs  \xC2\xB7  $%.4f\n",
+            const char *speed = jstr(cJSON_GetObjectItemCaseSensitive(j, "usage"), "speed");   /* Claude Code ran it fast (roadmap 89a) */
+            snprintf(buf, sizeof buf, "Done in %.1fs  \xC2\xB7  $%.4f%s\n",
                      cJSON_IsNumber(dur) ? dur->valuedouble / 1000.0 : 0.0,
-                     cJSON_IsNumber(cost) ? cost->valuedouble : 0.0);
+                     cJSON_IsNumber(cost) ? cost->valuedouble : 0.0, speed && !strcmp(speed, "fast") ? "  \xC2\xB7  fast" : "");
             out(buf, &ST_FOOTER);
         }
     }

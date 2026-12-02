@@ -94,6 +94,7 @@ User-facing features built on the above: reviews, compaction, background process
 | `features/compaction.c` | 97 | context management: compact, or continue in a fresh thread with a summary |
 | `features/side_question.c` | 97 | a question on the side, to Claude Code: "/btw" in the message box (roadmap 87a; the history built in providers/claude_stream, 87b) |
 | `features/steer_back.c` | 25 | a message sent while Claude Code works, taken back while it waits (roadmap 88a; the uuid, the lifecycle and the request in providers/claude_stream and engine/turn) |
+| `features/fast_mode.c` | 56 | Fast, chosen for a thread (roadmap 89a): "Turn on Fast" in Ctrl+K, and what the agent says of it; the words, Claude Code's state and Codex's tier in work/fast_mode (portable) and engine/turn |
 | `features/processes.c` | 319 | background processes: dev servers, watchers, long builds |
 | `features/fix_this.c` | 24 | "Ask the agent to fix this" (errors, failed tools and commands) |
 | `features/bookmarks.c` | 56 | bookmarks in a thread |

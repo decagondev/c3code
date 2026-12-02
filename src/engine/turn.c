@@ -1,5 +1,6 @@
 /* c3code engine: one turn engine for every front end (see turn.h). */
 #include "engine/turn.h"
+#include "work/fast_mode.h"
 #include "work/mcp_ask.h"
 #include "providers/claude_stream.h"
 #include "work/trace.h"
@@ -90,6 +91,9 @@ void turn_init(Turn *t, TurnKind kind, const char *folder, const char *mode, con
     snprintf(t->acp_auth, sizeof t->acp_auth, "%s", acp_auth ? acp_auth : "");
 }
 
+static void fast_seen(Turn *t, const char *state, const char *reason);
+static void fast_tier(Turn *t) { const char *k = fast_codex_tier(t->fast_sel); snprintf(t->cx.tier, sizeof t->cx.tier, "%s", k ? k : ""); }   /* (roadmap 89) */
+
 void turn_set_options(Turn *t, const TurnOpts *o)
 {
     snprintf(t->o_model, sizeof t->o_model, "%s", o && o->model ? o->model : "");
@@ -107,6 +111,8 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     t->mcp_json = o && o->mcp_json ? dup(o->mcp_json) : NULL;
     free(t->cx_config);
     t->cx_config = codex_mcp_config(t->mcp_json);   /* (Codex: its MCP servers in thread/start's config, roadmap 78) */
+    t->fast_sel = o && fast_choice_valid(o->fast) ? o->fast : FAST_AGENT;
+    fast_tier(t);
 }
 
 static const char *agent_name_of(const Turn *t) { return t->name[0] ? t->name : t->kind == TK_CODEX ? "Codex" : t->kind == TK_CLAUDE ? "Claude" : "The agent"; }
@@ -116,7 +122,8 @@ void turn_opened(Turn *t)   /* a new process: the handshake (Claude has none: it
     t->account_said = 0; t->account_rid = 0;   /* a new session says its account again (roadmap 53) */
     t->ready = t->kind == TK_CLAUDE;
     if (t->kind == TK_CLAUDE) put(t, cs_initialize("c3-init"));   /* as the Agent SDK does: its reply lists the commands (roadmap 48) */
-    if (t->kind == TK_CODEX) { memset(&t->cx, 0, sizeof t->cx); put(t, cx_initialize(&t->cx)); }
+    t->fast_known = 0; t->fast_st[0] = t->fast_why[0] = 0;   /* a new session says Fast again (roadmap 89) */
+    if (t->kind == TK_CODEX) { memset(&t->cx, 0, sizeof t->cx); fast_tier(t); put(t, cx_initialize(&t->cx)); }
     if (t->kind == TK_ACP) { memset(&t->ac, 0, sizeof t->ac); put(t, ac_initialize(&t->ac)); }
 }
 
@@ -562,6 +569,7 @@ static void codex_line(Turn *t, const char *line)
             int resumed = t->session[0] && !strcmp(t->session, e->id), forked = t->o_fork[0] != 0;
             if (e->model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", e->model); if (t->trace) trace_model(t->trace, e->model); }
             if (e->model[0] && t->sink.model) t->sink.model(t->sink.ctx, e->model);
+            fast_seen(t, e->tier, NULL);   /* the tier that applies (roadmap 89) */
             set_session(t, e->id);
             t->o_fork[0] = 0;   /* (a fork is done once) */
             if (forked && t->o_revert[0]) {   /* a rewind it remembers (roadmap 67): the fork cut before that turn, before anything else */
@@ -578,6 +586,7 @@ static void codex_line(Turn *t, const char *line)
             cx_opened(t, resumed, forked);
             break;
         }
+        case CX_TIER: fast_seen(t, e->tier, NULL); break;   /* changed by a turn (roadmap 89) */
         case CX_TURN_STARTED:
             if (e->id[0] && !strcmp(e->id, t->turn_id)) break;   /* (its start, said again: turn/start's answer, then turn/started) */
             if (!t->busy) { t->busy = 1; if (t->sink.agent_turn) t->sink.agent_turn(t->sink.ctx); }   /* a turn it started itself (its goal, roadmap 77) */
@@ -1264,9 +1273,30 @@ static int claude_lifecycle(Turn *t, const char *line)   /* (roadmap 88) a messa
     }
     return 1;   /* (cancelled: its answer says so) */
 }
+/* ---- Fast (roadmap 89): what the agent says of it, to the front end when it changes ---- */
+static void fast_seen(Turn *t, const char *state, const char *reason)
+{
+    if (!reason) reason = "";
+    if (t->fast_known && !strcmp(t->fast_st, state) && !strcmp(t->fast_why, reason)) return;
+    t->fast_known = 1;
+    snprintf(t->fast_st, sizeof t->fast_st, "%s", state);
+    snprintf(t->fast_why, sizeof t->fast_why, "%s", reason);
+    int on = t->kind == TK_CODEX ? fast_codex_is_fast(state) : !strcmp(state, "on");
+    if (t->sink.fast_state) t->sink.fast_state(t->sink.ctx, on, state, t->kind == TK_CODEX ? NULL : reason);
+}
+int turn_set_fast(Turn *t, int sel)
+{
+    if (!t || !fast_choice_valid(sel)) return 0;
+    t->fast_sel = sel;
+    fast_tier(t);
+    t->fast_known = 0;   /* (said again when the agent next says it) */
+    return 1;
+}
+
 static void claude_line(Turn *t, const char *line)
 {
     if (claude_lifecycle(t, line)) return;
+    { char fs[16], fw[32]; if (fast_from_claude(line, fs, sizeof fs, fw, sizeof fw)) fast_seen(t, fs, fw); }   /* its init answer, a result: Fast (roadmap 89) */
     claude_uuid(t, line);
     CsEvent ev[16];
     int n = cs_parse(line, ev, 16);

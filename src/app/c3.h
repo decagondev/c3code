@@ -27,6 +27,7 @@
 #include "work/board_rules.h"
 #include "work/board_core.h"
 #include "work/context_report.h"
+#include "work/fast_mode.h"
 #include "work/local_models.h"
 #include "work/trace.h"
 #include "work/plain_lang.h"

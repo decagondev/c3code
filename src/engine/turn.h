@@ -70,6 +70,7 @@ typedef struct {   /* how to open the agent's thread (Codex; any may be NULL / 0
     const char *name;          /* the agent's name, for messages ("Grok couldn't sign in: ...") */
     const char *mcp_json;      /* ACP: the project's MCP servers, for the session (as c3code keeps them) */
     int codex_plan;            /* Codex: the thread is in Plan mode (roadmap 80): its turns say so (collaborationMode), with the sandbox read-only */
+    int fast;                  /* Fast, chosen for the thread (roadmap 89): FAST_AGENT, FAST_ON, FAST_OFF (work/fast_mode.h); Codex: its serviceTier (Claude Code's is in its --settings, which the front end builds) */
 } TurnOpts;
 
 typedef struct {   /* one message's extras (Codex) */
@@ -143,6 +144,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
     void (*side)(void *ctx, int ok, const char *text);   /* a question on the side, answered (roadmap 87): ok, its answer; else why not */
     void (*steer_state)(void *ctx, int what, const char *text);   /* a message sent while Claude Code works (roadmap 88): TS_STEER_*, and the message */
+    void (*fast_state)(void *ctx, int on, const char *state, const char *reason);   /* Fast (roadmap 89), when what the agent says of it changes: on (running fast); Claude Code's fast_mode_state and why it's off; Codex's tier (reason NULL) */
     void (*fill)(void *ctx, double used, double window, double compact_at);   /* how full, by Claude Code's own measure, after each turn (roadmap 85): compact_at -1 when it won't compact, 0 unsaid */
     int draws_results;   /* the front end draws a result's words and fix itself (the desktop's render): not said again (roadmap 84) */
 } TurnSink;
@@ -194,6 +196,7 @@ typedef struct {
     int perms_rid;   /* Codex: config/read asked (roadmap 65) */
     int hooks_rid, steer_rid; char *steer_text;   /* Codex: hooks/list asked (roadmap 62); a turn/steer and its message, until it answers (61) */
     struct { char uuid[40]; char *text; int cancelling, taken; } cl_wait[TURN_MAX_WAITING]; int cl_nwait;   /* Claude: messages sent while it works, not yet taken in (roadmap 88) */
+    int fast_sel, fast_known; char fast_st[16], fast_why[32];   /* Fast (roadmap 89): the choice; what the agent last said of it */
                              /* Codex: hooks/list asked (roadmap 62) */
     int pend_flags;                         /* 1 a model, 2 an effort, 4 a mode: asked for during the turn, sent when it ends */
     char mcp_wait[80]; int mcp_wait_ticks, mcp_wait_most;   /* an MCP server being fixed (roadmap 54): asked about until it's connected */
@@ -239,6 +242,7 @@ int  turn_steer(Turn *t, const char *text);   /* Claude: the mode it starts in (
 /* Take back the last message sent while Claude Code works that it hasn't taken in yet (roadmap 88): cancel_async_message;
  * said through sink.steer_state (TS_STEER_BACK, or TS_STEER_LATE if it had just taken it in). 1 if asked, 0 if none waits. */
 int  turn_unsteer(Turn *t);
+int  turn_set_fast(Turn *t, int sel);   /* Fast, chosen (roadmap 89): Codex's next turn asks for its tier; what the agent says of it is said again. 1 if taken */
 int  turn_steer_waiting(const Turn *t);   /* how many sent while it works wait to be taken in (not being taken back) */
 void turn_steer_words(int what, const char *text, int in_box, char *out, unsigned cap);   /* what to say of sink.steer_state's TS_STEER_* (in_box: the text was put back in the message box) */
 /* Codex: set up its sandbox on Windows (roadmap 64), as an administrator (elevated: Windows asks) or as you; said through
