@@ -212,6 +212,8 @@ typedef struct Thread {
     long long pinned_at;
     BOOL selected;                /* multi-select in the sidebar (Ctrl/Shift+click) */
     double ctx_used, ctx_window;  /* context window fill (tokens) */
+    double ctx_compact;           /* where Claude Code compacts by itself (tokens; -1 it won't, 0 unknown) (roadmap 85) */
+    BOOL ctx_own;                 /* the window is Claude Code's own measure (get_context_usage), not the model's (roadmap 85) */
     BOOL git_repo;                /* git status of the thread's folder (refreshed in the background) */
     char git_branch[96];
     int git_changed;

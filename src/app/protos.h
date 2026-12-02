@@ -150,6 +150,7 @@ void dispatch_queue(Thread *t);
 void clear_queue(Thread *t);
 void send_prompt(void);
 void turn_finished(Thread *t);
+void context_offer(Thread *t);   /* the "getting full" offer, after Claude Code's own measure comes (roadmap 85) */
 void recent_add(const wchar_t *folder);
 void folder_defaults_record(Thread *t);
 BOOL folder_defaults_apply(Thread *t);

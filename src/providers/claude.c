@@ -30,7 +30,7 @@ static void account_claude_result(Thread *t, const cJSON *j)
     const cJSON *mu;   /* modelUsage: { model: { contextWindow } } */
     cJSON_ArrayForEach(mu, cJSON_GetObjectItemCaseSensitive(j, "modelUsage")) {
         const cJSON *cw = cJSON_GetObjectItemCaseSensitive(mu, "contextWindow");
-        if (cJSON_IsNumber(cw) && cw->valuedouble > t->ctx_window) t->ctx_window = cw->valuedouble;
+        if (cJSON_IsNumber(cw) && cw->valuedouble > t->ctx_window && !t->ctx_own) t->ctx_window = cw->valuedouble;   /* (until Claude Code's own measure comes: roadmap 85) */
     }
     const cJSON *c = cJSON_GetObjectItemCaseSensitive(j, "total_cost_usd");
     if (cJSON_IsNumber(c) && c->valuedouble > 0) t->cost_total += c->valuedouble;

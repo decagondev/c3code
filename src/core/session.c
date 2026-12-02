@@ -24,7 +24,7 @@ void turn_finished(Thread *t)   /* posted so the current event finishes renderin
     if (t->scratch_for > 0) { if (t->scratch_done) t->scratch_done(t); return; }   /* a helper's job is done: back to its feature */
     if (t->handoff_pending) { PostMessageW(g_hwnd, WM_APP + 18, (WPARAM)t->id, 0); return; }
     if (t->loop_id) { loop_turn_done(t); return; }   /* a loop decides what's next */
-    if (t->offer == 0 && t->ctx_window > 0 && t->ctx_used / t->ctx_window >= 0.8) t->offer = 4;   /* getting full */
+    if (t->offer == 0 && context_getting_full(t->ctx_used, t->ctx_window, t->ctx_compact)) t->offer = 4;   /* getting full (roadmap 85: by Claude Code's own measure, once it says) */
     if (t == g_cur) update_attach_ui();   /* Retry / Continue chip */
     if (t->nqueue) PostMessageW(g_hwnd, WM_APP_QUEUE, (WPARAM)t->id, 0);
     else after_turn_run(t);   /* features' after-turn hooks, in order, until one takes the turn's chip (AFTER_TURN) */
@@ -173,4 +173,14 @@ void after_turn_run(Thread *t)
 {
     if (!g_after_sorted) { qsort(g_after, (size_t)g_nafter, sizeof g_after[0], after_cmp); g_after_sorted = 1; }
     for (int i = 0; i < g_nafter; i++) if (g_after[i]->run(t)) break;
+}
+
+void context_offer(Thread *t)   /* Claude Code's own measure came after the turn's end (roadmap 85): the "getting full" offer follows it */
+{
+    int full = context_getting_full(t->ctx_used, t->ctx_window, t->ctx_compact);
+    if (t->session.busy) return;   /* (a turn under way: its end decides) */
+    if (full && t->offer == 0) t->offer = 4;
+    else if (!full && t->offer == 4) t->offer = 0;
+    else return;
+    if (t == g_cur) update_attach_ui();
 }

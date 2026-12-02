@@ -2,6 +2,26 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.43: How full, by Claude Code's own measure, on the desktop (round 31, feature 85a; plan of record step 79).
+- The context meter measured against the model's window, but Claude
+  Code fills a window of its own: an auto-compact window (what
+  /autocompact and /config's new Auto-compact row save, and since
+  Claude Code 2.1.334 a default of about 400K on most 1M models)
+  lowers it, and it compacts by itself before the end. With a 400K
+  window the meter said 37% as Claude Code compacted, and the
+  "getting full" offer never came.
+- After each turn c3code now asks Claude Code (get_context_usage,
+  which it answers itself, with no call to the model) for its window
+  and where it compacts. The meter goes by them and says so:
+  "Context 42% · compacts at 92%", or "won't compact" when
+  auto-compact is off.
+- The "getting full" offer comes near where it compacts ("Context 85%
+  full, compacts at 92% — Compact now"), or at 80% of the window when
+  it won't compact by itself. The insights page goes by the same
+  numbers.
+- Still to come (85b, v2.44): the same in c3code-server, the remote
+  page and c3 tui, which show no fullness today.
+
 v2.42: Why Claude Code didn't start, from Claude Code (round 30, feature 84; plan of record step 78).
 - When Claude Code can't start (the thread's folder is gone, Git for
   Windows is missing, a settings file isn't valid JSON, approvals

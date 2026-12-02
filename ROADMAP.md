@@ -411,6 +411,8 @@ stages M and N.
 | 77b | v2.41 | *Done.* 83b. The same on c3code-server, the remote page and c3 tui | 77a |
 | | | *Round 30, why Claude Code didn't start, from Claude Code (written after v2.41, before its work; see "Round 30" below)* | |
 | 78 | v2.42 | *Done.* 84. Why Claude Code didn't start, or a turn failed, in its own words, everywhere: work/agent_health reads an error result's `errors` and `startup_failure_reason` and gives the fix for the reasons c3code's users meet; c3code asks Claude Code for those results; the desktop, c3code-server (so the remote page and c3 tui) say them, and a thread's session is forgotten only when Claude Code no longer has the conversation (c3code-server forgot it never, so such a thread failed on every message) | 77b |
+| 79 | v2.43 | *Done.* 85a. How full Claude Code's context is, by its own measure, on the desktop: after each turn c3code asks Claude Code (`get_context_usage`, answered without a call to the model) for its window and where it compacts; the meter and the "getting full" offer go by those | 78 |
+| 80 | v2.44 | 85b. The same, in c3code-server, the remote page and c3 tui, which show no fullness today | 79 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -513,6 +515,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 82. Claude Code's steps said by what they do | Done (v2.39): work/tool_detail (portable). |
 | 83. A rule Claude Code keeps, forgotten | Done (v2.40-v2.41). 83a: work/settings_edit (portable) takes a rule out of its settings file, the rest as it was, and says what happened; on the desktop, "Forget a rule Claude Code keeps..." in the palette. 83b: GET /api/permissions lists the rules kept in a file; POST /api/permissions/forget (the thread's owner only: it changes a settings file on the server's computer); the remote page's Forget buttons; c3 tui's "Forget a rule Claude Code keeps...". |
 | 84. Why Claude Code didn't start, from Claude Code | Done (v2.42), whole (it was 84a and 84b: see the plan of record). work/agent_health reads an error result's words and reason and gives the fix; c3code asks Claude Code for those results; the desktop, c3code-server, the remote page and c3 tui say them; a session is forgotten only when the conversation is gone. |
+| 85. How full, by Claude Code's own measure | Partly done: 85a done (v2.43): the engine asks after each Claude Code turn and gives the numbers to a front end that wants them; the desktop's meter, offer and insights go by them. Left: 85b at v2.44 (c3code-server keeps and says them; the remote page and c3 tui show them). |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1742,6 +1745,49 @@ as Claude Code); the unit tests, a desktop test, then a server check and a TUI c
 buffer, so a conversation it no longer has (known by its words alone before Claude Code 2.1.334) wasn't seen as one, and the
 desktop said the words twice, once drawn from the result and once from the engine, so a front end that draws results
 itself now tells the engine so (`draws_results`) and the engine says them only for the others.
+
+## Round 31: how full, by Claude Code's own measure (written after v2.42, before its work)
+
+Research on 2 December 2026. Claude Code 2.1.334 is now the latest (and its Agent SDK 0.3.334); Codex 0.173.0 is out
+(0.174.0 is still an alpha, now alpha.17). Codex 0.173.0's app-server schema, generated from its build and set beside
+0.172.0's, adds a sign-in to an organization's config server, a failure policy for hooks an organization requires, and
+a file's size in `fs/getMetadata`, and drops a web search hint: none of it reaches a c3code user. Its subagents are as
+round 28 found them (`multi_agent_v2` off by default; the old `multi_agent` on but deprecated, and not offered with
+c3code's settings). Claude Code 2.1.333 and 2.1.334's changelogs were read for what a front end that runs `claude -p`
+meets: 2.1.333 stops a launch that gives `--allowedTools` or `--tools` several values (c3code gives neither), and 2.1.334
+says "Auto-compact's per-model default is now near 400K on most current 1M models, including `-p` and SDK runs", with
+an Auto-compact row in `/config` to change it. Claude Code 2.1.334 was run here as c3code runs it and asked
+`get_context_usage`:
+
+- **Its own measure.** The answer gives `maxTokens`, the window Claude Code fills, and `autoCompactThreshold`, where
+  it compacts by itself (`isAutoCompactEnabled`). With no setting, here (a key that can't fetch the model list), it was
+  1,000,000 and 967,000. With an auto-compact window of 400,000 (what `/autocompact` and the new `/config` row save),
+  `maxTokens` was 400,000 and it compacts at 367,000; with auto-compact off, the window was 1,000,000 and there was no
+  threshold. The tuned default of about 400K couldn't be seen here, but it is the same setting.
+- **What c3code measures against.** The desktop's meter ("Context 42%") and its "getting full" offer (at 80%) take the
+  window from a result's `modelUsage` (the model's `contextWindow`, 1,000,000 for these models), so with a 400K window
+  the meter says 37% when Claude Code compacts, and the offer never comes. The insights page's "over 60% full" uses the
+  same number. c3code-server, the remote page and c3 tui say nothing of how full a thread is.
+
+Considered, not in this round: changing the auto-compact window from c3code (Claude Code's `/config` and `/autocompact`
+do it, and it's kept in the user's settings), Codex's (its token usage gives `modelContextWindow` and c3code uses it;
+where it compacts isn't in its protocol), the breakdown by kind of message (59's report already gives Claude Code's
+own account when asked), Codex's subagents, Codex's guardian reviews (still unstable), and those still kept for later.
+
+**85. How full, by Claude Code's own measure (S).** After each Claude Code turn (and once a session starts), c3code asks
+`get_context_usage`, which Claude Code answers itself with no call to the model, and keeps its `maxTokens` as the
+thread's window and `autoCompactThreshold` (or none) as where it compacts; a result's `modelUsage` is used only until
+that answer comes, as now. The meter is the fill of that window and names where it compacts ("Context 42% \u00B7
+compacts at 92%"), or says it won't; the "getting full" offer comes at 80% of the window only when Claude Code won't
+compact by itself, and otherwise near the threshold says it will compact soon (Compact now is still offered). The
+insights page goes by the same numbers. The core and the desktop first (85a); then c3code-server keeps them for each
+thread and says them, and the remote page and c3 tui show them (85b). tests/fake_claude answers `get_context_usage` with
+a window and threshold its folder's `fake_context` file gives; the unit tests, a desktop test, then a server check and a
+TUI check.
+
+*85a done at v2.43.* The stand-in Claude's window and threshold from its folder's file reach the desktop's meter after each
+turn, over the 200K its result gives (t143); near where it compacts the offer says so, and with auto-compact off the meter
+says it won't compact and the offer comes at 80%.
 
 ## Rules against drift
 

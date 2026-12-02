@@ -72,6 +72,7 @@ char *cs_context_usage(void);
 char *cs_turn_changes(const char *user_message_id);   /* the turn's changes, where there's no git (roadmap 76): a dry run of rewind_files for its message ("c3-rwf-chg") */
 char *cs_rewind_files(const char *user_message_id, int dry_run);   /* rewind_files (roadmap 71) */
 char *cs_permission_rules(void);   /* list_permission_rules (roadmap 65) */
+char *cs_context_fill(void);   /* how full, by its own measure, after each turn (roadmap 85) */
 char *cs_hooks_listing(void);   /* get_hooks_listing (roadmap 62) */   /* get_context_usage, summary (roadmap 59) */   /* get_task_output (roadmap 60) */   /* set_permission_mode, in a running session (roadmap 57) */
 char *cs_get_settings(void);
 /* An MCP server's (roadmap 54): mcp_authenticate, mcp_reconnect, mcp_toggle (enabled 0/1; -1: none), mcp_status (server NULL) */

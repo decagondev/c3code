@@ -181,6 +181,10 @@ static DWORD WINAPI reader(LPVOID p) {
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_context_usage\"")) {   /* its own account of its context (roadmap 59): as 2.1.332 answers the summary */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            double fu = 32783, fw = 1000000, fc = 967000;   /* how full (roadmap 85): its folder's fake_context, "used window threshold" (-1: it won't compact) */
+            { FILE *fx = fopen("fake_context", "r"); if (fx) { if (fscanf(fx, "%lf %lf %lf", &fu, &fw, &fc) != 3) fc = 0; fclose(fx); } }
+            char thr[64];
+            if (fc > 0) snprintf(thr, sizeof thr, "\"autoCompactThreshold\":%.0f,", fc); else thr[0] = 0;
             if (getenv("FAKE_CONTEXT_FAIL")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Context usage is unavailable before the first message\"}}", id);
             else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"categories\":["
                 "{\"id\":\"system_prompt\",\"name\":\"System prompt\",\"tokens\":3961,\"color\":\"promptBorder\",\"kind\":\"used\"},"
@@ -190,10 +194,10 @@ static DWORD WINAPI reader(LPVOID p) {
                 "{\"id\":\"mcp_tools_deferred\",\"name\":\"MCP tools (deferred)\",\"tokens\":9410,\"color\":\"inactive\",\"isDeferred\":true,\"kind\":\"deferred\"},"
                 "{\"id\":\"autocompact_buffer\",\"name\":\"Autocompact buffer\",\"tokens\":33000,\"color\":\"inactive\",\"kind\":\"buffer\"},"
                 "{\"id\":\"free_space\",\"name\":\"Free space\",\"tokens\":925217,\"color\":\"promptBorder\",\"kind\":\"free\"}],"
-                "\"totalTokens\":32783,\"maxTokens\":1000000,\"rawMaxTokens\":1000000,\"percentage\":3,\"gridRows\":[],\"model\":\"claude-opus-5-5\","
+                "\"totalTokens\":%.0f,\"maxTokens\":%.0f,\"rawMaxTokens\":1000000,\"percentage\":3,\"gridRows\":[],\"model\":\"claude-opus-5-5\","
                 "\"memoryFiles\":[{\"path\":\"C:\\\\proj\\\\CLAUDE.md\",\"type\":\"Project\",\"tokens\":412}],"
                 "\"mcpTools\":[{\"name\":\"mcp__github__search\",\"serverName\":\"github\",\"tokens\":5200,\"isLoaded\":false},{\"name\":\"mcp__github__issue\",\"serverName\":\"github\",\"tokens\":4210,\"isLoaded\":false}],"
-                "\"agents\":[],\"isAutoCompactEnabled\":true}}}", id);
+                "\"agents\":[],%s\"isAutoCompactEnabled\":%s}}}", id, fu, fw, thr, fc < 0 ? "false" : "true");
             wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_task_output\"")) {   /* a background task's output (roadmap 60): as 2.1.332 answers; it grows as the task runs */
             static int asked;

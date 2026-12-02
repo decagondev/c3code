@@ -4,6 +4,7 @@
 #include "providers/claude_stream.h"
 #include "work/trace.h"
 #include "work/agent_health.h"
+#include "work/context_report.h"
 #include "work/win_sandbox.h"
 #include "work/running_now.h"
 #include "engine/agent_cmd.h"
@@ -1050,6 +1051,16 @@ static void model_answer(Turn *t, const char *rid, const char *body)
         cJSON_Delete(hj);
         return;
     }
+    if (rid && !strcmp(rid, "c3-fill")) {   /* how full, by its own measure (roadmap 85): no answer, nothing said */
+        cJSON *fj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fj, "subtype"));
+        char *r = sub && !strcmp(sub, "success") ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(fj, "response")) : NULL;
+        double u = 0, w = 0, ca = 0;
+        if (r && context_fill(r, &u, &w, &ca) && t->sink.fill) t->sink.fill(t->sink.ctx, u, w, ca);
+        free(r);
+        cJSON_Delete(fj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-context")) {   /* Claude Code's own account of its context (roadmap 59) */
         cJSON *cj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cj, "subtype"));
@@ -1385,7 +1396,8 @@ static void claude_line(Turn *t, const char *line)
             }
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
             end_turn(t, ev[i].is_error, rf & AR_STARTUP ? "didn't start" : ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0);
-            if (t->o_agent_changes && t->cl_prompt[0] && t->sink.changes && t->sink.write) put(t, cs_turn_changes(t->cl_prompt));   /* its changes, where there's no git (roadmap 76): asked now, said when it answers */
+            if (t->o_agent_changes && t->cl_prompt[0] && t->sink.changes && t->sink.write) put(t, cs_turn_changes(t->cl_prompt));
+            if (!(rf & AR_STARTUP) && t->sink.fill && t->sink.write) put(t, cs_context_fill());   /* how full now, by its own measure (roadmap 85) */   /* its changes, where there's no git (roadmap 76): asked now, said when it answers */
             t->cl_prompt[0] = 0;
             break;
         case CS_CONTROL: model_answer(t, ev[i].id, ev[i].input); break;   /* a model or an effort switched in place (roadmap 55) */

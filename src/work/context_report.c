@@ -127,3 +127,36 @@ char *context_claude_markdown(const char *response_json)   /* (roadmap 59) */
     cJSON_Delete(j);
     return m;
 }
+
+int context_fill(const char *response_json, double *used, double *window, double *compact_at)
+{
+    cJSON *j = response_json ? cJSON_Parse(response_json) : NULL;
+    const cJSON *mx = cJSON_GetObjectItemCaseSensitive(j, "maxTokens"), *tt = cJSON_GetObjectItemCaseSensitive(j, "totalTokens"),
+                *th = cJSON_GetObjectItemCaseSensitive(j, "autoCompactThreshold"), *on = cJSON_GetObjectItemCaseSensitive(j, "isAutoCompactEnabled");
+    int ok = cJSON_IsNumber(mx) && mx->valuedouble > 0;
+    if (ok) {
+        *window = mx->valuedouble;
+        *used = cJSON_IsNumber(tt) && tt->valuedouble >= 0 ? tt->valuedouble : 0;
+        *compact_at = cJSON_IsFalse(on) ? -1 : cJSON_IsNumber(th) && th->valuedouble > 0 ? th->valuedouble : 0;
+    }
+    cJSON_Delete(j);
+    return ok;
+}
+
+static int pct_of(double x, double w) { int p = w > 0 ? (int)(x * 100.0 / w + 0.5) : 0; return p < 0 ? 0 : p > 100 ? 100 : p; }
+
+void context_fill_words(double used, double window, double compact_at, char *out, size_t cap)
+{
+    if (!cap) return;
+    if (window <= 0) { out[0] = 0; return; }
+    if (compact_at > 0) snprintf(out, cap, "Context %d%% \xC2\xB7 compacts at %d%%", pct_of(used, window), pct_of(compact_at, window));
+    else if (compact_at < 0) snprintf(out, cap, "Context %d%% \xC2\xB7 won't compact", pct_of(used, window));
+    else snprintf(out, cap, "Context %d%%", pct_of(used, window));
+}
+
+int context_getting_full(double used, double window, double compact_at)
+{
+    if (window <= 0 || used <= 0) return 0;
+    if (compact_at > 0) return used >= compact_at - window * 0.1 ? 2 : 0;
+    return used / window >= 0.8 ? 1 : 0;
+}

@@ -3626,6 +3626,8 @@ static void test_plan_usage(void)   /* roadmap 58: how much of the plan is used,
 
 static char g_ctxj[3000]; static int g_ctxok = -1;
 static void ts_ctx(void *c, int ok, const char *j) { (void)c; g_ctxok = ok; snprintf(g_ctxj, sizeof g_ctxj, "%s", j); }
+static char g_fill[96];
+static void ts_fill(void *c, double u, double w, double ca) { (void)c; snprintf(g_fill, sizeof g_fill, "%.0f %.0f %.0f", u, w, ca); }
 static void test_context_claude(void)   /* roadmap 59: Claude Code's own account of its context, as 2.1.332 answers get_context_usage */
 {
     char *l = cs_context_usage();
@@ -3657,6 +3659,47 @@ static void test_context_claude(void)   /* roadmap 59: Claude Code's own account
     turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
     CHECK(!turn_context(&t));   /* (c3code's estimate, for Codex) */
     turn_free(&t);
+    {   /* how full, by its own measure (roadmap 85): as 2.1.334 answers, with an auto-compact window of 400K, with none, with it off */
+        double u = -9, w = -9, ca = -9;
+        CHECK(context_fill("{\"totalTokens\":30446,\"maxTokens\":400000,\"autoCompactThreshold\":367000,\"isAutoCompactEnabled\":true}", &u, &w, &ca) && u == 30446 && w == 400000 && ca == 367000);
+        CHECK(context_fill("{\"totalTokens\":5,\"maxTokens\":1000000,\"isAutoCompactEnabled\":false}", &u, &w, &ca) && w == 1000000 && ca == -1);
+        CHECK(context_fill("{\"totalTokens\":5,\"maxTokens\":1000000}", &u, &w, &ca) && ca == 0);
+        CHECK(!context_fill("{\"totalTokens\":5}", &u, &w, &ca) && !context_fill(NULL, &u, &w, &ca) && !context_fill("{\"maxTokens\":0}", &u, &w, &ca));
+        char cw[96];
+        context_fill_words(168000, 400000, 367000, cw, sizeof cw);
+        CHECK(!strcmp(cw, "Context 42% \xC2\xB7 compacts at 92%"));
+        context_fill_words(168000, 400000, -1, cw, sizeof cw);
+        CHECK(!strcmp(cw, "Context 42% \xC2\xB7 won't compact"));
+        context_fill_words(168000, 400000, 0, cw, sizeof cw);
+        CHECK(!strcmp(cw, "Context 42%"));
+        context_fill_words(1, 0, 0, cw, sizeof cw);
+        CHECK(!cw[0]);
+        /* 37% of the model's 1M window is past where it compacts with a 400K one: by its own measure, near it */
+        CHECK(context_getting_full(330000, 400000, 367000) == 2 && context_getting_full(320000, 400000, 367000) == 0);
+        CHECK(context_getting_full(330000, 400000, -1) == 1 && context_getting_full(310000, 400000, -1) == 0);
+        CHECK(context_getting_full(800000, 1000000, 0) == 1 && context_getting_full(0, 1000000, -1) == 0 && context_getting_full(5, 0, 0) == 0);
+        /* the engine: asked after each Claude Code turn, the numbers said, nothing else */
+        Turn ft;
+        TurnSink fs = ts_sink();
+        fs.fill = ts_fill;
+        turn_init(&ft, TK_CLAUDE, "/w", "default", NULL, NULL, fs);
+        turn_send(&ft, "hi");
+        g_tw[0] = g_te[0] = g_fill[0] = 0;
+        turn_line(&ft, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"total_cost_usd\":0}");
+        CHECK(strstr(g_tw, "\"request_id\":\"c3-fill\"") && strstr(g_tw, "\"get_context_usage\""));
+        turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-fill\",\"response\":{\"totalTokens\":30446,\"maxTokens\":400000,\"autoCompactThreshold\":367000,\"isAutoCompactEnabled\":true}}}");
+        CHECK(!strcmp(g_fill, "30446 400000 367000"));
+        g_fill[0] = 0;
+        turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-fill\",\"error\":\"not now\"}}");
+        CHECK(!g_fill[0] && !strstr(g_te, "not now"));
+        turn_free(&ft);
+        turn_init(&ft, TK_CLAUDE, "/w", "default", NULL, NULL, ts_sink());   /* a front end that doesn't ask: not asked */
+        turn_send(&ft, "hi");
+        g_tw[0] = 0;
+        turn_line(&ft, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"total_cost_usd\":0}");
+        CHECK(!strstr(g_tw, "c3-fill"));
+        turn_free(&ft);
+    }
 }
 
 static char g_tout[2000];

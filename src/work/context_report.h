@@ -18,5 +18,14 @@ char *context_markdown(const CtxReport *r);   /* the report (a new string) */
 /* Claude Code's own account of its context (roadmap 59): get_context_usage's answer (the response's JSON) as the report
  * (a new string), or NULL if it isn't one. */
 char *context_claude_markdown(const char *response_json);
+/* How full, by Claude Code's own measure (roadmap 85): from get_context_usage's answer, the tokens it holds (used), the
+ * window it fills (maxTokens: an auto-compact window lowers it) and where it compacts by itself (compact_at: its
+ * autoCompactThreshold; -1 when it won't compact; 0 when it didn't say). 1 if the answer gives a window. */
+int context_fill(const char *response_json, double *used, double *window, double *compact_at);
+/* The meter's words: "Context 42%", then " \xC2\xB7 compacts at 92%" or " \xC2\xB7 won't compact" when that's known. */
+void context_fill_words(double used, double window, double compact_at, char *out, size_t cap);
+/* Is it getting full? 0 no; 1 yes, and it won't compact by itself (80% of the window, as before, when where it compacts
+ * isn't known either); 2 it will compact by itself soon (within a tenth of the window of where it does). */
+int context_getting_full(double used, double window, double compact_at);
 
 #endif

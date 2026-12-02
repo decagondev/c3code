@@ -214,6 +214,8 @@ void save_index(void)
         cJSON_AddNumberToObject(o, "pinned_at", (double)t->pinned_at);
         cJSON_AddNumberToObject(o, "ctx_used", t->ctx_used);
         cJSON_AddNumberToObject(o, "ctx_window", t->ctx_window);
+        if (t->ctx_compact) cJSON_AddNumberToObject(o, "ctx_compact", t->ctx_compact);
+        if (t->ctx_own) cJSON_AddTrueToObject(o, "ctx_own");
         cJSON_AddNumberToObject(o, "cost", t->cost_total);
         cJSON_AddNumberToObject(o, "tokens", t->tokens_total);
         cJSON_AddStringToObject(o, "session", t->session.id);
@@ -336,6 +338,9 @@ void load_index(void)
             if (cJSON_IsNumber(pa)) t->pinned_at = (long long)pa->valuedouble;
             if (cJSON_IsNumber(cu)) t->ctx_used = cu->valuedouble;
             if (cJSON_IsNumber(cw)) t->ctx_window = cw->valuedouble;
+            const cJSON *cc = cJSON_GetObjectItemCaseSensitive(o, "ctx_compact");
+            if (cJSON_IsNumber(cc)) t->ctx_compact = cc->valuedouble;
+            t->ctx_own = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "ctx_own"));
         }
         const cJSON *cs = cJSON_GetObjectItemCaseSensitive(o, "cost"), *tk = cJSON_GetObjectItemCaseSensitive(o, "tokens");
         if (cJSON_IsNumber(cs)) t->cost_total = cs->valuedouble;

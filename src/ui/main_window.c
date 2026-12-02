@@ -570,9 +570,15 @@ static void paint_main(HDC dc, RECT *rc)
             GetTextExtentPoint32W(dc, right_text, (int)wcslen(right_text), &us_sz);   /* usage, or the shortcut hint */
             SelectObject(dc, of);
             COLORREF col = pct >= 90 ? C_ERROR : pct >= 75 ? C_ATTENTION : C_DIM;
-            wchar_t ct[40];
-            _snwprintf(ct, 39, L"Context %d%%", pct);
-            ct[39] = 0;
+            if (g_cur->ctx_own && g_cur->ctx_compact > 0)   /* it compacts by itself (roadmap 85): near that is a notice, not a danger */
+                col = context_getting_full(g_cur->ctx_used, win, g_cur->ctx_compact) ? C_ATTENTION : C_DIM;
+            wchar_t ct[64];
+            if (g_cur->ctx_own) {   /* Claude Code's own measure: and where it compacts, or that it won't (roadmap 85) */
+                char cu[96];
+                context_fill_words(g_cur->ctx_used, win, g_cur->ctx_compact, cu, sizeof cu);
+                _snwprintf(ct, 63, L"%ls", WT(cu));
+            } else _snwprintf(ct, 63, L"Context %d%%", pct);
+            ct[63] = 0;
             RECT cr = tr;
             cr.right = tr.right - us_sz.cx - S(24);
             draw_text(dc, ct, &cr, g_small_font, col, DT_RIGHT | DT_VCENTER);
@@ -621,7 +627,9 @@ static void paint_main(HDC dc, RECT *rc)
             if (g_cur->offer == 6) { wcscpy(lab_buf, g_cur->offer_label); lab = lab_buf; }
             if (g_cur->offer == 4) {
                 int pct = g_cur->ctx_window > 0 ? (int)(g_cur->ctx_used * 100.0 / g_cur->ctx_window + 0.5) : 80;
-                _snwprintf(lab_buf, 199, compact_native(g_cur) ? L"Context %d%% full \x2014 Compact" : L"Context %d%% full \x2014 continue in a fresh thread", pct);
+                if (g_cur->ctx_own && g_cur->ctx_compact > 0)   /* it will compact by itself soon (roadmap 85): now, if you'd rather */
+                    _snwprintf(lab_buf, 199, L"Context %d%% full, compacts at %d%% \x2014 Compact now", pct, (int)(g_cur->ctx_compact * 100.0 / g_cur->ctx_window + 0.5));
+                else _snwprintf(lab_buf, 199, compact_native(g_cur) ? L"Context %d%% full \x2014 Compact" : L"Context %d%% full \x2014 continue in a fresh thread", pct);
                 lab_buf[199] = 0;
                 lab = lab_buf;
             }

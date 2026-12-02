@@ -438,6 +438,13 @@ char *cs_context_usage(void)   /* Claude Code's own account of its context (road
     cJSON_AddStringToObject(r, "detail", "summary");
     return control("c3-context", r);
 }
+char *cs_context_fill(void)   /* how full, by its own measure (roadmap 85): the same question, asked after each turn, said as numbers */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "get_context_usage");
+    cJSON_AddStringToObject(r, "detail", "summary");
+    return control("c3-fill", r);
+}
 
 char *cs_task_output(const char *task_id)   /* the end of a background task's output (roadmap 60): the last 8 KiB, running or ended */
 {
