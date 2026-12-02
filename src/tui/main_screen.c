@@ -14,10 +14,10 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
-    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
+    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask Claude Code on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
@@ -1096,6 +1096,12 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->pal_mode = 19;
         break;
     }
+    case C_SIDE:   /* a question on the side (roadmap 87b): "/btw " in the message box; the server asks it, and its answer comes in the thread */
+        if (!m->cur) { say(m, "Open a thread first."); break; }
+        input_set(&m->in, "/btw ");
+        m->focus = F_COMPOSER;
+        say(m, "Type the question after /btw: Claude Code answers it on the side, while it works, and it isn't added to the conversation.");
+        break;
     case C_COMPACT: {   /* where Claude Code compacts, chosen for the thread (roadmap 86b) */
         if (!m->cur || !m->e->compacts) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
         char curc[12];
@@ -2005,7 +2011,11 @@ int ms_key(MainScreen *m, const TermKey *k)
     int r = input_key(&m->in, k);   /* the composer */
     if (r == 2 && m->in.len) {
         if (!m->cur) say(m, "Start a thread first: Ctrl+N.");
-        else if (m->e->send(m->e, m->cur, m->in.buf, err, sizeof err)) { input_remember(&m->in); m->view.follow = 1; say(m, "Sent."); }
+        else if (m->e->send(m->e, m->cur, m->in.buf, err, sizeof err)) {
+            int side = !strncasecmp(m->in.buf, "/btw", 4) && (!m->in.buf[4] || m->in.buf[4] == ' ');   /* (a question on the side, roadmap 87b) */
+            input_remember(&m->in); m->view.follow = 1;
+            say(m, side ? "Asked on the side: Claude Code's answer comes in the thread, and it isn't added to the conversation." : "Sent.");
+        }
         else say(m, err[0] ? err : "Couldn't send.");
     }
     return 1;

@@ -113,6 +113,8 @@ typedef struct {
     int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
     char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;
+    char *side_q, *side_next, *side_hist; int side_waiting;
+    char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
     double ctx_used, ctx_window, ctx_compact;   /* how full, by Claude Code's own measure after its last turn (roadmap 85b): window 0 not known; compact -1 it won't, 0 not said */
     char *perms_md; time_t perms_at, perms_asked;   /* what the agent may do here, as last asked (roadmap 65b): the list, or why not */
@@ -867,6 +869,58 @@ static void context_fill_json(cJSON *o, const HThread *t)   /* the thread's "con
     cJSON_AddStringToObject(x, "words", w);
     cJSON_AddNumberToObject(x, "full", full);
     if (full) cJSON_AddStringToObject(x, "full_words", full == 2 ? "Claude Code will compact it by itself soon" : "it's getting full, and Claude Code won't compact it by itself");
+}
+static int agent_start(HThread *t);   /* (below) */
+#define SIDE_HIST_MAX 10   /* the earlier questions and answers a question on the side is given, at most */
+static void side_end(HThread *t)   /* its session ended (or a new one starts): one being answered isn't; the next starts with none before it */
+{
+    if (t->side_waiting) { t->side_waiting = 0; add_entry(t, "error", "The question on the side wasn't answered: Claude Code's session ended. Ask it again.", 1); }
+    free(t->side_q); t->side_q = NULL;
+    free(t->side_next); t->side_next = NULL;
+    free(t->side_hist); t->side_hist = NULL;
+}
+static int side_send(HThread *t, const char *q, char *why, size_t cap)   /* (roadmap 87b): its session started first, resumed, if it isn't running */
+{
+    if (!t->proc && !agent_start(t)) { snprintf(why, cap, "The question on the side wasn't asked: Claude Code didn't start."); return 0; }
+    if (!turn_side_question(&t->tn, q, t->side_hist)) { snprintf(why, cap, "The question on the side wasn't asked: Claude Code isn't running."); return 0; }
+    free(t->side_q);
+    t->side_q = strdup(q);
+    t->side_waiting = 1;
+    add_entry(t, "side_q", q, 1);
+    add_entry(t, "info", "Asked on the side: Claude Code is answering. It isn't added to the conversation.", 1);
+    t->ev_known = 0;
+    return 1;
+}
+static void sk_side(void *c, int ok, const char *text)   /* its answer, or why there isn't one: in the thread, set apart, never sent as a message */
+{
+    HThread *t = c;
+    if (!t->side_waiting) return;
+    t->side_waiting = 0;
+    add_entry(t, ok ? "side" : "side_fail", text, 1);
+    free(t->side_last); t->side_last = strdup(text ? text : ""); t->side_last_ok = ok; t->side_n++;
+    if (ok) { char *h = cs_side_history_add(t->side_hist, t->side_q, text, SIDE_HIST_MAX); free(t->side_hist); t->side_hist = h; }
+    free(t->side_q); t->side_q = NULL;
+    if (t->side_next) {   /* the one that waited */
+        char *q = t->side_next, why[200];
+        t->side_next = NULL;
+        if (!side_send(t, q, why, sizeof why)) add_entry(t, "error", why, 1);
+        free(q);
+    }
+    t->ev_known = 0;
+}
+static int side_ask(HThread *t, const char *q, char *why, size_t cap)   /* 0 refused (why), 1 asked, 2 waits for the one before */
+{
+    while (q && (*q == ' ' || *q == '\n' || *q == '\t')) q++;
+    if (strcmp(t->agent, "claude")) { snprintf(why, cap, "A question on the side is Claude Code's (its /btw), so it wasn't sent. Send it as a message instead."); return 0; }
+    if (!q || !*q) { snprintf(why, cap, "Type the question after /btw: Claude Code answers it on the side."); return 0; }
+    if (t->side_waiting && !t->proc) side_end(t);   /* (its session ended without a word) */
+    if (t->side_waiting) {   /* one at a time: the next waits for this one's answer */
+        if (t->side_next) { snprintf(why, cap, "A question on the side is already waiting: ask this one after it's answered."); return 0; }
+        t->side_next = strdup(q);
+        add_entry(t, "info", "This question on the side waits for the one before it to be answered.", 1);
+        return 2;
+    }
+    return side_send(t, q, why, cap);
 }
 static void sk_ask_gone(void *c) { add_entry(c, "info", ((HThread *)c)->ask_codex ? "Codex no longer needs an answer." : ((HThread *)c)->ask_claude ? "Claude no longer needs an answer." : "The MCP server no longer needs an answer.", 1); }
 /* ---- the spec and memory (work/spec_parse, work/memory_rank, roadmap 3h): SPEC.md at the repository's top (or the folder,
@@ -2625,6 +2679,7 @@ static void on_agent_done_main(void *arg)
             free(err);
         }
         turn_closed_why(&t->tn, t->exit_msg);   /* a turn in progress ends as an error (sk_done) */
+        side_end(t);   /* (roadmap 87b) */
     }
     free(d);
 }
@@ -2882,7 +2937,8 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side };
+    side_end(t);   /* (a question on the side: the new session starts with none before it, roadmap 87b) */
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
     t->nmcp_bad = 0; t->mcp_link_srv[0] = t->mcp_link[0] = 0;
@@ -3667,7 +3723,15 @@ static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the 
         const char *post = !strcmp(e->role, "tool") ? "**" : !strcmp(e->role, "result") || !strcmp(e->role, "info") ? "*" : "";
         size_t need = len + strlen(e->text) + 64;
         if (need > cap) { cap = need * 2; b = realloc(b, cap); }
-        if (!strcmp(e->role, "diff")) {   /* an edit's diff, fenced, to render as one */
+        if (!strcmp(e->role, "side_q")) {   /* a question on the side (roadmap 87b): set apart, as asked */
+            need = len + strlen(e->text) + 120;
+            if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+            len += (size_t)snprintf(b + len, cap - len, "**On the side** \xC2\xB7 *%s asked: %s*\n\n", other ? e->who : "You", e->text);
+        } else if (!strcmp(e->role, "side") || !strcmp(e->role, "side_fail")) {   /* its answer, or why there isn't one */
+            need = len + strlen(e->text) + 120;
+            if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+            len += (size_t)snprintf(b + len, cap - len, !strcmp(e->role, "side") ? "**On the side, Claude Code answered:**\n\n%s\n\n" : "**On the side, no answer:** %s\n\n", e->text);
+        } else if (!strcmp(e->role, "diff")) {   /* an edit's diff, fenced, to render as one */
             need = len + strlen(e->text) + 32;
             if (need > cap) { cap = need * 2; b = realloc(b, cap); }
             len += (size_t)snprintf(b + len, cap - len, "```diff\n%s\n```\n\n", e->text);
@@ -4579,6 +4643,18 @@ static void api_main(void *arg)
         cJSON_AddBoolToObject(o, "skills", t->tn.cmds.skills);
         char aq[8];
         int all = http_query_get(r->query, "all", aq, sizeof aq) && aq[0] == '1';   /* (all=1: a skill turned off too, marked, to turn it on again: roadmap 70b) */
+        if (!strcmp(t->agent, "claude")) {   /* a question on the side (roadmap 87b): c3code's, as Claude Code's own /btw */
+            int has = 0;
+            for (int i = 0; i < t->tn.cmds.n; i++) if (!strcasecmp(t->tn.cmds.c[i].name, "btw")) has = 1;
+            cJSON *x = has ? NULL : cJSON_CreateObject();
+            if (x) {
+                cJSON_AddStringToObject(x, "name", "btw");
+                cJSON_AddStringToObject(x, "description", "A question on the side, while it works: answered from the conversation, not added to it");
+                cJSON_AddStringToObject(x, "hint", "<question>");
+                cJSON_AddStringToObject(x, "insert", "/");
+                cJSON_AddItemToArray(a, x);
+            }
+        }
         for (int i = 0; i < t->tn.cmds.n; i++) {
             const AcCmd *c = &t->tn.cmds.c[i];
             if (c->off && !all) continue;   /* (a Codex skill turned off isn't offered, roadmap 70a) */
@@ -4603,6 +4679,8 @@ static void api_main(void *arg)
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
         context_fill_json(o, t);   /* how full, by Claude Code's own measure (roadmap 85b) */
+        if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
+        if (t->side_n) { cJSON *x = cJSON_AddObjectToObject(o, "side_last"); cJSON_AddNumberToObject(x, "n", t->side_n); cJSON_AddBoolToObject(x, "ok", t->side_last_ok); cJSON_AddStringToObject(x, "text", t->side_last); }   /* (the last answer, to say) */
         if (!strcmp(t->agent, "claude")) {   /* where it compacts, chosen for it, and the choices (roadmap 86b) */
             char w[60];
             compact_choice_words(t->compact, w, sizeof w);
@@ -5079,6 +5157,12 @@ static void api_main(void *arg)
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/send")) {
         const char *text = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")) : NULL;
         if (!text || !*text) j->resp = err_reply(400, "no text", &j->resp_len);
+        else if (!strncasecmp(text, "/btw", 4) && (!text[4] || text[4] == ' ' || text[4] == '\n' || text[4] == '\t')) {   /* a question on the side (roadmap 87b): never a message */
+            char swhy[200];
+            int sr = side_ask(t, text + 4, swhy, sizeof swhy);
+            if (!sr) j->resp = err_reply(400, swhy, &j->resp_len);
+            else { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "ok", 1); cJSON_AddBoolToObject(o, "side", 1); if (sr == 2) cJSON_AddBoolToObject(o, "waits", 1); j->resp = reply(200, o, &j->resp_len); }
+        }
         else if (t->tn.busy && t->proc && turn_steer(&t->tn, text)) {   /* a message while it works (roadmap 61b): into the running turn */
             add_entry(t, "user", text, 1);
             add_entry(t, "info", "Sent while it works: it takes it at its next step.", 1);
@@ -5136,6 +5220,13 @@ static void api_main(void *arg)
             save_index();
             j->resp = ok_reply(&j->resp_len);
         }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/side")) {   /* a question on the side, to Claude Code (roadmap 87b): {question}; its answer comes in the thread */
+        const char *sq = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "question"));
+        char swhy[200];
+        int r2 = side_ask(t, sq ? sq : "", swhy, sizeof swhy);
+        if (!r2) j->resp = err_reply(400, swhy, &j->resp_len);
+        else { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "ok", 1); if (r2 == 2) cJSON_AddBoolToObject(o, "waits", 1); j->resp = reply(200, o, &j->resp_len); }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/compact")) {   /* where Claude Code compacts (roadmap 86b): off and on in the running session; a window as it resumes */
         const char *cv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "compact"));

@@ -1421,6 +1421,42 @@ PY
 python3 "$T/cppage.py" > "$T/cppage.txt" 2>&1
 ok "the remote page: where it compacts, to choose; one chosen" "grep -q 'OPTS Claude Code.s own setting | A 200K window | \*A 300K window | A 400K window | A 600K window | The window tuned for the model | Auto-compact off' '$T/cppage.txt' && api '/api/thread?id=$CP' | grep -q '\"compact\":\"auto\"' || { tail -3 '$T/cppage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- a question on the side (roadmap 87b): POST /api/thread/side and "/btw" in /api/send; its session started first; while it works; the answer in the thread, never a message; a second waits; its history; Codex refused; an error said; the page ---
+mkdir -p "$T/sdq" "$T/sdx"
+rm -f "$T/in.log"; export FAKE_SIDE_MS=1200; SLOW_MS=400 SLOW_STEPS=3 start; unset FAKE_SIDE_MS
+SQ=$(api /api/new "{\"folder\":\"$T/sdq\"}" | num id)
+SDX=$(api /api/new "{\"folder\":\"$T/sdx\",\"agent\":\"codex\"}" | num id)
+sdmd() { api "/api/thread?id=$SQ" | python3 -c "import json,sys; print(json.load(sys.stdin)['markdown'])"; }
+ok "its session not running: started, then asked, with no history" "api /api/thread/side '{\"id\":'$SQ',\"question\":\"what word\"}' | grep -q '\"ok\":true' && for i in \$(seq 1 40); do said $SQ 'Side answer to: what word (0 before)' && break; sleep 0.25; done && grep -q '\"subtype\":\"side_question\",\"question\":\"what word\",\"history\":\[\]' '$T/in.log'"
+api /api/send "{\"id\":$SQ,\"text\":\"hello\"}" >/dev/null; sleep 1
+ok "while it works: /btw in a message asks it on the side" "api /api/send '{\"id\":'$SQ',\"text\":\"/btw and then\"}' | grep -q '\"side\":true'"
+ok "a second one waits for the first; a third is refused" "api /api/thread/side '{\"id\":'$SQ',\"question\":\"next one\"}' | grep -q '\"waits\":true' && api /api/thread/side '{\"id\":'$SQ',\"question\":\"one more\"}' | grep -q 'already waiting' && api '/api/thread?id=$SQ' | grep -q '\"side_waiting\":true'"
+wait_idle $SQ >/dev/null; for i in $(seq 1 60); do said $SQ 'Side answer to: next one (2 before)' && break; sleep 0.25; done
+ok "answered in turn, each with those before as its history" "said $SQ 'Side answer to: and then (1 before)' && said $SQ 'Side answer to: next one (2 before)' && grep 'question\":\"next one\"' '$T/in.log' | grep -q 'Side answer to: and then (1 before)'"
+ok "never sent as a message; the turn went on (one result)" "! grep -q '/btw' '$T/in.log' && [ \$(grep '\"and then\"' '$T/in.log' | grep -vc side_question) = 0 ] && [ \$(grep -c '\"type\":\"user\"' '$T/in.log') = 1 ]"
+ok "in the thread, set apart: the question and its answer" "sdmd | grep -q '^\*\*On the side\*\* · \*You asked: and then\*' && sdmd | grep -A2 '^\*\*On the side, Claude Code answered:\*\*' | grep -q 'Side answer to: and then' && api '/api/thread?id=$SQ' | python3 -c \"import json,sys; l=json.load(sys.stdin)['side_last']; sys.exit(0 if l['n']==3 and l['ok'] and l['text']=='Side answer to: next one (2 before)' else 1)\""
+ok "/btw among Claude Code's commands; not Codex's" "api '/api/commands?id=$SQ' | grep -q '\"name\":\"btw\"' && ! api '/api/commands?id=$SDX' | grep -q '\"name\":\"btw\"'"
+ok "a Codex thread: refused, it's Claude Code's" "api /api/thread/side '{\"id\":'$SDX',\"question\":\"hi\"}' | grep -q \"Claude Code's (its /btw)\" && api /api/send '{\"id\":'$SDX',\"text\":\"/btw hi\"}' | grep -q \"Claude Code's (its /btw)\" && ! ls '$T/sdx' | grep -q fake_codex"
+ok "an empty question: what to type" "api /api/send '{\"id\":'$SQ',\"text\":\"/btw  \"}' | grep -q 'Type the question after /btw'"
+cat > "$T/sdpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$SQ']", timeout=8000); pg.click("[data-id='$SQ']")
+    pg.wait_for_function("document.getElementById('conv').textContent.includes('next one')", timeout=8000)
+    pg.fill("#box", "/bt"); pg.dispatch_event("#box", "input"); pg.wait_for_timeout(800)
+    print("CMDS", " | ".join(pg.eval_on_selector_all("#cmds .cmd b", "bs => bs.map(b => b.textContent)")))
+    pg.fill("#box", "/btw from the page"); pg.click("#send")
+    pg.wait_for_function("document.getElementById('sidesay').textContent.length > 0", timeout=10000)
+    print("SAID", pg.inner_text("#sidesay"))
+    print("LIST", "Side answer to: from the page" in pg.inner_text("#conv")); b.close()
+PY
+python3 "$T/sdpage.py" > "$T/sdpage.txt" 2>&1
+ok "the remote page: /btw offered, asked from the box, shown, and said" "grep -q 'CMDS /btw <question>' '$T/sdpage.txt' && grep -q 'SAID Claude Code answered on the side: Side answer to: from the page (3 before)' '$T/sdpage.txt' && grep -q 'LIST True' '$T/sdpage.txt' || { tail -4 '$T/sdpage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_SIDE_FAIL='side_question: not now'; start; unset FAKE_SIDE_FAIL
+ok "its session ended with the server: started again (resumed); an error said" "api /api/thread/side '{\"id\":'$SQ',\"question\":\"again\"}' | grep -q '\"ok\":true' && for i in \$(seq 1 40); do said $SQ 'On the side, no answer:\*\* side_question: not now' && break; sleep 0.25; done && said $SQ 'On the side, no answer:\*\* side_question: not now'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a message while it works (roadmap 61b): into the running turn (Claude Code: priority next; Codex: turn/steer); Codex's turn just ended: the next message ---
 mkdir -p "$T/stc" "$T/stx"
 rm -f "$T/in.log"; export FAKE_STREAM_MS=400 FAKE_STEPS=3; start; unset FAKE_STREAM_MS FAKE_STEPS

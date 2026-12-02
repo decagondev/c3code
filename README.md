@@ -2,6 +2,27 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.48: A question on the side, everywhere else (round 33, feature 87b; plan of record step 84). Feature 87 is done.
+- c3code-server asks Claude Code on the side: POST /api/thread/side
+  {"id", "question"}, or "/btw" and the question sent as a message
+  (POST /api/send), while it works or between turns. It's never sent
+  as a message. Its session starts (resumed) first if it isn't
+  running.
+- The question and the answer come in the thread, set apart ("On the
+  side"). The thread's JSON says while one is being answered
+  ("side_waiting") and gives the last answer ("side_last"). The
+  earlier ones (since its session started, the last ten) go with the
+  next. A second waits for the first; a third is refused until then.
+  An error, or no answer, is said.
+- Claude Code's commands (GET /api/commands) list /btw, so the remote
+  page and c3 tui offer it as you type "/". The remote page tells a
+  screen reader the answer, and says while it's being answered.
+- c3 tui: Ctrl+K, "Ask Claude Code on the side...", puts "/btw " in
+  the message box; sent, it says it was asked on the side.
+- Codex and other agents' threads refuse it: it's Claude Code's.
+- The desktop and c3code-server build the history the same way, in
+  the core (providers/claude_stream).
+
 v2.47: A question on the side, on the desktop (round 33, feature 87a; plan of record step 83).
 - In a Claude Code thread, "/btw" and a question in the message box
   asks Claude Code on the side, as its own /btw does: while it works

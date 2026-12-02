@@ -422,6 +422,18 @@ int cs_side_answer(const char *response_json, char **answer)   /* {"response": "
     cJSON_Delete(j);
     return *answer != NULL;
 }
+char *cs_side_history_add(const char *history_json, const char *question, const char *response, int max)   /* the next question's history: this one added, the oldest dropped past max */
+{
+    cJSON *h = history_json ? cJSON_Parse(history_json) : NULL, *e = cJSON_CreateObject();
+    if (!cJSON_IsArray(h)) { cJSON_Delete(h); h = cJSON_CreateArray(); }
+    cJSON_AddStringToObject(e, "question", question ? question : "");
+    cJSON_AddStringToObject(e, "response", response ? response : "");
+    cJSON_AddItemToArray(h, e);
+    while (cJSON_GetArraySize(h) > (max > 0 ? max : 1)) cJSON_DeleteItemFromArray(h, 0);
+    char *s = cJSON_PrintUnformatted(h);
+    cJSON_Delete(h);
+    return s;
+}
 char *cs_get_settings(void)
 {
     cJSON *r = cJSON_CreateObject();

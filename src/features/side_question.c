@@ -53,17 +53,10 @@ static void side_show(void *c, int ok, const char *text)   /* its answer, or why
     if (!ok) cJSON_AddTrueToObject(o, "failed");
     emit_c3(t, o);
     if (ok) {   /* kept for the next one, so a follow-up can build on it */
-        cJSON *h = t->side_hist ? cJSON_Parse(t->side_hist) : NULL, *e = cJSON_CreateObject();
-        if (!cJSON_IsArray(h)) { cJSON_Delete(h); h = cJSON_CreateArray(); }
-        cJSON_AddStringToObject(e, "question", t->side_q ? t->side_q : "");
-        cJSON_AddStringToObject(e, "response", text);
-        cJSON_AddItemToArray(h, e);
-        while (cJSON_GetArraySize(h) > SIDE_HIST_MAX) cJSON_DeleteItemFromArray(h, 0);
+        char *h = cs_side_history_add(t->side_hist, t->side_q, text, SIDE_HIST_MAX);
         free(t->side_hist);
-        char *s = cJSON_PrintUnformatted(h);
-        t->side_hist = s ? xstrdup(s) : NULL;
-        cJSON_free(s);
-        cJSON_Delete(h);
+        t->side_hist = h ? xstrdup(h) : NULL;
+        free(h);
     }
     char say[600];   /* to a screen reader, whichever thread it is */
     snprintf(say, sizeof say, ok ? "Claude Code answered on the side: %.500s" : "The question on the side wasn't answered: %.500s", text);

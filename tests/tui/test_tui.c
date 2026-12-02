@@ -1294,6 +1294,19 @@ int main(void)
         if (!(listed && said)) { printf("    (86b: listed %d said %d)\n", listed, said); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("where Claude Code compacts, from c3 tui: the choices, one chosen, said", listed && said);
     }
+    {   /* a question on the side, from c3 tui (roadmap 87b): Ctrl+K puts "/btw " in the message box; asked, said, its answer in the thread */
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "ask claude code on", 18);
+        wait_for("\xE2\x80\xBA ask claude code on", 3000);
+        pl_pty_write(p, "\r", 1);
+        int box = wait_for("/btw", 3000) && screen_has("Type the question after /btw");
+        pl_pty_write(p, "what now\r", 9);
+        int asked = wait_for("Asked on the side: Claude Code's answer comes in the thread", 4000);
+        int answered = wait_for("Side answer to: what now", 8000) && screen_has("On the side");
+        if (!(box && asked && answered)) { printf("    (87b: box %d asked %d answered %d)\n", box, asked, answered); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a question on the side, from c3 tui: /btw from Ctrl+K, asked, its answer in the thread", box && asked && answered);
+    }
     {   /* a message while it works (roadmap 61b): the composer says Enter sends it in now; sent, it's taken in that turn */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_STREAM_MS=600 FAKE_STEPS=4 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

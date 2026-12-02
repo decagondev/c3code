@@ -3713,6 +3713,13 @@ static char g_side[800];
 static void ts_side(void *c, int ok, const char *text) { (void)c; snprintf(g_side, sizeof g_side, "%d %s", ok, text); }
 static void test_side_question(void)   /* roadmap 87: a question on the side, as Claude Code 2.1.334 answers side_question */
 {
+    {   /* the next one's history (roadmap 87b, shared by the desktop and c3code-server): this one added, the oldest dropped past the most */
+        char *h = cs_side_history_add(NULL, "a?", "A.", 2), *h2 = cs_side_history_add(h, "b?", "B.", 2), *h3 = cs_side_history_add(h2, "c?", "C.", 2), *hb = cs_side_history_add("not json", "x?", "X.", 10);
+        CHECK(h && !strcmp(h, "[{\"question\":\"a?\",\"response\":\"A.\"}]"));
+        CHECK(h3 && !strcmp(h3, "[{\"question\":\"b?\",\"response\":\"B.\"},{\"question\":\"c?\",\"response\":\"C.\"}]"));
+        CHECK(hb && !strcmp(hb, "[{\"question\":\"x?\",\"response\":\"X.\"}]"));
+        free(h); free(h2); free(h3); free(hb);
+    }
     char *r = cs_side_question("what \"word\"?", "[{\"question\":\"sky?\",\"response\":\"Blue.\"}]");
     cJSON *j = cJSON_Parse(r), *q = cJSON_GetObjectItemCaseSensitive(j, "request");
     CHECK(r && !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "request_id")), "c3-side") && !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(q, "subtype")), "side_question"));
