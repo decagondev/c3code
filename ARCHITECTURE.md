@@ -92,6 +92,7 @@ User-facing features built on the above: reviews, compaction, background process
 | `features/usage.c` | 243 | usage overview (built from the logs, in the background) |
 | `features/cross_review.c` | 122 | cross-agent review: a second agent reviews a turn's changes |
 | `features/compaction.c` | 97 | context management: compact, or continue in a fresh thread with a summary |
+| `features/side_question.c` | 104 | a question on the side, to Claude Code: "/btw" in the message box (roadmap 87a) |
 | `features/processes.c` | 319 | background processes: dev servers, watchers, long builds |
 | `features/fix_this.c` | 24 | "Ask the agent to fix this" (errors, failed tools and commands) |
 | `features/bookmarks.c` | 56 | bookmarks in a thread |

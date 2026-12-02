@@ -311,6 +311,20 @@ static void render_event(Thread *t, const cJSON *j)
                 out("\n", &pth);
             }
             t->need_header = TRUE;
+        } else if (!strcmp(c3, "side")) {   /* a question on the side and its answer (roadmap 87a): set apart, not the conversation */
+            out_para(0, TW(180), TW(50));
+            out_header("On the side", &ST_AI_HDR, g_event_ts);
+            out_para(0, 0, TW(30));
+            out("You asked: ", &ST_INFO);
+            out(jstr(j, "question") ? jstr(j, "question") : "", &ST_INFO);
+            out("\n", &ST_INFO);
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "failed"))) {
+                out_para(0, 0, TW(40));
+                out("No answer: ", &ST_INFO);
+                out(text, &ST_INFO);
+                out("\n", &ST_INFO);
+            } else render_markdown(text, 0);
+            t->need_header = TRUE;
         } else if (!strcmp(c3, "info")) {
             out_para(0, TW(60), TW(60));
             out(text, &ST_INFO);

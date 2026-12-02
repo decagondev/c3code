@@ -1051,6 +1051,19 @@ static void model_answer(Turn *t, const char *rid, const char *body)
         cJSON_Delete(hj);
         return;
     }
+    if (rid && !strcmp(rid, "c3-side")) {   /* a question on the side, answered (roadmap 87) */
+        cJSON *sj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sj, "subtype"));
+        int ok = sub && !strcmp(sub, "success");
+        char *r = ok ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(sj, "response")) : NULL, *a = NULL;
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sj, "error"));
+        if (ok && cs_side_answer(r, &a)) { if (t->sink.side) t->sink.side(t->sink.ctx, 1, a); }
+        else if (t->sink.side) t->sink.side(t->sink.ctx, 0, ok ? "Claude Code gave no answer." : er && *er ? er : "Claude Code couldn't answer it.");
+        free(a);
+        free(r);
+        cJSON_Delete(sj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-fill")) {   /* how full, by its own measure (roadmap 85): no answer, nothing said */
         cJSON *fj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fj, "subtype"));
@@ -1510,6 +1523,13 @@ int turn_hooks(Turn *t)
     cJSON_Delete(p);
     put(t, cx_call(&t->cx, "hooks/list", ps, &t->hooks_rid));
     free(ps);
+    return 1;
+}
+
+int turn_side_question(Turn *t, const char *question, const char *history_json)   /* (roadmap 87) */
+{
+    if (t->kind != TK_CLAUDE || !t->sink.write || !question || !*question) return 0;
+    put(t, cs_side_question(question, history_json));
     return 1;
 }
 

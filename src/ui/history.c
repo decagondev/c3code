@@ -171,6 +171,16 @@ void send_prompt(void)
         return;
     }
     if (text[0] == '&' && text[1] == '&') memmove(text, text + 1, strlen(text));
+    if (!_strnicmp(text, "/btw", 4) && (!text[4] || text[4] == ' ' || text[4] == '\n' || text[4] == '\t')) {   /* a question on the side (roadmap 87a), as Claude Code's own /btw */
+        side_ask(t, text + 4);
+        hist_add(t, text);
+        SetWindowTextW(g_input, L"");
+        free(t->draft);
+        t->draft = NULL;
+        t->hist_pos = -1;
+        free(text);
+        return;
+    }
     int nimg = t->nattach;
     char *images = take_attachments(t);
     char *ctx = t->shell_ctx, *ctx_cmd = t->shell_ctx_cmd;   /* the last command's output goes with this message */

@@ -64,6 +64,9 @@ void engine_changes(void *c, const TcSummary *s)   /* a turn's changes, as the a
 void engine_running(void *c, const RunNow *r) { ((Thread *)c)->run_now = *r; }   /* what's running now (roadmap 66a): the working line says it */
 void (*g_context_show)(void *thread, int ok, const char *json);   /* (features/context_view.c: roadmap 59a) */
 static void cle_context(void *c, int ok, const char *json) { if (g_context_show) g_context_show(c, ok, json); }
+void (*g_side_show)(void *thread, int ok, const char *text);   /* (features/side_question.c: roadmap 87a) */
+void (*g_side_ended)(void *thread);
+static void cle_side(void *c, int ok, const char *text) { if (g_side_show) g_side_show(c, ok, text); }
 static void cle_fill(void *c, double used, double window, double compact_at)   /* how full, by its own measure (roadmap 85): the meter and the offer follow */
 {
     Thread *t = c;
@@ -108,7 +111,7 @@ static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .fill = cle_fill, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files, .changes = engine_changes, .draws_results = 1 };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .side = cle_side, .fill = cle_fill, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files, .changes = engine_changes, .draws_results = 1 };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);
@@ -187,7 +190,7 @@ static void cle_switched(void *c, int what, int ok, const char *words)   /* how 
     }
     ev_publish(EV_CHANGED, t->id, NULL, NULL);   /* the model and effort controls show it */
 }
-static void cle_reset(Thread *t) { turn_free(&t->tn); memset(&t->tn, 0, sizeof t->tn); }
+static void cle_reset(Thread *t) { if (g_side_ended) g_side_ended(t); turn_free(&t->tn); memset(&t->tn, 0, sizeof t->tn); }
 
 static void cle_answer(Thread *t, int choice) { turn_answer(&t->tn, choice); }
 

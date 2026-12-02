@@ -162,6 +162,18 @@ static DWORD WINAPI reader(LPVOID p) {
                 "\"errors\":[%s]}}}}", id, local, L ? ",{\"behavior\":\"allow\",\"source\":\"session\",\"rule\":\"WebSearch\",\"editability\":\"session\"}" : "", cwdj, L ? "" : "{\"file\":\"C:\\\\proj\\\\.claude\\\\settings.local.json\",\"path\":\"\",\"message\":\"Invalid JSON\"}");
             free(L);
             wr(buf);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"side_question\"")) {   /* a question on the side (roadmap 87), as 2.1.334 answers: started, then its answer; FAKE_SIDE_MS: how long it takes; FAKE_SIDE_FAIL: an error */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[1400], qs[300] = "";
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            if ((q = strstr(line, "\"question\":\""))) { q += 12; int k = 0; while (*q && *q != '"' && k < 299) { if (*q == '\\' && q[1]) q++; qs[k++] = *q++; } qs[k] = 0; }
+            int nh = 0;
+            for (char *r = strstr(line, "\"history\""); r && (r = strstr(r, "\"response\":")); r++) nh++;
+            snprintf(buf, sizeof buf, "{\"type\":\"system\",\"subtype\":\"control_request_progress\",\"request_id\":\"%s\",\"status\":\"started\",\"uuid\":\"fake-p\",\"session_id\":\"fake\"}", id);
+            wr(buf);
+            if (getenv("FAKE_SIDE_MS")) Sleep(atoi(getenv("FAKE_SIDE_MS")));
+            if (getenv("FAKE_SIDE_FAIL")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"%s\"}}", id, getenv("FAKE_SIDE_FAIL"));
+            else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"response\":\"Side answer to: %s (%d before)\",\"synthetic\":false}}}", id, qs, nh);
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_hooks_listing\"")) {   /* which hooks run (roadmap 62): as the SDK's types say */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[2400];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }

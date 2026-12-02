@@ -283,6 +283,7 @@ void split_paint(HDC dc);
 BOOL compact_native(const Thread *t);
 void codex_compact_now(Thread *t);
 void compact_start(Thread *t);
+void side_ask(Thread *t, const char *question);   /* a question on the side, to Claude Code (roadmap 87) */
 void compact_choose(Thread *t, const char *choice);   /* where Claude Code compacts, for this thread (roadmap 86) */
 void handoff_finish(Thread *t);
 void proc_stop(BgProc *bp);
@@ -433,6 +434,8 @@ extern void (*g_rewind_files_show)(void *thread, int dry, int ok, const char *js
 void main_status_text(wchar_t *buf, int n);   /* ui/main_window.c: what the status line says (roadmap 66a) */   /* providers/claude_engine.c: both engines' sink.running (roadmap 66a) */   /* providers/claude_engine.c: both engines' sink.permissions */
 extern void (*g_ext_import_show)(void *thread, int what, int ok, const char *json);   /* providers/codex_engine.c; set by features/ext_import_ui.c (roadmap 69a) */
 extern void (*g_sandbox_show)(void *thread, int ws, const char *words);   /* providers/codex_engine.c; set by features/win_sandbox_ui.c (roadmap 64a) */
+extern void (*g_side_show)(void *thread, int ok, const char *text);   /* providers/claude_engine.c; set by features/side_question.c (roadmap 87a) */
+extern void (*g_side_ended)(void *thread);
 extern void (*g_context_show)(void *thread, int ok, const char *json);   /* providers/claude_engine.c; set by features/context_view.c (roadmap 59a) */
 extern void (*g_task_output_show)(void *thread, const char *task, int ok, const char *text, long long total, int truncated);   /* providers/claude_engine.c; set by features/task_output_ui.c (roadmap 60a) */
 extern void (*g_mcp_fix_show)(void *thread, const char *server, int ev, const char *text);

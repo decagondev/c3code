@@ -139,6 +139,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*task_output)(void *ctx, const char *task, int ok, const char *text, long long total, int truncated);   /* a background task's output, as asked (roadmap 60): its end (ok), or why not (text) */
     void (*switched)(void *ctx, int what, int ok, const char *words);   /* a model (1), an effort (2) or a mode (3, roadmap 57) switched in place, or refused, with what to say (roadmap 55) */
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
+    void (*side)(void *ctx, int ok, const char *text);   /* a question on the side, answered (roadmap 87): ok, its answer; else why not */
     void (*fill)(void *ctx, double used, double window, double compact_at);   /* how full, by Claude Code's own measure, after each turn (roadmap 85): compact_at -1 when it won't compact, 0 unsaid */
     int draws_results;   /* the front end draws a result's words and fix itself (the desktop's render): not said again (roadmap 84) */
 } TurnSink;
@@ -224,6 +225,7 @@ void turn_session_mode(Turn *t, const char *mode);
 int  turn_task_output(Turn *t, const char *task_id);
 /* Claude Code's own account of its context (roadmap 59), through sink.context. 1 if asked. */
 int  turn_context(Turn *t);
+int  turn_side_question(Turn *t, const char *question, const char *history_json);   /* Claude: a question on the side (roadmap 87), answered through the sink's side; 0 if it can't */
 int  turn_set_autocompact(Turn *t, int on);   /* Claude: auto-compact off or on in the running session (roadmap 86); 0 if it can't */
 /* Which hooks run (roadmap 62): Claude Code's get_hooks_listing, Codex's hooks/list for the thread; through sink.hooks. 1 if asked. */
 int  turn_hooks(Turn *t);

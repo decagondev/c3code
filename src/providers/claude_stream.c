@@ -404,6 +404,24 @@ char *cs_set_autocompact(int on)   /* auto-compact off or on, in the running ses
     cJSON_AddItemToObject(r, "settings", st);
     return control("c3-autocompact", r);
 }
+char *cs_side_question(const char *question, const char *history_json)   /* (roadmap 87): Claude Code's /btw, answered from the conversation, with no tools, and not added to it */
+{
+    cJSON *r = cJSON_CreateObject(), *h = history_json ? cJSON_Parse(history_json) : NULL;
+    cJSON_AddStringToObject(r, "subtype", "side_question");
+    cJSON_AddStringToObject(r, "question", question ? question : "");
+    if (!cJSON_IsArray(h)) { cJSON_Delete(h); h = cJSON_CreateArray(); }
+    cJSON_AddItemToObject(r, "history", h);
+    return control("c3-side", r);
+}
+int cs_side_answer(const char *response_json, char **answer)   /* {"response": "..." or null, "synthetic": false} */
+{
+    cJSON *j = response_json ? cJSON_Parse(response_json) : NULL;
+    const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "response"));
+    *answer = NULL;
+    if (a && *a) { size_t n = strlen(a); *answer = malloc(n + 1); if (*answer) memcpy(*answer, a, n + 1); }
+    cJSON_Delete(j);
+    return *answer != NULL;
+}
 char *cs_get_settings(void)
 {
     cJSON *r = cJSON_CreateObject();

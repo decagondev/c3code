@@ -2,6 +2,25 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.47: A question on the side, on the desktop (round 33, feature 87a; plan of record step 83).
+- In a Claude Code thread, "/btw" and a question in the message box
+  asks Claude Code on the side, as its own /btw does: while it works
+  or between turns. Ctrl+K, "Ask Claude Code on the side...", puts
+  "/btw " in the message box for you.
+- Claude Code answers from the conversation so far, with no tools,
+  and the turn goes on. Neither the question nor the answer becomes
+  part of the conversation: the thread shows them set apart, under
+  "On the side", and a screen reader is told the answer.
+- The earlier questions on the side and their answers (since its
+  session started, the last ten) go with the next one, so you can
+  follow one up. A second question while the first is answered waits
+  for it. If Claude Code isn't running, its session starts (resumed)
+  first. An error, or no answer, is said.
+- In a Codex or other agent's thread, "/btw" says it's Claude Code's
+  and sends nothing.
+- Still to come (87b, v2.48): the same in c3code-server, the remote
+  page and c3 tui.
+
 v2.46: Where Claude Code compacts, chosen everywhere else (round 32, feature 86b; plan of record step 82). Feature 86 is done.
 - c3code-server keeps each Claude Code thread's choice and gives it
   to Claude Code in its one --settings, with the sandbox's. The

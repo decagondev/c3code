@@ -67,6 +67,8 @@ char *cs_stop_task(const char *task_id);
 char *cs_set_model(const char *model);
 char *cs_set_effort(const char *effort);
 char *cs_set_autocompact(int on);   /* auto-compact off or on, in the running session (roadmap 86) */
+char *cs_side_question(const char *question, const char *history_json);   /* a question on the side (roadmap 87): history, a JSON array of {question, response}, or NULL */
+int cs_side_answer(const char *response_json, char **answer);   /* its answer: 1 and the text (malloc), else 0 */
 char *cs_set_mode(const char *mode);
 char *cs_task_output(const char *task_id);
 char *cs_context_usage(void);

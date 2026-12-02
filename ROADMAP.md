@@ -415,6 +415,8 @@ stages M and N.
 | 80 | v2.44 | *Done.* 85b. The same, in c3code-server, the remote page and c3 tui, which show no fullness today | 79 |
 | 81 | v2.45 | *Done.* 86a. Where Claude Code compacts, chosen for a thread: the engine and the desktop | 80 |
 | 82 | v2.46 | *Done.* 86b. The same, in c3code-server, the remote page and c3 tui | 81 |
+| 83 | v2.47 | *Done.* 87a. A question on the side, to Claude Code while it works: the engine and the desktop | 82 |
+| 84 | v2.48 | 87b. The same, in c3code-server, the remote page and c3 tui | 83 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -519,6 +521,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 84. Why Claude Code didn't start, from Claude Code | Done (v2.42), whole (it was 84a and 84b: see the plan of record). work/agent_health reads an error result's words and reason and gives the fix; c3code asks Claude Code for those results; the desktop, c3code-server, the remote page and c3 tui say them; a session is forgotten only when the conversation is gone. |
 | 85. How full, by Claude Code's own measure | Done (v2.43, v2.44): the engine asks after each Claude Code turn; the desktop's meter, offer and insights go by its window and where it compacts (85a); c3code-server keeps them for each thread and says them, and the remote page and c3 tui show them (85b). |
 | 86. Where Claude Code compacts, chosen for a thread | Done (v2.45, v2.46): the choice kept with the thread, given in the one --settings, off and on in the running session, a window as it resumes; on the desktop in Ctrl+K (86a); c3code-server keeps it and gives it in the thread's JSON, POST /api/thread/compact sets it, the remote page and c3 tui offer it (86b). |
+| 87. A question on the side | Partly done: 87a done (v2.47), the engine and the desktop. Left: 87b at v2.48 (c3code-server, the remote page, c3 tui). |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1828,6 +1831,45 @@ a desktop test, then a server check and a TUI check.
 *86a done at v2.45.* On the desktop, auto-compact off goes to the stand-in Claude's running session and the meter says it won't compact; a 300K window resumes its session with one --settings, and the meter says where it compacts (t144).
 
 *86b done at v2.46.* c3code-server keeps the choice in its index and gives the choices in the thread's JSON; POST /api/thread/compact turns auto-compact off at once or restarts the session with a window (refused while a turn runs); the remote page's "Compacts" list and c3 tui's "Where Claude Code compacts…" set it (server and TUI tests).
+
+## Round 33: a question on the side, while Claude Code works (written after v2.46, before its work)
+
+Research on 2 December 2026. Neither agent has a new release since round 32 (Claude Code 2.1.334; Codex 0.173.0, its
+next an alpha, now 0.175.0-alpha.4). Codex's guardian reviews are still marked unstable (their notifications'
+"shape is expected to change soon") and its subagents (`multi_agent_v2`) are still off by default. So this round looks
+at what Claude Code 2.1.334 takes that c3code doesn't send, and finds `side_question`, the request behind Claude Code's
+own `/btw`. It was run here as c3code runs Claude Code (`-p`, stream-json both ways):
+
+- **The request.** `{"subtype":"side_question","question":"...","history":[{"question":"...","response":"..."}]}`.
+  Claude Code first says `{"type":"system","subtype":"control_request_progress","request_id":...,"status":"started"}`,
+  then answers `{"response":"...","synthetic":false}` (`response` null if the model gave no text).
+- **While a turn runs.** Sent six seconds into a turn writing a 400-word story, it was answered at once, from the
+  conversation so far (a word given in the message), and the turn went on and finished as before.
+- **Not in the conversation.** The model answers with no tools ("Side questions cannot use tools"), in one reply, and
+  neither the question nor the answer is added: asked next whether it had been asked about the word, the session said
+  no. `history` carries earlier side questions and answers, so a follow-up can build on them.
+- **What c3code does today.** A message sent while a turn runs is steered into it (turn_steer) or waits; either way it
+  becomes part of the conversation. There is no way to ask what Claude is doing, or about something it said, without
+  adding to it.
+
+Considered, not in this round: Codex (no such request: a side question there would be a fork, `thread/fork` with
+`ephemeral`, and a turn on it, with its tools; a later round if wanted), the `autocompact_state` message Claude Code
+2.1.334 now sends at start (where it compacts and why: 85 already asks `get_context_usage`), `fork_conversation` (only
+under Remote Control), Codex's subagents and guardian reviews (above), and those still kept for later.
+
+**87. A question on the side (S).** In a Claude Code thread, a question can be asked on the side, while Claude works
+or between turns: "/btw" and the question in the message box (Claude Code's own word), or "Ask on the side..." in
+Ctrl+K. c3code sends `side_question` with the thread's earlier side questions and answers as `history` (those since
+the session started, at most ten), and starting the session first if it isn't running, as Compact does. The question
+and its answer are shown in the thread set apart ("On the side"), kept in its log but never sent as part of the
+conversation, and said to a screen reader; while it's being answered the thread says so. A second one while the first
+is answered waits for it. An error or no answer is said. Codex and ACP threads say it's Claude Code's. The core
+(providers/claude_stream builds the request and reads the answer; engine/turn's `turn_side_question` and the answer
+through the sink) and the desktop first (87a); then c3code-server (`POST /api/thread/side`, the answer in the thread),
+the remote page and c3 tui (87b). tests/fake_claude answers `side_question` from what it was sent; the unit tests, a
+desktop test, then a server check and a TUI check.
+
+*87a done at v2.47.* "/btw" and a question in the message box, or "Ask Claude Code on the side…" in Ctrl+K, sends Claude Code's side_question while it works or between turns (its session started first if it isn't running); the answer is shown under "On the side" with the question, read to a screen reader, and never sent as a message; up to ten earlier ones go with the next as its history; a second waits for the first; a Codex thread says it's Claude Code's; an error is said (t145).
 
 ## Rules against drift
 
