@@ -4018,6 +4018,85 @@ static void test_stop_task(void)   /* roadmap 56: one background task stopped, a
     turn_free(&t);
 }
 
+
+static char g_tmsg[2000];
+static void ts_task_msg(void *c, const char *j) { (void)c; tw_add(g_tmsg, j); }
+static void test_codex_subagents(void)   /* roadmap 93: Codex's subagents (multi_agent_v2), as Codex 0.173.0 sends them */
+{
+    CxConn c = { 0 };
+    CxEvent ev[8];
+    free(cx_thread_start(&c, "/w", "on-request", "workspace-write", NULL));
+    int n = cx_parse(&c, "{\"id\":1,\"result\":{\"thread\":{\"id\":\"th_p\"}}}", ev, 8);
+    CHECK(n == 1 && ev[0].kind == CX_THREAD && !strcmp(c.thread, "th_p"));
+    cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"subAgentActivity\",\"id\":\"call_0\",\"kind\":\"started\",\"agentThreadId\":\"th_c\",\"agentPath\":\"/root/lint\",\"model\":\"gpt-5.5\"}}}", ev, 8);
+    CHECK(n == 1 && ev[0].kind == CX_TASK && strstr(ev[0].body, "\"subtype\":\"task_started\"") && strstr(ev[0].body, "\"task_id\":\"th_c\"") && strstr(ev[0].body, "\"description\":\"lint\"") && strstr(ev[0].body, "\"task_type\":\"Codex subagent\""));
+    cx_free(ev, n);
+    /* the subagent's own thread: none of it is the thread's */
+    CHECK(cx_parse(&c, "{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_c\",\"turn\":{\"id\":\"tu_c\"}}}", ev, 8) == 0);
+    CHECK(cx_parse(&c, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_c\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"style ok\"}}}", ev, 8) == 0);
+    CHECK(cx_parse(&c, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"th_c\",\"item\":{\"type\":\"commandExecution\",\"id\":\"x\",\"command\":\"ls\"}}}", ev, 8) == 0);
+    CHECK(cx_parse(&c, "{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_g\",\"turn\":{\"id\":\"tu_g\"}}}", ev, 8) == 0);   /* (its own subagent's) */
+    CHECK(cx_parse(&c, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_g\",\"turn\":{\"id\":\"tu_g\",\"status\":\"completed\"}}}", ev, 8) == 0);
+    int id = 0;
+    char *m = cx_sub_stop(&c, "th_c", &id);   /* stopping it: its thread and turn alone */
+    CHECK(m && strstr(m, "\"method\":\"turn/interrupt\"") && strstr(m, "\"threadId\":\"th_c\"") && strstr(m, "\"turnId\":\"tu_c\"") && id == c.next && c.rpc_interrupt != id);
+    free(m);
+    CHECK(!cx_sub_stop(&c, "th_x", &id));
+    n = cx_parse(&c, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_c\",\"turn\":{\"id\":\"tu_c\",\"status\":\"completed\"}}}", ev, 8);
+    CHECK(n == 1 && ev[0].kind == CX_TASK && strstr(ev[0].body, "\"subtype\":\"task_notification\"") && strstr(ev[0].body, "\"status\":\"completed\"") && strstr(ev[0].body, "\"summary\":\"style ok\""));
+    cx_free(ev, n);
+    CHECK(!cx_sub_stop(&c, "th_c", &id));   /* (not running) */
+    CHECK(cx_parse(&c, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"subAgentActivity\",\"id\":\"s2\",\"kind\":\"completed\",\"agentThreadId\":\"th_c\",\"agentPath\":\"/root/lint\"}}}", ev, 8) == 0);   /* (its end is its own turn's) */
+    n = cx_parse(&c, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m2\",\"text\":\"all done\"}}}", ev, 8);
+    CHECK(n == 1 && ev[0].kind == CX_TEXT && !strcmp(ev[0].text, "all done"));   /* the thread's own */
+    cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"account/rateLimits/updated\",\"params\":{\"rateLimits\":{}}}", ev, 8);   /* (no thread: as before) */
+    CHECK(n == 1 && ev[0].kind == CX_LIMIT);
+    cx_free(ev, n);
+
+    /* the engine: listed as a task, its end said, a stopped one too; the turn isn't ended by the subagent's */
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.task_msg = ts_task_msg;
+    g_tw[0] = g_te[0] = g_tmsg[0] = 0;
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_p\"}}}");
+    turn_send(&t, "go");
+    turn_line(&t, "{\"id\":3,\"result\":{\"turn\":{\"id\":\"tu_p\"}}}");
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"subAgentActivity\",\"id\":\"call_0\",\"kind\":\"started\",\"agentThreadId\":\"th_s\",\"agentPath\":\"/root/slow\"}}}");
+    turn_line(&t, "{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_s\",\"turn\":{\"id\":\"tu_s\"}}}");
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_s\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m9\",\"text\":\"not yet\"}}}");
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_x\",\"turn\":{\"id\":\"tu_x\",\"status\":\"completed\"}}}");
+    CHECK(t.busy && !strstr(g_te, "text not yet") && !strstr(g_te, "done "));   /* its words aren't the thread's; another thread's end isn't the turn's */
+    CHECK(t.tasks.n == 1 && t.tasks.t[0].state == AT_RUNNING && !strcmp(t.tasks.t[0].desc, "slow") && !strcmp(t.tasks.t[0].kind, "Codex subagent") && t.tasks.t[0].background);
+    CHECK(strstr(g_tmsg, "\"task_started\"") != NULL);   /* (to a front end that lists them itself) */
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m3\",\"text\":\"started it\"}}}");
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_p\",\"turn\":{\"id\":\"tu_p\",\"status\":\"completed\"}}}");
+    CHECK(!t.busy && strstr(g_te, "text started it") && t.tasks.t[0].state == AT_RUNNING);   /* it outlives the turn */
+    g_tw[0] = 0;
+    CHECK(turn_stop_task(&t, "th_s") && strstr(g_tw, "\"turn/interrupt\"") && strstr(g_tw, "\"threadId\":\"th_s\"") && strstr(g_tw, "\"turnId\":\"tu_s\""));
+    CHECK(t.tasks.t[0].stopping);
+    char resp[80];
+    snprintf(resp, sizeof resp, "{\"id\":%d,\"result\":{}}", t.sub_stop_rid);
+    g_te[0] = 0;
+    turn_line(&t, resp);
+    CHECK(!t.sub_stop_rid && !strstr(g_te, "response"));   /* (its answer, taken quietly) */
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_s\",\"turn\":{\"id\":\"tu_s\",\"status\":\"interrupted\"}}}");
+    CHECK(t.tasks.t[0].state == AT_STOPPED && !strstr(g_te, "done "));
+    char w[400];
+    at_end_words(&t.tasks.t[0], w, sizeof w);
+    CHECK(!strcmp(w, "A subagent was stopped: slow."));
+    CHECK(!turn_stop_task(&t, "th_s"));
+    turn_free(&t);
+    AtTask x = { .state = AT_DONE, .background = 1 };
+    snprintf(x.desc, sizeof x.desc, "lint"); snprintf(x.kind, sizeof x.kind, "Codex subagent"); snprintf(x.summary, sizeof x.summary, "style ok");
+    at_end_words(&x, w, sizeof w);
+    CHECK(!strcmp(w, "A subagent finished: lint. style ok."));
+}
+
 static void test_agent_cmd(void)
 {
     char out[2048];
@@ -6387,7 +6466,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "codex_subagents", test_codex_subagents }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

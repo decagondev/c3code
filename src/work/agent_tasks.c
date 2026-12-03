@@ -112,7 +112,8 @@ void at_forget_ended(AtList *l)
 void at_end_words(const AtTask *t, char *out, size_t cap)
 {
     const char *how = t->state == AT_FAILED ? "failed" : t->state == AT_STOPPED ? "was stopped" : "finished";
-    size_t L = (size_t)snprintf(out, cap, "%s %s: %s.", t->background ? "A background task" : "A task", how, t->desc[0] ? t->desc : "a task");
+    int sub = !strcmp(t->kind, "Codex subagent");   /* one of Codex's subagents (roadmap 93) */
+    size_t L = (size_t)snprintf(out, cap, "%s %s: %s.", sub ? "A subagent" : t->background ? "A background task" : "A task", how, t->desc[0] ? t->desc : "a task");
     if (L < cap && t->summary[0]) {
         L += (size_t)snprintf(out + L, cap - L, " %s", t->summary);
         if (L < cap && L && !strchr(".!?", out[L - 1])) L += (size_t)snprintf(out + L, cap - L, ".");

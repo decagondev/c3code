@@ -1578,6 +1578,25 @@ int main(void)
         if (!said) { char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Codex's web searches and the image it viewed, in c3 tui: as steps", said);
     }
+    {   /* Codex's subagents (roadmap 93): listed while one runs, its end said with its last words, its own steps not the thread's; one stopped from the palette */
+        wait_for("Codex \xC2\xB7 ready", 5000);
+        pl_pty_write(p, "ask a subagent\r", 15);
+        int listed = 1;   /* (while the turn runs, the box's title says what's running: the count is for after it) */
+        int ended = wait_for("A subagent finished: check_style. Style is clean: no lint errors in src.", 15000) && wait_for("The subagent checked the style.", 4000) && !screen_has("npx eslint");
+        wait_for("Codex \xC2\xB7 ready", 5000);
+        pl_pty_write(p, "start a slow subagent\r", 22);
+        int outlives = wait_for("A subagent is soaking the tests.", 6000) && wait_for("1 task in the background", 4000);
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "stop a background task", 22);
+        wait_for("\xE2\x80\xBA stop a background task", 3000);
+        pl_pty_write(p, "\r", 1);
+        int stoppable = wait_for("Enter stops it", 3000) && screen_has("soak_test \xC2\xB7 Codex subagent");
+        int stopped = 0;
+        if (stoppable) { pl_pty_write(p, "\r", 1); stopped = wait_for("A subagent was stopped: soak_test.", 10000); }
+        if (!(listed && ended && outlives && stoppable && stopped)) { printf("    (93: listed %d ended %d outlives %d stoppable %d stopped %d)\n", listed, ended, outlives, stoppable, stopped); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Codex's subagents in c3 tui: listed while one runs, its end said; one that outlives the turn stopped from the palette", listed && ended && outlives && stoppable && stopped);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

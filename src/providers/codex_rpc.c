@@ -347,6 +347,95 @@ char *cx_error_answer(const char *request_id_json, const char *message)
     return s;
 }
 
+
+/* ---- its subagents (roadmap 93): another thread's notifications, kept apart; each start and end as a task message ---- */
+static int sub_find(const CxConn *c, const char *tid) { for (int i = 0; tid && i < c->nsub; i++) if (!strcmp(c->sub[i].id, tid)) return i; return -1; }
+
+static int sub_add(CxConn *c, const char *tid)
+{
+    int k = sub_find(c, tid);
+    if (k >= 0) return k;
+    if (c->nsub == (int)(sizeof c->sub / sizeof c->sub[0])) {   /* full: one that isn't running makes room */
+        int g = -1;
+        for (int i = 0; i < c->nsub && g < 0; i++) if (!c->sub[i].turn[0]) g = i;
+        if (g < 0) g = 0;
+        memmove(&c->sub[g], &c->sub[g + 1], sizeof c->sub[0] * (size_t)(c->nsub - g - 1));
+        c->nsub--;
+    }
+    k = c->nsub++;
+    memset(&c->sub[k], 0, sizeof c->sub[k]);
+    snprintf(c->sub[k].id, sizeof c->sub[k].id, "%s", tid);
+    return k;
+}
+
+static char *task_msg(const char *subtype, const char *id, const char *name, const char *status, const char *summary)   /* as Claude Code says its own tasks */
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "type", "system");
+    cJSON_AddStringToObject(o, "subtype", subtype);
+    cJSON_AddStringToObject(o, "task_id", id);
+    cJSON_AddStringToObject(o, "description", name && *name ? name : "a subagent");
+    cJSON_AddStringToObject(o, "task_type", "Codex subagent");
+    cJSON_AddBoolToObject(o, "is_backgrounded", 1);   /* (it goes on beside the thread, and can outlive its turn) */
+    if (status) cJSON_AddStringToObject(o, "status", status);
+    if (summary && *summary) cJSON_AddStringToObject(o, "summary", summary);
+    char *r = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return r;
+}
+
+static void sub_name(const char *path, char *out, size_t cap)   /* "/root/check_style" -> "check_style" */
+{
+    const char *b = path ? strrchr(path, '/') : NULL;
+    snprintf(out, cap, "%s", b && b[1] ? b + 1 : path && *path ? path : "a subagent");
+}
+
+static int sub_activity(CxConn *c, const cJSON *item, CxEvent *ev, int max)   /* on the thread: one started, or given more to do */
+{
+    const char *kind = str(item, "kind"), *tid = str(item, "agentThreadId");
+    int n = 0;
+    if (!kind || !tid || !*tid || max < 1 || (strcmp(kind, "started") && strcmp(kind, "interacted"))) return 0;
+    int k = sub_add(c, tid);
+    if (!c->sub[k].name[0] || str(item, "agentPath")) sub_name(str(item, "agentPath"), c->sub[k].name, sizeof c->sub[k].name);
+    CxEvent *e = NEW(CX_TASK);
+    e->body = task_msg("task_started", tid, c->sub[k].name, NULL, NULL);
+    return ++n;
+}
+
+static int sub_notification(CxConn *c, const char *tid, const char *method, const cJSON *params, CxEvent *ev, int max)   /* the subagent's own thread */
+{
+    int k = sub_find(c, tid), n = 0;
+    if (k < 0) return 0;   /* (a subagent's own subagent: its parent lists it) */
+    if (!strcmp(method, "turn/started")) {
+        const char *turn = str(obj(params, "turn"), "id");
+        snprintf(c->sub[k].turn, sizeof c->sub[k].turn, "%s", turn ? turn : "?");
+        c->sub[k].words[0] = 0;
+    } else if (!strcmp(method, "item/completed")) {
+        const cJSON *item = obj(params, "item");
+        const char *type = str(item, "type"), *text = str(item, "text");
+        if (type && !strcmp(type, "agentMessage") && text && *text) snprintf(c->sub[k].words, sizeof c->sub[k].words, "%s", text);
+    } else if (!strcmp(method, "turn/completed") && max > 0) {   /* its end: done, stopped or failed */
+        const cJSON *turn = obj(params, "turn");
+        const char *st = str(turn, "status"), *em = str(obj(turn, "error"), "message");
+        const char *status = !st || !strcmp(st, "completed") ? "completed" : !strcmp(st, "interrupted") ? "stopped" : "failed";
+        CxEvent *e = NEW(CX_TASK);
+        e->body = task_msg("task_notification", tid, c->sub[k].name, status, !strcmp(status, "failed") && em ? em : !strcmp(status, "stopped") ? NULL : c->sub[k].words);   /* (what a stopped one said last isn't its finding) */
+        c->sub[k].turn[0] = 0;
+        n++;
+    }
+    return n;
+}
+
+char *cx_sub_stop(CxConn *c, const char *sub_thread, int *id)
+{
+    int k = sub_find(c, sub_thread);
+    if (k < 0 || !c->sub[k].turn[0] || !strcmp(c->sub[k].turn, "?")) return NULL;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", c->sub[k].id);
+    cJSON_AddStringToObject(p, "turnId", c->sub[k].turn);
+    return request(c, "turn/interrupt", p, id);
+}
+
 int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
 {
     cJSON *j = cJSON_Parse(line);
@@ -354,6 +443,11 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
     int n = 0;
     const cJSON *id = obj(j, "id"), *res = obj(j, "result"), *err = obj(j, "error"), *params = obj(j, "params");
     const char *method = str(j, "method");
+    if (method && !id && c->thread[0] && str(params, "threadId") && strcmp(str(params, "threadId"), c->thread)) {   /* another thread's: a subagent's (roadmap 93) */
+        n = sub_notification(c, str(params, "threadId"), method, params, ev, max);
+        cJSON_Delete(j);
+        return n;
+    }
     if (id && !method && max > 0) {   /* a response to one of our requests */
         int rid = cJSON_IsNumber(id) ? id->valueint : -1;
         if (err) { CxEvent *e = NEW(CX_ERROR); e->text = dupstr(str(err, "message") ? str(err, "message") : "error"); e->rid = rid; e->body = dupstr(line); n++; }   /* which request failed */
@@ -363,6 +457,7 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             if (!tid) tid = str(res, "threadId");
             CxEvent *e = NEW(CX_THREAD);
             snprintf(e->id, sizeof e->id, "%s", tid ? tid : "");
+            if (tid && strcmp(tid, c->thread)) { snprintf(c->thread, sizeof c->thread, "%s", tid); c->nsub = 0; }   /* (roadmap 93) */
             const char *mdl = str(res, "model") ? str(res, "model") : str(obj(res, "thread"), "model");
             if (mdl) snprintf(e->model, sizeof e->model, "%s", mdl);
             const char *tier = str(res, "serviceTier");   /* the tier that applies (roadmap 89) */
@@ -456,6 +551,7 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         const char *type = str(item, "type"), *text = str(item, "text");
         if (type && !strcmp(type, "agentMessage") && text && *text) { CxEvent *e = NEW(CX_TEXT); e->text = dupstr(text); n++; }
         else if (type && !strcmp(type, "plan") && text && *text) { CxEvent *e = NEW(CX_PROPOSED); e->text = dupstr(text); n++; }   /* its plan, in Plan mode (roadmap 80) */
+        else if (type && !strcmp(type, "subAgentActivity")) n += sub_activity(c, item, &ev[n], max - n);   /* one of its subagents (roadmap 93) */
         else if (type && !strcmp(type, "exitedReviewMode")) { CxEvent *e = NEW(CX_REVIEW); e->text = dupstr(str(item, "review") ? str(item, "review") : ""); n++; }   /* its review (roadmap 75) */
         else if (type && (!strcmp(type, "webSearch") || !strcmp(type, "imageView"))) {   /* (roadmap 81) */
             CxEvent *e = NEW(CX_TOOL_DONE);

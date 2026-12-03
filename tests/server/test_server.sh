@@ -1919,6 +1919,23 @@ api /api/ask/answer "{\"id\":$PL,\"action\":\"accept\",\"content\":{\"q1\":\"SQL
 ok "Implement: back to on-request, Implement the plan. in Default mode with its sandbox" "api /api/approve '{\"id\":$PL,\"choice\":0}' | grep -q ok && wait_idle $PL && said $PL 'Implementing the plan: back to on-request mode.' && said $PL 'Implemented, in Default mode (sandbox workspaceWrite).' && api '/api/thread?id=$PL' | grep -q '\"mode\":\"on-request\"' && [ -z \"\$(appr $PL)\" ]"
 api /api/send "{\"id\":$PL,\"text\":\"search the web\"}" >/dev/null; sleep 1; wait_idle $PL
 ok "Codex's web searches and the image it viewed, as steps named as Claude's are (roadmap 81)" "said $PL 'WebSearch.. .sqlite wal mode' && said $PL 'WebFetch.. .https://sqlite.org/wal.html' && said $PL \"WebFetch.. .'checkpoint' in https://sqlite.org/wal.html\" && said $PL 'ViewImage.. .C:' && said $PL 'shot.png' && said $PL 'WAL mode it is' || { api '/api/thread?id=$PL' | grep -o 'search the web.*' | head -c 600; false; }"
+api /api/send "{\"id\":$PL,\"text\":\"ask a subagent\"}" >/dev/null; sleep 1
+ok "Codex's subagent, while it runs: one of the thread's tasks, by its task name (roadmap 93)" "api '/api/thread?id=$PL' | python3 -c \"import json,sys; t=json.load(sys.stdin)['tasks']; sys.exit(0 if any(x['id']=='th_sub1' and x['description']=='check_style' and x.get('kind')=='Codex subagent' for x in t) else 1)\""
+wait_idle $PL
+ok "its end said once, with its last words; its own reply, steps and turn's end aren't the thread's" "[ \$(api '/api/thread?id=$PL' | grep -o 'Style is clean' | wc -l) = 1 ] && said $PL 'A subagent finished: check_style. Style is clean: no lint errors in src.' && said $PL 'The subagent checked the style.' && ! said $PL 'npx eslint' || { api '/api/thread?id=$PL' | grep -o 'ask a subagent.*' | head -c 700; false; }"
+api /api/send "{\"id\":$PL,\"text\":\"start a slow subagent\"}" >/dev/null; sleep 1; wait_idle $PL
+ok "one that outlives the turn: still listed, and counted in the list of threads" "api '/api/thread?id=$PL' | grep -q '\"id\":\"th_sub2\"' && api /api/threads | python3 -c \"import json,sys; d=json.load(sys.stdin); t=d if isinstance(d,list) else d.get('threads',[]); sys.exit(0 if any(x['id']==$PL and x.get('background')==1 for x in t) else 1)\" && ! said $PL 'Still soaking'"
+cat > "$T/subpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PL']", timeout=8000); pg.click("[data-id='$PL']"); pg.wait_for_selector("[data-task=th_sub2]", timeout=8000)
+    print("LABEL", pg.get_attribute("[data-task=th_sub2]", "aria-label")); print("OUTPUT", pg.query_selector("[data-tout=th_sub2]") is not None)
+    pg.click("[data-task=th_sub2]"); pg.wait_for_timeout(2500); b.close()
+PY
+python3 "$T/subpage.py" > "$T/subpage.txt" 2>&1
+for i in $(seq 1 40); do said $PL 'A subagent was stopped' && break; sleep 0.25; done
+ok "the remote page: Stop beside it, named as a subagent (no output to show); it stops it alone, through turn/interrupt for its thread" "grep -q 'LABEL Stop this subagent: soak_test' '$T/subpage.txt' && grep -q 'OUTPUT False' '$T/subpage.txt' && grep -q '\"threadId\":\"th_sub2\",\"turnId\":\"tsub_2\"' '$T/cpl/fake_codex_substop.txt' && said $PL 'A subagent was stopped: soak_test.' && ! api '/api/thread?id=$PL' | grep -q '\"id\":\"th_sub2\"' || { cat '$T/subpage.txt' | tail -3; false; }"
 mkdir -p "$T/ctools" && (cd "$T/ctools" && git init -q)
 CTL=$(api /api/new "{\"folder\":\"$T/ctools\"}" | num id)
 api /api/send "{\"id\":$CTL,\"text\":\"use the tools\"}" >/dev/null; sleep 1; wait_idle $CTL

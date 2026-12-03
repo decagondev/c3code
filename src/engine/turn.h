@@ -122,6 +122,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
                                    * per session, with what to say; words "" for one that's fine again (MS_OK: it no longer needs you) */
     void (*commands)(void *ctx, const AcList *l);              /* the agent's own commands (Claude) or skills (Codex) changed (roadmap 48: work/agent_commands) */
     void (*tasks)(void *ctx, const AtList *l, int ended);       /* its tasks changed (roadmap 44b: work/agent_tasks); ended: the one that just ended, or -1 */
+    void (*task_msg)(void *ctx, const char *json);              /* a Codex subagent's start or end as a task message, as Claude Code's are (roadmap 93): for a front end that lists them itself */
     void (*account)(void *ctx, const char *words);              /* which account the agent uses (roadmap 53): "Claude Code is signed in as ...", once a session; set it and Codex is asked */
     void (*credential)(void *ctx, long long expires, int signed_out);   /* Claude Code's sign-in (roadmap 53): when it ends (seconds since 1970, from each result; 0: it answered, so it's signed in, no date), or signed out now */
     void (*context)(void *ctx, int ok, const char *json);
@@ -175,6 +176,7 @@ typedef struct {
     AcConn ac;
     struct TraceTurn_ *trace;  /* turn_trace_on: the turn being traced (work/trace) */
     char review_of[160];   /* Codex reviews the changes (roadmap 75): what of, for its heading ("" not reviewing) */
+    int sub_stop_rid;   /* a Codex subagent's stop in flight (roadmap 93) */
     CgGoal goal; int goal_rid;   /* Codex's own goal, as it last said it; its request in flight (roadmap 77) */
     int o_agent_changes; char *turn_diff; char cl_prompt[40];   /* (roadmap 76) TurnOpts.agent_changes; Codex's last diff of the turn; Claude: the turn's own message's uuid */
     int held_noted;   /* Codex named a faster model whose replies aren't held for a safety check: said once (roadmap 74) */

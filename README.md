@@ -2,6 +2,29 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.58: Codex's subagents, when you turn them on (round 39, feature 93; plan of record step 94). Feature 93 is done.
+- With Codex's subagents turned on (multi_agent_v2 in your Codex
+  settings), what Codex sends for a subagent's own thread stays
+  apart from the thread's: its reply, its steps, its token use and
+  the end of its turn are no longer taken for the thread's own.
+- Each subagent is one of the thread's tasks while it runs, by its
+  task name, as "Codex subagent": under the thread on the desktop,
+  in c3code-server's "tasks" and the list's count, on the remote
+  page and in c3 tui. Its end is said in the thread with its last
+  words ("A subagent finished: check_style. Style is clean...");
+  one can go on after the turn, and its end is said then.
+- Stop on one (the desktop's sidebar, the remote page, c3 tui's
+  "Stop a background task...", /api/stop_task) stops it alone,
+  through turn/interrupt for its thread; "A subagent was stopped"
+  is said. The remote page and c3 tui offer no output for it.
+- The stand-in Codex now names the thread it gave in its
+  notifications, as Codex does.
+- Tests: unit tests; a desktop test (t150); server checks (with the
+  remote page); a TUI check. t150 looks for the running subagent
+  until it's listed, rather than once a second after asking (on its
+  first full run it looked too soon), and the stand-in's subagent
+  runs six seconds, not three.
+
 v2.57: A hook's output as it runs (round 38, feature 92; plan of record step 93). Feature 92 is done.
 - While a Claude Code hook runs, what's running now says its last
   line of output so far, as Claude Code sends it (hook_progress):

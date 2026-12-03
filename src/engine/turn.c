@@ -510,7 +510,7 @@ static void codex_line(Turn *t, const char *line)
     int n = cx_parse(&t->cx, line, ev, 8);
     for (int i = 0; i < n; i++) {
         CxEvent *e = &ev[i];
-        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP && e->kind != CX_PLAN && e->kind != CX_SKILLS_CHANGED) retry_over(t);   /* it's moving again */
+        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP && e->kind != CX_PLAN && e->kind != CX_SKILLS_CHANGED && e->kind != CX_TASK) retry_over(t);   /* it's moving again */
         switch (e->kind) {
         case CX_MCP: { cJSON *j = cJSON_Parse(e->body); McpSt ms; if (ms_from_codex(j, &ms)) mcp_out(t, &ms); cJSON_Delete(j); break; }
         case CX_MCP_LOGIN: {   /* an MCP server's sign-in, done (roadmap 54) */
@@ -587,6 +587,14 @@ static void codex_line(Turn *t, const char *line)
                 break;
             }
             cx_opened(t, resumed, forked);
+            break;
+        }
+        case CX_TASK: {   /* one of its subagents, started or ended (roadmap 93): a task, as Claude Code's background work is (44) */
+            if (t->sink.task_msg) t->sink.task_msg(t->sink.ctx, e->body);
+            cJSON *j = cJSON_Parse(e->body);
+            int which = -1, r = at_apply(&t->tasks, j, &which);
+            if (r != AT_NONE && t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, r == AT_ENDED ? which : -1);
+            cJSON_Delete(j);
             break;
         }
         case CX_TIER: fast_seen(t, e->tier, NULL); break;   /* changed by a turn (roadmap 89) */
@@ -744,6 +752,7 @@ static void codex_line(Turn *t, const char *line)
             free(t->cx_proposed); t->cx_proposed = NULL;
             break;
         case CX_RESPONSE:
+            if (e->rid && e->rid == t->sub_stop_rid) { t->sub_stop_rid = 0; break; }   /* (its end says it stopped: roadmap 93) */
             if (e->rid && e->rid == t->goal_rid) {   /* a goal set, paused, resumed or cleared (roadmap 77): as it stands now */
                 t->goal_rid = 0;
                 cJSON *j = cJSON_Parse(e->body);
@@ -1681,9 +1690,17 @@ int turn_task_output(Turn *t, const char *task_id)
     return 1;
 }
 
-int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's background tasks (roadmap 56) */
+int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's background tasks (roadmap 56), or one of Codex's subagents (93) */
 {
-    if (t->kind != TK_CLAUDE || !t->sink.write || at_stopping(&t->tasks, task_id) < 0) return 0;
+    if ((t->kind != TK_CLAUDE && t->kind != TK_CODEX) || !t->sink.write || !task_id) return 0;
+    if (t->kind == TK_CODEX) {
+        char *line = cx_sub_stop(&t->cx, task_id, &t->sub_stop_rid);
+        if (!line || at_stopping(&t->tasks, task_id) < 0) { free(line); return 0; }
+        put(t, line);
+        if (t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, -1);
+        return 1;
+    }
+    if (at_stopping(&t->tasks, task_id) < 0) return 0;
     put(t, cs_stop_task(task_id));
     if (t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, -1);
     return 1;

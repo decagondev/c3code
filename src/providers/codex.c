@@ -443,7 +443,8 @@ void codex_present(Thread *t, const char *line)   /* a raw line: shown, if it's 
 {
     cJSON *j = cJSON_Parse(line);
     if (!j) return;
-    const char *method = jstr(j, "method");
+    const char *method = jstr(j, "method"), *tid = jstr(cJSON_GetObjectItemCaseSensitive(j, "params"), "threadId");
+    if (tid && t->tn.cx.thread[0] && strcmp(tid, t->tn.cx.thread)) method = NULL;   /* another thread's: a subagent's, listed as a task (roadmap 93) */
     if (method && !cJSON_GetObjectItemCaseSensitive(j, "id")) codex_present_j(t, method, cJSON_GetObjectItemCaseSensitive(j, "params"));
     cJSON_Delete(j);
 }

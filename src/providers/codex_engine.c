@@ -15,6 +15,12 @@ void codex_compact_now(Thread *t)   /* Codex's own compaction: one request (the 
 
 static void ce_write(void *c, const char *line) { agent_write_line(c, line); }
 static void ce_raw(void *c, const char *line) { codex_present(c, line); }   /* items, streaming, tokens, a turn's end: shown as before */
+static void ce_task_msg(void *c, const char *json)   /* a Codex subagent, started or ended (roadmap 93): to features/subagents, as Claude's tasks go */
+{
+    Thread *t = c;
+    cJSON *j = json ? cJSON_Parse(json) : NULL;
+    if (j) { ev_publish(EV_TASK, t->id, NULL, j); cJSON_Delete(j); }
+}
 static void ce_session(void *c, const char *id) { Thread *t = c; snprintf(t->session.id, sizeof t->session.id, "%s", id); save_index(); }
 static void ce_model(void *c, const char *m) { Thread *t = c; snprintf(t->model, sizeof t->model, "%s", m); }
 static void ce_notice(void *c, const char *x) { log_c3(c, "info", x); }
@@ -169,7 +175,7 @@ static void ce_begin(Thread *t)
     turn_free(&t->tn);
     TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = ce_write, .raw = ce_raw, .session = ce_session, .model = ce_model, .notice = ce_notice,
                     .error = ce_error, .response = ce_response, .opened = ce_opened, .approval = engine_approval_ui, .approval_gone = ce_approval_gone, .ask = ce_ask, .ask_gone = ce_ask_gone, .interrupt_ack = ce_interrupt_ack,
-                    .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import, .skill_set = ce_skill_set , .changes = engine_changes, .goal = ce_goal, .goal_failed = ce_goal_failed, .agent_turn = ce_agent_turn, .fast_state = engine_fast_state };   /* (roadmap 42a) */
+                    .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import, .skill_set = ce_skill_set , .changes = engine_changes, .goal = ce_goal, .goal_failed = ce_goal_failed, .agent_turn = ce_agent_turn, .fast_state = engine_fast_state, .task_msg = ce_task_msg };   /* (roadmap 42a) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CODEX, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);

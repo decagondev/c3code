@@ -22,7 +22,27 @@ static int rd(void) {
     if (!fgets(line, sizeof line, stdin)) return 0;
     fprintf(logf, "<< %s", line); fflush(logf); return 1;
 }
-static void wr(const char *s) { fputs(s, stdout); fputc('\n', stdout); fflush(stdout); fprintf(logf, ">> %s\n", s); fflush(logf); }
+static char g_thread[64];   /* the thread it last gave: its notifications name it, as Codex's do (roadmap 93) */
+static void wr(const char *s0)
+{
+    static char o[1 << 16];
+    const char *g = strstr(s0, "\"result\":{\"thread\":{\"id\":\"");
+    if (g) { g += strlen("\"result\":{\"thread\":{\"id\":\""); int k = 0; while (g[k] && g[k] != '"' && k < 63) { g_thread[k] = g[k]; k++; } g_thread[k] = 0; }
+    const char *s = s0;
+    if (g_thread[0]) {   /* "threadId":"th_fake123" / "th_1" (the script's) -> the thread's own */
+        size_t L = 0;
+        for (const char *p = s0; *p && L + 80 < sizeof o; ) {
+            const char *pats[] = { "\"threadId\":\"th_fake123\"", "\"threadId\":\"th_1\"" };
+            int hit = -1;
+            for (int q = 0; q < 2 && hit < 0; q++) if (!strncmp(p, pats[q], strlen(pats[q]))) hit = q;
+            if (hit >= 0) { L += (size_t)snprintf(o + L, sizeof o - L, "\"threadId\":\"%s\"", g_thread); p += strlen(pats[hit]); }
+            else o[L++] = *p++;
+        }
+        o[L] = 0;
+        s = o;
+    }
+    fputs(s, stdout); fputc('\n', stdout); fflush(stdout); fprintf(logf, ">> %s\n", s); fflush(logf);
+}
 static int g_pdf_on = 1, g_old_on = 0;   /* its skills, on or off (roadmap 70) */
 static int get_id(void) { char *p = strstr(line, "\"id\":"); return p ? atoi(p + 5) : -1; }
 static void wait_for(const char *needle) { while (rd()) if (strstr(line, needle)) return; exit(0); }
@@ -286,6 +306,33 @@ int main(int argc, char **argv) {
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"cmd9\",\"command\":\"npm run build\",\"status\":\"completed\",\"aggregatedOutput\":\"built\",\"exitCode\":0}}}");
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Built.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "ask a subagent")) {   /* its subagents (roadmap 93), as Codex 0.173.0 sends them with multi_agent_v2 on: one that finishes, and its own thread's notifications */
+                char tb[200]; snprintf(tb, sizeof tb, "%s", g_thread);
+                sprintf(buf, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"subAgentActivity\",\"model\":\"gpt-5.5\",\"id\":\"call_0\",\"kind\":\"started\",\"agentThreadId\":\"th_sub1\",\"agentPath\":\"/root/check_style\"}}}", tb); wr(buf);
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"subAgentActivity\",\"model\":\"gpt-5.5\",\"id\":\"call_0\",\"kind\":\"started\",\"agentThreadId\":\"th_sub1\",\"agentPath\":\"/root/check_style\"}}}", tb); wr(buf);
+                wr("{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_sub1\",\"turn\":{\"id\":\"tsub_1\",\"status\":\"inProgress\",\"items\":[]}}}");
+                sprintf(buf, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"collabAgentToolCall\",\"id\":\"call_1\",\"tool\":\"wait\",\"status\":\"inProgress\",\"senderThreadId\":\"%s\",\"receiverThreadIds\":[]}}}", tb, tb); wr(buf);
+                Sleep(6000);
+                wr("{\"method\":\"item/started\",\"params\":{\"threadId\":\"th_sub1\",\"item\":{\"type\":\"commandExecution\",\"id\":\"sc1\",\"command\":\"npx eslint src\",\"status\":\"inProgress\"}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_sub1\",\"item\":{\"type\":\"commandExecution\",\"id\":\"sc1\",\"command\":\"npx eslint src\",\"status\":\"completed\",\"exitCode\":0,\"aggregatedOutput\":\"\"}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_sub1\",\"item\":{\"type\":\"agentMessage\",\"id\":\"sm1\",\"text\":\"Style is clean: no lint errors in src.\"}}}");
+                wr("{\"method\":\"thread/tokenUsage/updated\",\"params\":{\"threadId\":\"th_sub1\",\"turnId\":\"tsub_1\",\"tokenUsage\":{\"total\":{\"totalTokens\":99999,\"inputTokens\":90000,\"cachedInputTokens\":0,\"outputTokens\":9999,\"reasoningOutputTokens\":0},\"last\":{\"totalTokens\":99999,\"inputTokens\":90000,\"cachedInputTokens\":0,\"outputTokens\":9999,\"reasoningOutputTokens\":0},\"modelContextWindow\":100000}}}");
+                wr("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_sub1\",\"turn\":{\"id\":\"tsub_1\",\"status\":\"completed\",\"items\":[]}}}");
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"subAgentActivity\",\"model\":null,\"id\":\"subagent-completed-tsub_1\",\"kind\":\"completed\",\"agentThreadId\":\"th_sub1\",\"agentPath\":\"/root/check_style\"}}}", tb); wr(buf);
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"collabAgentToolCall\",\"id\":\"call_1\",\"tool\":\"wait\",\"status\":\"completed\",\"senderThreadId\":\"%s\",\"receiverThreadIds\":[]}}}", tb, tb); wr(buf);
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"The subagent checked the style.\"}}}", tb); wr(buf);
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"%s\",\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", tb, turn); wr(buf);
+            } else if (strstr(line, "start a slow subagent")) {   /* (roadmap 93) one that outlives the turn, until it's stopped: turn/interrupt for its thread */
+                char tb[200]; snprintf(tb, sizeof tb, "%s", g_thread);
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"subAgentActivity\",\"model\":\"gpt-5.5\",\"id\":\"call_0\",\"kind\":\"started\",\"agentThreadId\":\"th_sub2\",\"agentPath\":\"/root/soak_test\"}}}", tb); wr(buf);
+                wr("{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_sub2\",\"turn\":{\"id\":\"tsub_2\",\"status\":\"inProgress\",\"items\":[]}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_sub2\",\"item\":{\"type\":\"agentMessage\",\"id\":\"sm2\",\"text\":\"Still soaking...\"}}}");
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"A subagent is soaking the tests.\"}}}", tb); wr(buf);
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"%s\",\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", tb, turn); wr(buf);
+                while (rd() && !(strstr(line, "turn/interrupt") && strstr(line, "th_sub2"))) ;
+                FILE *sf = fopen("fake_codex_substop.txt", "a"); if (sf) { fprintf(sf, "%s", line); fclose(sf); }
+                sprintf(buf, "{\"id\":%d,\"result\":{}}", get_id()); wr(buf);
+                wr("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_sub2\",\"turn\":{\"id\":\"tsub_2\",\"status\":\"interrupted\",\"items\":[]}}}");
             } else if (strstr(line, "search the web")) {   /* its web searches and an image it viewed (roadmap 81), as Codex 0.172.0 sends them */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_1\",\"query\":\"sqlite wal mode\",\"action\":{\"type\":\"search\",\"query\":\"sqlite wal mode\",\"queries\":null},\"results\":null}}}");
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_1\",\"query\":\"sqlite wal mode\",\"action\":{\"type\":\"search\",\"query\":\"sqlite wal mode\",\"queries\":null},\"results\":null}}}");

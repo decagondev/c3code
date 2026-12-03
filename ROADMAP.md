@@ -426,6 +426,7 @@ stages M and N.
 | 91 | v2.55 | *Done.* 91a. What Claude Code did to the repository, followed: the engine and the desktop | 90 |
 | 92 | v2.56 | *Done.* 91b. The same, in c3code-server, the remote page and c3 tui | 91 |
 | 93 | v2.57 | *Done.* 92. A hook's output as it runs: the engine, so the desktop, c3code-server, the remote page and c3 tui at once | 92 |
+| 94 | v2.58 | *Done.* 93. Codex's subagents, when you turn them on: kept apart from the thread, listed, said, stoppable: the core, so the desktop, c3code-server, the remote page and c3 tui at once | 44, 81 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -536,6 +537,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 90. Another model when Claude's fails | Done (v2.53, v2.54): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 91. What Claude Code did to the repository, followed | Done (v2.55, v2.56): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 92. A hook's output as it runs | Done (v2.57): the engine, so the desktop, c3code-server, the remote page and c3 tui at once. |
+| 93. Codex's subagents, when you turn them on | Done (v2.58): the core, so the desktop, c3code-server, the remote page and c3 tui at once. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -2109,6 +2111,50 @@ engine/turn pass it on. What's running now reaches every front end from the engi
 (t124), the server check and the TUI check.
 
 *92 done at v2.57.* While the stand-in Claude's hook runs, what's running now says its last line of output as it comes, on the desktop (t124), in c3code-server's thread JSON and on the remote page (server checks), and in c3 tui (TUI check); a hook named by its event and matcher is said as one.
+
+## Round 39: Codex's subagents, when you turn them on (written after v2.57, before its work)
+
+Research on 3 December 2026. Claude Code 2.1.335 is out; its stream sends the same 175 kinds of message (`subtype`) as
+2.1.334, and its new `Interrupt` hook tells a hook who stopped a turn (c3code stops one only when a person presses
+Stop, which Claude Code already reports as a person's, through a client). Of the kinds c3code doesn't read, the one
+not yet looked at that a person would meet, `instruction_size_warning`, is sent to Claude Desktop's Code tab alone.
+Codex has no new release (0.173.0; its next an alpha, now 0.175.0-alpha.24). So this round takes the item rounds 28 to
+38 kept for later most often: Codex's subagents. They're off by default (`multi_agent_v2`), and one line in a person's
+own Codex settings turns them on, for every front end Codex has, c3code's too. Codex 0.173.0 was run here as c3code
+runs it (`app-server`), with `[features] multi_agent_v2 = true` and a stand-in model that spawns one:
+
+- **What the model gets.** One `collaboration` tool set: `spawn_agent` (a task name, a message, `fork_turns`, a model
+  and effort if it wants), `followup_task`, `send_message`, `wait_agent`, `interrupt_agent` and `list_agents`.
+- **What c3code is sent.** On the thread: a `subAgentActivity` item for each start (`kind` `started`, with
+  `agentThreadId`, `agentPath` `/root/lint` and its model), each follow-up (`interacted`), each stop (`interrupted`)
+  and each end (`completed`); and a `collabAgentToolCall` item for the model's `wait`. And on the same connection, the
+  subagent's own thread, whole: its `turn/started`, its items (its reply, its commands), its `thread/tokenUsage/updated`
+  and its `turn/completed`, each with the subagent's `threadId`.
+- **What c3code does with it today.** It doesn't look at `threadId`: the subagent's reply is shown as Codex's own, its
+  `turn/started` is taken for a turn Codex started itself (77), its token use for the thread's, and its `turn/completed`
+  ends the thread's turn while Codex is still working on it. Nothing says a subagent ran, or what it found.
+- **Outliving the turn.** A subagent the model doesn't wait for goes on after the thread's turn has ended; its reply,
+  its `turn/completed` and the thread's `subAgentActivity` `completed` come then, between turns, with no new turn.
+- **Stopping one.** `turn/interrupt` with the subagent's thread and turn stops it alone: the thread's turn goes on, and
+  the subagent's own `turn/completed` says `interrupted` (with no `subAgentActivity` on the thread for it).
+
+Considered, not in this round: `send_message` and `followup_task` from c3code (the model's to use; a person's message
+goes to the thread), each subagent's own steps (its thread can be read with `thread/read`, a later round's if asked),
+Codex's guardian reviews (still unstable), and those still kept for later.
+
+**93. Codex's subagents, when you turn them on (S).** What Codex sends for another thread on the connection (a
+subagent's) is kept apart from the thread's own: never its reply, its turn, its tokens or its turn's end. Each subagent
+is one of the thread's tasks (44), as Claude Code's background work is: listed while it runs (its task name, "Codex
+subagent"), its end said in the thread with its last words ("A subagent finished: lint. style ok."), a stopped one said
+too; and Stop on it stops it alone (56), through `turn/interrupt` for its thread. providers/codex_rpc (portable) keeps
+the thread's own id and each subagent's thread, turn and last words, and makes task messages of its start (from
+`subAgentActivity`) and of its end (from its own `turn/completed`: done, stopped or failed);
+engine/turn lists them and stops one; work/agent_tasks words a subagent's end; the desktop's Codex view leaves out
+another thread's notifications. tests/fake_codex spawns a subagent when asked, a quick one and one that runs until it's
+stopped; the unit tests, a desktop test, a server check and a TUI check. What the engine lists reaches every front end,
+so this ships whole at v2.58.
+
+*93 done at v2.58.* With the stand-in Codex's subagents, what it sends for a subagent's thread stays out of the thread (its reply, its steps, its tokens, its turn's end); each subagent is listed while it runs and its end said with its last words, on the desktop (t150), in c3code-server and on the remote page (server checks), and in c3 tui (TUI check); one that outlives the turn is stopped alone, through turn/interrupt for its thread, from each of them.
 
 ## Rules against drift
 

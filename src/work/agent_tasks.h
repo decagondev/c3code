@@ -31,7 +31,8 @@ enum { AT_NONE, AT_CHANGED, AT_ENDED };
 int at_apply(AtList *l, const cJSON *msg, int *which);
 /* How many are running */
 int at_running(const AtList *l);
-/* Its end, as words: "A background task finished: Run the full test suite. 212 passed. Its output: /tmp/x.txt" */
+/* Its end, as words: "A background task finished: Run the full test suite. 212 passed. Its output: /tmp/x.txt"; one of
+ * Codex's subagents (kind "Codex subagent", roadmap 93): "A subagent finished: lint. style ok." */
 void at_end_words(const AtTask *t, char *out, size_t cap);
 /* Ended ones go (a new turn): what's still running stays */
 void at_forget_ended(AtList *l);
