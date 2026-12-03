@@ -423,6 +423,8 @@ stages M and N.
 | 88 | v2.52 | *Done.* 89b. The same, in c3code-server, the remote page and c3 tui | 87 |
 | 89 | v2.53 | *Done.* 90a. Another model when Claude's fails: the engine and the desktop | 88 |
 | 90 | v2.54 | *Done.* 90b. The same, in c3code-server, the remote page and c3 tui | 89 |
+| 91 | v2.55 | *Done.* 91a. What Claude Code did to the repository, followed: the engine and the desktop | 90 |
+| 92 | v2.56 | 91b. The same, in c3code-server, the remote page and c3 tui | 91 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -531,6 +533,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 88. A message sent while it works, taken back while it waits | Done (v2.49, v2.50): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 89. Fast, chosen for a thread | Done (v2.51, v2.52): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 90. Another model when Claude's fails | Done (v2.53, v2.54): the engine and the desktop; c3code-server, the remote page and c3 tui. |
+| 91. What Claude Code did to the repository, followed | Partly done (v2.55): the engine and the desktop. Left: c3code-server, the remote page and c3 tui (91b, v2.56). |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -2030,6 +2033,44 @@ server check and a TUI check.
 *90a done at v2.53.* Ctrl+K "Another model when Claude's fails" lists None and Claude's models and keeps the choice with c3code's settings; the next session starts with --fallback-model, and when the stand-in Claude's model fails, its words for the switch are said for that turn; with none set, the failed turn says where to choose one (t148).
 
 *90b done at v2.54.* c3code-server keeps the choice (GET and POST /api/claude/fallback, the owner's) and starts each Claude Code session with it; the switch is said in the thread and its Done line names the model it ran on; with none, the failed turn says where to choose one; the remote page's "If the model fails" beside the model and c3 tui's Ctrl+K choose it (server and TUI checks).
+
+## Round 37: what Claude Code did to the repository, followed (written after v2.54, before its work)
+
+Research on 2 December 2026. Neither agent has a new release since round 36 (Claude Code 2.1.334; Codex 0.173.0). Round
+36 went through the kinds of `system` message Claude Code 2.1.334 sends that c3code never reads; this round takes the
+next of them that changes what a person sees. It was run here as c3code runs Claude Code (`-p`, stream-json both
+ways), in a repository with a remote, asked to commit a file and push:
+
+- **As it happens.** Right after each git command, mid-turn: `{"type":"system","subtype":"vcs_state_changed",
+  "kind":"commit","branch":"main","cwd":"..."}`, then the same with `"kind":"push"`. Its kinds: `commit` (a cherry-pick
+  too), `push`, `merge`, `rebase`; dry runs aren't said. A push of several branches is one each; `branch` is left out
+  when Claude Code can't tell. Claude Code calls it a signal to look again, not the state itself.
+- **What it did, exactly.** The tool's result carries it too: `tool_use_result.gitOperation` was `{"commit":{"sha":
+  "fc86089","kind":"committed","branch":"main"},"push":{"branch":"main"}}`. Its schema also has `commit.kind`
+  `amended` and `cherry-picked`, `branch` (`{"ref","action":"merged"|"rebased"}`) and `pr` (a pull request it made
+  with `gh`: `number`, `url`, and `action`, from `created` and `merged` to `ready` and `draft`; `changed` false when
+  `gh` had nothing to do). Claude Code calls it "client-facing": for a front end to show git activity without
+  reading the command's output.
+- **What c3code does today.** It looks at the folder's git state only when the turn ends. What follows a push (CI
+  watching, features/ci_checks; the pull request onto its Linear issue, features/linear) follows only a push made from c3code's own commit dialog (EV_PUSHED), so a branch
+  Claude pushed itself isn't watched, and nothing says it was pushed.
+
+Considered, not in this round: Codex (no such notice; reading its commands for "git push" would be c3code guessing),
+`task_summary` (Claude Code's own phrase for what it's doing: c3code says what's running now, 66), `turn_duration` and
+`per_turn_effort_changed` (for Claude Code's own records), `memory_saved` (its auto-memory, which c3code's sessions don't
+use), `stop_hook_summary` (c3code says hooks, 47), and those still kept for later.
+
+**91. What Claude Code did to the repository, followed (S).** When Claude Code says it committed, pushed, merged or
+rebased (`vcs_state_changed`), c3code looks at the folder's git state then, not only when the turn ends; and the thread
+says what it did, from the tool's `gitOperation`: a commit (its short id, amended or cherry-picked, on which branch), a
+push, a merge or rebase, a pull request (its number and link, and what was done to it; nothing when `gh` had nothing to
+do). A push it made is followed as one made from c3code is: CI is watched when the project asks for it, and its pull request
+goes onto the thread's Linear issue, as after c3code's own push. The core (providers/claude_stream reads it; engine/turn passes it on; work/agent_git (portable) words
+it) and the desktop first (91a); then c3code-server (said in the thread; the thread's JSON gives
+what it last did, `git_did`, with when), the remote page (beneath the thread's title) and c3 tui (91b). tests/fake_claude commits and pushes when asked to, as
+Claude Code says it; the unit tests, a desktop test, then a server check and a TUI check.
+
+*91a done at v2.55.* When the stand-in Claude commits and pushes, saying it as Claude Code 2.1.334 does, the thread says what it did (the commit's short id, the branch, the push) once, from the tool's gitOperation; git is looked at again on each signal; and its push is followed as c3code's own is: CI is watched, as the project asks (t149).
 
 ## Rules against drift
 

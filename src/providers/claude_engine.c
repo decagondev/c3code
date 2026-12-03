@@ -70,6 +70,8 @@ static void cle_side(void *c, int ok, const char *text) { if (g_side_show) g_sid
 void (*g_steer_state)(void *thread, int what, const char *text);   /* (features/steer_back.c: roadmap 88a) */
 void (*g_fast_state)(void *thread, int on, const char *state, const char *reason);   /* (features/fast_mode.c: roadmap 89a) */
 void engine_fast_state(void *c, int on, const char *state, const char *reason) { if (g_fast_state) g_fast_state(c, on, state, reason); }
+void (*g_git_did)(void *thread, const char *kind, const char *branch, const char *words, int what);   /* (features/agent_git_ui.c: roadmap 91a) */
+static void cle_git(void *c, const char *kind, const char *branch, const char *words, int what) { if (g_git_did) g_git_did(c, kind, branch, words, what); }
 static void cle_steer_state(void *c, int what, const char *text) { if (g_steer_state) g_steer_state(c, what, text); }
 static void cle_fill(void *c, double used, double window, double compact_at)   /* how full, by its own measure (roadmap 85): the meter and the offer follow */
 {
@@ -115,7 +117,7 @@ static void cle_switched(void *c, int what, int ok, const char *words);
 static void cle_begin(Thread *t)
 {
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .side = cle_side, .steer_state = cle_steer_state, .fast_state = engine_fast_state, .fill = cle_fill, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files, .changes = engine_changes, .draws_results = 1 };   /* (it asks c3code: roadmap 36) */
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = cle_write, .raw = cle_raw, .approval = engine_approval_ui, .approval_gone = cle_gone, .ask = cle_ask, .ask_gone = cle_ask_gone, .mode = cle_mode, .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .session = cle_session, .error = cle_error, .account = engine_account, .credential = engine_credential, .switched = cle_switched, .mcp_fix = engine_mcp_fix, .task_output = cle_task_output, .context = cle_context, .side = cle_side, .steer_state = cle_steer_state, .fast_state = engine_fast_state, .git = cle_git, .fill = cle_fill, .hooks = eng_hooks, .permissions = engine_perms, .running = engine_running, .claude_models = cle_models, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .rewind_files = cle_rewind_files, .changes = engine_changes, .draws_results = 1 };   /* (it asks c3code: roadmap 36) */
     char *folder = xstrdup(t->folder);
     turn_init(&t->tn, TK_CLAUDE, folder ? folder : ".", NULL, t->session.id[0] ? t->session.id : NULL, NULL, sk);
     free(folder);

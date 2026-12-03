@@ -96,6 +96,7 @@ User-facing features built on the above: reviews, compaction, background process
 | `features/steer_back.c` | 25 | a message sent while Claude Code works, taken back while it waits (roadmap 88a; the uuid, the lifecycle and the request in providers/claude_stream and engine/turn) |
 | `features/fast_mode.c` | 56 | Fast, chosen for a thread (roadmap 89a): "Turn on Fast" in Ctrl+K, and what the agent says of it; the words, Claude Code's state and Codex's tier in work/fast_mode (portable) and engine/turn |
 | `features/fallback_model.c` | 77 | Another model when Claude's fails (roadmap 90a): the app-wide setting, chosen in Ctrl+K, given as `--fallback-model` (engine/agent_cmd); what Claude Code says of a switch is worded by work/agent_say, and the turn's line names the model it ran on (ui/render) |
+| `features/agent_git_ui.c` | 20 | What Claude Code did to the repository, followed (roadmap 91a): git looked at again when it says it changed, what it did said (work/agent_git, portable), and its push followed as c3code's own is (EV_PUSHED) |
 | `features/processes.c` | 319 | background processes: dev servers, watchers, long builds |
 | `features/fix_this.c` | 24 | "Ask the agent to fix this" (errors, failed tools and commands) |
 | `features/bookmarks.c` | 56 | bookmarks in a thread |

@@ -145,6 +145,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*mcp_fix)(void *ctx, const char *server, int ev, const char *text);   /* an MCP server fixed from c3code (roadmap 54): MF_URL (its sign-in page, to open), MF_DONE, MF_FAILED, MF_INFO (words) */
     void (*side)(void *ctx, int ok, const char *text);   /* a question on the side, answered (roadmap 87): ok, its answer; else why not */
     void (*steer_state)(void *ctx, int what, const char *text);   /* a message sent while Claude Code works (roadmap 88): TS_STEER_*, and the message */
+    void (*git)(void *ctx, const char *kind, const char *branch, const char *words, int what);   /* what Claude Code did to the repository (roadmap 91): kind (and branch) when it says it changed ("commit", "push", "merge", "rebase": look again); or words, what it did, with what (AG_*: work/agent_git) */
     void (*fast_state)(void *ctx, int on, const char *state, const char *reason);   /* Fast (roadmap 89), when what the agent says of it changes: on (running fast); Claude Code's fast_mode_state and why it's off; Codex's tier (reason NULL) */
     void (*fill)(void *ctx, double used, double window, double compact_at);   /* how full, by Claude Code's own measure, after each turn (roadmap 85): compact_at -1 when it won't compact, 0 unsaid */
     int draws_results;   /* the front end draws a result's words and fix itself (the desktop's render): not said again (roadmap 84) */

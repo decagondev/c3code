@@ -209,6 +209,12 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].kind = CS_LIMIT;
         ev[n].input = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(j, "rate_limit_info"));
         n++;
+    } else if (type && !strcmp(type, "system") && str(j, "subtype") && !strcmp(str(j, "subtype"), "vcs_state_changed") && n < max) {   /* it committed, pushed, merged or rebased (roadmap 91) */
+        memset(&ev[n], 0, sizeof ev[n]);
+        ev[n].kind = CS_GIT;
+        snprintf(ev[n].tool, sizeof ev[n].tool, "vcs");
+        ev[n].input = cJSON_PrintUnformatted(j);
+        n++;
     } else if (type && !strcmp(type, "system") && str(j, "subtype") && (!strncmp(str(j, "subtype"), "task_", 5) || !strcmp(str(j, "subtype"), "background_tasks_changed")) && n < max) {   /* its background work (roadmap 44) */
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_TASK;
@@ -267,6 +273,14 @@ int cs_parse(const char *line, CsEvent *ev, int max)
                 ev[n].text = dupcut(txt, 2000);
                 n++;
             }
+        }
+        const cJSON *gop = !strcmp(type, "user") ? cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j, "tool_use_result"), "gitOperation") : NULL;
+        if (cJSON_IsObject(gop) && n < max) {   /* what the command did to the repository, exactly (roadmap 91) */
+            memset(&ev[n], 0, sizeof ev[n]);
+            ev[n].kind = CS_GIT;
+            snprintf(ev[n].tool, sizeof ev[n].tool, "op");
+            ev[n].input = cJSON_PrintUnformatted(gop);
+            n++;
         }
     } else if (type && !strcmp(type, "result") && n < max) {
         cs_result_from(j, &ev[n]);

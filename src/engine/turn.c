@@ -1,5 +1,6 @@
 /* c3code engine: one turn engine for every front end (see turn.h). */
 #include "engine/turn.h"
+#include "work/agent_git.h"
 #include "work/fast_mode.h"
 #include "work/mcp_ask.h"
 #include "providers/claude_stream.h"
@@ -1368,6 +1369,14 @@ static void claude_line(Turn *t, const char *line)
             tr_text(t, ev[i].text); if (t->sink.text) t->sink.text(t->sink.ctx, ev[i].text); break;
         case CS_TOOL: tr_tool(t, ev[i].id, ev[i].tool, claude_tool_kind(ev[i].tool), ev[i].text); if (t->sink.tool) t->sink.tool(t->sink.ctx, ev[i].text); rn_step(&t->rn, ev[i].id, ev[i].text, rn_now()); rn_out(t); break;
         case CS_TOOL_RESULT: tr_tool_end(t, ev[i].id, ev[i].is_error, ev[i].text); if (ev[i].is_error && t->sink.tool_error) t->sink.tool_error(t->sink.ctx, ev[i].text); rn_step_done(&t->rn, ev[i].id); rn_out(t); break;
+        case CS_GIT: {   /* what it did to the repository (roadmap 91): a signal to look again; what it did, in words */
+            cJSON *j = cJSON_Parse(ev[i].input);
+            char kind[24], br[160], w[1200];
+            if (!strcmp(ev[i].tool, "vcs") && ag_vcs(j, kind, sizeof kind, br, sizeof br) && t->sink.git) t->sink.git(t->sink.ctx, kind, br, NULL, 0);
+            else if (!strcmp(ev[i].tool, "op")) { int what = ag_words(j, w, sizeof w); if (what && t->sink.git) t->sink.git(t->sink.ctx, NULL, NULL, w, what); }
+            cJSON_Delete(j);
+            break;
+        }
         case CS_PROGRESS: {   /* what's running now (roadmap 66): a step's seconds so far; a hook that started */
             cJSON *j = cJSON_Parse(ev[i].input);
             const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "type"));

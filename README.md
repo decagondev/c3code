@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.55: What Claude Code did to the repository, followed: the engine and the desktop (round 37, feature 91a; plan of record step 91).
+- When Claude Code says it committed, pushed, merged or rebased, the
+  folder's git state is looked at then, not only when the turn ends.
+- What it did is said in the thread, from what Claude Code says the
+  command did: "Claude Code committed fc86089 on main and pushed
+  main."; an amend or cherry-pick, a merge or rebase, and a pull
+  request it made with gh (its number and link, and what was done to
+  it) are said the same way. A screen reader hears it in the thread
+  you're in.
+- A push it made is followed as one made from c3code's commit dialog
+  is: CI is watched when the project asks for it, and its pull
+  request goes onto the thread's Linear issue.
+- Tests: unit (the words, the signal, reading both, the engine), the
+  stand-in Claude commits and pushes as Claude Code says it, desktop
+  t149.
+
 v2.54: Another model when Claude's fails, everywhere else (round 36, feature 90b; plan of record step 90). Feature 90 is done.
 - c3code-server: GET /api/claude/fallback gives what's set ("" for
   none), Claude Code's models to choose and what it means; POST

@@ -604,6 +604,12 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":2,\"max_retries\":10,\"retry_delay_ms\":8000,\"error_status\":529,\"error\":\"overloaded\",\"uuid\":\"r\",\"session_id\":\"s\"}");
                 Sleep((DWORD)atoi(getenv("FAKE_RETRY")));
             }
+            if (strstr(g_last_text, "commit and push")) {   /* it commits and pushes (roadmap 91), as Claude Code 2.1.334 says it: the signal as each git command ends, then the tool's result with what it did */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_git\",\"name\":\"Bash\",\"input\":{\"command\":\"git commit -am 'add b' && git push origin main\",\"description\":\"Commit and push\"}}]}}");
+                wr("{\"type\":\"system\",\"subtype\":\"vcs_state_changed\",\"kind\":\"commit\",\"branch\":\"main\",\"cwd\":\"C:\\\\proj\",\"uuid\":\"v1\",\"session_id\":\"s\"}");
+                wr("{\"type\":\"system\",\"subtype\":\"vcs_state_changed\",\"kind\":\"push\",\"branch\":\"main\",\"cwd\":\"C:\\\\proj\",\"uuid\":\"v2\",\"session_id\":\"s\"}");
+                wr("{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"tool_use_id\":\"tu_git\",\"type\":\"tool_result\",\"content\":\"[main fc86089] add b\\nTo origin\\n   de990da..fc86089  main -> main\",\"is_error\":false}]},\"tool_use_result\":{\"stdout\":\"[main fc86089] add b\",\"stderr\":\"\",\"interrupted\":false,\"gitOperation\":{\"commit\":{\"sha\":\"fc86089\",\"kind\":\"committed\",\"branch\":\"main\"},\"push\":{\"branch\":\"main\"}}}}");
+            }
             if (getenv("FAKE_FAIL_MODEL")) {   /* its model fails (roadmap 90), as Claude Code 2.1.334 says it: with --fallback-model, switched for this turn; without, the turn ends */
                 const char *cl = GetCommandLineA(), *mp = strstr(cl, "--model "), *fp = strstr(cl, "--fallback-model ");
                 char mdl[96] = "", fb[96] = "";
