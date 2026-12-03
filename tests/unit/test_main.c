@@ -4738,6 +4738,20 @@ static void test_running_now(void)   /* roadmap 66: what's running now, as tool_
     CHECK(rn_words(&r, 10000, w, sizeof w) && !strcmp(w, "Running WebFetch: 4 s so far"));
     rn_hook(&r, "Stop", NULL);
     CHECK(rn_words(&r, 10000, w, sizeof w) && !strcmp(w, "Running the Stop hook"));
+    rn_hook(&r, "PreToolUse", "PreToolUse:Bash");   /* a hook's output as it runs (roadmap 92): named by its event and matcher */
+    CHECK(!strcmp(r.hook, "the PreToolUse hook for Bash"));
+    rn_hook_output(&r, "checking style 1/3\nchecking style 2/3\n\x1b[33mwarn\x1b[0m: slow\n\n");
+    CHECK(rn_words(&r, 10000, w, sizeof w) && !strcmp(w, "Running the PreToolUse hook for Bash: warn: slow"));
+    rn_hook_output(&r, "a\n\x1b[0m\n  \n");   /* (a last line with nothing on it: the one before) */
+    CHECK(!strcmp(r.hook_out, "a"));
+    rn_hook_output(&r, "");
+    CHECK(rn_words(&r, 10000, w, sizeof w) && !strcmp(w, "Running the PreToolUse hook for Bash"));
+    rn_hook_output(&r, "x");
+    rn_hook(&r, "Stop", "Stop:");
+    CHECK(!strcmp(r.hook, "the Stop hook") && !r.hook_out[0]);
+    rn_hook(&r, NULL, NULL);
+    CHECK(!r.hook[0] && !r.hook_out[0]);
+    rn_hook(&r, "Stop", NULL);
     Turn t;
     TurnSink sk = ts_sink();
     sk.running = ts_running;
@@ -4753,6 +4767,8 @@ static void test_running_now(void)   /* roadmap 66: what's running now, as tool_
     CHECK(!strcmp(g_rn.step_id, "tu1"));   /* (a subagent's own step: not said) */
     turn_line(&t, "{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h1\",\"hook_name\":\"lint\",\"hook_event\":\"PostToolUse\",\"uuid\":\"u\",\"session_id\":\"s\"}");
     CHECK(!strcmp(g_rn.hook, "the PostToolUse hook (lint)"));
+    turn_line(&t, "{\"type\":\"system\",\"subtype\":\"hook_progress\",\"hook_id\":\"h1\",\"hook_name\":\"lint\",\"hook_event\":\"PostToolUse\",\"stdout\":\"a.c ok\\nb.c: 2 warnings\\n\",\"stderr\":\"\",\"output\":\"a.c ok\\nb.c: 2 warnings\\n\",\"uuid\":\"u\",\"session_id\":\"s\"}");
+    CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Running the PostToolUse hook (lint): b.c: 2 warnings"));
     turn_line(&t, "{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h1\",\"hook_name\":\"lint\",\"hook_event\":\"PostToolUse\",\"outcome\":\"success\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"\",\"uuid\":\"u\",\"session_id\":\"s\"}");
     CHECK(!g_rn.hook[0]);
     turn_line(&t, "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu1\",\"content\":\"ok\"}]}}");

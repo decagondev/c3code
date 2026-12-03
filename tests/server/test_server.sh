@@ -1601,6 +1601,7 @@ api /api/send "{\"id\":$RX,\"text\":\"run the build\"}" >/dev/null
 : > "$T/rn.txt"
 for i in $(seq 1 30); do api /api/threads >> "$T/rn.txt"; echo >> "$T/rn.txt"; api "/api/thread?id=$RC" | grep -o '"running":"[^"]*"' >> "$T/rn.txt"; sleep 0.5; done
 ok "Claude: a hook while it runs" "grep -q 'Running the PreToolUse hook (lint)' '$T/rn.txt'"
+ok "Claude: the hook's last line of output as it runs (roadmap 92)" "grep -q 'Running the PreToolUse hook (lint): src/app.c: ok' '$T/rn.txt' && grep -q 'Running the PreToolUse hook (lint): src/net.c: 2 warnings' '$T/rn.txt'"
 ok "then the step, with its seconds so far" "grep -Eq 'Running Bash npm run build: [0-9]+ s so far' '$T/rn.txt'"
 ok "Codex: a hook while it runs, then the command's last line of output" "grep -q 'Running the preToolUse hook (Checking the command)' '$T/rn.txt' && grep -q 'Running Shell npm run build: compiling module' '$T/rn.txt'"
 wait_idle $RC >/dev/null; wait_idle $RX >/dev/null
@@ -1617,7 +1618,7 @@ with sync_playwright() as p:
     print("RUNNING", " | ".join(x for x in seen if x)); b.close()
 PY
 python3 "$T/rnpage.py" > "$T/rnpage.txt" 2>&1
-ok "the remote page: what's running, under the thread" "grep -q 'Running the PreToolUse hook (lint)' '$T/rnpage.txt' && grep -Eq 'Running Bash npm run build: [0-9]+ s so far' '$T/rnpage.txt' || { tail -3 '$T/rnpage.txt'; false; }"
+ok "the remote page: what's running, under the thread" "grep -q 'Running the PreToolUse hook (lint): src/net.c: 2 warnings' '$T/rnpage.txt' && grep -Eq 'Running Bash npm run build: [0-9]+ s so far' '$T/rnpage.txt' || { tail -3 '$T/rnpage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- Claude Code's own model list (roadmap 68b): kept from its initialize answer; a Claude thread's models to pick from; the page's Model picker ---
 mkdir -p "$T/cm"

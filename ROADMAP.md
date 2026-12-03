@@ -425,6 +425,7 @@ stages M and N.
 | 90 | v2.54 | *Done.* 90b. The same, in c3code-server, the remote page and c3 tui | 89 |
 | 91 | v2.55 | *Done.* 91a. What Claude Code did to the repository, followed: the engine and the desktop | 90 |
 | 92 | v2.56 | *Done.* 91b. The same, in c3code-server, the remote page and c3 tui | 91 |
+| 93 | v2.57 | *Done.* 92. A hook's output as it runs: the engine, so the desktop, c3code-server, the remote page and c3 tui at once | 92 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -534,6 +535,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 89. Fast, chosen for a thread | Done (v2.51, v2.52): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 90. Another model when Claude's fails | Done (v2.53, v2.54): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 91. What Claude Code did to the repository, followed | Done (v2.55, v2.56): the engine and the desktop; c3code-server, the remote page and c3 tui. |
+| 92. A hook's output as it runs | Done (v2.57): the engine, so the desktop, c3code-server, the remote page and c3 tui at once. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -2073,6 +2075,40 @@ Claude Code says it; the unit tests, a desktop test, then a server check and a T
 *91a done at v2.55.* When the stand-in Claude commits and pushes, saying it as Claude Code 2.1.334 does, the thread says what it did (the commit's short id, the branch, the push) once, from the tool's gitOperation; git is looked at again on each signal; and its push is followed as c3code's own is: CI is watched, as the project asks (t149).
 
 *91b done at v2.56.* c3code-server says what the stand-in Claude did to the repository in the thread, once, and gives the last it did in the thread's JSON (git_did, with when), kept with the thread; the remote page shows it beneath the title and c3 tui's status line ends with it (server and TUI checks).
+
+## Round 38: a hook's output as it runs (written after v2.56, before its work)
+
+Research on 2 December 2026. Neither agent has a new release since round 37 (Claude Code 2.1.334; Codex 0.173.0, its
+next an alpha). Of the 72 kinds of `system` message Claude Code 2.1.334 has, c3code reads 25; of the rest, all but a
+dozen are marked internal (for claude.ai, its desktop app or its own records). Of that dozen, the one a person would
+meet is `hook_progress`. Claude Code was run here as c3code runs it (`-p`, stream-json both ways,
+`--include-hook-events`), with a `PreToolUse` hook on Bash that prints three lines two seconds apart, one to stderr:
+
+- **As it runs.** After `hook_started`, about once a second while the hook's output grows: `{"type":"system",
+  "subtype":"hook_progress","hook_id":"...","hook_name":"PreToolUse:Bash","hook_event":"PreToolUse","stdout":"checking
+  style 1/3\n","stderr":"","output":"checking style 1/3\n"}`. Each carries all the output so far, not the new part;
+  `output` is stdout and stderr together, in the order written. Then `hook_response` as before.
+- **Its name.** `hook_name` is the event and the matcher (`PreToolUse:Bash`), not a name of the hook's own: c3code says
+  "Running the PreToolUse hook (PreToolUse:Bash)" today.
+- **What c3code does today.** While a hook runs, what's running now (66) says which, and nothing more until it ends: a
+  hook that runs a test suite or a linter for a minute says nothing of how far it is.
+
+Considered, not in this round: `permission_check_status` (Claude Code says when a step has waited four seconds on auto
+mode's check; marked internal, and here auto mode let both commands tried, a write and a network call, through with no
+check at all, through a proxy that logged each request, so it couldn't be seen), `turn_preempted` (only for a host that
+declares it in its initialize request, with a rollout flag), `session_title_changed` and `task_list_statuses`
+(internal; c3code keeps its own titles and tasks), `api_error` (internal twin of `api_retry`, which c3code reads),
+Codex (its `hook/started` and `hook/completed` carry no output as it runs), and those still kept for later.
+
+**92. A hook's output as it runs (S).** While a Claude Code hook runs, what's running now says its last line of output
+so far, as `hook_progress` brings it ("Running the PreToolUse hook for Bash: checking style 2/3"), cut to a line, with
+a terminal's colour codes dropped; and a hook named for its event and matcher is said that way ("the PreToolUse hook
+for Bash", not "(PreToolUse:Bash)"). work/running_now (portable) keeps and words it; providers/claude_stream and
+engine/turn pass it on. What's running now reaches every front end from the engine, so this ships whole at v2.57, as
+84 did: tests/fake_claude's slow hook prints as it runs; the unit tests, the desktop's test of what's running now
+(t124), the server check and the TUI check.
+
+*92 done at v2.57.* While the stand-in Claude's hook runs, what's running now says its last line of output as it comes, on the desktop (t124), in c3code-server's thread JSON and on the remote page (server checks), and in c3 tui (TUI check); a hook named by its event and matcher is said as one.
 
 ## Rules against drift
 

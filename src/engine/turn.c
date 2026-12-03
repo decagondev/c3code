@@ -1377,7 +1377,7 @@ static void claude_line(Turn *t, const char *line)
             cJSON_Delete(j);
             break;
         }
-        case CS_PROGRESS: {   /* what's running now (roadmap 66): a step's seconds so far; a hook that started */
+        case CS_PROGRESS: {   /* what's running now (roadmap 66): a step's seconds so far; a hook that started, and its output (92) */
             cJSON *j = cJSON_Parse(ev[i].input);
             const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "type"));
             const cJSON *sec = cJSON_GetObjectItemCaseSensitive(j, "elapsed_time_seconds"), *par = cJSON_GetObjectItemCaseSensitive(j, "parent_tool_use_id");
@@ -1387,6 +1387,10 @@ static void claude_line(Turn *t, const char *line)
             else if (ty && !strcmp(ty, "system") && cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")) && !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")), "thinking_tokens")) {   /* its thinking, as it goes (roadmap 73) */
                 const cJSON *et = cJSON_GetObjectItemCaseSensitive(j, "estimated_tokens");
                 rn_think_tokens(&t->rn, cJSON_IsNumber(et) ? (long long)et->valuedouble : 0);
+            } else if (ty && !strcmp(ty, "system") && !strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")) : "", "hook_progress")) {   /* a hook's output so far (roadmap 92) */
+                if (!t->rn.hook[0]) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) : "a",
+                                    cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_name")));
+                rn_hook_output(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "output")));
             } else if (ty && !strcmp(ty, "system")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_event")) : "a",
                                                     cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "hook_name")));
             cJSON_Delete(j);

@@ -574,7 +574,11 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
             if (getenv("FAKE_PROGRESS")) {   /* what's running now (roadmap 66): a slow step, a hook before it, its seconds so far (as the SDK's types say) */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_slow\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run build\"}}]}}");
                 wr("{\"type\":\"system\",\"subtype\":\"hook_started\",\"hook_id\":\"h9\",\"hook_name\":\"lint\",\"hook_event\":\"PreToolUse\",\"uuid\":\"u1\",\"session_id\":\"s\"}");
-                Sleep(4000);
+                Sleep(1500);   /* its output as it runs (roadmap 92): all of it so far, each time, as Claude Code 2.1.334 says it */
+                wr("{\"type\":\"system\",\"subtype\":\"hook_progress\",\"hook_id\":\"h9\",\"hook_name\":\"lint\",\"hook_event\":\"PreToolUse\",\"stdout\":\"src/app.c: ok\\n\",\"stderr\":\"\",\"output\":\"src/app.c: ok\\n\",\"uuid\":\"u3\",\"session_id\":\"s\"}");
+                Sleep(1500);
+                wr("{\"type\":\"system\",\"subtype\":\"hook_progress\",\"hook_id\":\"h9\",\"hook_name\":\"lint\",\"hook_event\":\"PreToolUse\",\"stdout\":\"src/app.c: ok\\n\",\"stderr\":\"src/net.c: 2 warnings\\n\",\"output\":\"src/app.c: ok\\nsrc/net.c: 2 warnings\\n\",\"uuid\":\"u4\",\"session_id\":\"s\"}");
+                Sleep(2000);
                 wr("{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"h9\",\"hook_name\":\"lint\",\"hook_event\":\"PreToolUse\",\"output\":\"\",\"stdout\":\"\",\"stderr\":\"\",\"exit_code\":0,\"outcome\":\"success\",\"uuid\":\"u2\",\"session_id\":\"s\"}");
                 for (int k = 4; k <= 11; k++) {
                     char pm[300];

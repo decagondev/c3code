@@ -227,7 +227,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
         ev[n].kind = CS_NOTE;
         ev[n].input = cJSON_PrintUnformatted(j);
         n++;
-    } else if (type && (!strcmp(type, "tool_progress") || (!strcmp(type, "system") && str(j, "subtype") && (!strcmp(str(j, "subtype"), "hook_started") || !strcmp(str(j, "subtype"), "thinking_tokens")))) && n < max) {   /* what's running now (roadmap 66; its thinking, 73) */
+    } else if (type && (!strcmp(type, "tool_progress") || (!strcmp(type, "system") && str(j, "subtype") && (!strcmp(str(j, "subtype"), "hook_started") || !strcmp(str(j, "subtype"), "hook_progress") || !strcmp(str(j, "subtype"), "thinking_tokens")))) && n < max) {   /* what's running now (roadmap 66; its thinking, 73; a hook's output, 92) */
         memset(&ev[n], 0, sizeof ev[n]);
         ev[n].kind = CS_PROGRESS;
         ev[n].input = cJSON_PrintUnformatted(j);

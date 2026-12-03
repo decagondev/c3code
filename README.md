@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.57: A hook's output as it runs (round 38, feature 92; plan of record step 93). Feature 92 is done.
+- While a Claude Code hook runs, what's running now says its last
+  line of output so far, as Claude Code sends it (hook_progress):
+  "Running the PreToolUse hook (lint): src/net.c: 2 warnings". On
+  the desktop's status line, in c3code-server's "running", on the
+  remote page and in c3 tui's message box title.
+- A hook Claude Code names by its event and matcher
+  ("PreToolUse:Bash") is said as "the PreToolUse hook for Bash".
+- Tests: unit tests; the desktop's what's-running-now test (t124),
+  the server checks (with the remote page) and the TUI check each
+  check the hook's output as it comes.
+
 v2.56: What Claude Code did to the repository, followed, everywhere else (round 37, feature 91b; plan of record step 92). Feature 91 is done.
 - c3code-server: what Claude Code did to the repository is said in
   the thread, once, as on the desktop; the thread's JSON gives the

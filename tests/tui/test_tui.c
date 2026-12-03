@@ -1391,9 +1391,11 @@ int main(void)
         if (system(srv)) {}
         pump();   /* (its thread is the one on screen: the title is watched from the start) */
         int hook = wait_for("Running the PreToolUse hook (lint)", 10000);
+        int hout = wait_for("(lint): src/net.c: 2 warnings", 8000);   /* (its output as it runs: roadmap 92) */
         int step = wait_for("Running Bash npm run build:", 10000) && wait_for("s so far", 3000);
-        if (!(hook && step)) { printf("    (66b: hook %d step %d)\n", hook, step); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        if (!(hook && hout && step)) { printf("    (66b: hook %d output %d step %d)\n", hook, hout, step); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("what's running now, in c3 tui: a hook, then the step with its time so far", hook && step);
+        check("a hook's last line of output as it runs, in c3 tui", hout);
     }
     {   /* thinking as it goes (roadmap 73b): the message box's title says it, with about how much so far */
         char srv[1200];

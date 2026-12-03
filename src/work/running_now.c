@@ -58,9 +58,29 @@ void rn_step_done(RunNow *r, const char *id)
 
 void rn_hook(RunNow *r, const char *event, const char *name)
 {
+    r->hook_out[0] = 0;
     if (!event) { r->hook[0] = 0; return; }
-    if (name && *name && strcmp(name, event)) snprintf(r->hook, sizeof r->hook, "the %.80s hook (%.100s)", event, name);
+    size_t el = strlen(event);
+    if (name && !strncmp(name, event, el) && name[el] == ':') {   /* Claude Code names it by its event and matcher (roadmap 92) */
+        if (name[el + 1]) snprintf(r->hook, sizeof r->hook, "the %.80s hook for %.100s", event, name + el + 1);
+        else snprintf(r->hook, sizeof r->hook, "the %.80s hook", event);
+    } else if (name && *name && strcmp(name, event)) snprintf(r->hook, sizeof r->hook, "the %.80s hook (%.100s)", event, name);
     else snprintf(r->hook, sizeof r->hook, "the %.80s hook", event);
+}
+
+void rn_hook_output(RunNow *r, const char *output)
+{
+    if (!output) return;
+    size_t n = strlen(output);
+    for (;;) {   /* its last line with something on it */
+        while (n && (output[n - 1] == '\n' || output[n - 1] == '\r' || output[n - 1] == ' ' || output[n - 1] == '\t')) n--;
+        size_t b = n;
+        while (b && output[b - 1] != '\n') b--;
+        char line[sizeof r->hook_out];
+        one_line(line, sizeof line, output + b, n - b);
+        if (line[0] || !b) { snprintf(r->hook_out, sizeof r->hook_out, "%s", line); return; }
+        n = b;
+    }
 }
 
 void rn_think_done(RunNow *r) { r->thinking = 0; r->think_tokens = 0; r->think_sum[0] = r->think_head[0] = 0; }
@@ -116,7 +136,8 @@ int rn_words(const RunNow *r, long long now_ms, char *out, size_t cap)
 {
     if (!cap) return 0;
     out[0] = 0;
-    if (r->hook[0]) snprintf(out, cap, "Running %s", r->hook);
+    if (r->hook[0] && r->hook_out[0]) snprintf(out, cap, "Running %s: %s", r->hook, r->hook_out);
+    else if (r->hook[0]) snprintf(out, cap, "Running %s", r->hook);
     else if (r->held[0]) snprintf(out, cap, "%s", r->held);
     else if (r->thinking && r->think_head[0]) snprintf(out, cap, "Thinking: %s", r->think_head);
     else if (r->thinking && r->think_tokens > 0) { char n[32]; thousands(r->think_tokens, n, sizeof n); snprintf(out, cap, "Thinking, about %s token%s so far", n, r->think_tokens == 1 ? "" : "s"); }
