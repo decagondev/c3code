@@ -189,6 +189,7 @@ struct Engine {
     int (*compacts)(Engine *e, int thread, EngCompact *out, int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* where Claude Code compacts (roadmap 86b): the choices, how many (0: not a Claude thread), or -1; cur: its choice */
     int (*set_compact)(Engine *e, int thread, const char *choice, char *err, unsigned errcap);
     int (*unsteer)(Engine *e, int thread, char *err, unsigned errcap);   /* take back the message sent while Claude Code works (roadmap 88b): 1 if asked; what happens comes in the thread */
+    int (*fast)(Engine *e, int thread, int *now_on, char *err, unsigned errcap);   /* Fast, turned on if it isn't, off if it is (roadmap 89b): 1 if taken, *now_on what it is now; what the agent says comes in the thread */
     int (*task_output)(Engine *e, int thread, const char *task, char *err, unsigned errcap);
     int (*plans)(Engine *e, char *out, unsigned cap, int *asking);
     char *(*permissions)(Engine *e, int thread);   /* what the agent may do here (roadmap 65b): the agent's answer, as Markdown (a new string), or NULL */

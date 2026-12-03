@@ -1347,6 +1347,19 @@ int main(void)
         if (!(shown && sent && asked && back)) { printf("    (88b: shown %d sent %d asked %d back %d)\n", shown, sent, asked, back); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("a message sent while it works, taken back from c3 tui's Ctrl+K: said", shown && sent && asked && back);
     }
+    {   /* Fast, chosen for a thread (roadmap 89b): from Ctrl+K, once the turn is over; the thread says its session resumes with it */
+        char srv[1200];
+        snprintf(srv, sizeof srv, "for i in $(seq 1 80); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q '\"busy\":false' && break; sleep 0.25; done", dir);
+        if (system(srv)) {}
+        pump();
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "turn fast on", 12); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Fast is on for this thread: the thread says", 4000);
+        int said = wait_for("session resumes with it", 6000);
+        if (!(asked && said)) { printf("    (89b: asked %d said %d)\n", asked, said); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Fast, turned on from c3 tui's Ctrl+K: said", asked && said);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

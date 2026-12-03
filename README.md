@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.52: Fast, chosen for a thread, everywhere else (round 35, feature 89b; plan of record step 88). Feature 89 is done.
+- c3code-server: POST /api/thread/fast {"id", "fast": true or false}
+  in a Claude Code or a Codex thread; kept with the thread. Claude
+  Code's session resumes with it on the next message (refused while a
+  turn runs); Codex's next turn asks for its fast tier. What the
+  agent then says of it comes in the thread (on, or why it isn't).
+  The thread's JSON gives the choice ("fast") and whether it runs
+  fast now ("fast_on"). Other agents refuse it.
+- The remote page: a "Fast" button beside Compacts, shown pressed
+  while Fast is on; press it again to turn it off.
+- c3 tui: Ctrl+K, "Turn Fast on or off".
+
 v2.51: Fast, chosen for a thread, on the desktop (round 35, feature 89a; plan of record step 87).
 - Ctrl+K, "Turn on Fast" (and "Turn off Fast"), in a Claude Code or a
   Codex thread. The choice is kept with the thread.

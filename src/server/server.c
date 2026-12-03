@@ -23,6 +23,7 @@
 #include "work/rewind.h"
 #include "work/sandbox_policy.h"
 #include "work/context_report.h"
+#include "work/fast_mode.h"
 #include "work/onboarding.h"
 #include "work/outline.h"
 #include "engine/turn.h"
@@ -77,7 +78,7 @@ typedef struct {
     PlProc *proc;
     Entry *e; int ne, ce;
     double cost; long long updated;
-    int ev_known, ev_busy, ev_wait, ev_ne; char ev_title[200], ev_running[300];   /* what the event stream last said about it */
+    int ev_known, ev_busy, ev_wait, ev_ne, ev_started; char ev_title[200], ev_running[300];   /* what the event stream last said about it (ev_known 0: say it again; ev_started: its entries are followed) */
     double ev_cost;              /* the cost when its last turn ended: the next turn's is the difference */
     int done_state, done_rounds, done_running, done_sending;   /* the definition of done: 0 none, 1 met, 2 not; fix rounds */
     char done_print[65];         /* the repository's state when the checks last ran (they run again when it changes) */
@@ -117,6 +118,7 @@ typedef struct {
     char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
+    int fast, fast_on;           /* Fast, chosen for it (roadmap 89b): FAST_AGENT, FAST_ON, FAST_OFF; and whether the agent says it runs fast (not kept) */
     double ctx_used, ctx_window, ctx_compact;   /* how full, by Claude Code's own measure after its last turn (roadmap 85b): window 0 not known; compact -1 it won't, 0 not said */
     char *perms_md; time_t perms_at, perms_asked;   /* what the agent may do here, as last asked (roadmap 65b): the list, or why not */
     char *perms_json;            /* (Claude Code's answer itself: the rules it keeps in a file, roadmap 83b) */
@@ -260,6 +262,7 @@ static void save_index(void)
         if (t->wt_branch[0]) { cJSON_AddStringToObject(o, "wt_main", t->wt_main); cJSON_AddStringToObject(o, "wt_branch", t->wt_branch); cJSON_AddStringToObject(o, "wt_base", t->wt_base); }
         cJSON_AddNumberToObject(o, "cost", t->cost);
         if (t->compact[0]) cJSON_AddStringToObject(o, "compact", t->compact);   /* (roadmap 86b) */
+        if (t->fast) cJSON_AddNumberToObject(o, "fast", t->fast);   /* (roadmap 89b) */
         if (t->ctx_window > 0) { cJSON_AddNumberToObject(o, "ctx_used", t->ctx_used); cJSON_AddNumberToObject(o, "ctx_window", t->ctx_window); cJSON_AddNumberToObject(o, "ctx_compact", t->ctx_compact); }   /* (roadmap 85b) */
         cJSON_AddNumberToObject(o, "updated", (double)t->updated);
         if (t->board_stage) cJSON_AddNumberToObject(o, "board_stage", t->board_stage);
@@ -335,6 +338,7 @@ static void load_all(void)
         GS("fork_from", t->fork_from); GS("fork_at", t->fork_at); GS("fork_drops", t->fork_drops); GS("fork_revert", t->fork_revert); GS("cl_uuid", t->cl_uuid);   /* (roadmap 67b) */
         GS("mode_before_plan", t->mode_before_plan);   /* (roadmap 80b) */
         GS("compact", t->compact); if (!compact_choice_valid(t->compact)) t->compact[0] = 0;   /* (roadmap 86b) */
+        { const cJSON *fv = cJSON_GetObjectItemCaseSensitive(o, "fast"); if (cJSON_IsNumber(fv) && fast_choice_valid(fv->valueint)) t->fast = fv->valueint; }   /* (roadmap 89b) */
         { const char *pv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "plain")); if (plain_level_parse(pv) >= 0) t->plain_own = plain_level_parse(pv) + 1; }
         if (!t->agent[0]) strcpy(t->agent, "claude");
         #undef GS
@@ -899,6 +903,15 @@ static void sk_steer_state(void *c, int what, const char *text)   /* a message s
     turn_steer_words(what, text, 0, say, sizeof say);
     add_entry(t, "info", say, 1);
     if (what == TS_STEER_BACK) { free(t->back_text); t->back_text = strdup(text ? text : ""); t->back_n++; }
+    t->ev_known = 0;
+}
+static void sk_fast_state(void *c, int on, const char *state, const char *reason)   /* Fast (roadmap 89b): what the agent says of it, in the thread */
+{
+    HThread *t = c;
+    char say[600];
+    t->fast_on = on;
+    fast_state_words(t->tn.kind == TK_CODEX, t->fast, on, state, reason, NULL, say, sizeof say);
+    if (say[0]) add_entry(t, "info", say, 1);
     t->ev_known = 0;
 }
 static void sk_side(void *c, int ok, const char *text)   /* its answer, or why there isn't one: in the thread, set apart, never sent as a message */
@@ -2931,9 +2944,10 @@ static int agent_start(HThread *t)
     else if (!strcmp(t->agent, "goose")) snprintf(cmd, sizeof cmd, "\"%s\" acp", g_goose);
     else if (!strcmp(t->agent, "copilot")) snprintf(cmd, sizeof cmd, "\"%s\" --acp", g_copilot);
     else {   /* engine/agent_cmd: as the desktop builds it (the project's MCP servers included) */
-        char mcpp[1200], cset[600], cmp[100];
-        compact_choice_settings(t->compact, cmp, sizeof cmp);   /* where it compacts (roadmap 86b), with the sandbox's */
-        agent_cmd_join_settings(cset, sizeof cset, sb.settings, cmp);
+        char mcpp[1200], cset[600], cmp[100], cs2[600];
+        compact_choice_settings(t->compact, cmp, sizeof cmp);   /* where it compacts (roadmap 86b), with the sandbox's, and Fast (89b) */
+        agent_cmd_join_settings(cs2, sizeof cs2, sb.settings, cmp);
+        agent_cmd_join_settings(cset, sizeof cset, cs2, fast_claude_settings(t->fast));
         char *probe = smcp(t->folder, mcpp, sizeof mcpp);   /* the project's MCP servers, the team packs' too */
         AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset,   /* (the sandbox's and where it compacts, in its one --settings: roadmap 86) */
                         .model = t->model[0] ? t->model : NULL };
@@ -2947,7 +2961,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .steer_state = sk_steer_state };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .steer_state = sk_steer_state, .fast_state = sk_fast_state };
     side_end(t);   /* (a question on the side: the new session starts with none before it, roadmap 87b) */
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
@@ -2957,7 +2971,8 @@ static int agent_start(HThread *t)
     char ntop[1024];
     TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp, .agent_changes = !git_toplevel(t->folder, ntop, sizeof ntop),   /* (no git: its changes from itself, roadmap 76b) */ .fork_from = !t->session[0] && t->fork_from[0] ? t->fork_from : NULL,   /* (a rewind the agent remembers, roadmap 67b) */
                        .fork_at = t->fork_at[0] ? t->fork_at : NULL, .revert_before = t->fork_revert[0] ? t->fork_revert : NULL,
-                       .codex_plan = is_codex(t) && !strcmp(t->mode, "plan") };   /* (Codex's Plan mode, roadmap 80b) */
+                       .codex_plan = is_codex(t) && !strcmp(t->mode, "plan"),   /* (Codex's Plan mode, roadmap 80b) */
+                       .fast = !strcmp(t->agent, "claude") || is_codex(t) ? t->fast : FAST_AGENT };   /* (Codex: its tier with each turn, roadmap 89b) */
     turn_set_options(&t->tn, &topts);
     turn_seed_uuid(&t->tn, t->cl_uuid);
     turn_session_model(&t->tn, t->model, "");   /* what it starts with: a switch in place is from it (roadmap 55b) */
@@ -4693,6 +4708,7 @@ static void api_main(void *arg)
         if (t->proc && t->tn.kind == TK_CLAUDE && turn_steer_waiting(&t->tn)) cJSON_AddNumberToObject(o, "steer_waiting", turn_steer_waiting(&t->tn));   /* sent while it works, not yet taken in (roadmap 88b) */
         if (t->back_n) { cJSON *x = cJSON_AddObjectToObject(o, "taken_back"); cJSON_AddNumberToObject(x, "n", t->back_n); cJSON_AddStringToObject(x, "text", t->back_text); }   /* (the last taken back: for the page's message box) */
         if (t->side_n) { cJSON *x = cJSON_AddObjectToObject(o, "side_last"); cJSON_AddNumberToObject(x, "n", t->side_n); cJSON_AddBoolToObject(x, "ok", t->side_last_ok); cJSON_AddStringToObject(x, "text", t->side_last); }   /* (the last answer, to say) */
+        if (!strcmp(t->agent, "claude") || is_codex(t)) { cJSON_AddNumberToObject(o, "fast", t->fast); if (t->fast_on) cJSON_AddBoolToObject(o, "fast_on", 1); }   /* Fast, chosen; and running fast (roadmap 89b) */
         if (!strcmp(t->agent, "claude")) {   /* where it compacts, chosen for it, and the choices (roadmap 86b) */
             char w[60];
             compact_choice_words(t->compact, w, sizeof w);
@@ -5244,6 +5260,27 @@ static void api_main(void *arg)
         int r2 = side_ask(t, sq ? sq : "", swhy, sizeof swhy);
         if (!r2) j->resp = err_reply(400, swhy, &j->resp_len);
         else { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "ok", 1); if (r2 == 2) cJSON_AddBoolToObject(o, "waits", 1); j->resp = reply(200, o, &j->resp_len); }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/fast")) {   /* Fast, chosen (roadmap 89b): Codex's next turn asks for its tier; Claude Code's session resumes with it */
+        const cJSON *fv = cJSON_GetObjectItemCaseSensitive(in, "fast");
+        int sel = cJSON_IsBool(fv) ? (cJSON_IsTrue(fv) ? FAST_ON : FAST_OFF) : cJSON_IsNumber(fv) ? fv->valueint : -1;
+        int claude = !strcmp(t->agent, "claude"), codex = is_codex(t);
+        if (!claude && !codex) j->resp = err_reply(400, "Fast is Claude Code's and Codex's.", &j->resp_len);
+        else if (!fast_choice_valid(sel)) j->resp = err_reply(400, "fast: true or false (or 0: left to the agent, 1: Fast, 2: off).", &j->resp_len);
+        else if (sel == t->fast) j->resp = ok_reply(&j->resp_len);
+        else if (claude && t->proc && t->tn.busy) j->resp = err_reply(409, "It's working: turn Fast on or off when the turn is over.", &j->resp_len);
+        else {
+            char m[400];
+            int run = t->proc != NULL;
+            t->fast = sel;
+            fast_choice_words(codex, sel, run, 0, NULL, m, sizeof m);
+            if (run) turn_set_fast(&t->tn, sel);   /* (Codex: its next turn asks for the tier; either: what it says is said again) */
+            if (claude && run) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); t->fast_on = 0; }   /* given only as a session starts, so it resumes with it */
+            add_entry(t, "info", m, 1);
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
+        }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/compact")) {   /* where Claude Code compacts (roadmap 86b): off and on in the running session; a window as it resumes */
         const char *cv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "compact"));
@@ -5981,7 +6018,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
         HThread *t = g_t[i];
         int waiting = t->tn.appr.id != NULL || t->tn.ask.id != NULL || t->gate_state == 2;   /* an approval, an MCP server's question, or the review gate's */
         const char *title = t->title[0] ? t->title : "New thread";
-        if (t->ev_known && t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); }   /* a turn just ended */
+        if (t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); }   /* a turn just ended (even when something said as it ended, as Fast is, has the thread republished) */
         if (!t->ev_known) t->ev_cost = t->cost;
         char rw[300];
         running_words(t, rw, sizeof rw);   /* (what's running now changes it too, each second a step's time goes on: roadmap 66b) */
@@ -6019,7 +6056,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
                 free(s);
                 cJSON_Delete(o);
             }
-            if (!t->ev_known) t->ev_ne = t->ne;   /* a new thread: its entries from here on */
+            if (!t->ev_started || t->ev_ne > t->ne) { t->ev_ne = t->ne; t->ev_started = 1; }   /* a new thread, or entries taken back: its entries from here on (not each time it's said again: an entry that came with it would be lost) */
             t->ev_known = 1;
             t->ev_busy = t->tn.busy;
             t->ev_wait = waiting;

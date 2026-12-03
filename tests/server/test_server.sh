@@ -1421,6 +1421,34 @@ PY
 python3 "$T/cppage.py" > "$T/cppage.txt" 2>&1
 ok "the remote page: where it compacts, to choose; one chosen" "grep -q 'OPTS Claude Code.s own setting | A 200K window | \*A 300K window | A 400K window | A 600K window | The window tuned for the model | Auto-compact off' '$T/cppage.txt' && api '/api/thread?id=$CP' | grep -q '\"compact\":\"auto\"' || { tail -3 '$T/cppage.txt'; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Fast, chosen for a thread (roadmap 89b): POST /api/thread/fast; Claude Code's session resumes with it, in one --settings, and says it's on; Codex's next turn asks for its tier, and it says it; kept; others refused; the page's button ---
+mkdir -p "$T/fp" "$T/fx" "$T/fg"
+start
+FP=$(api /api/new "{\"folder\":\"$T/fp\"}" | num id)
+FX=$(api /api/new "{\"folder\":\"$T/fx\",\"agent\":\"codex\"}" | num id)
+FG=$(api /api/new "{\"folder\":\"$T/fg\",\"agent\":\"grok\"}" | num id)
+api /api/send "{\"id\":$FP,\"text\":\"hello\"}" >/dev/null; wait_idle $FP >/dev/null; sleep 1
+fxdone() { for i in $(seq 1 60); do api "/api/thread?id=$FX" | grep -q '"busy":false' && return 0; api "/api/thread?id=$FX" | grep -q '"approval"' && api /api/approve "{\"id\":$FX,\"choice\":0}" >/dev/null; sleep 0.3; done; return 1; }   # (the stand-in Codex asks to run a command, then to edit)
+fpx() { api "/api/thread?id=$1" | python3 -c "import json,sys; t=json.load(sys.stdin); print(t.get('fast'), t.get('fast_on', False))"; }
+ok "Fast: in the thread's JSON, left to the agent" "[ \"\$(fpx $FP)\" = '0 False' ] && [ \"\$(fpx $FX)\" = '0 False' ]"
+ok "Fast: refused for an agent that has none, and for a choice it doesn't take" "api /api/thread/fast '{\"id\":$FG,\"fast\":true}' | grep -q \"Fast is Claude Code's and Codex's.\" && api /api/thread/fast '{\"id\":$FP,\"fast\":5}' | grep -q 'true or false'"
+ok "Claude Code: chosen, said; its session resumes with it, in one --settings; it says it's on" "api /api/thread/fast '{\"id\":$FP,\"fast\":true}' | grep -q ok && said $FP \"Fast is on for this thread. Claude Code's session resumes with it on your next message.\" && api /api/send '{\"id\":$FP,\"text\":\"more\"}' >/dev/null && wait_idle $FP && for i in \$(seq 1 40); do said $FP 'Fast is on: Claude Code runs in fast mode.' && break; sleep 0.25; done && [ \"\$(fpx $FP)\" = '1 True' ] && tail -1 '$T/fp/fake_claude_args.txt' | grep -q 'fastMode' && tail -1 '$T/fp/fake_claude_args.txt' | grep -q -- '--resume' && [ \$(tail -1 '$T/fp/fake_claude_args.txt' | grep -o -- '--settings' | wc -l) -eq 1 ] || { fpx $FP; tail -1 '$T/fp/fake_claude_args.txt'; false; }"
+ok "Codex: its turns ask for its fast tier; it says it runs fast" "api /api/thread/fast '{\"id\":$FX,\"fast\":1}' | grep -q ok && said $FX 'Fast is on for this thread, from your next message.' && api /api/send '{\"id\":$FX,\"text\":\"hello\"}' >/dev/null && fxdone && for i in \$(seq 1 40); do said $FX 'Fast is on: Codex runs at its fast tier.' && break; sleep 0.25; done && grep '\"turn/start\"' '$T/fx/fake_codex_log.txt' | grep -q '\"serviceTier\":\"priority\"' && [ \"\$(fpx $FX)\" = '1 True' ] || { fpx $FX; false; }"
+ok "Codex: turned off, its next turn asks for the default tier, and it's off" "api /api/thread/fast '{\"id\":$FX,\"fast\":false}' | grep -q ok && said $FX 'Fast is off for this thread: Codex runs at standard speed from your next message.' && api /api/send '{\"id\":$FX,\"text\":\"slower\"}' >/dev/null && fxdone && for i in \$(seq 1 40); do [ \"\$(fpx $FX)\" = '2 False' ] && break; sleep 0.25; done && grep '\"turn/start\"' '$T/fx/fake_codex_log.txt' | tail -1 | grep -q '\"serviceTier\":\"default\"' || { fpx $FX; false; }"
+ok "kept with the thread" "python3 -c \"import json; t=[x for x in json.load(open('$T/data/index.json'))['threads'] if x.get('folder')=='$T/fp'][0]; assert t['fast']==1, t\""
+cat > "$T/fppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$FP']", timeout=8000); pg.click("[data-id='$FP']")
+    pg.wait_for_selector("#fast:not([hidden])", timeout=8000)
+    print("FAST", pg.text_content("#fast"), pg.get_attribute("#fast", "aria-pressed"))
+    pg.click("#fast"); pg.wait_for_timeout(1500)
+    print("AFTER", pg.text_content("#fast"), pg.get_attribute("#fast", "aria-pressed")); b.close()
+PY
+python3 "$T/fppage.py" > "$T/fppage.txt" 2>&1
+ok "the remote page: Fast, shown pressed; pressed again, it's off" "grep -q 'FAST Fast true' '$T/fppage.txt' && grep -q 'AFTER Fast false' '$T/fppage.txt' && [ \"\$(fpx $FP)\" = '2 False' ] || { tail -3 '$T/fppage.txt'; fpx $FP; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a question on the side (roadmap 87b): POST /api/thread/side and "/btw" in /api/send; its session started first; while it works; the answer in the thread, never a message; a second waits; its history; Codex refused; an error said; the page ---
 mkdir -p "$T/sdq" "$T/sdx"
 rm -f "$T/in.log"; export FAKE_SIDE_MS=1200; SLOW_MS=400 SLOW_STEPS=3 start; unset FAKE_SIDE_MS
