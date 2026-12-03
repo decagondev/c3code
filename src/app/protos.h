@@ -437,6 +437,7 @@ extern void (*g_sandbox_show)(void *thread, int ws, const char *words);   /* pro
 extern void (*g_side_show)(void *thread, int ok, const char *text);   /* providers/claude_engine.c; set by features/side_question.c (roadmap 87a) */
 extern void (*g_side_ended)(void *thread);
 extern void (*g_steer_state)(void *thread, int what, const char *text);   /* providers/claude_engine.c; set by features/steer_back.c (roadmap 88a) */
+extern char g_claude_fallback[96];   /* another of Claude Code's models for a turn whose model fails ("": none); core/agent_process.c; chosen in features/fallback_model.c (roadmap 90a) */
 extern void (*g_fast_state)(void *thread, int on, const char *state, const char *reason);   /* providers/claude_engine.c; set by features/fast_mode.c (roadmap 89a) */
 void engine_fast_state(void *c, int on, const char *state, const char *reason);   /* (both engines' sinks) */
 extern void (*g_context_show)(void *thread, int ok, const char *json);   /* providers/claude_engine.c; set by features/context_view.c (roadmap 59a) */

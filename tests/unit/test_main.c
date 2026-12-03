@@ -4032,6 +4032,12 @@ static void test_agent_cmd(void)
         CHECK(agent_cmd_claude(&sc, out, sizeof out) && strstr(out, " --settings \"{\\\"sandbox\\\":{\\\"enabled\\\":true},\\\"autoCompactWindow\\\":300000}\"") && !strstr(strstr(out, "--settings") + 1, "--settings"));
         agent_cmd_join_settings(set, sizeof set, "", cmp);
         CHECK(!strcmp(set, "\"autoCompactWindow\":300000"));
+        AgentCmd fc = { .model = "opus", .fallback = "sonnet" };   /* another model when its fails (roadmap 90) */
+        CHECK(agent_cmd_claude(&fc, out, sizeof out) && strstr(out, " --model opus --fallback-model sonnet"));
+        AgentCmd fs = { .model = "sonnet", .fallback = "sonnet" };   /* (the model itself: not given) */
+        CHECK(agent_cmd_claude(&fs, out, sizeof out) && !strstr(out, "--fallback-model"));
+        AgentCmd fd = { .fallback = "haiku" };   /* (the thread's default model: given) */
+        CHECK(agent_cmd_claude(&fd, out, sizeof out) && strstr(out, " --fallback-model haiku"));
         agent_cmd_join_settings(set, sizeof set, "\"sandbox\":{}", "");
         CHECK(!strcmp(set, "\"sandbox\":{}"));
         AgentCmd ns = { .settings = "" };
@@ -5571,6 +5577,15 @@ static void test_agent_say(void)
     j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_refusal_fallback\",\"direction\":\"revert\",\"original_model\":\"a\",\"fallback_model\":\"claude-opus-5-5\",\"content\":\"x\"}");
     CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_SWITCHED && !strcmp(w, "Claude switched back to claude-opus-5-5."));
     cJSON_Delete(j);
+    /* the turn's model failed, and it went on with the other one (roadmap 90): Claude Code's words, as Claude Code 2.1.334 said them; for this turn only */
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_fallback\",\"trigger\":\"model_not_found\",\"original_model\":\"claude-nonexistent-9\",\"fallback_model\":\"claude-sonnet-5-5\",\"content\":\"Switched to Sonnet 5.5 because claude-nonexistent-9 is not available\"}");
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_SWITCHED && !strcmp(w, "Switched to Sonnet 5.5 because claude-nonexistent-9 is not available. Only for this turn: your next message tries claude-nonexistent-9 first."));
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_fallback\",\"trigger\":\"overloaded\",\"original_model\":\"claude-opus-5-5\",\"fallback_model\":\"claude-sonnet-5-5\"}");   /* (no words: c3code's, from its trigger) */
+    CHECK(as_claude(j, w, sizeof w, NULL, 0) == AS_SWITCHED && !strcmp(w, "Claude Code went on with claude-sonnet-5-5: claude-opus-5-5 is overloaded. Only for this turn: your next message tries claude-opus-5-5 first."));
+    cJSON_Delete(j);
+    CHECK(fallback_would_help("There's an issue with the selected model (claude-nonexistent-9). It may not exist or you may not have access to it.") && fallback_would_help("API Error: 529 Overloaded")
+          && !fallback_would_help("You've hit your weekly limit.") && !fallback_would_help(NULL));   /* (a failure another model would have taken) */
     /* declined, and no other model took it (roadmap 72): said, with why; the request back in the message box when it was yours */
     j = cJSON_Parse("{\"type\":\"system\",\"subtype\":\"model_refusal_no_fallback\",\"original_model\":\"claude-opus-5-5\",\"request_id\":null,\"api_refusal_category\":\"cyber\",\"api_refusal_explanation\":\"\\u001b[2mIt asked for working malware\\u001b[0m\",\"refused_user_message_uuid\":\"u-7\",\"content\":\"x\",\"uuid\":\"z\",\"session_id\":\"s\"}");
     CHECK(as_claude(j, w, sizeof w, id, sizeof id) == AS_DECLINED && !strcmp(id, "u-7")

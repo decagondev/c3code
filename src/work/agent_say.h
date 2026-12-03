@@ -1,6 +1,6 @@
 /* c3code work: what the agents say while they work that isn't the reply (roadmap 43), as words, portable. Read from:
  *  - Claude Code's `system` messages: `permission_denied` (auto mode's classifier, a rule, the mode or a hook refused an
- *    action), `model_refusal_fallback` (it changed model after a refusal), `informational` (info, notice, suggestion or
+ *    action), `model_refusal_fallback` (it changed model after a refusal), `model_fallback` (the turn's model failed and it went on with the other, roadmap 90), `informational` (info, notice, suggestion or
  *    warning) and `session_writes_lost` (a full disk: the session can't be resumed);
  *  - Codex's notifications: `model/rerouted`, `warning` and `deprecationNotice`;
  *  - a hook that failed or blocked (roadmap 47): Claude Code's `hook_response` (with --include-hook-events), Codex's
@@ -21,5 +21,7 @@ enum { AS_NONE, AS_REFUSED, AS_SWITCHED, AS_NOTICE, AS_WARNING, AS_LOST, AS_HOOK
 int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap);
 /* Codex's notification, by its method: AS_* and the words. "Codex switched from gpt-5.5 to gpt-5.5-mini: ..." */
 int as_codex(const char *method, const cJSON *params, char *out, size_t cap);
+
+int fallback_would_help(const char *result);   /* an error result another model would have taken (its model unavailable or overloaded: roadmap 90) */
 
 #endif

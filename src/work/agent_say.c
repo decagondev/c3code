@@ -66,6 +66,19 @@ int as_claude(const cJSON *msg, char *out, size_t cap, char *id, size_t idcap)
         }
         return AS_SWITCHED;
     }
+    if (!strcmp(st, "model_fallback")) {   /* the turn's model failed, and it went on with the other one (roadmap 90) */
+        const char *from = s_(msg, "original_model"), *to = s_(msg, "fallback_model"), *tr = s_(msg, "trigger");
+        plain_(s_(msg, "content"), why, sizeof why);
+        size_t L;
+        if (why[0]) { L = (size_t)snprintf(out, cap, "%s", why); end_(out, cap); L = strlen(out); }
+        else {
+            const char *w = !tr ? "failed" : !strcmp(tr, "model_not_found") ? "isn't available" : !strcmp(tr, "permission_denied") ? "isn't allowed for your organization"
+                          : !strcmp(tr, "overloaded") ? "is overloaded" : !strcmp(tr, "server_error") ? "had a server error" : !strcmp(tr, "model_blocked") ? "is turned off for now" : "failed";
+            L = (size_t)snprintf(out, cap, "Claude Code went on with %s: %s %s.", to ? to : "another model", from ? from : "the thread's model", w);
+        }
+        if (L < cap) snprintf(out + L, cap - L, " Only for this turn: your next message tries %s first.", from ? from : "the thread's model");
+        return AS_SWITCHED;
+    }
     if (!strcmp(st, "model_refusal_no_fallback")) {   /* declined, and no other model took it (roadmap 72) */
         const char *m = s_(msg, "original_model"), *cat = s_(msg, "api_refusal_category"), *u = s_(msg, "refused_user_message_uuid");
         plain_(s_(msg, "api_refusal_explanation"), why, sizeof why);
@@ -220,4 +233,11 @@ int as_codex(const char *method, const cJSON *params, char *out, size_t cap)
         return AS_NOTICE;
     }
     return AS_NONE;
+}
+
+/* A turn's failure that another model would have taken (roadmap 90): its model isn't available, or is overloaded, as
+ * Claude Code 2.1.334 words it in an error result. */
+int fallback_would_help(const char *result)
+{
+    return result && (strstr(result, "issue with the selected model") || strstr(result, "verloaded") || strstr(result, "model is not available"));
 }

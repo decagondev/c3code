@@ -17,6 +17,7 @@ typedef struct {
     const char *mcp_json;      /* Codex: the project's .mcp.json, its text (as -c overrides) */
     const char *sandbox_args;  /* the sandbox plan's arguments (work/sandbox_policy), if any */
     const char *settings;      /* Claude: its settings as JSON members (the sandbox's, where it compacts: roadmap 86), given as one --settings */
+    const char *fallback;      /* Claude: another model for a turn whose model fails (roadmap 90); not given when it's the model itself */
 } AgentCmd;
 
 int agent_cmd_claude(const AgentCmd *o, char *out, size_t cap);   /* its arguments; 1, or 0 if they wouldn't fit */

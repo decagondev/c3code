@@ -604,6 +604,25 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":2,\"max_retries\":10,\"retry_delay_ms\":8000,\"error_status\":529,\"error\":\"overloaded\",\"uuid\":\"r\",\"session_id\":\"s\"}");
                 Sleep((DWORD)atoi(getenv("FAKE_RETRY")));
             }
+            if (getenv("FAKE_FAIL_MODEL")) {   /* its model fails (roadmap 90), as Claude Code 2.1.334 says it: with --fallback-model, switched for this turn; without, the turn ends */
+                const char *cl = GetCommandLineA(), *mp = strstr(cl, "--model "), *fp = strstr(cl, "--fallback-model ");
+                char mdl[96] = "", fb[96] = "";
+                if (mp) sscanf(mp + 8, "%95s", mdl);
+                if (fp) sscanf(fp + 17, "%95s", fb);
+                if (mdl[0] && !strcmp(mdl, getenv("FAKE_FAIL_MODEL"))) {
+                    char fl[700];
+                    if (fb[0]) {
+                        snprintf(fl, sizeof fl, "{\"type\":\"system\",\"subtype\":\"model_fallback\",\"uuid\":\"mf-%d\",\"trigger\":\"model_not_found\",\"original_model\":\"%s\",\"fallback_model\":\"%s\",\"content\":\"Switched to %s because %s is not available\",\"session_id\":\"s\"}", n, mdl, fb, fb, mdl);
+                        wr(fl);
+                    } else {
+                        snprintf(fl, sizeof fl, "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"There's an issue with the selected model (%s). It may not exist or you may not have access to it.\"}]}}", mdl);
+                        wr(fl);
+                        snprintf(fl, sizeof fl, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"There's an issue with the selected model (%s). It may not exist or you may not have access to it.\",\"total_cost_usd\":0,\"duration_ms\":300,\"session_id\":\"s\"}", mdl);
+                        wr(fl);
+                        continue;
+                    }
+                }
+            }
             if (getenv("FAKE_LIMIT")) {   /* a usage limit (roadmap 42): "warning" (86% of the 5-hour limit), or "reached" (the weekly one) */
                 char rl[400];
                 int reached = !strcmp(getenv("FAKE_LIMIT"), "reached");

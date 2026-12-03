@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.53: Another model when Claude's fails, the engine and the desktop (round 36, feature 90a; plan of record step 89).
+- Ctrl+K "Another model when Claude's fails": None (the default, as
+  before) or one of Claude Code's models, kept with c3code's
+  settings. Each Claude Code session is started with it
+  (--fallback-model; not when it's the thread's own model), so a
+  turn whose model is unavailable, not allowed or overloaded goes on
+  with the other one. Claude Code's words for the switch are said in
+  the thread ("Switched to Sonnet 5.5 because ... is not available"),
+  for that turn only (the next message tries the thread's model
+  first), and a screen reader hears it; the turn's line ends "on"
+  the model it ran on.
+- With none set, a turn that failed because its model did says,
+  after Claude Code's words, where to choose another.
+- Tests: unit (the argument, the words, which failures), the stand-in
+  Claude fails a model its environment names (switching with a
+  fallback, as Claude Code does), desktop t148.
+
 v2.52: Fast, chosen for a thread, everywhere else (round 35, feature 89b; plan of record step 88). Feature 89 is done.
 - c3code-server: POST /api/thread/fast {"id", "fast": true or false}
   in a Claude Code or a Codex thread; kept with the thread. Claude

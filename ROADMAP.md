@@ -421,6 +421,8 @@ stages M and N.
 | 86 | v2.50 | *Done.* 88b. The same, in c3code-server, the remote page and c3 tui | 85 |
 | 87 | v2.51 | *Done.* 89a. Fast, chosen for a thread: the engine and the desktop | 86 |
 | 88 | v2.52 | *Done.* 89b. The same, in c3code-server, the remote page and c3 tui | 87 |
+| 89 | v2.53 | *Done.* 90a. Another model when Claude's fails: the engine and the desktop | 88 |
+| 90 | v2.54 | 90b. The same, in c3code-server, the remote page and c3 tui | 89 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -528,6 +530,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 87. A question on the side | Done (v2.47, v2.48): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 88. A message sent while it works, taken back while it waits | Done (v2.49, v2.50): the engine and the desktop; c3code-server, the remote page and c3 tui. |
 | 89. Fast, chosen for a thread | Done (v2.51, v2.52): the engine and the desktop; c3code-server, the remote page and c3 tui. |
+| 90. Another model when Claude's fails | Partly done (v2.53): the engine and the desktop. Left: c3code-server, the remote page and c3 tui (90b, v2.54). |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -1978,6 +1981,53 @@ lists a model with the tier; the unit tests, a desktop test, then a server check
 *89a done at v2.51.* "Turn on Fast" resumes the stand-in Claude's session with "fastMode" in its one --settings; it says it's on (said; its result ran fast), and, when the stand-in says why not, that's said in plain words; the stand-in Codex's next turn asks for its fast tier and says it, in its words, and a model fast by itself is said and turned off (t147).
 
 *89b done at v2.52.* c3code-server keeps the choice (POST /api/thread/fast), resumes Claude Code's session with it (refused while a turn runs) and asks Codex's next turn for its tier; what each says comes in the thread, and its JSON gives the choice and whether it runs fast; other agents refuse it; the remote page's "Fast" button and c3 tui's "Turn Fast on or off" (server and TUI checks).
+
+## Round 36: another model when Claude's fails (written after v2.52, before its work)
+
+Research on 2 December 2026. Neither agent has a new release since round 35 (Claude Code 2.1.334; Codex 0.173.0, its
+next an alpha, now 0.175.0-alpha.10). Codex's guardian reviews are on by default now (`guardian_approval` stable), but
+only when a person chooses `approvalsReviewer: "auto_review"`, and their notifications are still marked unstable
+("expected to change soon"); its old subagents (`multi_agent`) are deprecated and, as round 31 found, not offered. So
+this round went the other way from round 34: what Claude Code 2.1.334 says that c3code never reads. Of the 44 kinds of
+`system` message c3code ignores, most are its own app's (`ui_*`, `voice_call_talk`, cloud workers, Remote Control) or
+already covered another way; one says something a person needs to know and c3code can't tell them today. It was run
+here as c3code runs Claude Code (`-p`, stream-json both ways):
+
+- **Another model, for the turn.** Started with `--fallback-model`, a turn whose model fails goes on with the other
+  one, and Claude Code says so: `{"type":"system","subtype":"model_fallback","trigger":"model_not_found",
+  "original_model":"claude-nonexistent-9","fallback_model":"claude-sonnet-5-5","content":"Switched to Sonnet 5.5
+  because claude-nonexistent-9 is not available"}`. Its triggers: `model_not_found`, `permission_denied` (the
+  organization has no access), `overloaded` (repeated 529s), `server_error`, `last_resort`, `model_blocked`. The reply,
+  `message.model` and the result's `modelUsage` are the other model's.
+- **Only for that turn.** The next message tries the thread's model again; with it still failing, it's switched and
+  said again (two turns here: said twice).
+- **Without one.** The turn ends at once with Claude Code's words, "There's an issue with the selected model
+  (claude-nonexistent-9). It may not exist or you may not have access to it." c3code gives no `--fallback-model`, so
+  this is what a c3code user gets today. (An overloaded model couldn't be brought about here; its trigger is in the
+  schema, as above.)
+- **The same model.** `--fallback-model sonnet` with `--model sonnet` is taken without a word, and means nothing.
+
+Considered, not in this round: `model_consent_fallback` (a model that needs usage credits, declined in Claude Code's
+own consent prompt: c3code's sessions don't show it), `post_turn_summary` (Claude Code's own one-line status of a turn:
+c3code has its own, 37), `turn_preempted` (only for messages sent with `mayRestartTurn`, which c3code doesn't send),
+`late_allow_not_run` (cloud workers'), `session_title_changed` (only under Remote Control), Codex's guardian reviews
+(still unstable), and those still kept for later.
+
+**90. Another model when Claude's fails (S).** An app-wide setting: when a Claude Code thread's model fails
+(unavailable, not allowed, overloaded, a server error), its turn goes on with another of Claude Code's models, or
+doesn't (the default, and today's). The setting is kept with c3code's settings. c3code gives `--fallback-model` when a
+session starts, unless it's the thread's own model; a change goes when each session next starts. c3code reads
+`model_fallback`: Claude Code's words are said in the thread (once a turn, a screen reader told for the thread you're
+in), and the turn's line says the model it ran on. With no fallback set, a turn that failed because
+its model is unavailable or overloaded says, after Claude Code's words, where to choose one. Codex's own reroute is
+already said (43). On the desktop it's "Another model when Claude's fails" in Ctrl+K (the models, and None). The core
+(providers/claude_stream reads it; work/agent_say words it; the launch's arguments) and the desktop first (90a); then
+c3code-server (its own setting, `GET` and `POST /api/claude/fallback`; what's said comes in the thread), the remote
+page and c3 tui (90b). tests/fake_claude logs `--fallback-model`, and for a model its environment names as failing
+switches and says so as Claude Code does (or, with none, fails as it does); the unit tests, a desktop test, then a
+server check and a TUI check.
+
+*90a done at v2.53.* Ctrl+K "Another model when Claude's fails" lists None and Claude's models and keeps the choice with c3code's settings; the next session starts with --fallback-model, and when the stand-in Claude's model fails, its words for the switch are said for that turn; with none set, the failed turn says where to choose one (t148).
 
 ## Rules against drift
 

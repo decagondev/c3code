@@ -60,6 +60,7 @@ int agent_cmd_claude(const AgentCmd *c, char *out, size_t cap)
     }
     if (c->model && *c->model) addf(&o, " --model %s", c->model);
     if (c->effort && *c->effort) addf(&o, " --effort %s", c->effort);
+    if (c->fallback && *c->fallback && !(c->model && !strcmp(c->model, c->fallback))) addf(&o, " --fallback-model %s", c->fallback);   /* (roadmap 90) */
     for (const char *d = c->add_dirs; d && *d; ) {   /* other folders it works in */
         const char *e = strchr(d, '\n');
         size_t L = e ? (size_t)(e - d) : strlen(d);

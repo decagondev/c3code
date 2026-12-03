@@ -1,7 +1,9 @@
 #include "app/c3.h"
+
 #include "work/sandbox_policy.h"
 #include "engine/agent_cmd.h"
 #include "work/agent_health.h"
+char g_claude_fallback[96];   /* another model for a turn whose model fails (roadmap 90a): set by features/fallback_model.c, given at launch */
 
 /* this file's own functions */
 static void deliver_line(void *arg);
@@ -405,7 +407,7 @@ BOOL agent_start(Thread *t)
         agent_cmd_join_settings(cset, sizeof cset, cs2, fast_claude_settings(t->fast_sel));
         AgentCmd ac = { .mode = mode8, .session = t->session.id[0] ? t->session.id : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL,
                         .model = t->model_sel[0] ? t->model_sel : NULL, .effort = t->effort_sel[0] ? t->effort_sel : NULL, .add_dirs = t->extra_dirs,
-                        .mcp_path = mcp8[0] ? mcp8 : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset };
+                        .mcp_path = mcp8[0] ? mcp8 : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset, .fallback = g_claude_fallback[0] ? g_claude_fallback : NULL };   /* (another model when its fails: roadmap 90) */
         if (!agent_cmd_claude(&ac, a8, sizeof a8) || strlen(a8) >= 1990) { log_c3(t, "error", "Claude's command line would be too long (its folders?), so it wasn't started."); return FALSE; }
         utf8_to_wbuf(a8, args, 2000);
     }

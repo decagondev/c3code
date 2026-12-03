@@ -220,6 +220,7 @@ void fmt_ts(long long ts, char *out, size_t n, BOOL full)
 }
 
 /* "You  14:32" / "Claude  14:33": the name, then the time small and dim. */
+static char g_ran_on[96];   /* the model a turn went on with when its own failed (roadmap 90): its result line says it */
 static char g_own_err[300];   /* Claude Code's own words for an error, shown as the error (roadmap 53): its result repeats them */
 
 void out_header(const char *who, const Style *st, long long ts)
@@ -508,8 +509,12 @@ static void render_event(Thread *t, const cJSON *j)
                 if (bt && !strcmp(bt, "tool_result")) render_tool_result(t, block);
             }
         }
+    } else if (!strcmp(type, "system") && jstr(j, "subtype") && !strcmp(jstr(j, "subtype"), "model_fallback")) {   /* (said as its own line: roadmap 90) */
+        snprintf(g_ran_on, sizeof g_ran_on, "%s", jstr(j, "fallback_model") ? jstr(j, "fallback_model") : "");
     } else if (!strcmp(type, "result")) {
-        char own[300];
+        char own[300], ran_on[120] = "";
+        if (g_ran_on[0]) snprintf(ran_on, sizeof ran_on, "  \xC2\xB7  on %s", g_ran_on);
+        g_ran_on[0] = 0;
         snprintf(own, sizeof own, "%s", g_own_err);
         g_own_err[0] = 0;
         const cJSON *dur = cJSON_GetObjectItemCaseSensitive(j, "duration_ms");
@@ -534,9 +539,9 @@ static void render_event(Thread *t, const cJSON *j)
             if (fix[0]) { snprintf(buf, sizeof buf, "%.500s\n", fix); out(buf, &ST_INFO); }
         } else {
             const char *speed = jstr(cJSON_GetObjectItemCaseSensitive(j, "usage"), "speed");   /* Claude Code ran it fast (roadmap 89a) */
-            snprintf(buf, sizeof buf, "Done in %.1fs  \xC2\xB7  $%.4f%s\n",
+            snprintf(buf, sizeof buf, "Done in %.1fs  \xC2\xB7  $%.4f%s%s\n",
                      cJSON_IsNumber(dur) ? dur->valuedouble / 1000.0 : 0.0,
-                     cJSON_IsNumber(cost) ? cost->valuedouble : 0.0, speed && !strcmp(speed, "fast") ? "  \xC2\xB7  fast" : "");
+                     cJSON_IsNumber(cost) ? cost->valuedouble : 0.0, speed && !strcmp(speed, "fast") ? "  \xC2\xB7  fast" : "", ran_on);
             out(buf, &ST_FOOTER);
         }
     }
