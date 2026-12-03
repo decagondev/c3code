@@ -1374,6 +1374,15 @@ int main(void)
         if (!(listed && said && kept)) { printf("    (90b: listed %d said %d kept %d)\n", listed, said, kept); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("another model when Claude's fails, chosen from c3 tui's Ctrl+K: said, and kept by the server", listed && said && kept);
     }
+    {   /* what Claude Code did to the repository (roadmap 91b): the status line says the last it did */
+        char srv[800];
+        snprintf(srv, sizeof srv, "for i in $(seq 1 80); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q '\"busy\":false' && break; sleep 0.25; done; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"please commit and push\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir);
+        if (system(srv)) {}
+        int last = wait_for("last: committed fc86089 on main and pushed main", 10000);
+        if (!last) { printf("    (91b: last %d)\n", last); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("what Claude Code last did to the repository, in c3 tui's status line", last);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

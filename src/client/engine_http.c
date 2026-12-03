@@ -108,6 +108,8 @@ static void refresh_list(Http *h)
         e->mcp_trouble = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "mcp_trouble"));
         { const cJSON *cx = cJSON_GetObjectItemCaseSensitive(t, "context"); const char *cw = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cx, "words"));   /* (roadmap 85b) */
           if (cw) { snprintf(e->fill, sizeof e->fill, "%s", cw); e->full = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(cx, "full")); } }
+        { const char *gw = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(t, "git_did"), "words"));   /* (roadmap 91b) */
+          if (gw) snprintf(e->git_did, sizeof e->git_did, "%s", !strncmp(gw, "Claude Code ", 12) ? gw + 12 : gw); }
         { const cJSON *dq = cJSON_GetObjectItemCaseSensitive(t, "declined"); const char *dt = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dq, "text"));   /* (roadmap 72b) */
           if (dt) { e->declined_entry = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(dq, "entry")) + 1; snprintf(e->declined, sizeof e->declined, "%s", dt); } }
         e->waiting = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(t, "waiting"));

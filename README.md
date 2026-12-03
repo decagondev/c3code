@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.56: What Claude Code did to the repository, followed, everywhere else (round 37, feature 91b; plan of record step 92). Feature 91 is done.
+- c3code-server: what Claude Code did to the repository is said in
+  the thread, once, as on the desktop; the thread's JSON gives the
+  last it did ("git_did": {"words", "at"}), kept with the thread.
+- The remote page shows it beneath the thread's title, with when.
+- c3 tui's status line ends "last:" and what it did.
+- Tests: three server checks (with the remote page), a TUI check.
+
 v2.55: What Claude Code did to the repository, followed: the engine and the desktop (round 37, feature 91a; plan of record step 91).
 - When Claude Code says it committed, pushed, merged or rebased, the
   folder's git state is looked at then, not only when the turn ends.

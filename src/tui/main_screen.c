@@ -2439,6 +2439,10 @@ void ms_draw(MainScreen *m, Screen *s)
         size_t L = strlen(left);
         snprintf(left + L, sizeof left - L, " \xC2\xB7 %s%s", t->fill, t->full == 2 ? ", soon" : t->full == 1 ? " \xE2\x80\x94 getting full" : "");
     }
+    if (t && t->git_did[0] && !(m->status[0] && time(NULL) - m->status_at < 5)) {   /* what Claude Code last did to the repository (roadmap 91b) */
+        size_t L = strlen(left);
+        snprintf(left + L, sizeof left - L, " \xC2\xB7 last: %s", t->git_did);
+    }
     char hints[300];   /* from the keymap: rebind a key and the hint follows */
     snprintf(hints, sizeof hints, "%s commands \xC2\xB7 %s keys \xC2\xB7 %s new \xC2\xB7 %s review \xC2\xB7 %s focus \xC2\xB7 %s quit", keymap_label(&m->km, A_PALETTE), keymap_label(&m->km, A_HELP),
              keymap_label(&m->km, A_NEW), keymap_label(&m->km, A_REVIEW), keymap_label(&m->km, A_FOCUS_NEXT), keymap_label(&m->km, A_QUIT));

@@ -1476,6 +1476,27 @@ ok "fallback: kept with the server's settings" "api /api/claude/fallback | grep 
 api /api/send "{\"id\":$FB,\"text\":\"again\"}" >/dev/null; wait_idle $FB >/dev/null; sleep 1
 ok "fallback: the next session starts with it; the switch said, for that turn; its line names the model" "tail -1 '$T/fb/fake_claude_args.txt' | grep -q -- '--fallback-model sonnet' && said $FB 'Switched to sonnet because claude-gone-1 is not available. Only for this turn: your next message tries claude-gone-1 first.' && said $FB 'on sonnet' || { tail -1 '$T/fb/fake_claude_args.txt'; api \"/api/thread?id=$FB\" | tail -c 900; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- What Claude Code did to the repository (roadmap 91b): said in the thread once, from the tool's gitOperation; the thread's JSON gives the last it did, with when; kept; the remote page shows it beneath the title ---
+mkdir -p "$T/gd"
+start
+GD=$(api /api/new "{\"folder\":\"$T/gd\"}" | num id)
+api /api/send "{\"id\":$GD,\"text\":\"please commit and push\"}" >/dev/null; wait_idle $GD >/dev/null; sleep 1
+gdj() { api "/api/thread?id=$GD" | python3 -c "import json,sys; t=json.load(sys.stdin); g=t.get('git_did') or {}; print(g.get('words'), g.get('at', 0) > 1700000000, json.dumps(t).count('Claude Code committed') - 1)"; }
+ok "said in the thread once; the thread's JSON gives the last it did, with when" "said $GD 'Claude Code committed fc86089 on main and pushed main.' && [ \"\$(gdj)\" = 'Claude Code committed fc86089 on main and pushed main. True 1' ] || { gdj; false; }"
+cat > "$T/gdpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$GD']", timeout=8000); pg.click("[data-id='$GD']")
+    pg.wait_for_function("document.getElementById('gitdid').textContent.length > 0", timeout=8000)
+    print("GITDID", pg.text_content("#gitdid")); b.close()
+PY
+python3 "$T/gdpage.py" > "$T/gdpage.txt" 2>&1
+ok "the remote page: beneath the title, with when" "grep -q 'GITDID Claude Code committed fc86089 on main and pushed main. ([0-9]' '$T/gdpage.txt' || { tail -3 '$T/gdpage.txt'; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+ok "kept with the thread" "api \"/api/thread?id=$GD\" | grep -q '\"words\":\"Claude Code committed fc86089 on main and pushed main.\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a question on the side (roadmap 87b): POST /api/thread/side and "/btw" in /api/send; its session started first; while it works; the answer in the thread, never a message; a second waits; its history; Codex refused; an error said; the page ---
 mkdir -p "$T/sdq" "$T/sdx"
 rm -f "$T/in.log"; export FAKE_SIDE_MS=1200; SLOW_MS=400 SLOW_STEPS=3 start; unset FAKE_SIDE_MS

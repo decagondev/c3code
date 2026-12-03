@@ -24,6 +24,7 @@
 #include "work/sandbox_policy.h"
 #include "work/context_report.h"
 #include "work/fast_mode.h"
+#include "work/agent_git.h"
 #include "work/onboarding.h"
 #include "work/outline.h"
 #include "engine/turn.h"
@@ -118,6 +119,7 @@ typedef struct {
     char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
+    char git_did[600]; long long git_did_at;   /* what Claude Code last did to the repository, in words, and when (roadmap 91b) */
     int fast, fast_on;           /* Fast, chosen for it (roadmap 89b): FAST_AGENT, FAST_ON, FAST_OFF; and whether the agent says it runs fast (not kept) */
     double ctx_used, ctx_window, ctx_compact;   /* how full, by Claude Code's own measure after its last turn (roadmap 85b): window 0 not known; compact -1 it won't, 0 not said */
     char *perms_md; time_t perms_at, perms_asked;   /* what the agent may do here, as last asked (roadmap 65b): the list, or why not */
@@ -264,6 +266,7 @@ static void save_index(void)
         cJSON_AddNumberToObject(o, "cost", t->cost);
         if (t->compact[0]) cJSON_AddStringToObject(o, "compact", t->compact);   /* (roadmap 86b) */
         if (t->fast) cJSON_AddNumberToObject(o, "fast", t->fast);   /* (roadmap 89b) */
+        if (t->git_did[0]) { cJSON_AddStringToObject(o, "git_did", t->git_did); cJSON_AddNumberToObject(o, "git_did_at", (double)t->git_did_at); }   /* (roadmap 91b) */
         if (t->ctx_window > 0) { cJSON_AddNumberToObject(o, "ctx_used", t->ctx_used); cJSON_AddNumberToObject(o, "ctx_window", t->ctx_window); cJSON_AddNumberToObject(o, "ctx_compact", t->ctx_compact); }   /* (roadmap 85b) */
         cJSON_AddNumberToObject(o, "updated", (double)t->updated);
         if (t->board_stage) cJSON_AddNumberToObject(o, "board_stage", t->board_stage);
@@ -341,6 +344,7 @@ static void load_all(void)
         GS("mode_before_plan", t->mode_before_plan);   /* (roadmap 80b) */
         GS("compact", t->compact); if (!compact_choice_valid(t->compact)) t->compact[0] = 0;   /* (roadmap 86b) */
         { const cJSON *fv = cJSON_GetObjectItemCaseSensitive(o, "fast"); if (cJSON_IsNumber(fv) && fast_choice_valid(fv->valueint)) t->fast = fv->valueint; }   /* (roadmap 89b) */
+        { const char *gd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "git_did")); const cJSON *ga = cJSON_GetObjectItemCaseSensitive(o, "git_did_at"); if (gd) { snprintf(t->git_did, sizeof t->git_did, "%s", gd); t->git_did_at = cJSON_IsNumber(ga) ? (long long)ga->valuedouble : 0; } }   /* (roadmap 91b) */
         { const char *pv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "plain")); if (plain_level_parse(pv) >= 0) t->plain_own = plain_level_parse(pv) + 1; }
         if (!t->agent[0]) strcpy(t->agent, "claude");
         #undef GS
@@ -907,6 +911,17 @@ static void sk_steer_state(void *c, int what, const char *text)   /* a message s
     add_entry(t, "info", say, 1);
     if (what == TS_STEER_BACK) { free(t->back_text); t->back_text = strdup(text ? text : ""); t->back_n++; }
     t->ev_known = 0;
+}
+static void sk_git(void *c, const char *kind, const char *branch, const char *words, int what)   /* what Claude Code did to the repository (roadmap 91b): said in the thread, and kept as the last it did */
+{
+    HThread *t = c;
+    (void)branch; (void)what;
+    if (kind || !words || !*words) return;   /* (a signal to look again: the server keeps no git state of its own) */
+    add_entry(t, "info", words, 1);
+    snprintf(t->git_did, sizeof t->git_did, "%s", words);
+    t->git_did_at = (long long)time(NULL);
+    t->ev_known = 0;
+    save_index();
 }
 static void sk_fast_state(void *c, int on, const char *state, const char *reason)   /* Fast (roadmap 89b): what the agent says of it, in the thread */
 {
@@ -2964,7 +2979,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .steer_state = sk_steer_state, .fast_state = sk_fast_state };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .steer_state = sk_steer_state, .fast_state = sk_fast_state, .git = sk_git };
     side_end(t);   /* (a question on the side: the new session starts with none before it, roadmap 87b) */
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
@@ -4039,6 +4054,7 @@ static void api_main(void *arg)
             if (x->task_failed) cJSON_AddBoolToObject(o, "task_failed", 1);
             if (x->mcp_trouble) cJSON_AddBoolToObject(o, "mcp_trouble", 1);
             context_fill_json(o, x);   /* how full (roadmap 85b) */
+            if (x->git_did[0]) { cJSON *g = cJSON_AddObjectToObject(o, "git_did"); cJSON_AddStringToObject(g, "words", x->git_did); cJSON_AddNumberToObject(g, "at", (double)x->git_did_at); }   /* what Claude Code last did to the repository, for c3 tui's status line (roadmap 91b) */
             if (x->declined > 0 && x->declined <= x->ne) { cJSON *dq = cJSON_AddObjectToObject(o, "declined"); cJSON_AddNumberToObject(dq, "entry", x->declined - 1); cJSON_AddStringToObject(dq, "text", x->e[x->declined - 1].text); }   /* (roadmap 72b) */
             cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
@@ -4741,6 +4757,7 @@ static void api_main(void *arg)
         if (t->back_n) { cJSON *x = cJSON_AddObjectToObject(o, "taken_back"); cJSON_AddNumberToObject(x, "n", t->back_n); cJSON_AddStringToObject(x, "text", t->back_text); }   /* (the last taken back: for the page's message box) */
         if (t->side_n) { cJSON *x = cJSON_AddObjectToObject(o, "side_last"); cJSON_AddNumberToObject(x, "n", t->side_n); cJSON_AddBoolToObject(x, "ok", t->side_last_ok); cJSON_AddStringToObject(x, "text", t->side_last); }   /* (the last answer, to say) */
         if (!strcmp(t->agent, "claude") || is_codex(t)) { cJSON_AddNumberToObject(o, "fast", t->fast); if (t->fast_on) cJSON_AddBoolToObject(o, "fast_on", 1); }   /* Fast, chosen; and running fast (roadmap 89b) */
+        if (t->git_did[0]) { cJSON *g = cJSON_AddObjectToObject(o, "git_did"); cJSON_AddStringToObject(g, "words", t->git_did); cJSON_AddNumberToObject(g, "at", (double)t->git_did_at); }   /* what Claude Code last did to the repository (roadmap 91b) */
         if (!strcmp(t->agent, "claude")) {   /* where it compacts, chosen for it, and the choices (roadmap 86b) */
             char w[60];
             compact_choice_words(t->compact, w, sizeof w);
