@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.54: Another model when Claude's fails, everywhere else (round 36, feature 90b; plan of record step 90). Feature 90 is done.
+- c3code-server: GET /api/claude/fallback gives what's set ("" for
+  none), Claude Code's models to choose and what it means; POST
+  {"fallback": a model, or ""} sets it (the server's owner only),
+  kept with the server's settings. Each Claude Code session starts
+  with it; the switch is said in the thread in Claude Code's words,
+  and the turn's "Done" line ends "on" the model it ran on. With none
+  set, a turn that failed because its model did says where to choose
+  one.
+- The remote page: "If the model fails" beside a Claude thread's
+  model: None, or "Go on with" each of Claude Code's models; what it
+  means is said.
+- c3 tui: Ctrl+K "Another model when Claude's fails", the same
+  choices, the one set marked "(now)".
+- Tests: unit (the engine remembers the model a turn ran on, and gives
+  the hint only for a failure another model would have taken), six
+  server checks (with the remote page), a TUI check.
+
 v2.53: Another model when Claude's fails, the engine and the desktop (round 36, feature 90a; plan of record step 89).
 - Ctrl+K "Another model when Claude's fails": None (the default, as
   before) or one of Claude Code's models, kept with c3code's

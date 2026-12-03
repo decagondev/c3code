@@ -70,6 +70,7 @@ typedef struct {   /* how to open the agent's thread (Codex; any may be NULL / 0
     const char *name;          /* the agent's name, for messages ("Grok couldn't sign in: ...") */
     const char *mcp_json;      /* ACP: the project's MCP servers, for the session (as c3code keeps them) */
     int codex_plan;            /* Codex: the thread is in Plan mode (roadmap 80): its turns say so (collaborationMode), with the sandbox read-only */
+    const char *fallback_hint; /* Claude: said after a turn that failed because its model did, when no other model is set (roadmap 90b; the front end's words; NULL: nothing) */
     int fast;                  /* Fast, chosen for the thread (roadmap 89): FAST_AGENT, FAST_ON, FAST_OFF (work/fast_mode.h); Codex: its serviceTier (Claude Code's is in its --settings, which the front end builds) */
 } TurnOpts;
 
@@ -196,6 +197,8 @@ typedef struct {
     int perms_rid;   /* Codex: config/read asked (roadmap 65) */
     int hooks_rid, steer_rid; char *steer_text;   /* Codex: hooks/list asked (roadmap 62); a turn/steer and its message, until it answers (61) */
     struct { char uuid[40]; char *text; int cancelling, taken; } cl_wait[TURN_MAX_WAITING]; int cl_nwait;   /* Claude: messages sent while it works, not yet taken in (roadmap 88) */
+    char o_fb_hint[300];       /* (roadmap 90b) */
+    char ran_on[96];           /* Claude: the model this turn went on with when its own failed (model_fallback, roadmap 90b); "" when it didn't; cleared once the turn's end is passed on */
     int fast_sel, fast_known; char fast_st[16], fast_why[32];   /* Fast (roadmap 89): the choice; what the agent last said of it */
                              /* Codex: hooks/list asked (roadmap 62) */
     int pend_flags;                         /* 1 a model, 2 an effort, 4 a mode: asked for during the turn, sent when it ends */

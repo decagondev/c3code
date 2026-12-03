@@ -5562,6 +5562,9 @@ static void test_setup_warnings(void)   /* roadmap 63: the agents' warnings abou
     cs_free(ev, n);
 }
 
+static char g_fbn[400], g_fb_ran[96];   /* (roadmap 90b) */
+static void fb_notice(void *c, const char *text) { (void)c; snprintf(g_fbn, sizeof g_fbn, "%s", text); }
+static void fb_done(void *c, int failed, const char *why, double cost, double secs) { (void)failed; (void)why; (void)cost; (void)secs; snprintf(g_fb_ran, sizeof g_fb_ran, "%s", ((Turn *)c)->ran_on); }
 static void test_agent_say(void)
 {
     char w[700], id[96];
@@ -5699,6 +5702,27 @@ static void test_agent_say(void)
         turn_line(&tf, "{\"type\":\"system\",\"subtype\":\"model_refusal_no_fallback\",\"original_model\":\"a\",\"refused_user_message_uuid\":\"u\",\"content\":\"x\"}");
         CHECK(g_as_n == 3 && g_as_kind == AS_DECLINED && strstr(g_as_text, "back in the message box"));
         turn_free(&tf);
+    }
+    {   /* another model when its fails (roadmap 90b): said; the turn's end knows the model it ran on, then forgets it; with none set, a failed turn gets the front end's hint */
+        Turn tb; TurnSink sb = ts_sink(); sb.said = as_sink; sb.notice = fb_notice; sb.turn_done = fb_done; sb.ctx = &tb;
+        g_as_n = 0; g_fbn[0] = g_fb_ran[0] = 0;
+        turn_init(&tb, TK_CLAUDE, "/w", NULL, NULL, NULL, sb);
+        TurnOpts bo = { .fallback_hint = "Choose another model." };
+        turn_set_options(&tb, &bo);
+        turn_opened(&tb);
+        turn_send(&tb, "hello");
+        turn_line(&tb, "{\"type\":\"system\",\"subtype\":\"model_fallback\",\"trigger\":\"model_not_found\",\"original_model\":\"m-gone\",\"fallback_model\":\"claude-sonnet-5-5\",\"content\":\"Switched to Sonnet 5.5 because m-gone is not available\"}");
+        CHECK(g_as_n == 1 && g_as_kind == AS_SWITCHED && !strncmp(g_as_text, "Switched to Sonnet 5.5 because m-gone is not available. Only for this turn", 74));
+        turn_line(&tb, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.1}");
+        CHECK(!strcmp(g_fb_ran, "claude-sonnet-5-5") && !tb.ran_on[0] && !g_fbn[0]);
+        turn_send(&tb, "again");
+        turn_line(&tb, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"There's an issue with the selected model (m-gone). It may not exist or you may not have access to it.\",\"total_cost_usd\":0}");
+        CHECK(!g_fb_ran[0] && !strcmp(g_fbn, "Choose another model."));
+        g_fbn[0] = 0;
+        turn_send(&tb, "and again");
+        turn_line(&tb, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"You've hit your weekly limit.\",\"total_cost_usd\":0}");
+        CHECK(!g_fbn[0]);   /* (another model wouldn't have taken it) */
+        turn_free(&tb);
     }
     turn_free(&tn);
     g_as_n = 0;

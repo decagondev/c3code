@@ -184,6 +184,7 @@ static int is_owner(const HThread *t) { return g_actor[0] && !strcmp(t->owner, g
 
 static cJSON *g_backlog;   /* the board's backlog (work/board_core) */
 static char *g_plugin_trust;   /* the trusted plugin manifests' hashes, a line each (work/plugins_core) */
+static char g_fallback[96];   /* another of Claude Code's models for a turn whose model fails ("": none; roadmap 90b) */
 /* team packs (work/pack_core, roadmap 16b): the server's owner's, in <data>/packs/<name>: their plugins and MCP servers in
  * use here, their rules in a project when asked; a fetched one waits (pending) until it's accepted or not */
 static cJSON *g_spacks;
@@ -281,6 +282,7 @@ static void save_index(void)
     }
     if (g_backlog) cJSON_AddItemToObject(root, "backlog", cJSON_Duplicate(g_backlog, 1));
     if (g_plugin_trust) cJSON_AddStringToObject(root, "plugin_trust", g_plugin_trust);
+    if (g_fallback[0]) cJSON_AddStringToObject(root, "claude_fallback", g_fallback);   /* (roadmap 90b) */
     if (g_spacks) cJSON_AddItemToObject(root, "packs", cJSON_Duplicate(g_spacks, 1));
     if (g_nho) cJSON_AddItemToObject(root, "handoffs", shandoffs_json(0));
     { cJSON *bt = batch_core_to_json(&g_sbatch); if (bt) cJSON_AddItemToObject(root, "batch", bt); }
@@ -376,6 +378,7 @@ static void load_all(void)
     }
     const char *ptr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "plugin_trust"));
     if (ptr) g_plugin_trust = strdup(ptr);
+    snprintf(g_fallback, sizeof g_fallback, "%s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "claude_fallback")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "claude_fallback")) : "");   /* (roadmap 90b) */
     const cJSON *pks = cJSON_GetObjectItemCaseSensitive(root, "packs");
     if (cJSON_IsArray(pks)) g_spacks = cJSON_Duplicate(pks, 1);
     const cJSON *hos = cJSON_GetObjectItemCaseSensitive(root, "handoffs"), *ho;
@@ -2615,7 +2618,7 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
     else if (t->tn.kind == TK_CLAUDE && why && !strcmp(why, "didn't start")) ;   /* (its words and the fix are said: roadmap 84b) */
     else if (t->tn.kind == TK_CLAUDE) {
         t->cost += cost;
-        snprintf(m, sizeof m, "%s in %.1fs \xC2\xB7 $%.4f", failed ? "Stopped" : "Done", secs, cost);
+        snprintf(m, sizeof m, "%s in %.1fs \xC2\xB7 $%.4f%s%.96s", failed ? "Stopped" : "Done", secs, cost, t->tn.ran_on[0] ? " \xC2\xB7 on " : "", t->tn.ran_on);   /* (the model it went on with: roadmap 90b) */
         add_entry(t, "result", m, 1);
     } else if (t->tn.kind == TK_CODEX) add_entry(t, "result", !failed ? "Done" : why && !strcmp(why, "interrupted") ? "Interrupted" : "The turn failed", 1);
     else {
@@ -2950,7 +2953,7 @@ static int agent_start(HThread *t)
         agent_cmd_join_settings(cset, sizeof cset, cs2, fast_claude_settings(t->fast));
         char *probe = smcp(t->folder, mcpp, sizeof mcpp);   /* the project's MCP servers, the team packs' too */
         AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset,   /* (the sandbox's and where it compacts, in its one --settings: roadmap 86) */
-                        .model = t->model[0] ? t->model : NULL };
+                        .model = t->model[0] ? t->model : NULL, .fallback = g_fallback[0] ? g_fallback : NULL };   /* (another model when its fails: roadmap 90b) */
         free(probe);
         if (!agent_cmd_claude(&ac, args, sizeof args)) { add_entry(t, "error", "Claude's command line would be too long, so it wasn't started.", 1); return 0; }
         snprintf(cmd, sizeof cmd, "\"%s\" %s", g_claude, args);
@@ -2972,7 +2975,8 @@ static int agent_start(HThread *t)
     TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp, .agent_changes = !git_toplevel(t->folder, ntop, sizeof ntop),   /* (no git: its changes from itself, roadmap 76b) */ .fork_from = !t->session[0] && t->fork_from[0] ? t->fork_from : NULL,   /* (a rewind the agent remembers, roadmap 67b) */
                        .fork_at = t->fork_at[0] ? t->fork_at : NULL, .revert_before = t->fork_revert[0] ? t->fork_revert : NULL,
                        .codex_plan = is_codex(t) && !strcmp(t->mode, "plan"),   /* (Codex's Plan mode, roadmap 80b) */
-                       .fast = !strcmp(t->agent, "claude") || is_codex(t) ? t->fast : FAST_AGENT };   /* (Codex: its tier with each turn, roadmap 89b) */
+                       .fast = !strcmp(t->agent, "claude") || is_codex(t) ? t->fast : FAST_AGENT,   /* (Codex: its tier with each turn, roadmap 89b) */
+                       .fallback_hint = !strcmp(t->agent, "claude") && !g_fallback[0] ? "Its model failed. Another model can take a turn whose model fails: \"If the model fails\" beside the model on the remote page, or \"Another model when Claude's fails\" in c3 tui's Ctrl+K." : NULL };   /* (roadmap 90b) */   /* (Codex: its tier with each turn, roadmap 89b) */
     turn_set_options(&t->tn, &topts);
     turn_seed_uuid(&t->tn, t->cl_uuid);
     turn_session_model(&t->tn, t->model, "");   /* what it starts with: a switch in place is from it (roadmap 55b) */
@@ -3832,6 +3836,34 @@ static void api_main(void *arg)
         const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "code"));
         if (!c || !si_code(&g_ssi, c)) j->resp = err_reply(400, "No sign-in is waiting for a code.", &j->resp_len);
         else { g_ssi_state = 2; ssi_write(); j->resp = reply(200, ssi_json(), &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/claude/fallback")) {   /* another model when Claude's fails (roadmap 90b): GET what's set and the models to choose; POST {"fallback": a model, or ""} (the owner's) */
+        const cJSON *fv = in ? cJSON_GetObjectItemCaseSensitive(in, "fallback") : NULL;
+        if (!strcmp(r->method, "POST") && !g_admin) j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len);
+        else if (!strcmp(r->method, "POST") && (!cJSON_IsString(fv) || strlen(fv->valuestring) >= sizeof g_fallback || strpbrk(fv->valuestring, " \"\\'&|<>;"))) j->resp = err_reply(400, "fallback: one of Claude Code's models (\"sonnet\"...), or \"\" for none.", &j->resp_len);
+        else {
+            if (!strcmp(r->method, "POST") && strcmp(fv->valuestring, g_fallback)) {
+                snprintf(g_fallback, sizeof g_fallback, "%s", fv->valuestring);
+                save_index();
+            }
+            cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "models");
+            cJSON_AddStringToObject(o, "fallback", g_fallback);
+            ClModel l[CM_MAX];
+            int n = g_claude_models ? cm_parse(g_claude_models, l, CM_MAX, NULL) : 0;
+            static const char *const k_builtin[][2] = { { "opus", "Opus" }, { "sonnet", "Sonnet" }, { "haiku", "Haiku" } };   /* (until a session has said its own) */
+            char said[400], nm[96];
+            snprintf(nm, sizeof nm, "%s", g_fallback);
+            for (int k = 0; k < (n ? n : 3); k++) if (!strcmp(n ? l[k].value : k_builtin[k][0], g_fallback)) snprintf(nm, sizeof nm, "%s", n ? l[k].name : k_builtin[k][1]);
+            if (!g_fallback[0]) snprintf(said, sizeof said, "No other model when Claude's fails: a turn whose model is unavailable or overloaded stops. Each Claude Code session takes this when it next starts.");
+            else snprintf(said, sizeof said, "When Claude's model fails (unavailable, not allowed, overloaded), a turn goes on with %s. Each Claude Code session takes this when it next starts.", nm);
+            cJSON_AddStringToObject(o, "said", said);
+            for (int k = 0; k < (n ? n : 3); k++) {
+                cJSON *x = cJSON_CreateObject();
+                cJSON_AddStringToObject(x, "value", n ? l[k].value : k_builtin[k][0]);
+                cJSON_AddStringToObject(x, "name", n ? l[k].name : k_builtin[k][1]);
+                cJSON_AddItemToArray(a, x);
+            }
+            j->resp = reply(200, o, &j->resp_len);
+        }
     } else if (!strcmp(r->path, "/api/plans")) {   /* how much of each plan is used (roadmap 58b): asked when you look (both agents, a minute at most between), said once they answer */
         sp_ask();
         j->resp = reply(200, sp_json(), &j->resp_len);

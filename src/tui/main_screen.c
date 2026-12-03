@@ -14,10 +14,10 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_SUGGEST = 80, C_PLUGIN = 100 };   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
-    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask Claude Code on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
+    { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask Claude Code on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Another model when Claude's fails\xE2\x80\xA6", C_FALLBACK, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
@@ -65,7 +65,7 @@ struct MainScreen {
     char *diff; TLines dlines; TextView dview; TextInput commitmsg; Modal confirm; char confirm_body[700];
     int spending; EngSpending sp; int sp_ok;   /* the spending view */
     int explaining; TLines elines; int elines_w; char *explain_md;   /* the review's right pane: the explanation, not the diff */
-    Keymap km; PalItem cmds[80 + 40]; int help; char sugg[3][220]; int ncmds;
+    Keymap km; PalItem cmds[84 + 40]; int help; char sugg[3][220]; int ncmds;
     Intent intent; char intent_label[340];   /* a request in plain words (work/intent), pinned first in the palette */
     EngRequest *reqs; int nreqs; PalItem req_items[64]; char req_labels[64][90];   /* rewind: your requests, newest first */
     int team_view, team_tick; EngTeam tm;   /* the agent team (work/team_core): its plan or its graph, in the document view */
@@ -77,6 +77,7 @@ struct MainScreen {
     char mf_wait[80], mf_body[1600]; int mf_tick;
     char mdl[8][24], md_label[8][80]; int nmd; PalItem md_items[8];
     EngCompact cmp[8]; char cmp_label[8][90]; int ncmp; PalItem cmp_items[8];   /* where Claude Code compacts (roadmap 86b) */
+    EngFallback fb[16]; char fb_label[17][130]; int nfb; PalItem fb_items[17];   /* another model when Claude's fails (roadmap 90b): [0] is None */
     char rv_label[3][300]; PalItem rv_items[3]; int nrv;
     char *goal_ob; PalItem goal_items[4];   /* Codex's own goal: the objective, while its budget is asked; the budgets, or pause/resume/clear (roadmap 77b) */   /* Codex reviews the changes: what it can review (roadmap 75b) */
     EngSkill sks[32]; int nsks; char sk_label[32][300]; PalItem sk_items[32];   /* a Codex thread's skills (roadmap 70b) */
@@ -1114,6 +1115,23 @@ static void run_command(MainScreen *m, int c, int *quit)
         say(m, now ? "Fast is on for this thread: the thread says when the agent runs fast, or why it doesn't." : "Fast is off for this thread.");
         break;
     }
+    case C_FALLBACK: {   /* another model when Claude's fails (roadmap 90b): the server's, for every Claude thread there */
+        if (!m->e->fallbacks) { say(m, "That needs c3code-server."); break; }
+        char curf[96];
+        int n = m->e->fallbacks(m->e, m->fb, 16, curf, sizeof curf, err, sizeof err);
+        if (n < 0) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        m->nfb = n;
+        snprintf(m->fb_label[0], sizeof m->fb_label[0], "None: the turn stops%s", curf[0] ? "" : " (now)");
+        m->fb_items[0] = (PalItem){ m->fb_label[0], NULL, 1 };
+        for (int i = 0; i < n; i++) {
+            snprintf(m->fb_label[i + 1], sizeof m->fb_label[i + 1], "Go on with %s%s", m->fb[i].name, !strcmp(m->fb[i].value, curf) ? " (now)" : "");
+            m->fb_items[i + 1] = (PalItem){ m->fb_label[i + 1], NULL, i + 2 };
+        }
+        palette_open(&m->pal, m->fb_items, n + 1);
+        m->pal.title = "Another model when Claude's fails";
+        m->pal_mode = 42;
+        break;
+    }
     case C_COMPACT: {   /* where Claude Code compacts, chosen for the thread (roadmap 86b) */
         if (!m->cur || !m->e->compacts) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
         char curc[12];
@@ -1789,6 +1807,13 @@ int ms_key(MainScreen *m, const TermKey *k)
             if (r - 1 >= m->nml) { input_set(&m->notein, ""); m->asking_note = 7; return 1; }
             if (m->e->thread_model(m->e, m->cur, NULL, m->ml[r - 1].value, fe, sizeof fe)) say(m, "Switching the model\xE2\x80\xA6");
             else say(m, fe[0] ? fe : "Couldn't change the model.");
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 42 && r - 1 <= m->nfb) {   /* another model when Claude's fails, chosen (roadmap 90b): what it means now, said */
+            char fe[300], said[400];
+            m->pal_mode = 0;
+            if (!m->e->set_fallback(m->e, r == 1 ? "" : m->fb[r - 2].value, said, sizeof said, fe, sizeof fe)) say(m, fe[0] ? fe : "Couldn't ask the server.");
+            else say(m, said[0] ? said : "Chosen.");
             return 1;
         }
         if (r >= 1 && m->pal_mode == 41 && r - 1 < m->ncmp) {   /* where it compacts, chosen (roadmap 86b): the server says how it went, in the thread */

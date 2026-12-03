@@ -1449,6 +1449,33 @@ PY
 python3 "$T/fppage.py" > "$T/fppage.txt" 2>&1
 ok "the remote page: Fast, shown pressed; pressed again, it's off" "grep -q 'FAST Fast true' '$T/fppage.txt' && grep -q 'AFTER Fast false' '$T/fppage.txt' && [ \"\$(fpx $FP)\" = '2 False' ] || { tail -3 '$T/fppage.txt'; fpx $FP; false; }"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Another model when Claude's fails (roadmap 90b): GET and POST /api/claude/fallback (the owner's); with none, a failed model's turn says where to choose one; chosen on the remote page; the next session starts with --fallback-model, the switch is said and the turn's line names the model it ran on; kept ---
+mkdir -p "$T/fb"
+FAKE_FAIL_MODEL=claude-gone-1 start
+FB=$(api /api/new "{\"folder\":\"$T/fb\"}" | num id)
+api /api/thread/model "{\"id\":$FB,\"model\":\"claude-gone-1\"}" >/dev/null
+ok "fallback: none set, and Claude's models to choose" "api /api/claude/fallback | python3 -c \"import json,sys; o=json.load(sys.stdin); assert o['fallback']=='' and any(m['value']=='sonnet' for m in o['models']), o\""
+api /api/send "{\"id\":$FB,\"text\":\"hello\"}" >/dev/null; wait_idle $FB >/dev/null; sleep 1
+ok "fallback: none set, the turn's model failed, and it says where to choose another" "said $FB 'Its model failed. Another model can take a turn whose model fails' && ! grep -q -- '--fallback-model' '$T/fb/fake_claude_args.txt' || { api \"/api/thread?id=$FB\" | tail -c 900; false; }"
+ok "fallback: refused for someone not the owner, and for a choice it doesn't take" "as $TA /api/claude/fallback '{\"fallback\":\"sonnet\"}' | grep -q 'owner' && api /api/claude/fallback '{\"fallback\":\"a b\"}' | grep -q 'one of Claude Code'"
+cat > "$T/fbpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$FB']", timeout=8000); pg.click("[data-id='$FB']")
+    pg.wait_for_selector("#fbsel", timeout=8000)
+    print("OPTS", "|".join(pg.eval_on_selector_all("#fbsel option", "os => os.map(o => o.textContent)")), pg.input_value("#fbsel"))
+    pg.select_option("#fbsel", "sonnet"); pg.wait_for_timeout(1500)
+    print("SAID", pg.text_content("#sidesay")); print("NOW", pg.input_value("#fbsel")); b.close()
+PY
+python3 "$T/fbpage.py" > "$T/fbpage.txt" 2>&1
+ok "the remote page: beside the model, None (chosen) and Claude's models; chosen, said" "grep -q 'OPTS None: the turn stops|Go on with Opus|.*Go on with Sonnet' '$T/fbpage.txt' && grep -q 'SAID When Claude.s model fails (unavailable, not allowed, overloaded), a turn goes on with Sonnet.' '$T/fbpage.txt' && grep -q 'NOW sonnet' '$T/fbpage.txt' || { cat '$T/fbpage.txt' | tail -5; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+FAKE_FAIL_MODEL=claude-gone-1 start
+ok "fallback: kept with the server's settings" "api /api/claude/fallback | grep -q '\"fallback\":\"sonnet\"' && python3 -c \"import json; assert json.load(open('$T/data/index.json'))['claude_fallback']=='sonnet'\""
+api /api/send "{\"id\":$FB,\"text\":\"again\"}" >/dev/null; wait_idle $FB >/dev/null; sleep 1
+ok "fallback: the next session starts with it; the switch said, for that turn; its line names the model" "tail -1 '$T/fb/fake_claude_args.txt' | grep -q -- '--fallback-model sonnet' && said $FB 'Switched to sonnet because claude-gone-1 is not available. Only for this turn: your next message tries claude-gone-1 first.' && said $FB 'on sonnet' || { tail -1 '$T/fb/fake_claude_args.txt'; api \"/api/thread?id=$FB\" | tail -c 900; false; }"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a question on the side (roadmap 87b): POST /api/thread/side and "/btw" in /api/send; its session started first; while it works; the answer in the thread, never a message; a second waits; its history; Codex refused; an error said; the page ---
 mkdir -p "$T/sdq" "$T/sdx"
 rm -f "$T/in.log"; export FAKE_SIDE_MS=1200; SLOW_MS=400 SLOW_STEPS=3 start; unset FAKE_SIDE_MS

@@ -113,6 +113,7 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     t->cx_config = codex_mcp_config(t->mcp_json);   /* (Codex: its MCP servers in thread/start's config, roadmap 78) */
     t->fast_sel = o && fast_choice_valid(o->fast) ? o->fast : FAST_AGENT;
     fast_tier(t);
+    snprintf(t->o_fb_hint, sizeof t->o_fb_hint, "%s", o && o->fallback_hint ? o->fallback_hint : "");
 }
 
 static const char *agent_name_of(const Turn *t) { return t->name[0] ? t->name : t->kind == TK_CODEX ? "Codex" : t->kind == TK_CLAUDE ? "Claude" : "The agent"; }
@@ -191,6 +192,7 @@ static void end_turn(Turn *t, int failed, const char *why, double cost, double s
     t->turn_id[0] = 0;
     tr_emit(t, failed, why, cost);
     if (t->sink.turn_done) t->sink.turn_done(t->sink.ctx, failed, why, cost, secs);
+    t->ran_on[0] = 0;
 }
 
 /* ---- ACP ---- */
@@ -1335,6 +1337,8 @@ static void claude_line(Turn *t, const char *line)
             static char w[16000];   /* (a local command's answer can be long) */
             char id[96];
             int k = as_claude(j, w, sizeof w, id, sizeof id);
+            { const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "subtype")), *fm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "fallback_model"));
+              if (st && fm && !strcmp(st, "model_fallback")) snprintf(t->ran_on, sizeof t->ran_on, "%s", fm); }   /* (the turn's line says it: roadmap 90b) */
             if (k == AS_REFUSED && id[0]) tr_tool_end(t, id, 1, w);   /* the refused step, in the trace: failed, with why */
             if (k == AS_SWITCHED) {   /* the reply it began, taken back (roadmap 72): said, where c3code showed it */
                 const cJSON *rx = cJSON_GetObjectItemCaseSensitive(j, "retracted_message_uuids"), *x;
@@ -1471,6 +1475,7 @@ static void claude_line(Turn *t, const char *line)
                     t->sink.error(t->sink.ctx, m);
                 }
                 if (fx[0] && rf && !t->sink.draws_results && t->sink.notice) t->sink.notice(t->sink.ctx, fx);
+                if (t->o_fb_hint[0] && fallback_would_help(ev[i].text) && t->sink.notice) t->sink.notice(t->sink.ctx, t->o_fb_hint);   /* its model failed, and no other is set (roadmap 90b) */
                 if (rf & AR_GONE) {   /* the conversation is gone: the next message starts a new one (its fix said so) */
                     t->session[0] = 0;
                     if (t->sink.session) t->sink.session(t->sink.ctx, "");

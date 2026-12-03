@@ -1360,6 +1360,20 @@ int main(void)
         if (!(asked && said)) { printf("    (89b: asked %d said %d)\n", asked, said); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Fast, turned on from c3 tui's Ctrl+K: said", asked && said);
     }
+    {   /* another model when Claude's fails (roadmap 90b): from Ctrl+K, None and Claude's models; chosen, what it means said */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "another model when", 18); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("None: the turn stops (now)", 4000) && wait_for("Go on with Sonnet", 2000);
+        pl_pty_write(p, "sonnet", 6); pump();
+        pl_pty_write(p, "\r", 1);
+        int said = wait_for("a turn goes on with Sonnet", 5000);
+        char srv[600];
+        snprintf(srv, sizeof srv, "curl -s -H 'Authorization: Bearer tk' http://127.0.0.1:8783/api/claude/fallback | grep -q '\"fallback\":\"sonnet\"' && curl -s -H 'Authorization: Bearer tk' -d '{\"fallback\":\"\"}' http://127.0.0.1:8783/api/claude/fallback > /dev/null");   /* (kept by the server; then none again, for what follows) */
+        int kept = system(srv) == 0;
+        if (!(listed && said && kept)) { printf("    (90b: listed %d said %d kept %d)\n", listed, said, kept); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("another model when Claude's fails, chosen from c3 tui's Ctrl+K: said, and kept by the server", listed && said && kept);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "
