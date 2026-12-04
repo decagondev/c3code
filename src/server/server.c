@@ -24,6 +24,7 @@
 #include "work/sandbox_policy.h"
 #include "work/context_report.h"
 #include "work/fast_mode.h"
+#include "work/extra_repos.h"
 #include "work/agent_git.h"
 #include "work/onboarding.h"
 #include "work/outline.h"
@@ -119,6 +120,7 @@ typedef struct {
     char cd_trust[1024];   /* Claude Code moved to another folder (roadmap 97b): the folder it asked to be trusted in, exactly, until the person answers ("" none) */
     char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
+    char repos[4200]; int repos_restart, repos_told;   /* its other repositories, one a line (work/extra_repos, roadmap 101); its session starts again with the next message to take them; another agent has been told them */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
     char git_did[600]; long long git_did_at;   /* what Claude Code last did to the repository, in words, and when (roadmap 91b) */
     int fast, fast_on;           /* Fast, chosen for it (roadmap 89b): FAST_AGENT, FAST_ON, FAST_OFF; and whether the agent says it runs fast (not kept) */
@@ -266,6 +268,8 @@ static void save_index(void)
         if (t->wt_branch[0]) { cJSON_AddStringToObject(o, "wt_main", t->wt_main); cJSON_AddStringToObject(o, "wt_branch", t->wt_branch); cJSON_AddStringToObject(o, "wt_base", t->wt_base); }
         cJSON_AddNumberToObject(o, "cost", t->cost);
         if (t->compact[0]) cJSON_AddStringToObject(o, "compact", t->compact);   /* (roadmap 86b) */
+        if (t->repos[0]) cJSON_AddStringToObject(o, "repos", t->repos);   /* (roadmap 101) */
+        if (t->repos_told) cJSON_AddBoolToObject(o, "repos_told", 1);
         if (t->fast) cJSON_AddNumberToObject(o, "fast", t->fast);   /* (roadmap 89b) */
         if (t->git_did[0]) { cJSON_AddStringToObject(o, "git_did", t->git_did); cJSON_AddNumberToObject(o, "git_did_at", (double)t->git_did_at); }   /* (roadmap 91b) */
         if (t->ctx_window > 0) { cJSON_AddNumberToObject(o, "ctx_used", t->ctx_used); cJSON_AddNumberToObject(o, "ctx_window", t->ctx_window); cJSON_AddNumberToObject(o, "ctx_compact", t->ctx_compact); }   /* (roadmap 85b) */
@@ -344,6 +348,7 @@ static void load_all(void)
         GS("fork_from", t->fork_from); GS("fork_at", t->fork_at); GS("fork_drops", t->fork_drops); GS("fork_revert", t->fork_revert); GS("cl_uuid", t->cl_uuid);   /* (roadmap 67b) */
         GS("mode_before_plan", t->mode_before_plan);   /* (roadmap 80b) */
         GS("compact", t->compact); if (!compact_choice_valid(t->compact)) t->compact[0] = 0;   /* (roadmap 86b) */
+        GS("repos", t->repos); t->repos_told = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repos_told"));   /* (roadmap 101) */
         { const cJSON *fv = cJSON_GetObjectItemCaseSensitive(o, "fast"); if (cJSON_IsNumber(fv) && fast_choice_valid(fv->valueint)) t->fast = fv->valueint; }   /* (roadmap 89b) */
         { const char *gd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "git_did")); const cJSON *ga = cJSON_GetObjectItemCaseSensitive(o, "git_did_at"); if (gd) { snprintf(t->git_did, sizeof t->git_did, "%s", gd); t->git_did_at = cJSON_IsNumber(ga) ? (long long)ga->valuedouble : 0; } }   /* (roadmap 91b) */
         { const char *pv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "plain")); if (plain_level_parse(pv) >= 0) t->plain_own = plain_level_parse(pv) + 1; }
@@ -3023,7 +3028,7 @@ static int agent_start(HThread *t)
         agent_cmd_join_settings(cs2, sizeof cs2, sb.settings, cmp);
         agent_cmd_join_settings(cset, sizeof cset, cs2, fast_claude_settings(t->fast));
         char *probe = smcp(t->folder, mcpp, sizeof mcpp);   /* the project's MCP servers, the team packs' too */
-        AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset,   /* (the sandbox's and where it compacts, in its one --settings: roadmap 86) */
+        AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset, .add_dirs = t->repos[0] ? t->repos : NULL,   /* (the sandbox's and where it compacts, in its one --settings: roadmap 86; its other repositories, 101) */
                         .model = t->model[0] ? t->model : NULL, .fallback = g_fallback[0] ? g_fallback : NULL };   /* (another model when its fails: roadmap 90b) */
         free(probe);
         if (!agent_cmd_claude(&ac, args, sizeof args)) { add_entry(t, "error", "Claude's command line would be too long, so it wasn't started.", 1); return 0; }
@@ -3043,7 +3048,7 @@ static int agent_start(HThread *t)
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
     char ntop[1024];
-    TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp, .agent_changes = !git_toplevel(t->folder, ntop, sizeof ntop),   /* (no git: its changes from itself, roadmap 76b) */ .fork_from = !t->session[0] && t->fork_from[0] ? t->fork_from : NULL,   /* (a rewind the agent remembers, roadmap 67b) */
+    TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp, .add_dirs = is_codex(t) && t->repos[0] ? t->repos : NULL,   /* (Codex: its writable roots and skills' folders, roadmap 101) */ .agent_changes = !git_toplevel(t->folder, ntop, sizeof ntop),   /* (no git: its changes from itself, roadmap 76b) */ .fork_from = !t->session[0] && t->fork_from[0] ? t->fork_from : NULL,   /* (a rewind the agent remembers, roadmap 67b) */
                        .fork_at = t->fork_at[0] ? t->fork_at : NULL, .revert_before = t->fork_revert[0] ? t->fork_revert : NULL,
                        .codex_plan = is_codex(t) && !strcmp(t->mode, "plan"),   /* (Codex's Plan mode, roadmap 80b) */
                        .fast = !strcmp(t->agent, "claude") || is_codex(t) ? t->fast : FAST_AGENT,   /* (Codex: its tier with each turn, roadmap 89b) */
@@ -3096,14 +3101,20 @@ static int thread_send(HThread *t, const char *shown)
     const char *text = with_carry ? with_carry : shown;
     if (t->fork_from[0] && t->rw_carry && !t->rw_msg) t->rw_msg = strdup(shown);   /* a rewind's fork: the message, kept, in case it starts afresh (roadmap 67b) */
     if (!t->title[0]) { snprintf(t->title, sizeof t->title, "%.80s", shown); for (char *c = t->title; *c; c++) if (*c == '\n') *c = ' '; }
+    if (t->repos_restart && t->proc && !t->tn.busy) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); }   /* its other repositories changed: it resumes with them (roadmap 101) */
+    if (!t->proc || !t->tn.busy) t->repos_restart = 0;
     if (!t->proc && !agent_start(t)) { free(with_carry); return 0; }
+    char *with_repos = NULL;   /* another agent: told them, with the first message after they're set (roadmap 101) */
+    if (t->repos[0] && !t->repos_told && !repos_need_restart(t->agent) && (with_repos = repos_first_note(t->repos, text))) text = with_repos;
     char *with_plain = NULL;   /* the plain-language mode: its rules (or a reminder) before it; not for c3code's helpers, whose answers it reads */
     int plain = splain_level(t);
     if (plain > PL_OFF) { with_plain = plain_wrap(plain, t->plain_sent != plain + 1, text); text = with_plain; }
     int ok = turn_send(&t->tn, text);   /* now, or when the session is ready (engine/turn) */
     if (ok && plain > PL_OFF) t->plain_sent = plain + 1;
+    if (ok && with_repos) t->repos_told = 1;
     save_index();
     free(with_carry);
+    free(with_repos);
     free(with_plain);
     return ok;
 }
@@ -3884,7 +3895,7 @@ static void api_main(void *arg)
     if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
     else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
         int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
-                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
         static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
         int fits = !t->mirror;
         for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
@@ -4098,6 +4109,7 @@ static void api_main(void *arg)
             cJSON_AddStringToObject(o, "share", share_level_name(x->share));
             cJSON_AddBoolToObject(o, "mine", is_owner(x));
             cJSON_AddStringToObject(o, "title", x->title[0] ? x->title : "New thread");
+            if (x->repos[0]) cJSON_AddNumberToObject(o, "repos", repos_count(x->repos));   /* its other repositories, how many (roadmap 101) */
             cJSON_AddStringToObject(o, "agent", agent_name(x));
             if (x->local_ep[0]) cJSON_AddStringToObject(o, "local", x->local_ep);   /* on a local model (work/local_models) */
             if (x->model[0]) cJSON_AddStringToObject(o, "model", x->model);
@@ -4813,6 +4825,7 @@ static void api_main(void *arg)
         context_fill_json(o, t);   /* how full, by Claude Code's own measure (roadmap 85b) */
         if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
         cJSON_AddStringToObject(o, "folder", t->folder);
+        { cJSON *ra = cJSON_AddArrayToObject(o, "repos"); char rb[sizeof t->repos]; snprintf(rb, sizeof rb, "%s", t->repos); for (char *d = strtok(rb, "\n"); d; d = strtok(NULL, "\n")) cJSON_AddItemToArray(ra, cJSON_CreateString(d)); }   /* its other repositories (roadmap 101) */
         if (t->cd_trust[0]) cJSON_AddStringToObject(o, "cd_trust", t->cd_trust);   /* the folder Claude Code asked to be trusted in (roadmap 97b) */
         if (t->proc && t->tn.kind == TK_CLAUDE && turn_steer_waiting(&t->tn)) cJSON_AddNumberToObject(o, "steer_waiting", turn_steer_waiting(&t->tn));   /* sent while it works, not yet taken in (roadmap 88b) */
         if (t->back_n) { cJSON *x = cJSON_AddObjectToObject(o, "taken_back"); cJSON_AddNumberToObject(x, "n", t->back_n); cJSON_AddStringToObject(x, "text", t->back_text); }   /* (the last taken back: for the page's message box) */
@@ -5413,6 +5426,28 @@ static void api_main(void *arg)
             fast_choice_words(codex, sel, run, 0, NULL, m, sizeof m);
             if (run) turn_set_fast(&t->tn, sel);   /* (Codex: its next turn asks for the tier; either: what it says is said again) */
             if (claude && run) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); t->fast_on = 0; }   /* given only as a session starts, so it resumes with it */
+            add_entry(t, "info", m, 1);
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
+        }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/repos")) {   /* its other repositories (roadmap 101): {id, add} or {id, remove}; they widen what its agent can write, so whoever may manage it */
+        const char *add = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "add")), *rm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "remove"));
+        char rwhy[300] = "", m[1400];
+        struct stat st;
+        if (!add == !rm) j->resp = err_reply(400, "Which: {\"add\": a folder} or {\"remove\": one of its other repositories}.", &j->resp_len);
+        else if (add && (stat(add, &st) || !S_ISDIR(st.st_mode))) { snprintf(rwhy, sizeof rwhy, "%.200s doesn't exist on this computer, so it wasn't added.", add); j->resp = err_reply(400, rwhy, &j->resp_len); }
+        else if (add && !repos_add(t->repos, sizeof t->repos, t->folder, add, rwhy, sizeof rwhy)) j->resp = err_reply(400, rwhy, &j->resp_len);
+        else if (rm && !repos_remove(t->repos, sizeof t->repos, rm)) { snprintf(rwhy, sizeof rwhy, "This thread doesn't work in %.200s.", rm); j->resp = err_reply(400, rwhy, &j->resp_len); }
+        else {
+            int run = t->proc != NULL;
+            repos_said(add != NULL, add ? add : rm, t->agent, run, m, sizeof m);
+            if (run && repos_need_restart(t->agent)) {   /* --add-dir, Codex's thread config: given as its session starts, so it resumes with them */
+                if (!t->tn.busy) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); }
+                else t->repos_restart = 1;   /* (when this turn is over) */
+            }
+            t->repos_told = 0;   /* (another agent: told again) */
             add_entry(t, "info", m, 1);
             t->ev_known = 0;
             save_index();

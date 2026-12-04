@@ -194,6 +194,7 @@ struct Engine {
     int (*set_fallback)(Engine *e, const char *value, char *said, unsigned saidcap, char *err, unsigned errcap);   /* "" for none: 1 if taken, said what it means now */
     int (*to_background)(Engine *e, int thread, char *err, unsigned errcap);   /* send what Claude Code runs in the foreground to the background (roadmap 95): 1 if asked; the answer comes in the thread */
     int (*claude_status)(Engine *e, int thread, char *err, unsigned errcap);   /* Claude Code's own /status (roadmap 96): 1 if asked; the thread says it */
+    int (*repos)(Engine *e, int thread, const char *add, const char *remove, char *list, unsigned listcap, char *err, unsigned errcap);   /* a thread's other repositories (roadmap 101): one attached (add) or removed (remove), or neither; 1 if done, list: them now, one a line; what's said comes in the thread */
     int (*cd_trust)(Engine *e, int thread, char *err, unsigned errcap);   /* Claude Code moved to another folder (roadmap 97): trust the folder it asked about, and move; the thread says the answer */
     int (*unsteer)(Engine *e, int thread, char *err, unsigned errcap);   /* take back the message sent while Claude Code works (roadmap 88b): 1 if asked; what happens comes in the thread */
     int (*fast)(Engine *e, int thread, int *now_on, char *err, unsigned errcap);   /* Fast, turned on if it isn't, off if it is (roadmap 89b): 1 if taken, *now_on what it is now; what the agent says comes in the thread */

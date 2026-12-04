@@ -2060,5 +2060,45 @@ mkdir -p "$T/ctools" && (cd "$T/ctools" && git init -q)
 CTL=$(api /api/new "{\"folder\":\"$T/ctools\"}" | num id)
 api /api/send "{\"id\":$CTL,\"text\":\"use the tools\"}" >/dev/null; sleep 1; wait_idle $CTL
 ok "Claude's steps said by what they do: a skill, a wake-up, a schedule, a message, a notebook, a worktree (roadmap 82)" "said $CTL 'Skill.. .pdf' && said $CTL 'ScheduleWakeup.. .in 20 min: watching CI' && said $CTL 'CronCreate.. .0 9 \\* \\* 1-5 check the build' && said $CTL 'SendMessage.. .to researcher' && said $CTL 'NotebookEdit.. .analysis.ipynb' && said $CTL 'ExitWorktree.. .keep it' || { api '/api/thread?id=$CTL' | grep -o 'use the tools.*' | head -c 700; false; }"
+# --- a thread's other repositories (roadmap 101): attached and removed here; Claude Code gets --add-dir, Codex its thread's writable roots and skills' folders, another agent is told in the first message; only who may manage it changes them ---
+rm -rf "$T/xr" "$T/xr-api" "$T/xr-web"; mkdir -p "$T/xr" "$T/xr-api" "$T/xr-web" && (cd "$T/xr" && git init -q)
+XR=$(api /api/new "{\"folder\":\"$T/xr\"}" | num id)
+api /api/send "{\"id\":$XR,\"text\":\"hello\"}" >/dev/null; sleep 1; wait_idle $XR >/dev/null
+rm -f "$T/xr/fake_claude_args.txt"
+ok "attached while Claude Code runs: said, it picks it up with the next message" "api /api/thread/repos '{\"id\":$XR,\"add\":\"$T/xr-api\"}' | grep -q true && said $XR 'This thread also works in $T/xr-api (Claude picks it up with your next message).'"
+ok "listed with the thread, and how many in the list" "api '/api/thread?id=$XR' | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin)['repos']==['$T/xr-api'] else 1)\" && api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [t for t in json.load(sys.stdin) if t['id']==$XR][0]['repos']==1 else 1)\""
+api /api/send "{\"id\":$XR,\"text\":\"and the api\"}" >/dev/null; sleep 1; wait_idle $XR >/dev/null
+ok "Claude Code started again, resumed, with --add-dir" "grep -q -- '--resume' '$T/xr/fake_claude_args.txt' && grep -q -- '--add-dir \"$T/xr-api\"\|--add-dir $T/xr-api' '$T/xr/fake_claude_args.txt'"
+ok "refused, said why: the thread's own folder, one already there, one that isn't on this computer, neither or both" "api /api/thread/repos '{\"id\":$XR,\"add\":\"$T/xr\"}' | grep -q 'own folder' && api /api/thread/repos '{\"id\":$XR,\"add\":\"$T/xr-api\"}' | grep -q 'already' && api /api/thread/repos '{\"id\":$XR,\"add\":\"$T/nowhere-xr\"}' | grep -q 'exist on this computer' && api /api/thread/repos '{\"id\":$XR}' | grep -q 'Which' && api /api/thread/repos '{\"id\":$XR,\"remove\":\"$T/xr-web\"}' | grep -q 'work in'"
+CYT=$(api /api/people/add '{"name":"Cy"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+api /api/share "{\"id\":$XR,\"level\":\"control\"}" >/dev/null
+ok "a teammate with control may send, not change them (they widen what the agent can write)" "as $CYT /api/thread/repos '{\"id\":$XR,\"add\":\"$T/xr-web\"}' | grep -qv true && ! api '/api/thread?id=$XR' | grep -q 'xr-web'"
+api /api/share "{\"id\":$XR,\"level\":\"private\"}" >/dev/null
+ok "removed: said" "api /api/thread/repos '{\"id\":$XR,\"remove\":\"$T/xr-api\"}' | grep -q true && said $XR 'This thread no longer works in $T/xr-api.' && api '/api/thread?id=$XR' | grep -q '\"repos\":\[\]'"
+XC=$(api /api/new "{\"folder\":\"$T/xr\",\"agent\":\"codex\"}" | num id)
+rm -f "$T/xr/fake_codex_log.txt"
+api /api/thread/repos "{\"id\":$XC,\"add\":\"$T/xr-web\"}" >/dev/null
+api /api/send "{\"id\":$XC,\"text\":\"edit both\"}" >/dev/null; sleep 1; wait_idle $XC >/dev/null
+ok "Codex: its thread's writable roots and its skills' folders" "grep 'thread/start' '$T/xr/fake_codex_log.txt' | grep -q '\"writable_roots\":\[\"$T/xr-web\"\]' && grep 'skills/list' '$T/xr/fake_codex_log.txt' | grep -q '\"cwds\":\[\"$T/xr\",\"$T/xr-web\"\]'"
+XG=$(api /api/new "{\"folder\":\"$T/xr\",\"agent\":\"grok\"}" | num id)
+rm -f "$T/xr/fake_acp_log.txt"
+api /api/thread/repos "{\"id\":$XG,\"add\":\"$T/xr-web\"}" >/dev/null
+ok "another agent: said without a restart" "said $XG 'This thread also works in $T/xr-web.' && ! said $XG 'picks it up'"
+api /api/send "{\"id\":$XG,\"text\":\"first one\"}" >/dev/null; sleep 1; wait_idle $XG >/dev/null; sleep 1
+api /api/send "{\"id\":$XG,\"text\":\"second one\"}" >/dev/null; sleep 1; wait_idle $XG >/dev/null; sleep 1
+ok "...told them with its first message, once" "[ \$(grep -c 'This task also involves these other repositories' '$T/xr/fake_acp_log.txt') = 1 ] && grep 'first one' '$T/xr/fake_acp_log.txt' | grep -q 'This task also involves' && grep -q -- '- $T/xr-web' '$T/xr/fake_acp_log.txt'"
+cat > "$T/xrpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$XR']", timeout=8000); pg.click("[data-id='$XR']"); pg.wait_for_selector("#repoaddb", timeout=8000)
+    pg.fill("#repoadd", "$T/xr-web"); pg.click("#repoaddb"); pg.wait_for_selector("#reporm0", timeout=8000); pg.wait_for_timeout(1500)
+    print("BOX", pg.inner_text("#reposbox").replace("\n", " | ")); print("RM", pg.get_attribute("#reporm0", "aria-label")); print("CONV", pg.inner_text("#conv").replace("\n", " | ")); b.close()
+PY
+python3 "$T/xrpage.py" > "$T/xrpage.txt" 2>&1
+ok "the remote page: attached there, listed with Remove, named; said in the thread" "grep -q 'BOX Also works in:.*$T/xr-web' '$T/xrpage.txt' && grep -q 'RM Stop working in $T/xr-web' '$T/xrpage.txt' && grep -q 'This thread also works in $T/xr-web' '$T/xrpage.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+ok "after a restart: kept" "api '/api/thread?id=$XR' | grep -q '\"repos\":\[\"$T/xr-web\"\]'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

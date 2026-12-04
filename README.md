@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.66: A thread's other repositories, beyond the desktop (round 47, feature 101; plan of record step 102). Feature 101 is done.
+- A thread on c3code-server can now work in up to four other
+  repositories beside its folder, as a desktop thread can. Attach
+  or remove them on the remote page (under the thread's settings)
+  or with c3 tui's Ctrl+K ("Work in another repository too", "Remove
+  one of this thread's other repositories"). The thread says each change.
+- Claude Code gets them as --add-dir. Codex may write in them in
+  Auto mode and offers their skills. Other agents are told them
+  with the next message.
+- Changing them while Claude Code or Codex runs resumes its session
+  with your next message.
+- They widen what the agent can write, so only the thread's owner
+  (or someone its sharing lets manage it) can change them. A folder
+  that isn't on the server's computer, the thread's own folder, or
+  one already attached isn't added, and the thread says why.
+- Tests: unit tests; server checks; a TUI check.
+
 v2.65: Codex in a thread's other repositories (round 46, feature 100; plan of record step 101). Feature 100 is done.
 - A Codex thread that also works in other repositories (a frontend
   and a backend in one thread) now gives them to Codex as places it

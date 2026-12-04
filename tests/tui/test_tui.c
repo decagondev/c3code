@@ -1427,6 +1427,27 @@ int main(void)
         if (!(typed && said && none)) { printf("    (97b: typed %d said %d none %d)\n", typed, said, none); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("moved to another folder from c3 tui's Ctrl+K: /cd asked, Claude Code's why said; trust with nothing asked, said", typed && said && none);
     }
+    {   /* a thread's other repositories (roadmap 101): Ctrl+K asks for the folder; the thread says it; Ctrl+K again offers to remove it */
+        char xr[600], c2[700];
+        snprintf(xr, sizeof xr, "%s/xr-101", dir);
+        snprintf(c2, sizeof c2, "mkdir -p %s", xr);
+        if (system(c2)) {}
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "work in another", 15); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("The folder's full path on the server's computer", 4000);
+        pl_pty_write(p, xr, strlen(xr)); pump();
+        pl_pty_write(p, "\r", 1);
+        int added = wait_for("This thread also works in", 8000) && wait_for("xr-101", 2000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "remove one of this", 18); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Which to stop working in?", 4000) && screen_has("xr-101");
+        pl_pty_write(p, "\r", 1);   /* (the box has it already) */
+        int removed = wait_for("no longer works in", 8000);
+        if (!(asked && added && listed && removed)) { printf("    (101: asked %d added %d listed %d removed %d)\n", asked, added, listed, removed); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a thread's other repositories from c3 tui's Ctrl+K: one attached, said; offered to stop working in it, removed, said", asked && added && listed && removed);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "
