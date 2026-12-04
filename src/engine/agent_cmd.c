@@ -3,6 +3,7 @@
 #include "cJSON.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef struct { char *b; size_t cap, len; int full; } Out;
 static void add(Out *o, const char *s)
@@ -43,6 +44,28 @@ char *codex_mcp_config(const char *mcp_json)
     }
     cJSON_Delete(root);
     char *r = n ? cJSON_PrintUnformatted(out) : NULL;
+    cJSON_Delete(out);
+    return r;
+}
+
+char *codex_config(const char *mcp_json, const char *add_dirs)
+{
+    char *m = codex_mcp_config(mcp_json);
+    cJSON *out = m ? cJSON_Parse(m) : cJSON_CreateObject(), *wr = NULL;
+    free(m);
+    if (!out) out = cJSON_CreateObject();
+    for (const char *d = add_dirs; d && *d; ) {
+        const char *e = strchr(d, '\n');
+        size_t n = e ? (size_t)(e - d) : strlen(d);
+        if (n) {
+            if (!wr) wr = cJSON_AddArrayToObject(cJSON_AddObjectToObject(out, "sandbox_workspace_write"), "writable_roots");
+            char *one = malloc(n + 1); memcpy(one, d, n); one[n] = 0;
+            cJSON_AddItemToArray(wr, cJSON_CreateString(one));
+            free(one);
+        }
+        d = e ? e + 1 : d + n;
+    }
+    char *r = out->child ? cJSON_PrintUnformatted(out) : NULL;
     cJSON_Delete(out);
     return r;
 }

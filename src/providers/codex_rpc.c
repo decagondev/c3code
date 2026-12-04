@@ -118,6 +118,15 @@ char *cx_turn_start_opts(CxConn *c, const char *thread_id, const char *text, con
     if (c && c->next_sandbox[0]) {   /* (turn/start takes the policy itself, not thread/start's name for it) */
         cJSON *sp = cJSON_AddObjectToObject(p, "sandboxPolicy");
         cJSON_AddStringToObject(sp, "type", !strcmp(c->next_sandbox, "read-only") ? "readOnly" : !strcmp(c->next_sandbox, "danger-full-access") ? "dangerFullAccess" : "workspaceWrite");
+        if (!strcmp(c->next_sandbox, "workspace-write") && c->roots && *c->roots) {   /* its other repositories stay writable (roadmap 100): a policy without them leaves them out */
+            cJSON *wr = cJSON_AddArrayToObject(sp, "writableRoots");
+            for (const char *d = c->roots; *d; ) {
+                const char *e = strchr(d, '\n');
+                size_t n = e ? (size_t)(e - d) : strlen(d);
+                if (n) { char *one = malloc(n + 1); memcpy(one, d, n); one[n] = 0; cJSON_AddItemToArray(wr, cJSON_CreateString(one)); free(one); }
+                d = e ? e + 1 : d + n;
+            }
+        }
     }
     if (c && c->next_collab[0]) {   /* Plan mode, or back to Default (roadmap 80): it stays the thread's until a turn says otherwise */
         cJSON *cm = cJSON_AddObjectToObject(p, "collaborationMode"), *st;

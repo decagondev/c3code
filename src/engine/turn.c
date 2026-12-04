@@ -111,7 +111,9 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     free(t->mcp_json);
     t->mcp_json = o && o->mcp_json ? dup(o->mcp_json) : NULL;
     free(t->cx_config);
-    t->cx_config = codex_mcp_config(t->mcp_json);   /* (Codex: its MCP servers in thread/start's config, roadmap 78) */
+    free(t->o_roots);
+    t->o_roots = o && o->add_dirs && *o->add_dirs ? dup(o->add_dirs) : NULL;
+    t->cx_config = codex_config(t->mcp_json, t->o_roots);   /* (Codex: its MCP servers in thread/start's config, roadmap 78; its other repositories, 100) */
     t->fast_sel = o && fast_choice_valid(o->fast) ? o->fast : FAST_AGENT;
     fast_tier(t);
     snprintf(t->o_fb_hint, sizeof t->o_fb_hint, "%s", o && o->fallback_hint ? o->fallback_hint : "");
@@ -126,7 +128,7 @@ void turn_opened(Turn *t)   /* a new process: the handshake (Claude has none: it
     t->ready = t->kind == TK_CLAUDE;
     if (t->kind == TK_CLAUDE) put(t, cs_initialize("c3-init"));   /* as the Agent SDK does: its reply lists the commands (roadmap 48) */
     t->fast_known = 0; t->fast_st[0] = t->fast_why[0] = 0;   /* a new session says Fast again (roadmap 89) */
-    if (t->kind == TK_CODEX) { memset(&t->cx, 0, sizeof t->cx); fast_tier(t); put(t, cx_initialize(&t->cx)); }
+    if (t->kind == TK_CODEX) { memset(&t->cx, 0, sizeof t->cx); t->cx.roots = t->o_roots; fast_tier(t); put(t, cx_initialize(&t->cx)); }
     if (t->kind == TK_ACP) { memset(&t->ac, 0, sizeof t->ac); put(t, ac_initialize(&t->ac)); }
 }
 
@@ -142,6 +144,12 @@ static void skills_ask(Turn *t)   /* Codex: its skills for this folder */
 {
     cJSON *p = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(p, "cwds");
     if (t->folder[0]) cJSON_AddItemToArray(a, cJSON_CreateString(t->folder));
+    for (const char *d = t->o_roots; d && *d; ) {   /* and its other repositories' (roadmap 100) */
+        const char *e = strchr(d, '\n');
+        size_t n = e ? (size_t)(e - d) : strlen(d);
+        if (n) { char *one = malloc(n + 1); memcpy(one, d, n); one[n] = 0; cJSON_AddItemToArray(a, cJSON_CreateString(one)); free(one); }
+        d = e ? e + 1 : d + n;
+    }
     char *ps = cJSON_PrintUnformatted(p);
     cJSON_Delete(p);
     put(t, cx_call(&t->cx, "skills/list", ps, &t->skills_rid));
@@ -2022,4 +2030,4 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
 
 void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
-void turn_free(Turn *t) { free(t->cx.side.q); free(t->cx.side.boundary); t->cx.side.q = t->cx.side.boundary = NULL; for (int i = 0; i < t->cl_nwait; i++) free(t->cl_wait[i].text); t->cl_nwait = 0; free(t->cx_proposed); t->cx_proposed = NULL; free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }
+void turn_free(Turn *t) { free(t->cx.side.q); free(t->cx.side.boundary); t->cx.side.q = t->cx.side.boundary = NULL; for (int i = 0; i < t->cl_nwait; i++) free(t->cl_wait[i].text); t->cl_nwait = 0; free(t->cx_proposed); t->cx_proposed = NULL; free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); free(t->o_roots); t->o_roots = NULL; t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }

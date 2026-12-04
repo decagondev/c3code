@@ -27,5 +27,6 @@ void agent_cmd_join_settings(char *out, size_t cap, const char *a, const char *b
  * {"command", "args", "env", "cwd"} or {"url", "http_headers"}}}, for thread/start's, thread/resume's and thread/fork's
  * "config" (over stdin: nothing of them on its command line). A new string, or NULL if there are none. */
 char *codex_mcp_config(const char *mcp_json);
+char *codex_config(const char *mcp_json, const char *add_dirs);   /* thread/start's config: the MCP servers (roadmap 78) and the other repositories, writable in the folder sandbox (sandbox_workspace_write.writable_roots, 100); NULL: none */
 
 #endif

@@ -236,10 +236,15 @@ int main(int argc, char **argv) {
             else { if (strstr(line, "pdf-reader")) g_pdf_on = en; else g_old_on = en; sprintf(buf, "{\"id\":%d,\"result\":{\"effectiveEnabled\":%s}}", get_id(), en ? "true" : "false"); }
             wr(buf);
         } else if (strstr(line, "\"skills/list\"")) {   /* its skills (roadmap 48): FAKE_CODEX_SKILLS, one on and one off */
-            if (getenv("FAKE_CODEX_SKILLS"))
+            if (getenv("FAKE_CODEX_SKILLS")) {
                 sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[{\"cwd\":\"C:\\\\proj\",\"errors\":[],\"skills\":["
                     "{\"name\":\"pdf-reader\",\"description\":\"Read and summarise PDF files\",\"path\":\"C:\\\\Users\\\\me\\\\.codex\\\\skills\\\\pdf-reader\\\\SKILL.md\",\"scope\":\"user\",\"enabled\":%s},"
                     "{\"name\":\"old-skill\",\"description\":\"Off\",\"path\":\"C:\\\\x\",\"scope\":\"user\",\"enabled\":%s}]}]}}", get_id(), g_pdf_on ? "true" : "false", g_old_on ? "true" : "false");
+                if (strstr(line, "proj2")) {   /* another repository's skills too, as 0.174.0 lists each folder asked for (roadmap 100) */
+                    size_t L = strlen(buf); buf[L - 3] = 0;   /* (before "]}}") */
+                    strcat(buf, ",{\"cwd\":\"C:\\\\proj2\",\"errors\":[],\"skills\":[{\"name\":\"api-deploy\",\"description\":\"Deploy the API\",\"path\":\"C:\\\\proj2\\\\.agents\\\\skills\\\\api-deploy\\\\SKILL.md\",\"scope\":\"repo\",\"enabled\":true}]}]}}");
+                }
+            }
             else sprintf(buf, "{\"id\":%d,\"result\":{\"data\":[]}}", get_id());
             wr(buf);
         } else if (strstr(line, "\"thread/compact/start\"")) {   /* compaction: done at once */
@@ -265,7 +270,9 @@ int main(int argc, char **argv) {
                 if (!strcmp(sb, "dangerFullAccess")) wr("{\"method\":\"configWarning\",\"params\":{\"summary\":\"Configured value for `permission_profile` is disallowed by requirements; falling back to required value Managed { file_system: Restricted { entries: [FileSystemSandboxEntry { path: Special { value: Root }, access: Read, missing_path_behavior: None }], glob_scan_max_depth: None }, network: Restricted }. Details: invalid value for `sandbox_mode`: `DangerFullAccess` is not in the allowed set [ReadOnly, WorkspaceWrite] (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\",\"details\":null}}");
                 strcpy(ap, "on-request"); strcpy(sb, "readOnly");
             }
-            sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fake123\"},\"model\":\"gpt-5-codex\",\"serviceTier\":%s%s%s,\"approvalPolicy\":\"%s\",\"sandbox\":{\"type\":\"%s\"}}}", get_id(), g_tier[0] ? "\"" : "", g_tier[0] ? g_tier : "null", g_tier[0] ? "\"" : "", ap, sb); wr(buf);
+            char roots[600] = "[]";   /* the other repositories its config makes writable, as 0.174.0 answers (roadmap 100) */
+            { const char *q = strstr(line, "\"writable_roots\":["); if (q && !strcmp(sb, "workspaceWrite")) { q += 17; const char *e = strchr(q, ']'); if (e && e - q < 590) { memcpy(roots, q, (size_t)(e - q + 1)); roots[e - q + 1] = 0; } } }
+            sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fake123\"},\"model\":\"gpt-5-codex\",\"serviceTier\":%s%s%s,\"approvalPolicy\":\"%s\",\"sandbox\":{\"type\":\"%s\",\"writableRoots\":%s}}}", get_id(), g_tier[0] ? "\"" : "", g_tier[0] ? g_tier : "null", g_tier[0] ? "\"" : "", ap, sb, roots); wr(buf);
             wr("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"th_fake123\"}}}");
             if (fell) wr("{\"method\":\"warning\",\"params\":{\"threadId\":\"th_fake123\",\"message\":\"Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. Details: invalid value for `approval_policy`: `Never` is not in the allowed set [OnRequest, UnlessTrusted] (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\"}}");
             if (getenv("FAKE_WARNINGS")) {   /* its warnings about its own setup (roadmap 63): as the schema says */

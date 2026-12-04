@@ -69,6 +69,7 @@ typedef struct {   /* how to open the agent's thread (Codex; any may be NULL / 0
     int win_sandbox;           /* Codex: ask whether its sandbox on Windows is set up, as the thread opens (roadmap 64); the front end sets it on Windows */
     const char *name;          /* the agent's name, for messages ("Grok couldn't sign in: ...") */
     const char *mcp_json;      /* ACP: the project's MCP servers, for the session (as c3code keeps them) */
+    const char *add_dirs;      /* Codex: the thread's other repositories, one a line (roadmap 100): writable in its folder sandbox, their skills offered */
     int codex_plan;            /* Codex: the thread is in Plan mode (roadmap 80): its turns say so (collaborationMode), with the sandbox read-only */
     const char *fallback_hint; /* Claude: said after a turn that failed because its model did, when no other model is set (roadmap 90b; the front end's words; NULL: nothing) */
     int fast;                  /* Fast, chosen for the thread (roadmap 89): FAST_AGENT, FAST_ON, FAST_OFF (work/fast_mode.h); Codex: its serviceTier (Claude Code's is in its --settings, which the front end builds) */
@@ -163,6 +164,7 @@ typedef struct {
     int loading;               /* ACP: a session reopening replays its history first: not passed on (nothing twice) */
     int can_images;            /* ACP: the agent takes images in a prompt */
     char *mcp_json;            /* TurnOpts.mcp_json, kept */
+    char *o_roots;             /* TurnOpts.add_dirs, kept (roadmap 100) */
     char *cx_config;           /* ...as Codex's config, for its thread (roadmap 78) */
     char last_error[400];      /* the turn's error, if it ended in one (the front end words it) */
     char interrupt_id[32];     /* Claude: the last interrupt's request id (its answer names it) */

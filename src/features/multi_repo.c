@@ -1,5 +1,6 @@
 /* c3code: features/multi_repo.c. A thread that works in several repositories (a frontend and a backend...): attach
- * folders; Claude gets them as --add-dir, the other agents are told in the first message. Undo and the review panel
+ * folders; Claude gets them as --add-dir, Codex as its thread's writable roots and skills' folders (roadmap 100), and the
+ * other agents are told in the first message. Undo and the review panel
  * still cover the thread's main folder only. */
 #include "app/c3.h"
 
@@ -10,7 +11,7 @@ static void extra_changed(Thread *t, const char *what)
     save_index();
     invalidate_chrome();
     log_c3(t, "info", what);
-    if (t->provider == PROV_CLAUDE && t->session.agent.running) t->session.restart_pending = TRUE;   /* --add-dir is a launch flag */
+    if ((t->provider == PROV_CLAUDE || t->provider == PROV_CODEX) && t->session.agent.running) t->session.restart_pending = TRUE;   /* --add-dir is a launch flag; Codex's, its thread's config (roadmap 100) */
 }
 
 void extra_dir_add(Thread *t, const wchar_t *path)
@@ -27,7 +28,7 @@ void extra_dir_add(Thread *t, const wchar_t *path)
     t->extra_dirs = d;
     char m[MAX_PATH * 3 + 120];
     snprintf(m, sizeof m, "This thread also works in %s%s", u,
-             t->provider == PROV_CLAUDE && t->session.agent.running ? " (Claude picks it up with your next message)." : ".");
+             t->session.agent.running && (t->provider == PROV_CLAUDE || t->provider == PROV_CODEX) ? (t->provider == PROV_CODEX ? " (Codex picks it up with your next message)." : " (Claude picks it up with your next message).") : ".");
     free(u);
     extra_changed(t, m);
 }

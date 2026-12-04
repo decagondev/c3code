@@ -433,6 +433,8 @@ stages M and N.
 | 98 | v2.62 | *Done.* 97. Claude Code moved to another folder: its own /cd, the running session and the thread with it: the engine, so the desktop, c3code-server, the remote page and c3 tui at once | 96 |
 | 99 | v2.63 | *Done.* 98. Codex's commands that outlive the turn: listed with the thread's background tasks, stopped, their end said: the core, so the desktop, c3code-server, the remote page and c3 tui at once | 44, 56, 93 |
 | 100 | v2.64 | *Done.* 99. What an organization allows Codex: said plainly when Codex works otherwise than the mode asked, and what a mode switched in place asks that isn't allowed not sent: the core, so the desktop, c3code-server, the remote page and c3 tui at once | 57, 98 |
+| 101 | v2.65 | *Done.* 100. Codex in a thread's other repositories: writable in Auto mode as its folder is, kept when the mode is switched in place, and their skills offered: the core and the desktop | 57, 78 |
+| 102 | v2.66 | 101. A thread's other repositories in c3code-server, the remote page and c3 tui: attached and removed there, given to Claude Code and Codex as the desktop gives them, named to the other agents | 100 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -550,6 +552,8 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 97. Claude Code moved to another folder | Done (v2.62): the engine, so the desktop, c3code-server, the remote page and c3 tui at once. |
 | 98. Codex's commands that outlive the turn | Done (v2.63): the core, so the desktop, c3code-server, the remote page and c3 tui at once. |
 | 99. What an organization allows Codex | Done (v2.64): the core, so the desktop, c3code-server, the remote page and c3 tui at once. |
+| 100. Codex in a thread's other repositories | Done (v2.65): the core and the desktop. |
+| 101. A thread's other repositories, beyond the desktop | Planned (v2.66): c3code-server, the remote page and c3 tui. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -2399,6 +2403,70 @@ answers `configRequirements/read` with requirements when asked, and falls back a
 tests, a desktop test, a server check and a TUI check. It ships whole at v2.64.
 
 *99 done at v2.64.* With the stand-in Codex and an organization's requirements that allow only asking and the read-only and folder sandboxes, c3code asks what's allowed (configRequirements/read, with its own id) as the session starts; a thread started in full-access mode that falls back is said once, in plain words, with where the requirements are set, and Codex's own words about it aren't shown; a mode switched in place to one that's allowed goes as before, and to full access again only what's allowed is sent, it's said what Codex goes on with, and the next message goes through. With no requirements, nothing changes. On the desktop (t156), in c3code-server and on the remote page (server checks), and in c3 tui (TUI check).
+
+## Round 46: Codex in a thread's other repositories (written after v2.64's checks began, before its work)
+
+Research on 4 December 2026. Neither agent has a new release since round 45: Claude Code is 2.1.336 on npm, Codex
+0.174.0 (0.176.0-alpha.7 is an alpha). Of the requests and settings in Codex 0.174.0's stable app-server schema not
+looked at before, one meets a c3code user who works across repositories: what a thread's other repositories are to
+Codex. A c3code thread can work in up to four other repositories beside its folder (a frontend and a backend...).
+Claude Code gets them as `--add-dir`; Codex is told them in the first message, and nothing more. Codex 0.174.0 was run
+here as c3code runs it, with a folder and a second repository beside it:
+
+- **Its sandbox.** In the folder sandbox (c3code's Auto mode, `workspace-write`), Codex writes in its folder alone; its
+  own command line has `--add-dir` ("Additional directories that should be writable alongside the primary
+  workspace"). `thread/start` with `config: {sandbox_workspace_write: {writable_roots: [the other]}}` answers
+  `sandbox: {type: "workspaceWrite", writableRoots: [the other]}`; without it, `writableRoots: []`. `thread/resume`
+  takes the same `config` and answers the same. A turn's `sandboxPolicy` (c3code's mode switched in place, 57) carries
+  its own `writableRoots`, so one sent without them leaves the other repositories out from then on.
+- **Its skills.** `skills/list` with `cwds: [the folder]` lists the folder's skills alone; with the other repository too
+  it lists that one's skills as well (`.agents/skills` in each).
+
+Today a Codex thread in Auto mode that works in another repository asks before each write there (or fails it), though
+the person attached that repository to the thread to have it worked on; that repository's skills aren't offered after
+"$". (The sandbox itself can't be watched here: this container runs Codex as root, without bubblewrap.) Considered, not
+in this round: `skills/extraRoots/set` (skills from other roots for every thread of the session: a thread's
+repositories are its own), `threadSection/*` and `thread/delete` (c3code keeps its own folders and threads),
+`app/list`, `plugin/*` and `experimentalFeature/*` (marked experimental, or other front ends'), and those still kept
+for later.
+
+**100. Codex in a thread's other repositories (S).** A Codex thread's other repositories go with its session: engine/turn
+puts them in the `config` it gives `thread/start`, `thread/resume` and `thread/fork` (`sandbox_workspace_write.
+writable_roots`, beside the MCP servers of 78), in the `writableRoots` of a folder sandbox switched in place, and in the
+`cwds` of `skills/list`, so their skills are offered after "$" too. Attaching or removing one while Codex runs starts its
+session again with the next message, resumed, as Claude Code's does for `--add-dir` ("Codex picks it up with your next
+message"). The first message still names them. Where a thread has none, nothing changes. A thread's other repositories
+are the desktop's (c3code-server and c3 tui have none), so this is the core and the desktop. tests/fake_codex logs
+what it's given and answers `writableRoots` and each folder's skills as 0.174.0 does; the unit tests and a desktop test.
+It ships whole at v2.65.
+
+*100 done at v2.65.* With the stand-in Codex and a thread in Auto mode that also works in another folder, c3code gives Codex that folder as a writable root of its folder sandbox as the thread starts (thread/start's config) and asks for its skills there too, and a skill of it goes with "$"; a mode switched in place to read-only and back to Auto keeps it writable, and a thread with no other folders sends none. Adding or removing a folder restarts Codex with the next message, as it does Claude Code. On the desktop (t157) and in the unit tests.
+
+## Round 47: a thread's other repositories, beyond the desktop (written during v2.65's checks, before its work)
+
+Research on 4 December 2026. Claude Code 2.1.337 is on npm as `next` (`latest` is still 2.1.336, its changelog not yet
+written); of what its binary takes and says, the one name 2.1.336 doesn't have is `ready_idle`, a system message for
+its self-hosted runner, not for a host such as c3code. Codex is still 0.174.0 (0.176.0-alpha.9 is an alpha). Of Codex
+0.174.0's notifications c3code doesn't read, `modelProvider/authRecoveryStarted`/`Completed` come from a model
+provider's own sign-in (AWS SSO) that can't be had here, and `thread/status/changed` says what c3code reads already
+from the turn's own events. So this round looks at what round 46 left: a thread's other repositories are the desktop's
+alone. In c3code-server a thread has its folder and nothing beside it (its threads carry no such field; `/api/new` takes
+a folder), so a person on the remote page or in c3 tui who works across a frontend and a backend can't give the agent
+the second, though the engine has taken them since 100 (`AgentCmd.add_dirs`, Claude Code's `--add-dir`;
+`TurnOpts.add_dirs`, Codex's writable roots and skills' folders) and the server builds both agents' command lines
+through it. Considered, not in this round: the two above, and those still kept for later.
+
+**101. A thread's other repositories, beyond the desktop (M).** A c3code-server thread keeps up to four other
+repositories beside its folder, saved with it, as the desktop's do. They're attached and removed on the remote page
+(beside the thread's folder) and in c3 tui's Ctrl+K ("Work in another repository too", "Stop working in X"), through
+one request whose answer is said in the thread as the desktop says it; only the thread's owner, or one its sharing lets
+manage it, can change them, since they widen what the agent can write. Claude Code gets them as `--add-dir` and Codex
+as its thread's writable roots and skills' folders, from the same engine code the desktop uses; the other agents are
+told them in the first message. Changing them while Claude Code or Codex runs starts its session again with the next
+message, resumed ("picks it up with your next message"). A folder that doesn't exist on the server's computer, the
+thread's own, or one already there, isn't added, and why is said. The thread's listing says how many there are. Server
+checks (the request, what each agent is started with, the first message to another agent, who may change them), c3
+tui's TUI check, and the unit tests. It ships whole at v2.66.
 
 ## Rules against drift
 

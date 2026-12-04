@@ -1179,7 +1179,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 Thread *rt = g_threads[i];
                 if (rt->session.restart_pending && !rt->session.busy) {
                     rt->session.restart_pending = FALSE;
-                    if (rt->session.agent.running && rt->provider == PROV_CLAUDE) { rt->session.quiet_stop = TRUE; agent_stop(rt); }
+                    if (rt->session.agent.running && (rt->provider == PROV_CLAUDE || rt->provider == PROV_CODEX)) {   /* (Codex: its other repositories, roadmap 100) */ rt->session.quiet_stop = TRUE; agent_stop(rt); }
                 }
             }
             if (g_notice_tid && GetTickCount() - g_notice_tick > 12000) { g_notice_tid = 0; InvalidateRect(hwnd, &g_rc_status, FALSE); }

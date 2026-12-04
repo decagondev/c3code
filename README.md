@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.65: Codex in a thread's other repositories (round 46, feature 100; plan of record step 101). Feature 100 is done.
+- A Codex thread that also works in other repositories (a frontend
+  and a backend in one thread) now gives them to Codex as places it
+  may write, as its folder is, in Auto mode. Before, Codex was only
+  told about them in the first message, so it asked before each
+  change there, or the change failed.
+- A mode switched in place to read-only and back to Auto keeps them
+  writable.
+- Their skills are offered after "$" too, as the thread's folder's
+  are.
+- Attaching or removing a repository while Codex runs resumes its
+  session with your next message, as Claude Code's does. A thread
+  with no other repositories works as before.
+- Tests: unit tests; a desktop test (t157).
+
 v2.64: What an organization allows Codex (round 45, feature 99; plan of record step 100). Feature 99 is done.
 - Where an organization's requirements for Codex (its
   requirements.toml) don't allow what a thread's mode asks, such as
