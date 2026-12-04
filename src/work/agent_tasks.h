@@ -32,7 +32,8 @@ int at_apply(AtList *l, const cJSON *msg, int *which);
 /* How many are running */
 int at_running(const AtList *l);
 /* Its end, as words: "A background task finished: Run the full test suite. 212 passed. Its output: /tmp/x.txt"; one of
- * Codex's subagents (kind "Codex subagent", roadmap 93): "A subagent finished: lint. style ok." */
+ * Codex's subagents (kind "Codex subagent", roadmap 93): "A subagent finished: lint. style ok."; a command of Codex's that
+ * outlived its turn (kind "Codex command", roadmap 98): "A background command finished: npm run dev. Exit code 0." */
 void at_end_words(const AtTask *t, char *out, size_t cap);
 /* Ended ones go (a new turn): what's still running stays */
 void at_forget_ended(AtList *l);

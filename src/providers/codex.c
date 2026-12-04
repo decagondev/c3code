@@ -188,6 +188,8 @@ static void codex_item_completed(Thread *t, const cJSON *item)
         t->session.cx.stream_item[0] = 0;
         const char *text = jstr(item, "text");
         if (text && *text) emit_c3(t, c3_event("text", text));
+    } else if (!strcmp(type, "commandExecution") && cx_cmd_background(&t->tn.cx, jstr(item, "id"))) {
+        /* one that outlived its turn (roadmap 98): its end is said as its task's (engine/turn), not as a step */
     } else if (!strcmp(type, "commandExecution")) {
         const cJSON *code = cJSON_GetObjectItemCaseSensitive(item, "exitCode");
         const char *outp = jstr(item, "aggregatedOutput");

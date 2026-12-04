@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.63: Codex's commands that outlive the turn (round 44, feature 98; plan of record step 99). Feature 98 is done.
+- A command Codex starts that is still running when its turn ends (a
+  dev server, a watcher) is now one of the thread's background tasks,
+  as Claude Code's are: listed under the thread (desktop), in the
+  thread's tasks (c3code-server, the remote page) and in c3 tui's
+  count. Before, it stayed a step of the turn that never finished.
+- Its end is said in the thread, with its exit code and how its
+  output ends ("A background command finished: npm run serve. Exit
+  code 0. Its output ends: served 1 request."); its output after the
+  turn isn't added as a step.
+- Stop works on it as on Claude Code's: a click on its row on the
+  desktop, Stop on the remote page, "Stop a background task" in c3
+  tui. c3code asks Codex to stop it (its own
+  thread/backgroundTerminals/terminate) and says it was stopped.
+- Tests: unit tests; a desktop test (t155); server checks, with the
+  remote page; a TUI check.
+
 v2.62: Claude Code moved to another folder (round 43, feature 97; plan of record step 98). Feature 97 is done.
 - "/cd <folder>" in the message box of a Claude Code thread now asks
   the running session to move there (Claude Code's own /cd), instead

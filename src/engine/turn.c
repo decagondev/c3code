@@ -1762,11 +1762,12 @@ int turn_task_output(Turn *t, const char *task_id)
     return 1;
 }
 
-int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's background tasks (roadmap 56), or one of Codex's subagents (93) */
+int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's background tasks (roadmap 56), one of Codex's subagents (93), or a command of Codex's that outlived the turn (98) */
 {
     if ((t->kind != TK_CLAUDE && t->kind != TK_CODEX) || !t->sink.write || !task_id) return 0;
     if (t->kind == TK_CODEX) {
         char *line = cx_sub_stop(&t->cx, task_id, &t->sub_stop_rid);
+        if (!line) line = cx_cmd_stop(&t->cx, task_id, &t->sub_stop_rid);   /* (or one of its commands that outlived the turn: roadmap 98) */
         if (!line || at_stopping(&t->tasks, task_id) < 0) { free(line); return 0; }
         put(t, line);
         if (t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, -1);

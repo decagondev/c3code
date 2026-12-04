@@ -1641,6 +1641,21 @@ int main(void)
         if (!(listed && ended && outlives && stoppable && stopped)) { printf("    (93: listed %d ended %d outlives %d stoppable %d stopped %d)\n", listed, ended, outlives, stoppable, stopped); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Codex's subagents in c3 tui: listed while one runs, its end said; one that outlives the turn stopped from the palette", listed && ended && outlives && stoppable && stopped);
     }
+    {   /* Codex's commands that outlive the turn (roadmap 98): one still running at its turn's end is a background task; stopped from the palette, said */
+        wait_for("Codex \xC2\xB7 ready", 5000);
+        pl_pty_write(p, "start the dev server\r", 21);
+        int outlives = wait_for("The server is running.", 6000) && wait_for("1 task in the background", 4000);
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Type to find a command", 3000);
+        pl_pty_write(p, "stop a background task", 22);
+        wait_for("\xE2\x80\xBA stop a background task", 3000);
+        pl_pty_write(p, "\r", 1);
+        int stoppable = wait_for("Enter stops it", 3000) && screen_has("npm run dev \xC2\xB7 Codex command");
+        int stopped = 0;
+        if (stoppable) { pl_pty_write(p, "\r", 1); stopped = wait_for("A background command was stopped: npm run dev.", 10000); }
+        if (!(outlives && stoppable && stopped)) { printf("    (98: outlives %d stoppable %d stopped %d)\n", outlives, stoppable, stopped); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Codex's command that outlives the turn, in c3 tui: a background task, stopped from the palette, said", outlives && stoppable && stopped);
+    }
     {   /* a question on the side, to Codex (roadmap 94): while it works, /btw in the message box; asked on a fork, said, its answer in the thread; the turn goes on */
         wait_for("Codex \xC2\xB7 ready", 5000);
         pl_pty_write(p, "work while I ask\r", 17);

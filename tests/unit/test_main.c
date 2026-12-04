@@ -4022,6 +4022,96 @@ static void test_stop_task(void)   /* roadmap 56: one background task stopped, a
 
 static char g_tmsg[2000];
 static void ts_task_msg(void *c, const char *j) { (void)c; tw_add(g_tmsg, j); }
+static void test_codex_commands(void)   /* roadmap 98: a command of Codex's that outlives its turn, as Codex 0.174.0 says it */
+{
+    CxConn c = { 0 };
+    CxEvent ev[8];
+    free(cx_thread_start(&c, "/w", "on-request", "workspace-write", NULL));
+    int n = cx_parse(&c, "{\"id\":1,\"result\":{\"thread\":{\"id\":\"th_p\"}}}", ev, 8);
+    cx_free(ev, n);
+    /* one that ends in its turn: a step, as before */
+    n = cx_parse(&c, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c1\",\"command\":\"ls\",\"processId\":\"11\",\"status\":\"inProgress\"}}}", ev, 8);
+    CHECK(n == 1 && ev[0].kind == CX_TOOL && c.nrun == 1);
+    cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c1\",\"status\":\"completed\",\"exitCode\":0,\"aggregatedOutput\":\"a\"}}}", ev, 8);
+    CHECK(n == 1 && ev[0].kind == CX_TOOL_DONE && c.nrun == 0);
+    cx_free(ev, n);
+    /* one without a processId isn't kept */
+    n = cx_parse(&c, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c0\",\"command\":\"pwd\"}}}", ev, 8);
+    CHECK(n == 1 && c.nrun == 0);
+    cx_free(ev, n);
+    /* one still running at its turn's end: its step done, a background task, then the turn's end */
+    n = cx_parse(&c, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c2\",\"command\":\"npm run dev\",\"processId\":\"4242\",\"source\":\"unifiedExecStartup\",\"status\":\"inProgress\"}}}", ev, 8);
+    cx_free(ev, n);
+    n = cx_parse(&c, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_p\",\"turn\":{\"id\":\"tu\",\"status\":\"completed\"}}}", ev, 8);
+    CHECK(n == 3 && ev[0].kind == CX_TOOL_DONE && !strcmp(ev[0].item_id, "c2") && !ev[0].failed && ev[1].kind == CX_TASK && ev[2].kind == CX_TURN_DONE);
+    CHECK(strstr(ev[1].body, "\"subtype\":\"task_started\"") && strstr(ev[1].body, "\"task_id\":\"codex-cmd-4242\"") && strstr(ev[1].body, "\"description\":\"npm run dev\"") && strstr(ev[1].body, "\"task_type\":\"Codex command\"") && strstr(ev[1].body, "\"is_backgrounded\":true"));
+    cx_free(ev, n);
+    CHECK(cx_parse(&c, "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"th_p\",\"itemId\":\"c2\",\"delta\":\"listening\\n\"}}", ev, 8) == 0);
+    CHECK(cx_cmd_background(&c, "c2") && !cx_cmd_background(&c, "c1") && !cx_cmd_background(&c, NULL));   /* (the desktop leaves its end out of the steps) */   /* (its output: said at its end) */
+    n = cx_parse(&c, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_p\",\"turn\":{\"id\":\"tu2\",\"status\":\"completed\"}}}", ev, 8);
+    CHECK(n == 1 && ev[0].kind == CX_TURN_DONE);   /* (the next turn's end: it's background already) */
+    cx_free(ev, n);
+    /* stopped: thread/backgroundTerminals/terminate with its processId; its end says so */
+    int id = 0;
+    CHECK(!cx_cmd_stop(&c, "codex-cmd-1", &id));
+    char *m = cx_cmd_stop(&c, "codex-cmd-4242", &id);
+    CHECK(m && strstr(m, "\"method\":\"thread/backgroundTerminals/terminate\"") && strstr(m, "\"threadId\":\"th_p\"") && strstr(m, "\"processId\":\"4242\"") && id == c.next);
+    free(m);
+    n = cx_parse(&c, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c2\",\"processId\":\"4242\",\"status\":\"failed\",\"exitCode\":-1,\"aggregatedOutput\":\"listening\\n\"}}}", ev, 8);
+    CHECK(n == 1 && ev[0].kind == CX_TASK && strstr(ev[0].body, "\"subtype\":\"task_notification\"") && strstr(ev[0].body, "\"status\":\"stopped\"") && !strstr(ev[0].body, "summary") && c.nrun == 0);
+    cx_free(ev, n);
+    CHECK(!cx_cmd_stop(&c, "codex-cmd-4242", &id));
+    /* one that ends by itself after its turn: completed or failed, its exit code and how its output ends */
+    for (int k = 0; k < 2; k++) {
+        n = cx_parse(&c, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c3\",\"command\":\"npm run serve\",\"processId\":\"43\"}}}", ev, 8);
+        cx_free(ev, n);
+        n = cx_parse(&c, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_p\",\"turn\":{\"id\":\"tu3\",\"status\":\"completed\"}}}", ev, 8);
+        cx_free(ev, n);
+        n = cx_parse(&c, k ? "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c3\",\"status\":\"failed\",\"exitCode\":2,\"aggregatedOutput\":\"x\\nport in use\\n\"}}}"
+                           : "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c3\",\"status\":\"completed\",\"exitCode\":0,\"aggregatedOutput\":\"listening\\nserved 1 request\\n\"}}}", ev, 8);
+        CHECK(n == 1 && ev[0].kind == CX_TASK);
+        CHECK(k ? strstr(ev[0].body, "\"status\":\"failed\"") && strstr(ev[0].body, "\"summary\":\"Exit code 2. Its output ends: x\\nport in use\"")
+                : strstr(ev[0].body, "\"status\":\"completed\"") && strstr(ev[0].body, "\"summary\":\"Exit code 0. Its output ends: listening\\nserved 1 request\"") != NULL);
+        cx_free(ev, n);
+    }
+
+    /* the engine: listed as a background task when its turn ends, its end said, Stop sends terminate */
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.task_msg = ts_task_msg;
+    g_tw[0] = g_te[0] = g_tmsg[0] = 0;
+    turn_init(&t, TK_CODEX, "/w", "on-request", NULL, NULL, sk);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_p\"}}}");
+    turn_send(&t, "go");
+    turn_line(&t, "{\"id\":3,\"result\":{\"turn\":{\"id\":\"tu_p\"}}}");
+    turn_line(&t, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c9\",\"command\":\"npm run dev\",\"processId\":\"77\",\"status\":\"inProgress\"}}}");
+    CHECK(t.tasks.n == 0);   /* (while the turn runs, it's the turn's step) */
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_p\",\"turn\":{\"id\":\"tu_p\",\"status\":\"completed\"}}}");
+    CHECK(!t.busy && t.tasks.n == 1 && t.tasks.t[0].state == AT_RUNNING && !strcmp(t.tasks.t[0].id, "codex-cmd-77") && !strcmp(t.tasks.t[0].desc, "npm run dev") && !strcmp(t.tasks.t[0].kind, "Codex command") && t.tasks.t[0].background);
+    CHECK(strstr(g_tmsg, "\"task_started\"") != NULL);
+    g_tw[0] = 0;
+    CHECK(turn_stop_task(&t, "codex-cmd-77") && strstr(g_tw, "\"thread/backgroundTerminals/terminate\"") && strstr(g_tw, "\"processId\":\"77\"") && t.tasks.t[0].stopping);
+    char resp[80];
+    snprintf(resp, sizeof resp, "{\"id\":%d,\"result\":{\"terminated\":true}}", t.sub_stop_rid);
+    g_te[0] = 0;
+    turn_line(&t, resp);
+    CHECK(!t.sub_stop_rid && !strstr(g_te, "response"));
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_p\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c9\",\"status\":\"failed\",\"exitCode\":-1,\"aggregatedOutput\":\"up\\n\"}}}");
+    CHECK(t.tasks.t[0].state == AT_STOPPED);
+    char w[400];
+    at_end_words(&t.tasks.t[0], w, sizeof w);
+    CHECK(!strcmp(w, "A background command was stopped: npm run dev."));
+    CHECK(!turn_stop_task(&t, "codex-cmd-77"));
+    turn_free(&t);
+    AtTask x = { .state = AT_DONE, .background = 1 };
+    snprintf(x.kind, sizeof x.kind, "Codex command"); snprintf(x.desc, sizeof x.desc, "npm run serve"); snprintf(x.summary, sizeof x.summary, "Exit code 0. Its output ends: served 1 request");
+    at_end_words(&x, w, sizeof w);
+    CHECK(!strcmp(w, "A background command finished: npm run serve. Exit code 0. Its output ends: served 1 request."));
+}
+
 static void test_codex_subagents(void)   /* roadmap 93: Codex's subagents (multi_agent_v2), as Codex 0.173.0 sends them */
 {
     CxConn c = { 0 };
@@ -6682,7 +6772,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_commands", test_codex_commands }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

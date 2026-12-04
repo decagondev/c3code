@@ -1194,7 +1194,7 @@ static void run_command(MainScreen *m, int c, int *quit)
         if (!m->cur || !m->e->bg_tasks || !m->e->task_output) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
         int n = m->e->bg_tasks(m->e, m->cur, m->bt, 12, err, sizeof err);
         if (n < 0) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
-        { int o = 0; for (int i = 0; i < n; i++) if (strcmp(m->bt[i].kind, "Codex subagent")) m->bt[o++] = m->bt[i]; n = o; }   /* (a Codex subagent has no output file: roadmap 93) */
+        { int o = 0; for (int i = 0; i < n; i++) if (strcmp(m->bt[i].kind, "Codex subagent") && strcmp(m->bt[i].kind, "Codex command")) m->bt[o++] = m->bt[i]; n = o; }   /* (a Codex subagent has no output file: roadmap 93; nor a Codex command, 98) */
         if (!n) { say(m, "No background task is running in this thread."); break; }
         m->nbt = n;
         for (int i = 0; i < n; i++) {

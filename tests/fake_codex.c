@@ -385,6 +385,23 @@ int main(int argc, char **argv) {
                 FILE *sf = fopen("fake_codex_substop.txt", "a"); if (sf) { fprintf(sf, "%s", line); fclose(sf); }
                 sprintf(buf, "{\"id\":%d,\"result\":{}}", get_id()); wr(buf);
                 wr("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_sub2\",\"turn\":{\"id\":\"tsub_2\",\"status\":\"interrupted\",\"items\":[]}}}");
+            } else if (strstr(line, "start the dev server") || strstr(line, "start a quick server")) {   /* (roadmap 98) a command that outlives the turn, as Codex 0.174.0 runs one with a processId: the dev server until it's stopped (thread/backgroundTerminals/terminate), the quick one ends by itself after it */
+                int quick = strstr(line, "start a quick server") != NULL;
+                const char *pid = quick ? "4343" : "4242", *cmd = quick ? "npm run serve -- --once" : "npm run dev";
+                char tb[200]; snprintf(tb, sizeof tb, "%s", g_thread);
+                sprintf(buf, "{\"method\":\"item/started\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"commandExecution\",\"id\":\"call_bg%s\",\"command\":\"%s\",\"cwd\":\"C:\\\\proj\",\"processId\":\"%s\",\"source\":\"unifiedExecStartup\",\"status\":\"inProgress\",\"aggregatedOutput\":null,\"exitCode\":null}}}", tb, pid, cmd, pid); wr(buf);
+                sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"The server is running.\"}}}", tb); wr(buf);
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"%s\",\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", tb, turn); wr(buf);
+                sprintf(buf, "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"%s\",\"turnId\":\"t\",\"itemId\":\"call_bg%s\",\"delta\":\"listening on 5173\\n\"}}", tb, pid); wr(buf);
+                if (quick) {
+                    Sleep(3000);
+                    sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"commandExecution\",\"id\":\"call_bg4343\",\"command\":\"%s\",\"processId\":\"4343\",\"source\":\"unifiedExecStartup\",\"status\":\"completed\",\"aggregatedOutput\":\"listening on 5173\\nserved 1 request\\n\",\"exitCode\":0}}}", tb, cmd); wr(buf);
+                } else {
+                    while (rd() && !strstr(line, "thread/backgroundTerminals/terminate")) ;
+                    FILE *sf = fopen("fake_codex_bgstop.txt", "a"); if (sf) { fprintf(sf, "%s", line); fclose(sf); }
+                    sprintf(buf, "{\"id\":%d,\"result\":{\"terminated\":true}}", get_id()); wr(buf);
+                    sprintf(buf, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"%s\",\"item\":{\"type\":\"commandExecution\",\"id\":\"call_bg4242\",\"command\":\"npm run dev\",\"processId\":\"4242\",\"source\":\"unifiedExecStartup\",\"status\":\"failed\",\"aggregatedOutput\":\"listening on 5173\\n\",\"exitCode\":-1}}}", tb); wr(buf);
+                }
             } else if (strstr(line, "search the web")) {   /* its web searches and an image it viewed (roadmap 81), as Codex 0.172.0 sends them */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_1\",\"query\":\"sqlite wal mode\",\"action\":{\"type\":\"search\",\"query\":\"sqlite wal mode\",\"queries\":null},\"results\":null}}}");
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"webSearch\",\"id\":\"ws_1\",\"query\":\"sqlite wal mode\",\"action\":{\"type\":\"search\",\"query\":\"sqlite wal mode\",\"queries\":null},\"results\":null}}}");

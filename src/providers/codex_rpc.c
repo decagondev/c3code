@@ -368,20 +368,81 @@ static int sub_add(CxConn *c, const char *tid)
     return k;
 }
 
-static char *task_msg(const char *subtype, const char *id, const char *name, const char *status, const char *summary)   /* as Claude Code says its own tasks */
+static char *task_msg_k(const char *kind, const char *subtype, const char *id, const char *name, const char *status, const char *summary)   /* as Claude Code says its own tasks */
 {
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "type", "system");
     cJSON_AddStringToObject(o, "subtype", subtype);
     cJSON_AddStringToObject(o, "task_id", id);
-    cJSON_AddStringToObject(o, "description", name && *name ? name : "a subagent");
-    cJSON_AddStringToObject(o, "task_type", "Codex subagent");
+    cJSON_AddStringToObject(o, "description", name && *name ? name : !strcmp(kind, "Codex command") ? "a command" : "a subagent");
+    cJSON_AddStringToObject(o, "task_type", kind);
     cJSON_AddBoolToObject(o, "is_backgrounded", 1);   /* (it goes on beside the thread, and can outlive its turn) */
     if (status) cJSON_AddStringToObject(o, "status", status);
     if (summary && *summary) cJSON_AddStringToObject(o, "summary", summary);
     char *r = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return r;
+}
+static char *task_msg(const char *subtype, const char *id, const char *name, const char *status, const char *summary) { return task_msg_k("Codex subagent", subtype, id, name, status, summary); }
+
+/* ---- its commands that outlive the turn (roadmap 98): a command Codex 0.174.0 runs with a processId and hasn't ended
+ * by its turn's end goes on (Codex lists it: thread/backgroundTerminals/list); it's a background task from then, keyed
+ * "codex-cmd-<processId>", its item/completed its end, and thread/backgroundTerminals/terminate stops it ---- */
+static int run_find(const CxConn *c, const char *item) { for (int i = 0; item && i < c->nrun; i++) if (!strcmp(c->run[i].item, item)) return i; return -1; }
+static void run_drop(CxConn *c, int k) { memmove(&c->run[k], &c->run[k + 1], sizeof c->run[0] * (size_t)(c->nrun - k - 1)); c->nrun--; }
+static void run_add(CxConn *c, const char *item, const char *pid, const char *cmd)
+{
+    if (!item || !*item || !pid || !*pid || run_find(c, item) >= 0) return;
+    if (c->nrun == (int)(sizeof c->run / sizeof c->run[0])) {   /* full: the oldest one of the turn's own makes room, else the oldest */
+        int g = 0;
+        for (int i = 0; i < c->nrun; i++) if (!c->run[i].bg) { g = i; break; }
+        run_drop(c, g);
+    }
+    int k = c->nrun++;
+    memset(&c->run[k], 0, sizeof c->run[k]);
+    snprintf(c->run[k].item, sizeof c->run[k].item, "%s", item);
+    snprintf(c->run[k].pid, sizeof c->run[k].pid, "%s", pid);
+    snprintf(c->run[k].cmd, sizeof c->run[k].cmd, "%s", cmd ? cmd : "");
+}
+static void run_id(const CxConn *c, int k, char *out, size_t cap) { snprintf(out, cap, "codex-cmd-%s", c->run[k].pid); }
+
+static char *run_end(CxConn *c, int k, const cJSON *item)   /* its end as a task_notification: completed, failed or stopped, with its exit code and how its output ends */
+{
+    const cJSON *ec = obj(item, "exitCode");
+    const char *st = str(item, "status"), *out = str(item, "aggregatedOutput");
+    int code = cJSON_IsNumber(ec) ? ec->valueint : 0;
+    const char *status = c->run[k].stopping ? "stopped" : (st && strcmp(st, "completed")) || code ? "failed" : "completed";
+    char sum[400] = "", tail[240] = "";
+    if (out && *out) {   /* the end of its output: its last lines, up to 200 characters */
+        size_t L = strlen(out);
+        while (L && (out[L - 1] == '\n' || out[L - 1] == '\r' || out[L - 1] == ' ')) L--;
+        size_t from = L > 200 ? L - 200 : 0;
+        snprintf(tail, sizeof tail, "%s%.*s", from ? "..." : "", (int)(L - from), out + from);
+    }
+    if (strcmp(status, "stopped")) {
+        if (cJSON_IsNumber(ec)) snprintf(sum, sizeof sum, "Exit code %d.%s%s", code, tail[0] ? " Its output ends: " : "", tail);
+        else if (tail[0]) snprintf(sum, sizeof sum, "Its output ends: %s", tail);
+    }
+    char id[48];
+    run_id(c, k, id, sizeof id);
+    return task_msg_k("Codex command", "task_notification", id, c->run[k].cmd, status, sum);
+}
+
+int cx_cmd_background(const CxConn *c, const char *item_id) { int k = run_find(c, item_id); return k >= 0 && c->run[k].bg; }
+
+char *cx_cmd_stop(CxConn *c, const char *task_id, int *id)
+{
+    for (int k = 0; task_id && k < c->nrun; k++) {
+        char tid[48];
+        run_id(c, k, tid, sizeof tid);
+        if (!c->run[k].bg || strcmp(tid, task_id)) continue;
+        c->run[k].stopping = 1;
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddStringToObject(p, "threadId", c->thread);
+        cJSON_AddStringToObject(p, "processId", c->run[k].pid);
+        return request(c, "thread/backgroundTerminals/terminate", p, id);
+    }
+    return NULL;
 }
 
 static void sub_name(const char *path, char *out, size_t cap)   /* "/root/check_style" -> "check_style" */
@@ -628,6 +689,7 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             e->text = malloc(L);
             snprintf(e->text, L, "Shell %s", cmd);
             e->raw = cmd;   /* the command itself (an approval of it reads this, as the allow list does) */
+            run_add(c, e->item_id, str(item, "processId"), cmd);   /* (one that outlives the turn goes on: roadmap 98) */
             n++;
         } else if (type && !strcmp(type, "fileChange")) {
             CxEvent *e = NEW(CX_TOOL);
@@ -695,7 +757,16 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");
             n++;
         }
+        else if (type && !strcmp(type, "commandExecution") && run_find(c, str(item, "id")) >= 0 && c->run[run_find(c, str(item, "id"))].bg) {   /* one that outlived its turn: its end (roadmap 98) */
+            int k = run_find(c, str(item, "id"));
+            CxEvent *e = NEW(CX_TASK);
+            e->body = run_end(c, k, item);
+            run_drop(c, k);
+            n++;
+        }
         else if (type && !strcmp(type, "commandExecution")) {   /* its output, and whether it failed */
+            int k = run_find(c, str(item, "id"));
+            if (k >= 0) run_drop(c, k);   /* (it ended in its turn) */
             CxEvent *e = NEW(CX_TOOL_DONE);
             snprintf(e->item_id, sizeof e->item_id, "%s", str(item, "id") ? str(item, "id") : "");
             const cJSON *ec = obj(item, "exitCode");
@@ -766,6 +837,8 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         e->body = cJSON_PrintUnformatted(b);
         cJSON_Delete(b);
         n++;
+    } else if (method && !strcmp(method, "item/commandExecution/outputDelta") && run_find(c, str(params, "itemId")) >= 0 && c->run[run_find(c, str(params, "itemId"))].bg) {
+        /* (one that outlived its turn: its output is said at its end, roadmap 98) */
     } else if (method && (!strcmp(method, "item/commandExecution/outputDelta") || !strcmp(method, "hook/started") || !strcmp(method, "item/reasoning/summaryTextDelta") || !strcmp(method, "item/reasoning/summaryPartAdded") || !strcmp(method, "item/mcpToolCall/progress") || !strcmp(method, "model/safetyBuffering/updated")) && params && max > 0) {   /* what's running now (roadmap 66) */
         CxEvent *e = NEW(CX_PROGRESS);
         cJSON *b = cJSON_CreateObject();
@@ -779,6 +852,18 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         e->body = cJSON_PrintUnformatted(params);
         n++;
     } else if (method && !strcmp(method, "turn/completed") && max > 0) {
+        for (int k = 0; k < c->nrun && n + 3 <= max; k++) {   /* a command still running goes on (roadmap 98): its step done, a background task from now */
+            if (c->run[k].bg) continue;
+            c->run[k].bg = 1;
+            CxEvent *d = NEW(CX_TOOL_DONE);
+            snprintf(d->item_id, sizeof d->item_id, "%s", c->run[k].item);
+            n++;
+            char tid[48];
+            run_id(c, k, tid, sizeof tid);
+            CxEvent *e = NEW(CX_TASK);
+            e->body = task_msg_k("Codex command", "task_started", tid, c->run[k].cmd, NULL, NULL);
+            n++;
+        }
         const char *st = str(obj(params, "turn"), "status");
         CxEvent *e = NEW(CX_TURN_DONE);
         e->failed = st && strcmp(st, "completed");

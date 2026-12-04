@@ -2030,6 +2030,23 @@ PY
 python3 "$T/subpage.py" > "$T/subpage.txt" 2>&1
 for i in $(seq 1 40); do said $PL 'A subagent was stopped' && break; sleep 0.25; done
 ok "the remote page: Stop beside it, named as a subagent (no output to show); it stops it alone, through turn/interrupt for its thread" "grep -q 'LABEL Stop this subagent: soak_test' '$T/subpage.txt' && grep -q 'OUTPUT False' '$T/subpage.txt' && grep -q '\"threadId\":\"th_sub2\",\"turnId\":\"tsub_2\"' '$T/cpl/fake_codex_substop.txt' && said $PL 'A subagent was stopped: soak_test.' && ! api '/api/thread?id=$PL' | grep -q '\"id\":\"th_sub2\"' || { cat '$T/subpage.txt' | tail -3; false; }"
+# --- Codex's commands that outlive the turn (roadmap 98): one still running at its turn's end is one of the thread's tasks; its end said with its exit code and output; Stop on the page sends thread/backgroundTerminals/terminate ---
+api /api/send "{\"id\":$PL,\"text\":\"start a quick server\"}" >/dev/null; sleep 1; wait_idle $PL
+ok "Codex's command still running at its turn's end: one of the thread's tasks (roadmap 98)" "api '/api/thread?id=$PL' | python3 -c \"import json,sys; t=json.load(sys.stdin)['tasks']; sys.exit(0 if any(x['id']=='codex-cmd-4343' and x['description']=='npm run serve -- --once' and x.get('kind')=='Codex command' for x in t) else 1)\" && said $PL 'The server is running.'"
+for i in $(seq 1 40); do said $PL 'A background command finished' && break; sleep 0.25; done
+ok "its end said once, with its exit code and how its output ends; its output after the turn isn't a step" "said $PL 'A background command finished: npm run serve -- --once. Exit code 0. Its output ends: listening on 5173 served 1 request.' && api '/api/thread?id=$PL' | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin)['markdown'].count('listening on 5173') == 1 else 1)\""
+api /api/send "{\"id\":$PL,\"text\":\"start the dev server\"}" >/dev/null; sleep 1; wait_idle $PL
+cat > "$T/cmdpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PL']", timeout=8000); pg.click("[data-id='$PL']"); pg.wait_for_selector("[data-task=codex-cmd-4242]", timeout=8000)
+    print("LABEL", pg.get_attribute("[data-task=codex-cmd-4242]", "aria-label")); print("OUTPUT", pg.query_selector("[data-tout=codex-cmd-4242]") is not None)
+    pg.click("[data-task=codex-cmd-4242]"); pg.wait_for_timeout(2500); b.close()
+PY
+python3 "$T/cmdpage.py" > "$T/cmdpage.txt" 2>&1
+for i in $(seq 1 40); do said $PL 'A background command was stopped' && break; sleep 0.25; done
+ok "the remote page: Stop beside it, named as a background command (no output to show); thread/backgroundTerminals/terminate with its processId; said" "grep -q 'LABEL Stop this background command: npm run dev' '$T/cmdpage.txt' && grep -q 'OUTPUT False' '$T/cmdpage.txt' && grep -q '\"processId\":\"4242\"' '$T/cpl/fake_codex_bgstop.txt' && said $PL 'A background command was stopped: npm run dev.' && ! api '/api/thread?id=$PL' | grep -q '\"id\":\"codex-cmd-4242\"' || { cat '$T/cmdpage.txt' | tail -3; false; }"
 mkdir -p "$T/ctools" && (cd "$T/ctools" && git init -q)
 CTL=$(api /api/new "{\"folder\":\"$T/ctools\"}" | num id)
 api /api/send "{\"id\":$CTL,\"text\":\"use the tools\"}" >/dev/null; sleep 1; wait_idle $CTL

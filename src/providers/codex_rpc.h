@@ -34,6 +34,7 @@ typedef struct { int next, rpc_init, rpc_thread, rpc_turn, rpc_interrupt; const 
                  char tier[12];
                  char thread[128];   /* the thread's own id (roadmap 93): what another thread sends is a subagent's */
                  struct { char id[128], turn[96], name[120], words[600]; } sub[8]; int nsub;   /* its subagents: thread, running turn, task name, last words */
+                 struct { char item[96], pid[24], cmd[200]; int bg, stopping; } run[8]; int nrun;   /* its commands with a processId (roadmap 98): one still running at its turn's end goes on, a background task */
                  struct { char thread[128], words[4000]; int pending, fork_rid, inject_rid, turn_rid, close_rid; char *q, *boundary; } side;   /* a question on the side (roadmap 94): its fork, kept apart */
                } CxConn;   /* tier: the serviceTier each thread/start, thread/resume and turn/start asks for ("priority", "default"; "" Codex's own: roadmap 89) */   /* next_collab: the next turn/start's collaborationMode ("plan" or "default", roadmap 80), with the thread's model; then cleared */   /* next_*: a mode switched in place (roadmap 57): the next turn/start carries it, then cleared */   /* skill_*: the next turn names one of Codex's skills (roadmap 48): sent with it, then cleared */   /* request ids in flight, per connection; the latest item (an approval may name only it) */
 
@@ -81,6 +82,11 @@ char *cx_web_step_text(const cJSON *item);
 /* Stop one of its subagents (roadmap 93): turn/interrupt for the subagent's thread and running turn (*id: the request's
  * id), or NULL (not one of its subagents, or not running) */
 char *cx_sub_stop(CxConn *c, const char *sub_thread, int *id);
+/* Stop one of its commands that outlived the turn (roadmap 98): thread/backgroundTerminals/terminate for the task's
+ * processId (*id: the request's id), or NULL (not one of them, or not running); its end says it was stopped */
+char *cx_cmd_stop(CxConn *c, const char *task_id, int *id);
+/* Whether this item is one of its commands that outlived the turn (roadmap 98): its end is the task's, not a step's */
+int cx_cmd_background(const CxConn *c, const char *item_id);
 /* A question on the side (roadmap 94): the thread forked, ephemeral, read-only and asking nothing; the boundary put in
  * (with history_json's earlier questions and answers, [{question, response}], or NULL); asked; its answer from its
  * turn's end (CX_SIDE); the fork closed. cx_side_ask: 0 when one is already being answered; else *out the fork's request,
