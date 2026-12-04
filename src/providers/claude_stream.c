@@ -574,6 +574,42 @@ int cs_background_answer(const char *response_json)
     return went;
 }
 
+char *cs_status(void)   /* Claude Code's status (roadmap 96): its own /status, as rows */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "get_status");
+    return control("c3-st", r);
+}
+
+char *cs_status_text(const char *response_json)
+{
+    cJSON *j = response_json ? cJSON_Parse(response_json) : NULL;
+    const cJSON *secs = cJSON_GetObjectItemCaseSensitive(j, "sections"), *sec;
+    size_t cap = 256, n = 0;
+    char *b = malloc(cap);
+    int rows = 0;
+    if (!b) { cJSON_Delete(j); return NULL; }
+    b[0] = 0;
+#define ADD(...) do { int k_ = snprintf(NULL, 0, __VA_ARGS__); if (n + k_ + 1 > cap) { while (n + k_ + 1 > cap) cap *= 2; char *nb_ = realloc(b, cap); if (!nb_) { free(b); cJSON_Delete(j); return NULL; } b = nb_; } snprintf(b + n, cap - n, __VA_ARGS__); n += k_; } while (0)
+    ADD("Claude Code's status");
+    cJSON_ArrayForEach(sec, secs) {
+        const char *title = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sec, "title"));
+        const cJSON *rs = cJSON_GetObjectItemCaseSensitive(sec, "rows"), *row;
+        ADD("\n\n%s", title && *title ? title : "");
+        cJSON_ArrayForEach(row, rs) {
+            const char *l = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "label"));
+            const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(row, "value"));
+            if (!v) continue;
+            if (l && *l) ADD("\n%s: %s", l, v); else ADD("\n%s", v);
+            rows++;
+        }
+    }
+#undef ADD
+    cJSON_Delete(j);
+    if (!rows) { free(b); return NULL; }
+    return b;
+}
+
 char *cs_initialize(const char *request_id)
 {
     cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();

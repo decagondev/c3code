@@ -225,6 +225,7 @@ int  turn_stop_task(Turn *t, const char *task_id);
  * error, sink.error). 0 if it isn't Claude Code's, or nothing runs in the foreground. */
 const AtTask *turn_foreground(const Turn *t);
 int  turn_background(Turn *t, const char *task_id);
+int  turn_status(Turn *t);   /* Claude: its own /status (roadmap 96), said when it answers (sink.said, AS_LOCAL; one that fails, sink.error); 0 if it can't */
 /* An MCP server that needs signing in or didn't start, fixed from c3code (roadmap 54): MCPF_SIGNIN (its sign-in page:
  * sink.mcp_fix's MF_URL, then asked about until it's connected), MCPF_RESTART, MCPF_OFF (for this session). 1 if asked;
  * 0 if this agent can't (Codex can't turn one off) */

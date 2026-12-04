@@ -265,6 +265,14 @@ static DWORD WINAPI reader(LPVOID p) {
             }
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"backgrounded\":%s}}}", id, go ? "true" : "false");
             wr(buf);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_status\"")) {   /* its own /status (roadmap 96): as 2.1.336 answers; FAKE_STATUS_FAIL: an error */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[1200];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            if (getenv("FAKE_STATUS_FAIL")) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"Status is unavailable right now\"}}", id);
+            else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"sections\":["
+                "{\"title\":\"Session\",\"rows\":[{\"label\":\"Version\",\"value\":\"2.1.336\"},{\"label\":\"Session ID\",\"value\":\"sess-status\"},{\"label\":\"Login method\",\"value\":\"Claude Max account\"},{\"label\":\"Proxy\",\"value\":\"http://proxy.example:3128\"}]},"
+                "{\"title\":\"Environment\",\"rows\":[{\"label\":\"Model\",\"value\":\"claude-opus-5-5\"},{\"label\":\"MCP servers\",\"value\":\"1 connected \u00b7 /mcp\"},{\"value\":\"Settings come from the project and the user.\"}]}]}}}", id);
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"stop_task\"")) {   /* one background task (roadmap 56): as 2.1.332 answers, then its notification */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[300];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }

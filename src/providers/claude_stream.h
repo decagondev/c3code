@@ -70,6 +70,11 @@ char *cs_stop_task(const char *task_id);
  * its tool_use started (NULL: all of them). Checked against Claude Code 2.1.336. Its answer: cs_background_answer. */
 char *cs_background_tasks(const char *tool_use_id);
 int cs_background_answer(const char *response_json);   /* 0 if it had already ended (backgrounded: false); 1 if it went (or all did) */
+/* Claude Code's status (roadmap 96): get_status, the rows of its own /status screen (version, session, account, model,
+ * servers...), each value as text. Checked against Claude Code 2.1.336. cs_status_text says the answer as lines: "Claude
+ * Code's status", then each section's title and its rows ("label: value"), a blank line before each; NULL if it has no rows. */
+char *cs_status(void);
+char *cs_status_text(const char *response_json);
 /* A model or an effort, in a running session (roadmap 55): set_model (model NULL or "": the default), apply_flag_settings
  * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */
 char *cs_set_model(const char *model);

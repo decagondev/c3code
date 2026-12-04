@@ -193,6 +193,7 @@ struct Engine {
     int (*fallbacks)(Engine *e, EngFallback *out, int max, char *cur, unsigned curcap, char *err, unsigned errcap);   /* another model when Claude's fails (roadmap 90b): the models to choose (None not among them), or -1; cur: what's set ("": none) */
     int (*set_fallback)(Engine *e, const char *value, char *said, unsigned saidcap, char *err, unsigned errcap);   /* "" for none: 1 if taken, said what it means now */
     int (*to_background)(Engine *e, int thread, char *err, unsigned errcap);   /* send what Claude Code runs in the foreground to the background (roadmap 95): 1 if asked; the answer comes in the thread */
+    int (*claude_status)(Engine *e, int thread, char *err, unsigned errcap);   /* Claude Code's own /status (roadmap 96): 1 if asked; the thread says it */
     int (*unsteer)(Engine *e, int thread, char *err, unsigned errcap);   /* take back the message sent while Claude Code works (roadmap 88b): 1 if asked; what happens comes in the thread */
     int (*fast)(Engine *e, int thread, int *now_on, char *err, unsigned errcap);   /* Fast, turned on if it isn't, off if it is (roadmap 89b): 1 if taken, *now_on what it is now; what the agent says comes in the thread */
     int (*task_output)(Engine *e, int thread, const char *task, char *err, unsigned errcap);

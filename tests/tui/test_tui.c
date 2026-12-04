@@ -1399,6 +1399,19 @@ int main(void)
         if (!(asked && said && ended)) { printf("    (95: asked %d said %d ended %d)\n", asked, said, ended); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("sent to the background from c3 tui's Ctrl+K: asked, said, and its end said after the turn", asked && said && ended);
     }
+    {   /* Claude Code's status (roadmap 96b): from Ctrl+K; asked; its own /status said in the thread */
+        char srv[600];
+        snprintf(srv, sizeof srv, "for i in $(seq 1 80); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q '\"busy\":false' && break; sleep 0.25; done", dir);
+        if (system(srv)) {}
+        pump();
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "claude code's status", 20); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Asking Claude Code for its status", 4000);
+        int said = wait_for("Login method: Claude Max account", 8000) && wait_for("Model: claude-opus-5-5", 2000);
+        if (!(asked && said)) { printf("    (96b: asked %d said %d)\n", asked, said); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Claude Code's status from c3 tui's Ctrl+K: asked, and said in the thread", asked && said);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

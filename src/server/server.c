@@ -906,6 +906,20 @@ static int side_send(HThread *t, const char *q, char *why, size_t cap)   /* (roa
     t->ev_known = 0;
     return 1;
 }
+static int status_is(const char *text)   /* "/status" alone (roadmap 96b) */
+{
+    if (!text || strncasecmp(text, "/status", 7)) return 0;
+    for (const char *e = text + 7; *e; e++) if (*e != ' ' && *e != '\n' && *e != '\t' && *e != '\r') return 0;
+    return 1;
+}
+static int status_ask(HThread *t, char *why, size_t cap)   /* Claude Code's status (roadmap 96b): its own /status, said in the thread when it answers */
+{
+    if (strcmp(t->agent, "claude")) { snprintf(why, cap, "Claude Code's status is for a Claude Code thread."); return 0; }
+    if (!t->proc && !agent_start(t)) { snprintf(why, cap, "Claude Code's status wasn't read: Claude Code didn't start."); return 0; }
+    if (!turn_status(&t->tn)) { snprintf(why, cap, "Claude Code's status wasn't read: Claude Code isn't running."); return 0; }
+    t->ev_known = 0;
+    return 1;
+}
 static void sk_steer_state(void *c, int what, const char *text)   /* a message sent while Claude Code works (roadmap 88b): taken in, taken back, too late */
 {
     HThread *t = c;
@@ -5246,6 +5260,11 @@ static void api_main(void *arg)
             if (!sr) j->resp = err_reply(400, swhy, &j->resp_len);
             else { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "ok", 1); cJSON_AddBoolToObject(o, "side", 1); if (sr == 2) cJSON_AddBoolToObject(o, "waits", 1); j->resp = reply(200, o, &j->resp_len); }
         }
+        else if (!strcmp(t->agent, "claude") && status_is(text)) {   /* Claude Code's status (roadmap 96b): never a message */
+            char swhy[200];
+            if (!status_ask(t, swhy, sizeof swhy)) j->resp = err_reply(400, swhy, &j->resp_len);
+            else { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "ok", 1); cJSON_AddBoolToObject(o, "status", 1); j->resp = reply(200, o, &j->resp_len); }
+        }
         else if (t->tn.busy && t->proc && turn_steer(&t->tn, text)) {   /* a message while it works (roadmap 61b): into the running turn */
             add_entry(t, "user", text, 1);
             add_entry(t, "info", "Sent while it works: it takes it at its next step.", 1);
@@ -5265,6 +5284,11 @@ static void api_main(void *arg)
         else if (!t->proc) j->resp = err_reply(409, "Its session isn't running: send a message first.", &j->resp_len);
         else if (w == 9 ? !turn_mcp_callback(&t->tn, sv, url) : !turn_mcp_fix(&t->tn, sv, w)) j->resp = err_reply(400, w == 9 ? "Only Claude Code takes the address back, with a url." : "This agent can't do that from here.", &j->resp_len);
         else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/status")) {   /* Claude Code's status (roadmap 96b): the thread says it when it answers */
+        char swhy[200];
+        if (!status_ask(t, swhy, sizeof swhy)) j->resp = err_reply(strcmp(t->agent, "claude") ? 400 : 409, swhy, &j->resp_len);
+        else j->resp = ok_reply(&j->resp_len);
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/background")) {   /* sent to the background (roadmap 95): what runs in the foreground (task: that one); the thread says the answer */
         const char *task = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "task"));

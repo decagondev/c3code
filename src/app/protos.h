@@ -284,6 +284,7 @@ BOOL compact_native(const Thread *t);
 void codex_compact_now(Thread *t);
 void compact_start(Thread *t);
 void side_ask(Thread *t, const char *question);   /* a question on the side, to Claude Code (roadmap 87) */
+void claude_status(Thread *t);   /* Claude Code's status, its own /status, said in the thread (roadmap 96) */
 void compact_choose(Thread *t, const char *choice);   /* where Claude Code compacts, for this thread (roadmap 86) */
 void handoff_finish(Thread *t);
 void proc_stop(BgProc *bp);

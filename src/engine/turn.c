@@ -1112,6 +1112,23 @@ static void model_answer(Turn *t, const char *rid, const char *body)
         cJSON_Delete(bj);
         return;
     }
+    if (rid && !strcmp(rid, "c3-st")) {   /* Claude Code's status (roadmap 96): said as its own /status would, its lines kept */
+        cJSON *sj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sj, "subtype"));
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sj, "error"));
+        char *r = sub && !strcmp(sub, "success") ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(sj, "response")) : NULL;
+        char *txt = r ? cs_status_text(r) : NULL;
+        if (txt) { if (t->sink.said) t->sink.said(t->sink.ctx, AS_LOCAL, txt); }
+        else {
+            char m[400];
+            snprintf(m, sizeof m, "Claude Code's status wasn't read: %s", r ? "it said nothing." : er && *er ? er : "Claude Code couldn't say.");
+            if (t->sink.error) t->sink.error(t->sink.ctx, m);
+        }
+        free(txt);
+        free(r);
+        cJSON_Delete(sj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-side")) {   /* a question on the side, answered (roadmap 87) */
         cJSON *sj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sj, "subtype"));
@@ -1732,6 +1749,13 @@ int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's backg
     if (at_stopping(&t->tasks, task_id) < 0) return 0;
     put(t, cs_stop_task(task_id));
     if (t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, -1);
+    return 1;
+}
+
+int turn_status(Turn *t)   /* Claude Code's status (roadmap 96), said when it answers */
+{
+    if (!t || t->kind != TK_CLAUDE || !t->sink.write) return 0;
+    put(t, cs_status());
     return 1;
 }
 

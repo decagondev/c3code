@@ -181,6 +181,20 @@ void send_prompt(void)
         free(text);
         return;
     }
+    {   /* Claude Code's status (roadmap 96), as its own /status: asked, never a message */
+        const char *e = text + 7;
+        while (*e == ' ' || *e == '\n' || *e == '\t' || *e == '\r') e++;
+        if (t->provider == PROV_CLAUDE && !_strnicmp(text, "/status", 7) && !*e) {
+            claude_status(t);
+            hist_add(t, text);
+            SetWindowTextW(g_input, L"");
+            free(t->draft);
+            t->draft = NULL;
+            t->hist_pos = -1;
+            free(text);
+            return;
+        }
+    }
     int nimg = t->nattach;
     char *images = take_attachments(t);
     char *ctx = t->shell_ctx, *ctx_cmd = t->shell_ctx_cmd;   /* the last command's output goes with this message */

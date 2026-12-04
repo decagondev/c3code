@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.61: Claude Code's status (round 42, feature 96; plan of record step 97). Feature 96 is done.
+- "/status" in the message box of a Claude Code thread now asks the
+  session for Claude Code's own /status, instead of sending it as a
+  message (which Claude Code answered "/status isn't available in
+  this environment"). It's also "Claude Code's status" in the
+  desktop's Ctrl+K and c3 tui's palette, and /api/status in
+  c3code-server, which takes "/status" as the desktop does.
+- The answer is said in the thread, its lines kept: each section
+  (Session, Environment) and its rows, such as the version, the
+  session, the login method, a base URL or proxy, the model and the
+  MCP servers, as text a screen reader reads. A thread whose session
+  isn't running starts it first, resumed; one that fails is said
+  with why. Claude Code's alone: Codex has no status of its own.
+- Tests: unit tests; a desktop test (t153); server checks, with the
+  remote page; a TUI check.
+
 v2.60: Sent to the background (round 41, feature 95; plan of record step 96). Feature 95 is done.
 - While Claude Code runs a command or a subagent in the foreground
   (the turn waits on it), it can be sent to the background, as

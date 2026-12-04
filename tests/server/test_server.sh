@@ -1165,6 +1165,34 @@ for i in $(seq 1 40); do [ $(api "/api/thread?id=$FG" | grep -o 'Sent to the bac
 ok "the remote page: To background while it runs, said for a screen reader, and it sends it" "grep -q 'LABEL Send to background: Run the slow tests' '$T/fgpage.txt' && [ \$(api '/api/thread?id=$FG' | grep -o 'Sent to the background' | wc -l) -ge 2 ]"
 wait_idle $FG >/dev/null
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Claude Code's status (roadmap 96b): "/status" asks the session (started first) and is never a message; /api/status; said in the thread, its lines kept; the page shows it ---
+mkdir -p "$T/sts"
+start
+ST=$(api /api/new "{\"folder\":\"$T/sts\"}" | num id)
+ok "/status: asked, not sent as a message" "api /api/send '{\"id\":'$ST',\"text\":\"/status\"}' | grep -q '\"status\":true'"
+for i in $(seq 1 40); do said $ST 'Login method' && break; sleep 0.25; done
+ok "its session started; its status said in the thread, sections and rows, its lines kept" "api '/api/thread?id=$ST' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if '**What the command said:**' in m and 'Claude Code\'s status\n\nSession  \nVersion: 2.1.336  \nSession ID: sess-status  \nLogin method: Claude Max account' in m and 'Environment  \nModel: claude-opus-5-5' in m and '/status' not in m else 1)\""
+api /api/status "{\"id\":$ST}" >/dev/null
+for i in $(seq 1 40); do [ $(api "/api/thread?id=$ST" | grep -o 'Login method' | wc -l) -ge 2 ] 2>/dev/null && break; sleep 0.25; done
+ok "/api/status: said again" "[ \$(api '/api/thread?id=$ST' | grep -o 'Login method' | wc -l) -ge 2 ]"
+STX=$(api /api/new "{\"folder\":\"$T/sts\",\"agent\":\"codex\"}" | num id)
+ok "a Codex thread: refused, said why" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$STX'}' http://127.0.0.1:$PORT/api/status) = 400 ]"
+cat > "$T/stpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$ST']", timeout=8000); pg.click("[data-id='$ST']"); pg.wait_for_selector("#conv", timeout=8000); pg.wait_for_timeout(1500)
+    print("CONV", pg.inner_text("#conv").replace("\n", " | ")); b.close()
+PY
+python3 "$T/stpage.py" > "$T/stpage.txt" 2>&1
+ok "the remote page: shown in the thread" "grep -q 'Login method: Claude Max account' '$T/stpage.txt' && grep -q 'Model: claude-opus-5-5' '$T/stpage.txt'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+export FAKE_STATUS_FAIL=1; start; unset FAKE_STATUS_FAIL
+ST=$(api /api/new "{\"folder\":\"$T/sts\"}" | num id)
+api /api/send "{\"id\":$ST,\"text\":\"/status\"}" >/dev/null
+for i in $(seq 1 40); do said $ST 'status wasn' && break; sleep 0.25; done
+ok "one that fails: said with why" "said $ST 'status wasn.t read: Status is unavailable right now'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a model switched in place (roadmap 55b): Claude Code's running session takes set_model, with no restart; one it refuses is said, and the thread stays on the model it had ---
 mkdir -p "$T/mip"
 rm -f "$T/in.log"; start   # (what the agents are sent: $T/in.log, from here)
