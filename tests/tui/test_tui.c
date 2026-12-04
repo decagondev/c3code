@@ -1667,6 +1667,23 @@ int main(void)
         if (!(working && asked && answered && went_on)) { printf("    (94: working %d asked %d answered %d went_on %d)\n", working, asked, answered, went_on); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("a question on the side to Codex, from c3 tui: asked while it works, its answer in the thread, the turn went on", working && asked && answered && went_on);
     }
+    {   /* what an organization allows Codex (roadmap 99): a thread in "never" mode where it isn't allowed: said in plain words, not Codex's */
+        char cmd5[1400];
+        snprintf(cmd5, sizeof cmd5, "mkdir -p %s/creq && touch %s/creq/fake_codex_reqs.on && T=$(curl -s -H 'Authorization: Bearer tk' -d \"{\\\"folder\\\":\\\"%s/creq\\\",\\\"agent\\\":\\\"codex\\\"}\" http://127.0.0.1:8783/api/new | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"id\"])'); "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"mode\\\":\\\"never\\\"}\" http://127.0.0.1:8783/api/thread/mode > /dev/null; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"text\\\":\\\"edit the file where it's managed\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 3", dir, dir, dir);
+        if (system(cmd5)) {}
+        pump();
+        int said = 0;
+        for (int tries = 0; tries < 40 && !said; tries++) {   /* (to its thread) */
+            if (screen_has("Needs your approval")) { pl_pty_write(p, "\x1b", 1); wait_for("Approval hidden", 1000); }
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3A" : "\x1b[1;3B", 6);   /* (up first: a new thread is at the top) */
+            said = wait_for("works read-only", 500) && screen_has("requirements for Codex");
+        }
+        int plain = said && !screen_has("disallowed by requirements") && !screen_has("Managed {");
+        if (!(said && plain)) { printf("    (99: said %d plain %d)\n", said, plain); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("what an organization allows Codex, in c3 tui: Codex's fallback said in plain words, not its own", said && plain);
+    }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "

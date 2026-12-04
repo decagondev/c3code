@@ -53,6 +53,10 @@ char *cx_thread_start_ex(CxConn *c, const char *cwd, const char *approval, const
     cJSON_AddStringToObject(p, "approvalPolicy", approval ? approval : "on-request");
     cJSON_AddStringToObject(p, "sandbox", sandbox ? sandbox : "workspace-write");
     if (model && *model) cJSON_AddStringToObject(p, "model", model);
+    if (c) {   /* what it asked, to set against what Codex runs with (roadmap 99) */
+        snprintf(c->req.asked_appr, sizeof c->req.asked_appr, "%s", approval ? approval : "on-request");
+        snprintf(c->req.asked_sbx, sizeof c->req.asked_sbx, "%s", sandbox ? sandbox : "workspace-write");
+    }
     if (daybreak) cJSON_AddBoolToObject(p, "daybreakEnabled", 1);
     if (c && c->tier[0]) cJSON_AddStringToObject(p, "serviceTier", c->tier);   /* Fast, or not (roadmap 89) */
     return request(c, "thread/start", p, &c->rpc_thread);
@@ -648,6 +652,25 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
     }
     if (id && !method && max > 0) {   /* a response to one of our requests */
         int rid = cJSON_IsNumber(id) ? id->valueint : -1;
+        if (rid > 0 && rid == c->req.rid) {   /* what an organization allows (roadmap 99): an older Codex without it, nothing known */
+            c->req.rid = 0;
+            const cJSON *rq = obj(res, "requirements");
+            if (!err && cJSON_IsObject(rq)) {
+                const char *keys[2] = { "allowedApprovalPolicies", "allowedSandboxModes" };
+                char *dst[2] = { c->req.approvals, c->req.sandboxes };
+                for (int q = 0; q < 2; q++) {
+                    const cJSON *arr = obj(rq, keys[q]), *it;
+                    dst[q][0] = 0;
+                    if (!cJSON_IsArray(arr)) continue;
+                    size_t L = 0, cap = sizeof c->req.approvals;
+                    L += snprintf(dst[q] + L, cap - L, ",");
+                    cJSON_ArrayForEach(it, arr) if (cJSON_IsString(it) && L < cap) L += snprintf(dst[q] + L, cap - L, "%s,", it->valuestring);
+                }
+                c->req.known = c->req.approvals[0] || c->req.sandboxes[0];
+            }
+            cJSON_Delete(j);
+            return 0;
+        }
         if (err) { CxEvent *e = NEW(CX_ERROR); e->text = dupstr(str(err, "message") ? str(err, "message") : "error"); e->rid = rid; e->body = dupstr(line); n++; }   /* which request failed */
         else if (rid == c->rpc_init) { NEW(CX_READY); n++; }
         else if (rid == c->rpc_thread) {
@@ -658,6 +681,9 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             if (tid && strcmp(tid, c->thread)) { snprintf(c->thread, sizeof c->thread, "%s", tid); c->nsub = 0; }   /* (roadmap 93) */
             const char *mdl = str(res, "model") ? str(res, "model") : str(obj(res, "thread"), "model");
             if (mdl) snprintf(e->model, sizeof e->model, "%s", mdl);
+            const char *ap = str(res, "approvalPolicy"), *sb = str(obj(res, "sandbox"), "type");   /* what it runs with (roadmap 99) */
+            if (ap) snprintf(c->req.ran_appr, sizeof c->req.ran_appr, "%s", ap);
+            if (sb) snprintf(c->req.ran_sbx, sizeof c->req.ran_sbx, "%s", !strcmp(sb, "readOnly") ? "read-only" : !strcmp(sb, "dangerFullAccess") ? "danger-full-access" : !strcmp(sb, "workspaceWrite") ? "workspace-write" : sb);
             const char *tier = str(res, "serviceTier");   /* the tier that applies (roadmap 89) */
             if (tier) snprintf(e->tier, sizeof e->tier, "%s", tier);
             n++;
@@ -827,6 +853,18 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         CxEvent *e = NEW(CX_MCP);
         e->body = cJSON_PrintUnformatted(params);
         n++;
+    } else if (method && (!strcmp(method, "warning") || !strcmp(method, "configWarning")) && params && max > 0
+               && strstr(str(params, "message") ? str(params, "message") : str(params, "summary") ? str(params, "summary") : "", "disallowed by requirements")) {
+        /* a setting its organization doesn't allow, fallen back from (roadmap 99): said in plain words, not Codex's own */
+        const char *w = str(params, "message") ? str(params, "message") : str(params, "summary");
+        const char *sb = strstr(w, "(set by ");
+        if (sb && !c->req.src[0]) {
+            sb += 8;
+            const char *e2 = strrchr(sb, ')');
+            int L = e2 && e2 > sb ? (int)(e2 - sb) : (int)strlen(sb);
+            snprintf(c->req.src, sizeof c->req.src, "%.*s", L < 199 ? L : 199, sb);
+        }
+        if (!c->req.fallback) { c->req.fallback = 1; NEW(CX_REQ); n++; }
     } else if (method && (!strcmp(method, "model/rerouted") || !strcmp(method, "warning") || !strcmp(method, "deprecationNotice") || !strcmp(method, "hook/completed")
                           || !strcmp(method, "configWarning") || !strcmp(method, "windows/worldWritableWarning") || !strcmp(method, "guardianWarning")
                           || !strcmp(method, "windowsSandbox/setupCompleted") || !strcmp(method, "externalAgentConfig/import/progress") || !strcmp(method, "externalAgentConfig/import/completed")) && max > 0) {   /* roadmap 43; its warnings about its own setup, 63; its sandbox on Windows, set up or not, 64 */
@@ -888,4 +926,55 @@ char *cx_call(CxConn *c, const char *method, const char *params_json, int *id)
 {
     cJSON *p = params_json ? cJSON_Parse(params_json) : NULL;
     return request(c, method, p, id);
+}
+
+/* ---- what an organization allows (roadmap 99) ---- */
+
+static int in_list(const char *list, const char *v)
+{
+    char k[48];
+    if (!list[0] || !v || !*v) return 1;   /* (nothing said of it: allowed) */
+    snprintf(k, sizeof k, ",%s,", v);
+    return strstr(list, k) != NULL;
+}
+
+int cx_req_allowed(const CxConn *c, const char *approval, const char *sandbox, int *appr_ok, int *sbx_ok)
+{
+    int a = !c || !c->req.known || in_list(c->req.approvals, approval);
+    int b = !c || !c->req.known || in_list(c->req.sandboxes, sandbox);
+    if (appr_ok) *appr_ok = a;
+    if (sbx_ok) *sbx_ok = b;
+    return a && b;
+}
+
+static const char *sbx_not(const char *s) { return !strcmp(s, "danger-full-access") ? "full access" : !strcmp(s, "workspace-write") ? "writing in its folder" : !strcmp(s, "read-only") ? "read-only" : s; }
+static const char *appr_not(const char *a) { return !strcmp(a, "never") ? "working without asking" : !strcmp(a, "on-request") ? "asking only when it needs to" : !strcmp(a, "untrusted") ? "asking before anything but trusted commands" : !strcmp(a, "on-failure") ? "asking only when a command fails" : a; }
+static const char *sbx_is(const char *s) { return !strcmp(s, "danger-full-access") ? "with full access" : !strcmp(s, "workspace-write") ? "writing only in its folder" : !strcmp(s, "read-only") ? "read-only" : s; }
+static const char *appr_is(const char *a) { return !strcmp(a, "never") ? "without asking" : !strcmp(a, "on-request") ? "asking when it needs to" : !strcmp(a, "untrusted") ? "asking before anything but trusted commands" : !strcmp(a, "on-failure") ? "asking when a command fails" : a; }
+
+int cx_req_words(const char *asked_appr, const char *asked_sbx, const char *ran_appr, const char *ran_sbx, const char *src, int switched, char *out, size_t cap)
+{
+    asked_appr = asked_appr ? asked_appr : ""; asked_sbx = asked_sbx ? asked_sbx : ""; ran_appr = ran_appr ? ran_appr : ""; ran_sbx = ran_sbx ? ran_sbx : "";
+    int sd = *asked_sbx && *ran_sbx && strcmp(asked_sbx, ran_sbx), ad = *asked_appr && *ran_appr && strcmp(asked_appr, ran_appr);
+    char what[200], how[200], from[240] = "";
+    if (sd && ad) snprintf(what, sizeof what, "%s or %s", sbx_not(asked_sbx), appr_not(asked_appr));
+    else if (sd) snprintf(what, sizeof what, "%s", sbx_not(asked_sbx));
+    else if (ad) snprintf(what, sizeof what, "%s", appr_not(asked_appr));
+    else snprintf(what, sizeof what, "what this thread's mode asks for");
+    if (*ran_sbx && *ran_appr) snprintf(how, sizeof how, "%s, %s", sbx_is(ran_sbx), appr_is(ran_appr));
+    else if (*ran_sbx || *ran_appr) snprintf(how, sizeof how, "%s", *ran_sbx ? sbx_is(ran_sbx) : appr_is(ran_appr));
+    else snprintf(how, sizeof how, "as they allow");
+    if (src && *src) snprintf(from, sizeof from, " (set by %s)", src);
+    if (!out || !cap) return 0;
+    out[0] = 0;
+    if (!sd && !ad && *asked_appr && *asked_sbx) return 0;   /* (what it asked is what it runs with) */
+    snprintf(out, cap, "Your organization's requirements for Codex%s don't allow %s: Codex %s %s.", from, what, switched ? "goes on" : "works", how);
+    return 1;
+}
+
+#define CX_REQ_RID 2000000099   /* (an id of its own, apart from the others' count) */
+char *cx_req_read(CxConn *c)
+{
+    c->req.rid = CX_REQ_RID;
+    return dupstr("{\"id\":2000000099,\"method\":\"configRequirements/read\",\"params\":{}}");
 }

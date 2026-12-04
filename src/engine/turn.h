@@ -192,6 +192,7 @@ typedef struct {
     char bg_desc[200];         /* what was sent to the background, until Claude Code answers (roadmap 95) */
     int signout_said;             /* "signed out" said this turn (roadmap 51) */
     int account_rid, account_said;  /* Codex's account/read (roadmap 53); the account said this session */
+    int req_said;                   /* what an organization allows Codex, said this session (roadmap 99) */
     char live_model[96], live_effort[24];   /* what the running session uses (roadmap 55): set at its start, then by each switch */
     char pend_model[96], pend_effort[24], req_model[96], req_effort[24];
     char live_mode[24], pend_mode[24], req_mode[24], mode_label[60];   /* Claude: the session's permission mode, one asked for (roadmap 57) */

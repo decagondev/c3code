@@ -6767,12 +6767,88 @@ static void test_mcp_ask(void)
     CHECK(!mcp_ask_claude_schema("{\"questions\":[]}", &ord) && !ord && mcp_ask_claude_count("{}", first, sizeof first) == 0);
 }
 
+static void test_codex_reqs(void)   /* roadmap 99: what an organization allows Codex, as Codex 0.174.0 says it */
+{
+    /* the words, alone */
+    char w[600];
+    CHECK(cx_req_words("never", "danger-full-access", "on-request", "read-only", "/etc/codex/requirements.toml", 0, w, sizeof w)
+          && !strcmp(w, "Your organization's requirements for Codex (set by /etc/codex/requirements.toml) don't allow full access or working without asking: Codex works read-only, asking when it needs to."));
+    CHECK(cx_req_words("on-request", "danger-full-access", "on-request", "workspace-write", NULL, 1, w, sizeof w)
+          && !strcmp(w, "Your organization's requirements for Codex don't allow full access: Codex goes on writing only in its folder, asking when it needs to."));
+    CHECK(!cx_req_words("on-request", "read-only", "on-request", "read-only", NULL, 0, w, sizeof w) && !w[0]);   /* (as asked) */
+    CHECK(cx_req_words(NULL, NULL, "on-request", "read-only", "R", 0, w, sizeof w) && strstr(w, "(set by R) don't allow what this thread's mode asks for: Codex works read-only"));   /* (resumed: nothing asked) */
+    /* the lists */
+    CxConn c = { 0 };
+    CxEvent ev[8];
+    CHECK(cx_req_allowed(&c, "never", "danger-full-access", NULL, NULL));   /* none known: all */
+    char *r = cx_req_read(&c);
+    CHECK(r && !strcmp(r, "{\"id\":2000000099,\"method\":\"configRequirements/read\",\"params\":{}}") && c.next == 0);   /* (the others' ids don't move) */
+    free(r);
+    CHECK(cx_parse(&c, "{\"id\":2000000099,\"result\":{\"supportsIndependentSpeedModes\":true,\"requirements\":{\"allowedApprovalPolicies\":[\"on-request\",\"untrusted\"],\"allowedSandboxModes\":[\"read-only\",\"workspace-write\"],\"allowedWebSearchModes\":null}}}", ev, 8) == 0);
+    int a, b;
+    CHECK(c.req.known && !cx_req_allowed(&c, "never", "workspace-write", &a, &b) && !a && b);
+    CHECK(!cx_req_allowed(&c, "untrusted", "danger-full-access", &a, &b) && a && !b);
+    CHECK(cx_req_allowed(&c, "on-request", "read-only", NULL, NULL));
+    CxConn d = { 0 };
+    free(cx_req_read(&d));
+    CHECK(cx_parse(&d, "{\"id\":2000000099,\"result\":{\"requirements\":null}}", ev, 8) == 0 && !d.req.known && cx_req_allowed(&d, "never", "danger-full-access", NULL, NULL));
+    free(cx_req_read(&d));
+    CHECK(cx_parse(&d, "{\"id\":2000000099,\"error\":{\"code\":-32601,\"message\":\"method not found\"}}", ev, 8) == 0 && !d.req.known);   /* an older Codex: no error said */
+    /* the engine: a thread started with what isn't allowed, said once in plain words, not Codex's */
+    Turn t;
+    TurnSink sk = ts_sink();
+    sk.switched = ts_switched;
+    sk.said = as_sink;
+    g_tw[0] = g_te[0] = 0; g_as_n = 0; g_as_text[0] = 0;
+    turn_init(&t, TK_CODEX, "/w", "never", NULL, NULL, sk);
+    TurnOpts o = { .approval = "never", .sandbox = "danger-full-access", .name = "Codex" };
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    CHECK(strstr(g_tw, "\"configRequirements/read\"") && strstr(g_tw, "\"id\":2,\"method\":\"thread/start\"") && strstr(g_tw, "\"approvalPolicy\":\"never\"") && strstr(g_tw, "\"sandbox\":\"danger-full-access\""));
+    turn_line(&t, "{\"id\":2000000099,\"result\":{\"requirements\":{\"allowedApprovalPolicies\":[\"on-request\",\"untrusted\"],\"allowedSandboxModes\":[\"read-only\",\"workspace-write\"]}}}");
+    turn_line(&t, "{\"method\":\"configWarning\",\"params\":{\"summary\":\"Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. Details: invalid value for `approval_policy`: `Never` is not in the allowed set [OnRequest, UnlessTrusted] (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\",\"details\":null}}");
+    turn_line(&t, "{\"method\":\"configWarning\",\"params\":{\"summary\":\"Configured value for `permission_profile` is disallowed by requirements; falling back to required value Managed { file_system: Restricted { entries: [] }, network: Restricted }. Details: (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\",\"details\":null}}");
+    CHECK(g_as_n == 0);   /* (not yet: what it works with comes in thread/start's answer) */
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"},\"approvalPolicy\":\"on-request\",\"sandbox\":{\"type\":\"readOnly\",\"networkAccess\":false}}}");
+    turn_line(&t, "{\"method\":\"warning\",\"params\":{\"threadId\":\"th_1\",\"message\":\"Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\"}}");
+    CHECK(g_as_n == 1 && g_as_kind == AS_WARNING && !strcmp(g_as_text, "Your organization's requirements for Codex (set by C:\\ProgramData\\OpenAI\\Codex\\requirements.toml) don't allow full access or working without asking: Codex works read-only, asking when it needs to."));
+    turn_line(&t, "{\"method\":\"warning\",\"params\":{\"threadId\":\"th_1\",\"message\":\"Something else\"}}");
+    CHECK(g_as_n == 2 && strstr(g_as_text, "Something else"));   /* (its other warnings, as before) */
+    /* a mode switched in place: what isn't allowed isn't sent; said what it goes on with */
+    g_te[0] = 0;
+    CHECK(turn_set_mode(&t, "full", "on-request", "danger-full-access", "full") && strstr(g_te, "switched 3 0 Your organization's requirements for Codex (set by C:\\ProgramData\\OpenAI\\Codex\\requirements.toml) don't allow full access: Codex goes on read-only, asking when it needs to."));
+    g_tw[0] = 0;
+    turn_send(&t, "go");
+    CHECK(strstr(g_tw, "\"method\":\"turn/start\"") && strstr(g_tw, "\"approvalPolicy\":\"on-request\"") && !strstr(g_tw, "sandboxPolicy"));   /* (what's allowed of it goes) */
+    turn_line(&t, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"t1\",\"status\":\"completed\"}}}");
+    g_te[0] = 0;
+    CHECK(turn_set_mode(&t, "on-request", "on-request", "workspace-write", "on-request") && strstr(g_te, "switched 3 1 Codex works in on-request mode"));   /* allowed: as before */
+    g_te[0] = 0;
+    CHECK(turn_set_mode(&t, "never", "never", "danger-full-access", "never") && strstr(g_te, "don't allow full access or working without asking: Codex goes on writing only in its folder, asking when it needs to."));
+    g_tw[0] = 0;
+    turn_send(&t, "go");
+    CHECK(strstr(g_tw, "\"approvalPolicy\":\"on-request\"") && strstr(g_tw, "\"sandboxPolicy\":{\"type\":\"workspaceWrite\"}") && !strstr(g_tw, "never") && !strstr(g_tw, "dangerFullAccess"));   /* (the allowed switch before it still goes) */
+    turn_free(&t);
+    /* none: nothing said, all sent */
+    g_tw[0] = g_te[0] = 0; g_as_n = 0;
+    turn_init(&t, TK_CODEX, "/w", "never", NULL, NULL, sk);
+    turn_set_options(&t, &o);
+    turn_opened(&t);
+    turn_line(&t, "{\"id\":1,\"result\":{}}");
+    turn_line(&t, "{\"id\":2000000099,\"result\":{\"requirements\":null}}");
+    turn_line(&t, "{\"id\":2,\"result\":{\"thread\":{\"id\":\"th_1\"},\"approvalPolicy\":\"never\",\"sandbox\":{\"type\":\"dangerFullAccess\"}}}");
+    CHECK(g_as_n == 0);
+    CHECK(turn_set_mode(&t, "read-only", "on-request", "read-only", "read-only") && turn_set_mode(&t, "never", "never", "danger-full-access", "never") && strstr(g_te, "switched 3 1 Codex works in never mode"));
+    turn_free(&t);
+}
+
 int main(void)
 {
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_commands", test_codex_commands }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_commands", test_codex_commands }, { "codex_reqs", test_codex_reqs }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

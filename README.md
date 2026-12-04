@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.64: What an organization allows Codex (round 45, feature 99; plan of record step 100). Feature 99 is done.
+- Where an organization's requirements for Codex (its
+  requirements.toml) don't allow what a thread's mode asks, such as
+  full access, Codex falls back to what they allow. c3code now says
+  so once, in plain words ("Your organization's requirements for
+  Codex (set by ...) don't allow full access or working without
+  asking: Codex works read-only, asking when it needs to."), on the
+  desktop, in c3code-server, on the remote page and in c3 tui. Before,
+  it showed Codex's own warnings, in Rust's words, and went on showing
+  the mode chosen.
+- A mode switched in place to one they don't allow no longer loses
+  the next message to Codex's refusal: what isn't allowed isn't sent,
+  and it's said what Codex goes on with.
+- With no requirements, nothing changes. c3code asks Codex for them
+  (configRequirements/read) as its session starts.
+- Tests: unit tests; a desktop test (t156); server checks; a TUI
+  check.
+
 v2.63: Codex's commands that outlive the turn (round 44, feature 98; plan of record step 99). Feature 98 is done.
 - A command Codex starts that is still running when its turn ends (a
   dev server, a watcher) is now one of the thread's background tasks,

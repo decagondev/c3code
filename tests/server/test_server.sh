@@ -2047,6 +2047,15 @@ PY
 python3 "$T/cmdpage.py" > "$T/cmdpage.txt" 2>&1
 for i in $(seq 1 40); do said $PL 'A background command was stopped' && break; sleep 0.25; done
 ok "the remote page: Stop beside it, named as a background command (no output to show); thread/backgroundTerminals/terminate with its processId; said" "grep -q 'LABEL Stop this background command: npm run dev' '$T/cmdpage.txt' && grep -q 'OUTPUT False' '$T/cmdpage.txt' && grep -q '\"processId\":\"4242\"' '$T/cpl/fake_codex_bgstop.txt' && said $PL 'A background command was stopped: npm run dev.' && ! api '/api/thread?id=$PL' | grep -q '\"id\":\"codex-cmd-4242\"' || { cat '$T/cmdpage.txt' | tail -3; false; }"
+# --- What an organization allows Codex (roadmap 99): a thread in "never" mode where the requirements allow only asking and the read-only and folder sandboxes ---
+mkdir -p "$T/creq" && (cd "$T/creq" && git init -q && touch fake_codex_reqs.on)
+RQ=$(api /api/new "{\"folder\":\"$T/creq\",\"agent\":\"codex\"}" | num id)
+api /api/thread/mode "{\"id\":$RQ,\"mode\":\"never\"}" >/dev/null
+api /api/send "{\"id\":$RQ,\"text\":\"edit the file\"}" >/dev/null; sleep 1; wait_idle $RQ
+ok "Codex fell back from what its organization doesn't allow: said once, in plain words, not Codex's (roadmap 99)" "grep -q '\"id\":2000000099,\"method\":\"configRequirements/read\"' '$T/creq/fake_codex_log.txt' && api '/api/thread?id=$RQ' | python3 -c \"import json,sys; m=json.load(sys.stdin)['markdown']; sys.exit(0 if m.count('don\\'t allow full access or working without asking: Codex works read-only, asking when it needs to.') == 1 and 'disallowed by requirements' not in m and 'Managed {' not in m else 1)\""
+api /api/thread/mode "{\"id\":$RQ,\"mode\":\"on-request\"}" >/dev/null; api /api/thread/mode "{\"id\":$RQ,\"mode\":\"never\"}" >/dev/null
+api /api/send "{\"id\":$RQ,\"text\":\"and now\"}" >/dev/null; sleep 1; wait_idle $RQ
+ok "a mode switched in place: what isn't allowed not sent, said what Codex goes on with; the next message went" "said $RQ 'Codex goes on writing only in its folder, asking when it needs to.' && [ \$(grep -c . '$T/creq/fake_codex_reqs.txt') -eq 2 ] && tail -1 '$T/creq/fake_codex_reqs.txt' | grep -q '\"workspaceWrite\"' && ! tail -1 '$T/creq/fake_codex_reqs.txt' | grep -q 'dangerFullAccess' && said $RQ 'Second turn works too.'"
 mkdir -p "$T/ctools" && (cd "$T/ctools" && git init -q)
 CTL=$(api /api/new "{\"folder\":\"$T/ctools\"}" | num id)
 api /api/send "{\"id\":$CTL,\"text\":\"use the tools\"}" >/dev/null; sleep 1; wait_idle $CTL

@@ -44,6 +44,7 @@ static void wr(const char *s0)
     fputs(s, stdout); fputc('\n', stdout); fflush(stdout); fprintf(logf, ">> %s\n", s); fflush(logf);
 }
 static int g_pdf_on = 1, g_old_on = 0;   /* its skills, on or off (roadmap 70) */
+static int reqs_on(void) { if (getenv("FAKE_CODEX_REQS")) return 1; FILE *f = fopen("fake_codex_reqs.on", "rb"); if (!f) return 0; fclose(f); return 1; }   /* (roadmap 99: or a file in its folder, for one thread of several) */
 static int get_id(void) { char *p = strstr(line, "\"id\":"); return p ? atoi(p + 5) : -1; }
 static void side_log(void) { FILE *f = fopen("fake_codex_side.txt", "a"); if (f) { fprintf(f, "%s\n", line); fclose(f); } }
 static int side_req(void)   /* a question on the side (roadmap 94), as Codex 0.173.0 does it: an ephemeral fork (FAKE_CODEX_SIDE_NEW: a thread with no turn yet can't be), the boundary put in, a turn on it, closed */
@@ -249,16 +250,37 @@ int main(int argc, char **argv) {
             sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_forked456\"},\"model\":\"gpt-5-codex\"}}", get_id()); wr(buf);
         } else if (strstr(line, "\"thread/metadata/update\"")) {
             sprintf(buf, "{\"id\":%d,\"result\":{}}", get_id()); wr(buf);
+        } else if (strstr(line, "\"configRequirements/read\"")) {   /* what an organization allows (roadmap 99): FAKE_CODEX_REQS as a requirements.toml would, else none */
+            if (reqs_on()) sprintf(buf, "{\"id\":%d,\"result\":{\"supportsIndependentSpeedModes\":true,\"requirements\":{\"allowedApprovalPolicies\":[\"on-request\",\"untrusted\"],\"allowedSandboxModes\":[\"read-only\",\"workspace-write\"],\"allowedLoginMethods\":[\"api\",\"chatgpt\"],\"modelProvider\":null}}}", get_id());
+            else sprintf(buf, "{\"id\":%d,\"result\":{\"supportsIndependentSpeedModes\":true,\"requirements\":null}}", get_id());
+            wr(buf);
         } else if (strstr(line, "\"thread/start\"") || strstr(line, "\"thread/resume\"")) {
             tier_of(line);   /* the tier that applies, as 0.173.0 answers (roadmap 89): FAKE_CODEX_TIER is the model's own default */
-            sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fake123\"},\"model\":\"gpt-5-codex\",\"serviceTier\":%s%s%s}}", get_id(), g_tier[0] ? "\"" : "", g_tier[0] ? g_tier : "null", g_tier[0] ? "\"" : ""); wr(buf);
+            char ap[24] = "on-request", sb[24] = "workspaceWrite";   /* what it runs with, as 0.174.0 answers (roadmap 99) */
+            { const char *q = strstr(line, "\"approvalPolicy\":\""); if (q) sscanf(q + 18, "%23[^\"]", ap); }
+            if (strstr(line, "\"sandbox\":\"read-only\"")) strcpy(sb, "readOnly"); else if (strstr(line, "\"sandbox\":\"danger-full-access\"")) strcpy(sb, "dangerFullAccess");
+            int fell = reqs_on() && strstr(line, "\"thread/start\"") && (!strcmp(ap, "never") || !strcmp(sb, "dangerFullAccess"));
+            if (fell) {   /* not allowed: it falls back, and says so in Rust's words, as 0.174.0 does */
+                if (!strcmp(ap, "never")) wr("{\"method\":\"configWarning\",\"params\":{\"summary\":\"Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. Details: invalid value for `approval_policy`: `Never` is not in the allowed set [OnRequest, UnlessTrusted] (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\",\"details\":null}}");
+                if (!strcmp(sb, "dangerFullAccess")) wr("{\"method\":\"configWarning\",\"params\":{\"summary\":\"Configured value for `permission_profile` is disallowed by requirements; falling back to required value Managed { file_system: Restricted { entries: [FileSystemSandboxEntry { path: Special { value: Root }, access: Read, missing_path_behavior: None }], glob_scan_max_depth: None }, network: Restricted }. Details: invalid value for `sandbox_mode`: `DangerFullAccess` is not in the allowed set [ReadOnly, WorkspaceWrite] (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\",\"details\":null}}");
+                strcpy(ap, "on-request"); strcpy(sb, "readOnly");
+            }
+            sprintf(buf, "{\"id\":%d,\"result\":{\"thread\":{\"id\":\"th_fake123\"},\"model\":\"gpt-5-codex\",\"serviceTier\":%s%s%s,\"approvalPolicy\":\"%s\",\"sandbox\":{\"type\":\"%s\"}}}", get_id(), g_tier[0] ? "\"" : "", g_tier[0] ? g_tier : "null", g_tier[0] ? "\"" : "", ap, sb); wr(buf);
             wr("{\"method\":\"thread/started\",\"params\":{\"thread\":{\"id\":\"th_fake123\"}}}");
+            if (fell) wr("{\"method\":\"warning\",\"params\":{\"threadId\":\"th_fake123\",\"message\":\"Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. Details: invalid value for `approval_policy`: `Never` is not in the allowed set [OnRequest, UnlessTrusted] (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\"}}");
             if (getenv("FAKE_WARNINGS")) {   /* its warnings about its own setup (roadmap 63): as the schema says */
                 wr("{\"method\":\"configWarning\",\"params\":{\"summary\":\"Unknown key `sandbox_mod` in config\",\"details\":\"Did you mean `sandbox_mode`?\",\"path\":\"C:\\\\Users\\\\tom\\\\.codex\\\\config.toml\",\"range\":{\"start\":{\"line\":4,\"column\":1},\"end\":{\"line\":4,\"column\":12}}}}");
                 wr("{\"method\":\"windows/worldWritableWarning\",\"params\":{\"samplePaths\":[\"C:\\\\proj\\\\build\",\"C:\\\\tools\"],\"extraCount\":2,\"failedScan\":false}}");
                 wr("{\"method\":\"guardianWarning\",\"params\":{\"message\":\"This thread asked to read files outside the project\",\"threadId\":\"th_fake123\"}}");
             }
         } else if (strstr(line, "\"turn/start\"")) {
+            if (reqs_on()) {   /* (roadmap 99) what each turn asked; one asking what isn't allowed is refused, as 0.174.0 does */
+                FILE *qf = fopen("fake_codex_reqs.txt", "a"); if (qf) { fputs(line, qf); if (!*line || line[strlen(line) - 1] != '\n') fputc('\n', qf); fclose(qf); }
+                if (strstr(line, "\"approvalPolicy\":\"never\"") || strstr(line, "\"dangerFullAccess\"")) {
+                    sprintf(buf, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"invalid thread settings override: invalid value for `sandbox_mode`: `DangerFullAccess` is not in the allowed set [ReadOnly, WorkspaceWrite] (set by C:\\\\ProgramData\\\\OpenAI\\\\Codex\\\\requirements.toml)\"}}", get_id()); wr(buf);
+                    continue;
+                }
+            }
             static int turn = 0; turn++;
             if (strstr(line, "\"serviceTier\"")) {   /* a tier changed by a turn: said, as thread/settings/updated (roadmap 89) */
                 char was[16]; snprintf(was, sizeof was, "%s", g_tier);

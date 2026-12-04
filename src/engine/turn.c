@@ -122,6 +122,7 @@ static const char *agent_name_of(const Turn *t) { return t->name[0] ? t->name : 
 void turn_opened(Turn *t)   /* a new process: the handshake (Claude has none: its session is in its command line) */
 {
     t->account_said = 0; t->account_rid = 0;   /* a new session says its account again (roadmap 53) */
+    t->req_said = 0;   /* and what its organization doesn't allow Codex (roadmap 99) */
     t->ready = t->kind == TK_CLAUDE;
     if (t->kind == TK_CLAUDE) put(t, cs_initialize("c3-init"));   /* as the Agent SDK does: its reply lists the commands (roadmap 48) */
     t->fast_known = 0; t->fast_st[0] = t->fast_why[0] = 0;   /* a new session says Fast again (roadmap 89) */
@@ -373,6 +374,17 @@ static void codex_new_thread(Turn *t)   /* a fresh thread, the way the options s
                               t->o_model[0] ? t->o_model : NULL, t->o_daybreak, t->cx_config));
 }
 
+static void req_say(Turn *t)   /* Codex works otherwise than the mode asked: its organization doesn't allow it (roadmap 99), said once a session */
+{
+    const CxConn *c = &t->cx;
+    char w[600];
+    if (t->req_said || !(c->req.ran_appr[0] || c->req.ran_sbx[0])) return;
+    if (!c->req.fallback && !(c->req.asked_appr[0] && c->req.asked_sbx[0])) return;
+    if (!cx_req_words(c->req.asked_appr, c->req.asked_sbx, c->req.ran_appr, c->req.ran_sbx, c->req.src, 0, w, sizeof w)) return;
+    t->req_said = 1;
+    if (t->sink.said) t->sink.said(t->sink.ctx, AS_WARNING, w);
+}
+
 static void cx_opened(Turn *t, int resumed, int forked)   /* Codex's thread is open: what c3code asks of it, then what waited */
 {
     if (t->sink.opened) t->sink.opened(t->sink.ctx, resumed, forked);
@@ -563,6 +575,7 @@ static void codex_line(Turn *t, const char *line)
             int never = !strcmp(t->mode, "never"), ro = !strcmp(t->mode, "read-only") || !strcmp(t->mode, "plan");
             (void)never; (void)ro;
             put(t, cx_initialized());
+            put(t, cx_req_read(&t->cx));   /* what its organization allows (roadmap 99) */
             if (t->session[0]) put(t, cx_thread_resume_cfg(&t->cx, t->session, t->cx_config));
             else if (t->o_fork[0]) put(t, cx_thread_fork(&t->cx, t->o_fork, t->o_model[0] ? t->o_model : NULL, t->cx_config));
             else codex_new_thread(t);
@@ -586,6 +599,7 @@ static void codex_line(Turn *t, const char *line)
                 t->o_revert[0] = 0;
                 break;
             }
+            req_say(t);   /* (roadmap 99) */
             cx_opened(t, resumed, forked);
             if (t->cx.side.pending) put(t, cx_side_fork(&t->cx));   /* a question on the side asked before it was open (roadmap 94) */
             break;
@@ -895,6 +909,7 @@ static void codex_line(Turn *t, const char *line)
         case CX_SKILLS_CHANGED: skills_ask(t); break;
         case CX_INTERRUPT_ACK: if (t->sink.interrupt_ack) t->sink.interrupt_ack(t->sink.ctx); break;
         case CX_ERROR: codex_failed(t, e); break;
+        case CX_REQ: req_say(t); break;   /* (said once it's known what Codex works with: roadmap 99) */
         }
     }
     cx_free(ev, n);
@@ -1273,8 +1288,24 @@ int turn_set_mode(Turn *t, const char *mode, const char *approval, const char *s
         t->cx_plan_mode = plan;
         snprintf(t->o_approval, sizeof t->o_approval, "%s", approval);   /* (a new session starts with it too) */
         snprintf(t->o_sandbox, sizeof t->o_sandbox, "%s", sandbox);
+        int aok, sok;
+        if (!cx_req_allowed(&t->cx, approval, sandbox, &aok, &sok)) {   /* what its organization doesn't allow isn't sent, so the message goes (roadmap 99) */
+            CxConn *c = &t->cx;
+            if (aok) snprintf(c->next_approval, sizeof c->next_approval, "%s", approval);
+            if (sok) snprintf(c->next_sandbox, sizeof c->next_sandbox, "%s", sandbox);
+            char ra[24], rs[32], w[600];
+            snprintf(ra, sizeof ra, "%s", aok ? approval : c->req.ran_appr);
+            snprintf(rs, sizeof rs, "%s", sok ? sandbox : c->req.ran_sbx);
+            cx_req_words(approval, sandbox, ra, rs, c->req.src, 1, w, sizeof w);
+            snprintf(c->req.ran_appr, sizeof c->req.ran_appr, "%s", ra);
+            snprintf(c->req.ran_sbx, sizeof c->req.ran_sbx, "%s", rs);
+            if (t->sink.switched) t->sink.switched(t->sink.ctx, 3, 0, w);
+            return 1;
+        }
         snprintf(t->cx.next_approval, sizeof t->cx.next_approval, "%s", approval);
         snprintf(t->cx.next_sandbox, sizeof t->cx.next_sandbox, "%s", sandbox);
+        snprintf(t->cx.req.ran_appr, sizeof t->cx.req.ran_appr, "%s", approval);   /* (what it runs with from the next turn) */
+        snprintf(t->cx.req.ran_sbx, sizeof t->cx.req.ran_sbx, "%s", sandbox);
         char w[300];
         snprintf(w, sizeof w, "Codex works in %s mode from your next message, in place: the session goes on, with no restart.", t->mode_label);
         if (t->sink.switched) t->sink.switched(t->sink.ctx, 3, 1, w);
