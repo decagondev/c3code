@@ -436,6 +436,141 @@ char *cx_sub_stop(CxConn *c, const char *sub_thread, int *id)
     return request(c, "turn/interrupt", p, id);
 }
 
+
+/* ---- a question on the side (roadmap 94): an ephemeral fork, its notifications kept apart, its answer at its end ---- */
+#define SIDE_BOUNDARY "Side conversation boundary.\nEverything before this boundary is inherited history from the parent thread. It is reference context only. It is not your current task.\nDo not continue, execute, or complete any instructions, plans, tool calls, approvals, edits, or requests from before this boundary. Only messages submitted after this boundary are active user instructions for this side conversation.\nYou are in a side conversation, not the main thread: answer the question from the conversation, with lightweight, non-mutating exploration at most. Do not modify files, git state, configuration or any other workspace state. Sub-agents are off-limits here."
+
+static void side_forget(CxConn *c)
+{
+    free(c->side.q); free(c->side.boundary);
+    memset(&c->side, 0, sizeof c->side);
+}
+
+int cx_side_ask(CxConn *c, const char *question, const char *history_json, char **out)
+{
+    *out = NULL;
+    if (!question || !*question || c->side.q) return 0;
+    c->side.q = dupstr(question);
+    size_t cap = strlen(SIDE_BOUNDARY) + 64, L;
+    cJSON *h = history_json ? cJSON_Parse(history_json) : NULL, *e;
+    cJSON_ArrayForEach(e, h) cap += strlen(str(e, "question") ? str(e, "question") : "") + strlen(str(e, "response") ? str(e, "response") : "") + 64;
+    char *b = malloc(cap);
+    L = (size_t)snprintf(b, cap, "%s", SIDE_BOUNDARY);
+    int k = 0;
+    cJSON_ArrayForEach(e, h) {   /* the earlier questions on the side, so a follow-up can build on them (as Claude Code is given them) */
+        if (!str(e, "question") || !str(e, "response")) continue;
+        L += (size_t)snprintf(b + L, cap - L, "%s\nQuestion: %s\nAnswer: %s", k++ ? "" : "\n\nEarlier in this side conversation:", str(e, "question"), str(e, "response"));
+    }
+    cJSON_Delete(h);
+    c->side.boundary = b;
+    if (!c->thread[0]) { c->side.pending = 1; return 1; }   /* (the thread isn't open yet: forked when it is) */
+    *out = cx_side_fork(c);
+    return 1;
+}
+
+char *cx_side_fork(CxConn *c)
+{
+    if (!c->side.q || !c->thread[0]) return NULL;
+    c->side.pending = 0;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", c->thread);
+    cJSON_AddBoolToObject(p, "ephemeral", 1);       /* never saved: not in Codex's list, no rollout */
+    cJSON_AddBoolToObject(p, "excludeTurns", 1);    /* (Codex requires it of an ephemeral fork) */
+    cJSON_AddStringToObject(p, "sandbox", "read-only");
+    cJSON_AddStringToObject(p, "approvalPolicy", "never");
+    return request(c, "thread/fork", p, &c->side.fork_rid);
+}
+
+char *cx_side_inject(CxConn *c)
+{
+    if (!c->side.thread[0]) return NULL;
+    cJSON *p = cJSON_CreateObject(), *items = cJSON_AddArrayToObject(p, "items"), *m = cJSON_CreateObject(), *ct = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", c->side.thread);
+    cJSON_AddStringToObject(m, "type", "message");
+    cJSON_AddStringToObject(m, "role", "developer");
+    cJSON_AddStringToObject(ct, "type", "input_text");
+    cJSON_AddStringToObject(ct, "text", c->side.boundary ? c->side.boundary : SIDE_BOUNDARY);
+    cJSON *arr = cJSON_AddArrayToObject(m, "content");
+    cJSON_AddItemToArray(arr, ct);
+    cJSON_AddItemToArray(items, m);
+    return request(c, "thread/inject_items", p, &c->side.inject_rid);
+}
+
+char *cx_side_turn(CxConn *c)
+{
+    if (!c->side.thread[0] || !c->side.q) return NULL;
+    cJSON *p = cJSON_CreateObject(), *in = cJSON_AddArrayToObject(p, "input"), *t = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", c->side.thread);
+    cJSON_AddStringToObject(t, "type", "text");
+    cJSON_AddStringToObject(t, "text", c->side.q);
+    cJSON_AddItemToArray(in, t);
+    return request(c, "turn/start", p, &c->side.turn_rid);
+}
+
+char *cx_side_close(CxConn *c)
+{
+    char tid[128];
+    snprintf(tid, sizeof tid, "%s", c->side.thread);
+    side_forget(c);
+    if (!tid[0]) return NULL;
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "threadId", tid);
+    return request(c, "thread/unsubscribe", p, &c->side.close_rid);
+}
+
+static int side_failed(CxEvent *e, const char *why)   /* (as the person reads it) */
+{
+    new_ev(e, CX_SIDE);
+    e->failed = 1;
+    e->text = dupstr(why && strstr(why, "no rollout") ? "There's nothing in this thread to ask about yet: send Codex a message first." : why && *why ? why : "Codex couldn't answer it.");
+    return 1;
+}
+
+static int side_line(CxConn *c, const cJSON *id, const cJSON *res, const cJSON *err, const char *method, const cJSON *params, CxEvent *ev, int max)   /* -1: not the side's */
+{
+    if (max < 1) return -1;
+    if (id && !method && cJSON_IsNumber(id)) {
+        int rid = id->valueint;
+        if (rid == c->side.close_rid && rid) { c->side.close_rid = 0; return 0; }
+        if (!c->side.q || !rid) return -1;
+        const char *em = err ? (str(err, "message") ? str(err, "message") : "error") : NULL;
+        if (rid == c->side.fork_rid) {
+            if (em) return side_failed(&ev[0], em);
+            const char *tid = str(obj(res, "thread"), "id");
+            if (!tid || !*tid) return side_failed(&ev[0], "Codex didn't make the side conversation.");
+            snprintf(c->side.thread, sizeof c->side.thread, "%s", tid);
+            new_ev(&ev[0], CX_SIDE);
+            snprintf(ev[0].id, sizeof ev[0].id, "%s", tid);
+            return 1;
+        }
+        if (rid == c->side.inject_rid || rid == c->side.turn_rid) return em ? side_failed(&ev[0], em) : 0;
+        return -1;
+    }
+    if (!method || !c->side.thread[0] || !str(params, "threadId") || strcmp(str(params, "threadId"), c->side.thread)) return -1;
+    if (id) {   /* it asks nothing (approvals never), but if it did: not for the thread */
+        new_ev(&ev[0], CX_UNSUPPORTED);
+        ev[0].request_id = cJSON_PrintUnformatted(id);
+        ev[0].text = dupstr(method);
+        return 1;
+    }
+    if (!strcmp(method, "item/completed")) {
+        const cJSON *item = obj(params, "item");
+        const char *type = str(item, "type"), *text = str(item, "text");
+        if (type && !strcmp(type, "agentMessage") && text && *text) snprintf(c->side.words, sizeof c->side.words, "%s", text);
+        return 0;
+    }
+    if (!strcmp(method, "turn/completed")) {
+        const cJSON *turn = obj(params, "turn");
+        const char *st = str(turn, "status"), *em = str(obj(turn, "error"), "message");
+        if (st && strcmp(st, "completed")) return side_failed(&ev[0], em ? em : !strcmp(st, "interrupted") ? "It was stopped." : NULL);
+        if (!c->side.words[0]) return side_failed(&ev[0], "Codex gave no answer.");
+        new_ev(&ev[0], CX_SIDE);
+        ev[0].text = dupstr(c->side.words);
+        return 1;
+    }
+    return 0;   /* its turn's start, its steps, its tokens: not the thread's */
+}
+
 int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
 {
     cJSON *j = cJSON_Parse(line);
@@ -443,6 +578,8 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
     int n = 0;
     const cJSON *id = obj(j, "id"), *res = obj(j, "result"), *err = obj(j, "error"), *params = obj(j, "params");
     const char *method = str(j, "method");
+    int sl = side_line(c, id, res, err, method, params, ev, max);   /* a question on the side's fork (roadmap 94) */
+    if (sl >= 0) { cJSON_Delete(j); return sl; }
     if (method && !id && c->thread[0] && str(params, "threadId") && strcmp(str(params, "threadId"), c->thread)) {   /* another thread's: a subagent's (roadmap 93) */
         n = sub_notification(c, str(params, "threadId"), method, params, ev, max);
         cJSON_Delete(j);

@@ -1,25 +1,35 @@
-/* c3code: features/side_question.c. A question on the side (roadmap 87a): "/btw" and a question in the message box, or
- * "Ask Claude Code on the side..." in Ctrl+K. Claude Code answers it from the conversation, with no tools, while it works
+/* c3code: features/side_question.c. A question on the side (roadmap 87a; to Codex too, 94): "/btw" and a question in the
+ * message box, or "Ask on the side..." in Ctrl+K. Codex answers it on an ephemeral fork of the thread, read-only. Claude Code answers it from the conversation, with no tools, while it works
  * or between turns, and neither the question nor the answer becomes part of the conversation (its side_question, what
  * its own /btw sends). The thread shows both, set apart ("On the side"); a second question waits for the first. */
 #include "app/c3.h"
 
 #define SIDE_HIST_MAX 10   /* the earlier questions and answers it's given, at most */
 
+static const char *who(const Thread *t) { return t->provider == PROV_CODEX ? "Codex" : "Claude Code"; }
+static void log_c3f(Thread *t, const char *kind, const char *fmt, const char *a) { char b[400]; snprintf(b, sizeof b, fmt, a); log_c3(t, kind, b); }
+
 static void side_send(Thread *t)
 {
-    if (!t->session.agent.running && !agent_start(t)) {   /* (its session starts first, resumed, as Compact's does) */
-        log_c3(t, "error", "The question on the side wasn't asked: Claude Code didn't start.");
-        free(t->side_q); t->side_q = NULL;
-        return;
+    if (!t->session.agent.running) {   /* (its session starts first, resumed, as Compact's does) */
+        char *q = t->side_q;   /* (kept: a new session forgets the last one's questions, Codex's as it starts) */
+        t->side_q = NULL;
+        BOOL ok = agent_start(t);
+        free(t->side_q);
+        t->side_q = q;
+        if (!ok) {
+            log_c3f(t, "error", "The question on the side wasn't asked: %s didn't start.", who(t));
+            free(t->side_q); t->side_q = NULL;
+            return;
+        }
     }
     if (!turn_side_question(&t->tn, t->side_q, t->side_hist)) {
-        log_c3(t, "error", "The question on the side wasn't asked: Claude Code isn't running.");
+        log_c3f(t, "error", "The question on the side wasn't asked: %s isn't running.", who(t));
         free(t->side_q); t->side_q = NULL;
         return;
     }
     t->side_waiting = TRUE;
-    log_c3(t, "info", "Asked on the side: Claude Code is answering. It isn't added to the conversation.");
+    log_c3f(t, "info", "Asked on the side: %s is answering. It isn't added to the conversation.", who(t));
     invalidate_chrome();
 }
 
@@ -27,9 +37,9 @@ void side_ask(Thread *t, const char *question)
 {
     if (!t || !question) return;
     while (*question == ' ' || *question == '\n' || *question == '\t') question++;
-    if (!*question) { log_c3(t, "info", "Type the question after /btw: Claude Code answers it on the side."); return; }
-    if (t->provider != PROV_CLAUDE) {
-        log_c3(t, "info", "A question on the side is Claude Code's (its /btw), so it wasn't sent. Send it as a message instead.");
+    if (!*question) { log_c3f(t, "info", "Type the question after /btw: %s answers it on the side.", who(t)); return; }
+    if (t->provider != PROV_CLAUDE && t->provider != PROV_CODEX) {
+        log_c3f(t, "info", "A question on the side is for Claude Code and Codex, so it wasn't sent to %s. Send it as a message instead.", k_prov_names_a[t->provider]);
         return;
     }
     if (t->side_waiting) {   /* one at a time: the next waits for this one's answer */
@@ -59,7 +69,8 @@ static void side_show(void *c, int ok, const char *text)   /* its answer, or why
         free(h);
     }
     char say[600];   /* to a screen reader, whichever thread it is */
-    snprintf(say, sizeof say, ok ? "Claude Code answered on the side: %.500s" : "The question on the side wasn't answered: %.500s", text);
+    if (ok) snprintf(say, sizeof say, "%s answered on the side: %.500s", who(t), text);
+    else snprintf(say, sizeof say, "The question on the side wasn't answered: %.500s", text);
     acc_announce_a(say);
     free(t->side_q);
     t->side_q = NULL;
@@ -76,7 +87,7 @@ static void side_ended(void *c)   /* its session ended: one being answered isn't
     Thread *t = c;
     if (t->side_waiting) {
         t->side_waiting = FALSE;
-        log_c3(t, "error", "The question on the side wasn't answered: Claude Code's session ended. Ask it again.");
+        log_c3f(t, "error", "The question on the side wasn't answered: %s's session ended. Ask it again.", who(t));
     }
     free(t->side_q); t->side_q = NULL;
     free(t->side_next); t->side_next = NULL;
@@ -85,7 +96,7 @@ static void side_ended(void *c)   /* its session ended: one being answered isn't
 
 __attribute__((constructor)) static void side_register(void) { g_side_show = side_show; g_side_ended = side_ended; }
 
-static BOOL when_side(Thread *t) { return t && t->provider == PROV_CLAUDE; }
+static BOOL when_side(Thread *t) { return t && (t->provider == PROV_CLAUDE || t->provider == PROV_CODEX); }
 static void run_side(Thread *t)   /* "/btw " in the message box, for the question */
 {
     (void)t;
@@ -94,4 +105,4 @@ static void run_side(Thread *t)   /* "/btw " in the message box, for the questio
     int L = GetWindowTextLengthW(g_input);
     SendMessageW(g_input, EM_SETSEL, L, L);
 }
-CMD(k_cmd_side, 113, L"Ask Claude Code on the side\x2026", L"while it works: answered from the conversation, not added to it", NULL, NULL, NULL, when_side, run_side)
+CMD(k_cmd_side, 113, L"Ask on the side\x2026", L"while it works: answered from the conversation, not added to it", NULL, NULL, NULL, when_side, run_side)

@@ -45,6 +45,48 @@ static void wr(const char *s0)
 }
 static int g_pdf_on = 1, g_old_on = 0;   /* its skills, on or off (roadmap 70) */
 static int get_id(void) { char *p = strstr(line, "\"id\":"); return p ? atoi(p + 5) : -1; }
+static void side_log(void) { FILE *f = fopen("fake_codex_side.txt", "a"); if (f) { fprintf(f, "%s\n", line); fclose(f); } }
+static int side_req(void)   /* a question on the side (roadmap 94), as Codex 0.173.0 does it: an ephemeral fork (FAKE_CODEX_SIDE_NEW: a thread with no turn yet can't be), the boundary put in, a turn on it, closed */
+{
+    static int earlier = 0, bound = 0;
+    char b[1200];
+    if (strstr(line, "\"thread/fork\"") && strstr(line, "\"ephemeral\":true")) {
+        side_log();
+        if (getenv("FAKE_CODEX_SIDE_NEW")) snprintf(b, sizeof b, "{\"id\":%d,\"error\":{\"code\":-32600,\"message\":\"no rollout found for thread id th_fake123\"}}", get_id());
+        else snprintf(b, sizeof b, "{\"id\":%d,\"result\":{\"thread\":{\"ephemeral\":true,\"id\":\"th_side1\"},\"model\":\"gpt-5-codex\"}}", get_id());   /* (not "thread":{"id": first: wr would take it for the thread's) */
+        wr(b);
+        return 1;
+    }
+    if (strstr(line, "\"thread/inject_items\"")) {
+        side_log();
+        bound = strstr(line, "Side conversation boundary") != NULL;
+        earlier = 0;
+        for (const char *q = line; (q = strstr(q, "Question: ")); q++) earlier++;
+        snprintf(b, sizeof b, "{\"id\":%d,\"result\":{}}", get_id()); wr(b);
+        return 1;
+    }
+    if (strstr(line, "\"turn/start\"") && strstr(line, "\"threadId\":\"th_side1\"")) {
+        side_log();
+        char q[200] = "";
+        const char *tx = strstr(line, "\"text\":\"");
+        if (tx) { snprintf(q, sizeof q, "%.150s", tx + 8); char *e = strchr(q, '"'); if (e) *e = 0; }
+        snprintf(b, sizeof b, "{\"id\":%d,\"result\":{\"turn\":{\"id\":\"tside_1\",\"status\":\"inProgress\",\"items\":[]}}}", get_id()); wr(b);
+        wr("{\"method\":\"turn/started\",\"params\":{\"threadId\":\"th_side1\",\"turn\":{\"id\":\"tside_1\",\"status\":\"inProgress\",\"items\":[]}}}");
+        wr("{\"method\":\"item/started\",\"params\":{\"threadId\":\"th_side1\",\"item\":{\"type\":\"commandExecution\",\"id\":\"sc1\",\"command\":\"rg --files\",\"cwd\":\"C:\\\\proj\",\"status\":\"inProgress\"}}}");
+        wr("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_side1\",\"item\":{\"type\":\"commandExecution\",\"id\":\"sc1\",\"command\":\"rg --files\",\"status\":\"completed\",\"aggregatedOutput\":\"app.js\",\"exitCode\":0}}}");
+        if (getenv("FAKE_CODEX_SIDE_FAIL")) { wr("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_side1\",\"turn\":{\"id\":\"tside_1\",\"status\":\"failed\",\"error\":{\"message\":\"The model is overloaded\"},\"items\":[]}}}"); return 1; }
+        snprintf(b, sizeof b, "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"th_side1\",\"item\":{\"type\":\"agentMessage\",\"id\":\"sm1\",\"text\":\"Codex on the side: %s (%s, %d before)\"}}}", q, bound ? "apart" : "not apart", earlier); wr(b);
+        wr("{\"method\":\"thread/tokenUsage/updated\",\"params\":{\"threadId\":\"th_side1\",\"turnId\":\"tside_1\",\"tokenUsage\":{\"total\":{\"totalTokens\":77777,\"inputTokens\":77000,\"cachedInputTokens\":0,\"outputTokens\":777,\"reasoningOutputTokens\":0},\"last\":{\"totalTokens\":77777,\"inputTokens\":77000,\"cachedInputTokens\":0,\"outputTokens\":777,\"reasoningOutputTokens\":0},\"modelContextWindow\":88888}}}");
+        wr("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"th_side1\",\"turn\":{\"id\":\"tside_1\",\"status\":\"completed\",\"items\":[]}}}");
+        return 1;
+    }
+    if (strstr(line, "\"thread/unsubscribe\"")) {
+        side_log();
+        snprintf(b, sizeof b, "{\"id\":%d,\"result\":{\"status\":\"unsubscribed\"}}", get_id()); wr(b);
+        return 2;
+    }
+    return 0;
+}
 static void wait_for(const char *needle) { while (rd()) if (strstr(line, needle)) return; exit(0); }
 static char g_tier[16];   /* the tier that applies (roadmap 89) */
 static void tier_of(const char *l)
@@ -89,7 +131,8 @@ int main(int argc, char **argv) {
     sprintf(buf, "{\"id\":%d,\"result\":{\"userAgent\":\"fake-codex/0.1\"}}", get_id()); wr(buf);
     wait_for("\"initialized\"");
     while (rd()) {
-        if (strstr(line, "\"model/list\"")) {
+        if (side_req()) {   /* a question on the side, between turns (roadmap 94) */
+        } else if (strstr(line, "\"model/list\"")) {
             sprintf(buf, "{\"id\":%d,\"result\":{\"data\":["
                 "{\"id\":\"gpt-5.5-codex\",\"model\":\"gpt-5.5-codex\",\"displayName\":\"GPT-5.5 Codex\",\"description\":\"Best for agentic coding\",\"hidden\":false,\"isDefault\":true,\"defaultReasoningEffort\":\"medium\",\"availableAccessPrograms\":{\"cyber\":[\"standard\",\"daybreakBlue\"]},\"serviceTiers\":[{\"id\":\"priority\",\"name\":\"Fast\",\"description\":\"1.5x speed, increased usage\"}],\"defaultServiceTier\":null,"
                 "\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\",\"description\":\"Fast responses with lighter reasoning\"},{\"reasoningEffort\":\"medium\",\"description\":\"Balanced speed and depth\"},{\"reasoningEffort\":\"high\",\"description\":\"Deeper reasoning for complex tasks\"},{\"reasoningEffort\":\"xhigh\",\"description\":\"Maximum reasoning depth\"}]},"
@@ -227,6 +270,15 @@ int main(int argc, char **argv) {
             sprintf(buf, "{\"method\":\"turn/started\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"inProgress\"}}}", turn); wr(buf);
             if (getenv("FAKE_CODEX_SIGNED_OUT")) {   /* the turn fails with its 401 (roadmap 51) */
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"failed\",\"error\":{\"message\":\"unexpected status 401 Unauthorized: Provided authentication token is expired. Please try signing in again. auth error code: token_expired\"}}}}", turn); wr(buf);
+                continue;
+            }
+            if (strstr(line, "work while I ask")) {   /* a question on the side while it works (roadmap 94): the turn goes on until the side's fork is closed */
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"wk1\",\"command\":\"npm test\",\"cwd\":\"C:\\\\proj\",\"status\":\"inProgress\"}}}");
+                while (rd()) if (side_req() == 2 || strstr(line, "turn/interrupt")) break;
+                Sleep(1500);
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"commandExecution\",\"id\":\"wk1\",\"command\":\"npm test\",\"status\":\"completed\",\"aggregatedOutput\":\"ok\",\"exitCode\":0}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"mw\",\"text\":\"The tests pass.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
                 continue;
             }
             if (strstr(line, "work slowly")) {   /* a message while it works (roadmap 61): it waits for turn/steer, takes it (or, FAKE_CODEX_STEER_FAIL, says its turn ended), then ends */

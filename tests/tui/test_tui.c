@@ -1297,8 +1297,8 @@ int main(void)
     {   /* a question on the side, from c3 tui (roadmap 87b): Ctrl+K puts "/btw " in the message box; asked, said, its answer in the thread */
         pl_pty_write(p, "\x0b", 1);
         wait_for("Type to find a command", 3000);
-        pl_pty_write(p, "ask claude code on", 18);
-        wait_for("\xE2\x80\xBA ask claude code on", 3000);
+        pl_pty_write(p, "ask on the side", 15);
+        wait_for("\xE2\x80\xBA ask on the side", 3000);
         pl_pty_write(p, "\r", 1);
         int box = wait_for("/btw", 3000) && screen_has("Type the question after /btw");
         pl_pty_write(p, "what now\r", 9);
@@ -1596,6 +1596,17 @@ int main(void)
         if (stoppable) { pl_pty_write(p, "\r", 1); stopped = wait_for("A subagent was stopped: soak_test.", 10000); }
         if (!(listed && ended && outlives && stoppable && stopped)) { printf("    (93: listed %d ended %d outlives %d stoppable %d stopped %d)\n", listed, ended, outlives, stoppable, stopped); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Codex's subagents in c3 tui: listed while one runs, its end said; one that outlives the turn stopped from the palette", listed && ended && outlives && stoppable && stopped);
+    }
+    {   /* a question on the side, to Codex (roadmap 94): while it works, /btw in the message box; asked on a fork, said, its answer in the thread; the turn goes on */
+        wait_for("Codex \xC2\xB7 ready", 5000);
+        pl_pty_write(p, "work while I ask\r", 17);
+        int working = wait_for("npm test", 5000);
+        pl_pty_write(p, "/btw what is running\r", 21);
+        int asked = wait_for("Asked on the side: Codex's answer comes in the thread", 4000);
+        int answered = wait_for("Codex on the side: what is running", 8000) && screen_has("On the side");
+        int went_on = wait_for("The tests pass.", 8000);
+        if (!(working && asked && answered && went_on)) { printf("    (94: working %d asked %d answered %d went_on %d)\n", working, asked, answered, went_on); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a question on the side to Codex, from c3 tui: asked while it works, its answer in the thread, the turn went on", working && asked && answered && went_on);
     }
     {   /* hooks that failed or blocked (47b): said in the conversation */
         char srv[2000];

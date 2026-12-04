@@ -884,22 +884,25 @@ static void context_fill_json(cJSON *o, const HThread *t)   /* the thread's "con
 }
 static int agent_start(HThread *t);   /* (below) */
 #define SIDE_HIST_MAX 10   /* the earlier questions and answers a question on the side is given, at most */
+static const char *side_who(const HThread *t) { return !strcmp(t->agent, "codex") ? "Codex" : "Claude Code"; }   /* (roadmap 94: Codex's too) */
 static void side_end(HThread *t)   /* its session ended (or a new one starts): one being answered isn't; the next starts with none before it */
 {
-    if (t->side_waiting) { t->side_waiting = 0; add_entry(t, "error", "The question on the side wasn't answered: Claude Code's session ended. Ask it again.", 1); }
+    if (t->side_waiting) { char m[200]; snprintf(m, sizeof m, "The question on the side wasn't answered: %s's session ended. Ask it again.", side_who(t)); t->side_waiting = 0; add_entry(t, "error", m, 1); }
     free(t->side_q); t->side_q = NULL;
     free(t->side_next); t->side_next = NULL;
     free(t->side_hist); t->side_hist = NULL;
 }
 static int side_send(HThread *t, const char *q, char *why, size_t cap)   /* (roadmap 87b): its session started first, resumed, if it isn't running */
 {
-    if (!t->proc && !agent_start(t)) { snprintf(why, cap, "The question on the side wasn't asked: Claude Code didn't start."); return 0; }
-    if (!turn_side_question(&t->tn, q, t->side_hist)) { snprintf(why, cap, "The question on the side wasn't asked: Claude Code isn't running."); return 0; }
+    if (!t->proc && !agent_start(t)) { snprintf(why, cap, "The question on the side wasn't asked: %s didn't start.", side_who(t)); return 0; }
+    if (!turn_side_question(&t->tn, q, t->side_hist)) { snprintf(why, cap, "The question on the side wasn't asked: %s isn't running.", side_who(t)); return 0; }
     free(t->side_q);
     t->side_q = strdup(q);
     t->side_waiting = 1;
     add_entry(t, "side_q", q, 1);
-    add_entry(t, "info", "Asked on the side: Claude Code is answering. It isn't added to the conversation.", 1);
+    char said[160];
+    snprintf(said, sizeof said, "Asked on the side: %s is answering. It isn't added to the conversation.", side_who(t));
+    add_entry(t, "info", said, 1);
     t->ev_known = 0;
     return 1;
 }
@@ -952,8 +955,8 @@ static void sk_side(void *c, int ok, const char *text)   /* its answer, or why t
 static int side_ask(HThread *t, const char *q, char *why, size_t cap)   /* 0 refused (why), 1 asked, 2 waits for the one before */
 {
     while (q && (*q == ' ' || *q == '\n' || *q == '\t')) q++;
-    if (strcmp(t->agent, "claude")) { snprintf(why, cap, "A question on the side is Claude Code's (its /btw), so it wasn't sent. Send it as a message instead."); return 0; }
-    if (!q || !*q) { snprintf(why, cap, "Type the question after /btw: Claude Code answers it on the side."); return 0; }
+    if (strcmp(t->agent, "claude") && strcmp(t->agent, "codex")) { snprintf(why, cap, "A question on the side is for Claude Code and Codex, so it wasn't sent. Send it as a message instead."); return 0; }
+    if (!q || !*q) { snprintf(why, cap, "Type the question after /btw: %s answers it on the side.", side_who(t)); return 0; }
     if (t->side_waiting && !t->proc) side_end(t);   /* (its session ended without a word) */
     if (t->side_waiting) {   /* one at a time: the next waits for this one's answer */
         if (t->side_next) { snprintf(why, cap, "A question on the side is already waiting: ask this one after it's answered."); return 0; }
@@ -3774,7 +3777,8 @@ static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the 
         } else if (!strcmp(e->role, "side") || !strcmp(e->role, "side_fail")) {   /* its answer, or why there isn't one */
             need = len + strlen(e->text) + 120;
             if (need > cap) { cap = need * 2; b = realloc(b, cap); }
-            len += (size_t)snprintf(b + len, cap - len, !strcmp(e->role, "side") ? "**On the side, Claude Code answered:**\n\n%s\n\n" : "**On the side, no answer:** %s\n\n", e->text);
+            if (!strcmp(e->role, "side")) len += (size_t)snprintf(b + len, cap - len, "**On the side, %s answered:**\n\n%s\n\n", side_who(t), e->text);   /* (Codex's too, roadmap 94) */
+            else len += (size_t)snprintf(b + len, cap - len, "**On the side, no answer:** %s\n\n", e->text);
         } else if (!strcmp(e->role, "diff")) {   /* an edit's diff, fenced, to render as one */
             need = len + strlen(e->text) + 32;
             if (need > cap) { cap = need * 2; b = realloc(b, cap); }
@@ -4716,7 +4720,7 @@ static void api_main(void *arg)
         cJSON_AddBoolToObject(o, "skills", t->tn.cmds.skills);
         char aq[8];
         int all = http_query_get(r->query, "all", aq, sizeof aq) && aq[0] == '1';   /* (all=1: a skill turned off too, marked, to turn it on again: roadmap 70b) */
-        if (!strcmp(t->agent, "claude")) {   /* a question on the side (roadmap 87b): c3code's, as Claude Code's own /btw */
+        if (!strcmp(t->agent, "claude")) {   /* a question on the side (roadmap 87b): c3code's, as Claude Code's own /btw (Codex's list is its skills, so /btw isn't in it: typed, it's asked all the same, roadmap 94) */
             int has = 0;
             for (int i = 0; i < t->tn.cmds.n; i++) if (!strcasecmp(t->tn.cmds.c[i].name, "btw")) has = 1;
             cJSON *x = has ? NULL : cJSON_CreateObject();

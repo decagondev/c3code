@@ -2,6 +2,31 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.59: A question on the side, to Codex too (round 40, feature 94; plan of record step 95). Feature 94 is done.
+- "/btw" and a question, or "Ask on the side..." in the palette
+  (Ctrl+K), now works in a Codex thread as in a Claude Code one,
+  while Codex works or between turns: on the desktop, through
+  c3code-server (/api/thread/side and /btw in /api/send), on the
+  remote page and in c3 tui. The answer is shown set apart ("On the
+  side, Codex answered"), and neither the question nor the answer
+  becomes part of the conversation.
+- Codex answers it on a copy of the thread that it never saves
+  (thread/fork, ephemeral), read-only and asking nothing, after the
+  boundary Codex's own side chats use: what came before is for
+  reference, nothing in it is to be carried on or changed. The
+  earlier questions on the side and their answers go with the next.
+  The thread's turn goes on; the copy's steps and token use aren't
+  the thread's; the copy is closed after (thread/unsubscribe).
+- A Codex thread with nothing in it yet says so: "There's nothing in
+  this thread to ask about yet: send Codex a message first."
+- A question on the side to a thread whose session isn't running
+  starts it first (resumed), then asks, Codex's as Claude Code's.
+- The palette's "Ask Claude Code on the side..." is now "Ask on the
+  side...", on the desktop and in c3 tui.
+- Tests: unit tests; a desktop test (t151) and the desktop's side
+  question test (t145, whose Codex thread is now asked); server
+  checks; a TUI check.
+
 v2.58: Codex's subagents, when you turn them on (round 39, feature 93; plan of record step 94). Feature 93 is done.
 - With Codex's subagents turned on (multi_agent_v2 in your Codex
   settings), what Codex sends for a subagent's own thread stays

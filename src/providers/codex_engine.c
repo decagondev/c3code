@@ -166,6 +166,7 @@ static void ce_switched(void *c, int what, int ok, const char *words)   /* a mod
     log_c3(t, ok ? "info" : "error", words);
     ev_publish(EV_CHANGED, t->id, NULL, NULL);
 }
+static void ce_side(void *c, int ok, const char *text) { if (g_side_show) g_side_show(c, ok, text); }   /* a question on the side, answered (roadmap 94) */
 
 /* ---- the provider's operations ---- */
 
@@ -173,7 +174,7 @@ static void ce_begin(Thread *t)
 {
     clear_codex_state(t);
     turn_free(&t->tn);
-    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .write = ce_write, .raw = ce_raw, .session = ce_session, .model = ce_model, .notice = ce_notice,
+    TurnSink sk = { .ctx = t, .trace = trace_sink_line, .side = ce_side, .write = ce_write, .raw = ce_raw, .session = ce_session, .model = ce_model, .notice = ce_notice,
                     .error = ce_error, .response = ce_response, .opened = ce_opened, .approval = engine_approval_ui, .approval_gone = ce_approval_gone, .ask = ce_ask, .ask_gone = ce_ask_gone, .interrupt_ack = ce_interrupt_ack,
                     .limit = engine_limit, .retry = engine_retry, .said = engine_said, .mcp = engine_mcp, .plan = ce_plan, .account = engine_account, .mcp_fix = engine_mcp_fix, .switched = ce_switched, .hooks = ce_hooks, .steer_failed = ce_steer_failed, .sandbox = ce_sandbox, .permissions = engine_perms, .running = engine_running, .turn_ids = engine_turn_ids, .rewind_result = engine_rewind_result, .ext_import = ce_ext_import, .skill_set = ce_skill_set , .changes = engine_changes, .goal = ce_goal, .goal_failed = ce_goal_failed, .agent_turn = ce_agent_turn, .fast_state = engine_fast_state, .task_msg = ce_task_msg };   /* (roadmap 42a) */
     char *folder = xstrdup(t->folder);
@@ -211,6 +212,6 @@ static BOOL ce_not_started(const Thread *t) { return !t->tn.turn_id[0] || !t->tn
 static void ce_answer(Thread *t, int choice) { turn_answer(&t->tn, choice); }
 static BOOL ce_can_compact(const Thread *t) { (void)t; return TRUE; }
 static void ce_compact(Thread *t) { if (t->tn.ready) codex_compact_now(t); else t->session.cx.compact_pending = TRUE; }
-static void ce_reset(Thread *t) { turn_free(&t->tn); memset(&t->tn, 0, sizeof t->tn); }
+static void ce_reset(Thread *t) { if (g_side_ended) g_side_ended(t); turn_free(&t->tn); memset(&t->tn, 0, sizeof t->tn); }
 
 const ProviderOps k_codex_engine_ops = { "Codex", ce_begin, ce_on_line, ce_send, ce_interrupt, ce_not_started, ce_answer, ce_can_compact, ce_compact, NULL /* per turn */, ce_reset };

@@ -510,7 +510,7 @@ static void codex_line(Turn *t, const char *line)
     int n = cx_parse(&t->cx, line, ev, 8);
     for (int i = 0; i < n; i++) {
         CxEvent *e = &ev[i];
-        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP && e->kind != CX_PLAN && e->kind != CX_SKILLS_CHANGED && e->kind != CX_TASK) retry_over(t);   /* it's moving again */
+        if (e->kind != CX_RETRY && e->kind != CX_LIMIT && e->kind != CX_RESPONSE && e->kind != CX_NOTE && e->kind != CX_MCP && e->kind != CX_PLAN && e->kind != CX_SKILLS_CHANGED && e->kind != CX_TASK && e->kind != CX_SIDE) retry_over(t);   /* it's moving again */
         switch (e->kind) {
         case CX_MCP: { cJSON *j = cJSON_Parse(e->body); McpSt ms; if (ms_from_codex(j, &ms)) mcp_out(t, &ms); cJSON_Delete(j); break; }
         case CX_MCP_LOGIN: {   /* an MCP server's sign-in, done (roadmap 54) */
@@ -587,8 +587,14 @@ static void codex_line(Turn *t, const char *line)
                 break;
             }
             cx_opened(t, resumed, forked);
+            if (t->cx.side.pending) put(t, cx_side_fork(&t->cx));   /* a question on the side asked before it was open (roadmap 94) */
             break;
         }
+        case CX_SIDE:   /* a question on the side (roadmap 94): forked, so asked; or its answer, or why not, and the fork closed */
+            if (e->id[0]) { put(t, cx_side_inject(&t->cx)); put(t, cx_side_turn(&t->cx)); break; }
+            if (t->sink.side) t->sink.side(t->sink.ctx, !e->failed, e->text ? e->text : "");
+            put(t, cx_side_close(&t->cx));
+            break;
         case CX_TASK: {   /* one of its subagents, started or ended (roadmap 93): a task, as Claude Code's background work is (44) */
             if (t->sink.task_msg) t->sink.task_msg(t->sink.ctx, e->body);
             cJSON *j = cJSON_Parse(e->body);
@@ -1661,9 +1667,16 @@ int turn_unsteer(Turn *t)   /* (roadmap 88): the last one that still waits; one 
     }
     return 0;
 }
-int turn_side_question(Turn *t, const char *question, const char *history_json)   /* (roadmap 87) */
+int turn_side_question(Turn *t, const char *question, const char *history_json)   /* (roadmap 87; Codex's, 94) */
 {
-    if (t->kind != TK_CLAUDE || !t->sink.write || !question || !*question) return 0;
+    if (!t->sink.write || !question || !*question) return 0;
+    if (t->kind == TK_CODEX) {   /* a fork of the thread, asked; its answer at its end (CX_SIDE) */
+        char *out = NULL;
+        if (!cx_side_ask(&t->cx, question, history_json, &out)) return 0;
+        put(t, out);
+        return 1;
+    }
+    if (t->kind != TK_CLAUDE) return 0;
     put(t, cs_side_question(question, history_json));
     return 1;
 }
@@ -1884,4 +1897,4 @@ void turn_closed_why(Turn *t, const char *how)   /* the process ended; how, if k
 
 void turn_trace_closed(Turn *t, const char *how) { if (t->trace && t->trace->active) tr_emit(t, 1, how && *how ? how : "the agent stopped", 0); }
 
-void turn_free(Turn *t) { for (int i = 0; i < t->cl_nwait; i++) free(t->cl_wait[i].text); t->cl_nwait = 0; free(t->cx_proposed); t->cx_proposed = NULL; free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }
+void turn_free(Turn *t) { free(t->cx.side.q); free(t->cx.side.boundary); t->cx.side.q = t->cx.side.boundary = NULL; for (int i = 0; i < t->cl_nwait; i++) free(t->cl_wait[i].text); t->cl_nwait = 0; free(t->cx_proposed); t->cx_proposed = NULL; free(t->turn_diff); t->turn_diff = NULL; free(t->cx_plan); free(t->cx_plan_why); t->cx_plan = t->cx_plan_why = NULL; if (t->trace) { trace_free(t->trace); free(t->trace); t->trace = NULL; } clear_appr(t); clear_ask(t); free(t->pending); free(t->chunk); free(t->thinking); free(t->mcp_json); free(t->steer_text); free(t->cx_config); t->pending = t->chunk = t->thinking = t->mcp_json = t->steer_text = t->cx_config = NULL; }
