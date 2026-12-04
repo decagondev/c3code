@@ -1193,6 +1193,42 @@ api /api/send "{\"id\":$ST,\"text\":\"/status\"}" >/dev/null
 for i in $(seq 1 40); do said $ST 'status wasn' && break; sleep 0.25; done
 ok "one that fails: said with why" "said $ST 'status wasn.t read: Status is unavailable right now'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- Claude Code moved to another folder (roadmap 97b): "/cd" asks the session (started first) and is never a message; a move is the thread's folder, kept; trust asked for, then given from the page ---
+rm -rf "$T/cda" "$T/cdb" "$T/cd-untrusted"; mkdir -p "$T/cda" "$T/cdb" "$T/cd-untrusted"
+CDB=$(realpath "$T/cdb"); CDU=$(realpath "$T/cd-untrusted")
+start
+CD=$(api /api/new "{\"folder\":\"$T/cda\"}" | num id)
+tf() { api "/api/thread?id=$CD" | python3 -c "import json,sys; print(json.load(sys.stdin).get(sys.argv[1],''))" "$1"; }
+ok "/cd: asked, not sent as a message" "api /api/send '{\"id\":'$CD',\"text\":\"/cd $T/cdb\"}' | grep -q '\"cd\":true'"
+for i in $(seq 1 40); do said $CD 'Claude Code moved to' && break; sleep 0.25; done
+ok "its session started; set_cwd; the move said; the thread's folder from then" "grep -q '\"subtype\":\"set_cwd\",\"path\":\"$T/cdb\"' '$T/cda/fake_claude_cd.txt' && said $CD 'Claude Code moved to $CDB.' && [ \"\$(tf folder)\" = '$CDB' ]"
+api /api/send "{\"id\":$CD,\"text\":\"/cd $T/cdb\"}" >/dev/null
+for i in $(seq 1 40); do said $CD 'already' && break; sleep 0.25; done
+ok "the same folder: said so" "said $CD 'Claude Code is in $CDB already.'"
+api /api/cwd "{\"id\":$CD,\"path\":\"$T/nowhere\"}" >/dev/null
+for i in $(seq 1 40); do said $CD 'find a directory' && break; sleep 0.25; done
+ok "/api/cwd, one that isn't there: Claude Code's why" "said $CD 'Claude Code didn.t move: Couldn.t find a directory at $T/nowhere.'"
+ok "trust, with nothing asked: refused" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$CD',\"trust\":true}' http://127.0.0.1:$PORT/api/cwd) = 409 ]"
+api /api/cwd "{\"id\":$CD,\"path\":\"$T/cd-untrusted\"}" >/dev/null
+for i in $(seq 1 40); do [ -n "$(tf cd_trust)" ] && break; sleep 0.25; done
+ok "not trusted: said, naming exactly the folder it named; nothing moved" "said $CD 'Claude Code hasn.t been trusted in $CDU.' && [ \"\$(tf cd_trust)\" = '$CDU' ] && [ \"\$(tf folder)\" = '$CDB' ]"
+cat > "$T/cdpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CD']", timeout=8000); pg.click("[data-id='$CD']"); pg.wait_for_selector("#cdtrust:not(.hide)", timeout=8000)
+    print("LABEL", pg.get_attribute("#cdtrust", "aria-label")); pg.click("#cdtrust"); pg.wait_for_timeout(2500)
+    print("CONV", pg.inner_text("#conv").replace("\n", " | ")); print("HIDDEN", "hide" in (pg.get_attribute("#cdtrust", "class") or "")); b.close()
+PY
+python3 "$T/cdpage.py" > "$T/cdpage.txt" 2>&1
+ok "the remote page: Trust the folder, named; it moved there, with that trust" "grep -q 'LABEL Trust $CDU and move Claude Code there' '$T/cdpage.txt' && grep -q 'Claude Code moved to $CDU.' '$T/cdpage.txt' && grep -q 'HIDDEN True' '$T/cdpage.txt' && grep -q '\"trust_accepted\":true,\"trusted_directory\":\"$CDU\"' '$T/cdb/fake_claude_cd.txt' && [ \"\$(tf folder)\" = '$CDU' ]"
+ok "never a message" "! api '/api/thread?id=$CD' | python3 -c \"import json,sys; sys.exit(0 if '/cd /' in json.load(sys.stdin)['markdown'] else 1)\""
+CDX=$(api /api/new "{\"folder\":\"$T/cda\",\"agent\":\"codex\"}" | num id)
+ok "a Codex thread: refused, said why" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$CDX',\"path\":\"/tmp\"}' http://127.0.0.1:$PORT/api/cwd) = 400 ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+ok "after a restart: the thread's folder is the one it moved to" "[ \"\$(tf folder)\" = '$CDU' ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a model switched in place (roadmap 55b): Claude Code's running session takes set_model, with no restart; one it refuses is said, and the thread stays on the model it had ---
 mkdir -p "$T/mip"
 rm -f "$T/in.log"; start   # (what the agents are sent: $T/in.log, from here)

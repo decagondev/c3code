@@ -10,6 +10,7 @@
 #include <windows.h>
 #else
 #include "fake_posix.h"
+#include <sys/stat.h>
 #endif
 #ifdef _WIN32   /* agent teams (FAKE_WRITE): in a worktree, not the planner in the project */
 static int in_worktree(void) { char d[1024]; DWORD n = GetCurrentDirectoryA(sizeof d, d); return n && n < sizeof d && strstr(d, ".worktrees"); }
@@ -68,6 +69,40 @@ static DWORD WINAPI bg_task(LPVOID p) {   /* FAKE_BG (roadmap 44): the backgroun
     return 0;
 }
 static volatile LONG g_fg_on, g_fg_bg;   /* a command in the foreground (roadmap 95): running; sent to the background */
+static volatile LONG g_in_turn;   /* a turn in progress (roadmap 97: it can't move then) */
+static int dir_exists(const char *d)
+{
+#ifdef _WIN32
+    DWORD a = GetFileAttributesA(d); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+#else
+    struct stat st; return !stat(d, &st) && S_ISDIR(st.st_mode);
+#endif
+}
+static void canon_dir(const char *d, char *out, size_t cap)
+{
+#ifdef _WIN32
+    if (!GetFullPathNameA(d, (DWORD)cap, out, NULL)) snprintf(out, cap, "%s", d);
+    size_t n = strlen(out); while (n > 3 && (out[n - 1] == '\\' || out[n - 1] == '/')) out[--n] = 0;
+#else
+    char *r = realpath(d, NULL); snprintf(out, cap, "%s", r ? r : d); free(r);
+#endif
+}
+static int same_dir(const char *a, const char *b) { char x[1024], y[1024]; canon_dir(a, x, sizeof x); canon_dir(b, y, sizeof y); return !strcmp(x, y); }
+static void json_str(const char *line, const char *key, char *out, size_t cap)   /* "key":"value", unescaped (simply) */
+{
+    char k[64]; snprintf(k, sizeof k, "\"%s\":\"", key);
+    const char *q = strstr(line, k); size_t o = 0;
+    out[0] = 0;
+    if (!q) return;
+    for (q += strlen(k); *q && *q != '"' && o + 1 < cap; q++) { if (*q == '\\' && q[1]) q++; out[o++] = *q; }
+    out[o] = 0;
+}
+static void json_esc(const char *in, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (; *in && o + 3 < cap; in++) { if (*in == '\\' || *in == '"') out[o++] = '\\'; out[o++] = *in; }
+    out[o] = 0;
+}
 static DWORD WINAPI fg_task(LPVOID p) {   /* ...which then ends between turns, as a background task's does */
     (void)p;
     Sleep(4000);
@@ -265,6 +300,39 @@ static DWORD WINAPI reader(LPVOID p) {
             }
             snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"backgrounded\":%s}}}", id, go ? "true" : "false");
             wr(buf);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"set_cwd\"")) {   /* its own /cd (roadmap 97): as 2.1.336 answers; a folder whose name has "untrusted" in it needs trust */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[3000], path[1024], trusted[1024], c[1024], here[1024], ce[2100], msg[1200];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            { FILE *cf = fopen("fake_claude_cd.txt", "a"); if (cf) { fprintf(cf, "%s\n", line); fclose(cf); } }
+            json_str(line, "path", path, sizeof path);
+            json_str(line, "trusted_directory", trusted, sizeof trusted);
+#ifdef _WIN32
+            GetCurrentDirectoryA(sizeof here, here);
+#else
+            if (!getcwd(here, sizeof here)) here[0] = 0;
+#endif
+            canon_dir(path, c, sizeof c);
+            json_esc(c, ce, sizeof ce);
+            if (!*path) snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"set_cwd: invalid request \\u2014 path must be a non-empty string\"}}", id);
+            else if (!dir_exists(path)) {
+                snprintf(msg, sizeof msg, "Couldn't find a directory at %s.", path);
+                json_esc(msg, ce, sizeof ce);
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"status\":\"rejected\",\"reason\":\"not_found\",\"message\":\"%s\"}}}", id, ce);
+            } else if (InterlockedCompareExchange(&g_in_turn, 0, 0))
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"status\":\"rejected\",\"reason\":\"busy\",\"message\":\"A turn is in progress \\u2014 the working directory can only change while the session is idle. Wait for the turn to finish (or interrupt it), then retry.\"}}}", id);
+            else if (strstr(c, "untrusted") && strcmp(trusted, c) && !same_dir(here, c))   /* (the session's own folder is trusted already) */
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"status\":\"needs_trust\",\"directory\":\"%s\"}}}", id, ce);
+            else {
+                char h[1024]; canon_dir(here, h, sizeof h);
+                int same = !strcmp(h, c);
+#ifdef _WIN32
+                SetCurrentDirectoryA(c);
+#else
+                if (chdir(c)) {}
+#endif
+                snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"status\":\"ok\",\"cwd\":\"%s\",\"changed\":%s,\"transcript_relocated\":true}}}", id, ce, same ? "false" : "true");
+            }
+            wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"get_status\"")) {   /* its own /status (roadmap 96): as 2.1.336 answers; FAKE_STATUS_FAIL: an error */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[1200];
             if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
@@ -440,10 +508,12 @@ int main(void) {
     CreateThread(NULL, 0, reader, NULL, 0, NULL);
     int n = 0;
     for (;;) {
+        InterlockedExchange(&g_in_turn, 0);
         WaitForSingleObject(have_msg, INFINITE);
         while (InterlockedCompareExchange(&pending_msgs, 0, 0) > 0) {
             InterlockedDecrement(&pending_msgs);
             n++;
+            InterlockedExchange(&g_in_turn, 1);
             InterlockedExchange(&interrupted, 0);
             if (getenv("FAKE_ASK") && strstr(GetCommandLineA(), "--permission-prompt-tool stdio")) {   /* it asks c3code to run a command (roadmap 36), as Claude Code does */
                 char rq[1024];

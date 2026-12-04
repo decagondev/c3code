@@ -2,6 +2,26 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.62: Claude Code moved to another folder (round 43, feature 97; plan of record step 98). Feature 97 is done.
+- "/cd <folder>" in the message box of a Claude Code thread now asks
+  the running session to move there (Claude Code's own /cd), instead
+  of sending it as a message. It's also "Move this thread to another
+  folder..." in the desktop's Ctrl+K and c3 tui's palette (it puts
+  "/cd " in the message box), and /api/cwd in c3code-server, which
+  takes "/cd" as the desktop does.
+- A move is said in the thread ("Claude Code moved to X.") and is the
+  thread's folder from then: saved, and what the Git panel, the
+  terminal and the next session use. Claude Code moves its transcript
+  with it, so the thread resumes there.
+- A folder Claude Code hasn't been trusted in is asked about, naming
+  exactly the folder it named: the desktop asks Yes or No, the remote
+  page shows "Trust the folder", c3 tui has "Trust the folder Claude
+  Code asked about". No, and nothing moves.
+- The same folder is said so; a folder that isn't there, or a move
+  asked while it works, is said with Claude Code's own why.
+- Tests: unit tests; a desktop test (t154); server checks, with the
+  remote page; a TUI check.
+
 v2.61: Claude Code's status (round 42, feature 96; plan of record step 97). Feature 96 is done.
 - "/status" in the message box of a Claude Code thread now asks the
   session for Claude Code's own /status, instead of sending it as a

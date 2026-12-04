@@ -1112,6 +1112,32 @@ static void model_answer(Turn *t, const char *rid, const char *body)
         cJSON_Delete(bj);
         return;
     }
+    if (rid && !strcmp(rid, "c3-cd")) {   /* Claude Code moved to another folder (roadmap 97), or asks for trust, or refused */
+        cJSON *cj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cj, "subtype"));
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cj, "error"));
+        char *r = sub && !strcmp(sub, "success") ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(cj, "response")) : NULL;
+        char f[1200], m[1400];
+        int w = r ? cs_cwd_answer(r, f, sizeof f) : CWD_REFUSED;
+        if (!r) snprintf(f, sizeof f, "%s", er && *er ? er : "Claude Code couldn't.");
+        if (w == CWD_MOVED) {
+            snprintf(t->folder, sizeof t->folder, "%.1000s", f);
+            snprintf(m, sizeof m, "Claude Code moved to %s.", f);
+            if (t->sink.said) t->sink.said(t->sink.ctx, AS_NOTICE, m);
+            if (t->sink.cwd) t->sink.cwd(t->sink.ctx, CWD_MOVED, f);
+        } else if (w == CWD_SAME) {
+            snprintf(m, sizeof m, "Claude Code is in %s already.", f);
+            if (t->sink.said) t->sink.said(t->sink.ctx, AS_NOTICE, m);
+        } else if (w == CWD_TRUST && t->sink.cwd) t->sink.cwd(t->sink.ctx, CWD_TRUST, f);
+        else {
+            if (w == CWD_TRUST) snprintf(m, sizeof m, "Claude Code didn't move: it hasn't been trusted in %s.", f);
+            else snprintf(m, sizeof m, "Claude Code didn't move: %s", f);
+            if (t->sink.error) t->sink.error(t->sink.ctx, m);
+        }
+        free(r);
+        cJSON_Delete(cj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-st")) {   /* Claude Code's status (roadmap 96): said as its own /status would, its lines kept */
         cJSON *sj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sj, "subtype"));
@@ -1756,6 +1782,13 @@ int turn_status(Turn *t)   /* Claude Code's status (roadmap 96), said when it an
 {
     if (!t || t->kind != TK_CLAUDE || !t->sink.write) return 0;
     put(t, cs_status());
+    return 1;
+}
+
+int turn_set_cwd(Turn *t, const char *path, const char *trusted)   /* Claude Code moved to another folder (roadmap 97), said when it answers */
+{
+    if (!t || t->kind != TK_CLAUDE || !t->sink.write || !path || !*path) return 0;
+    put(t, cs_set_cwd(path, trusted));
     return 1;
 }
 

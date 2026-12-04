@@ -1412,6 +1412,21 @@ int main(void)
         if (!(asked && said)) { printf("    (96b: asked %d said %d)\n", asked, said); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Claude Code's status from c3 tui's Ctrl+K: asked, and said in the thread", asked && said);
     }
+    {   /* Claude Code moved to another folder (roadmap 97b): Ctrl+K puts "/cd " in the message box; the server asks it; the thread says the answer. Trust with nothing asked: said */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "move this thread", 16); pump();
+        pl_pty_write(p, "\r", 1);
+        int typed = wait_for("Type the folder after /cd", 4000);
+        pl_pty_write(p, "/nowhere-97", 11); pump();
+        pl_pty_write(p, "\r", 1);
+        int said = wait_for("Couldn't find a directory at /nowhere-97.", 8000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "trust the folder", 16); pump();
+        pl_pty_write(p, "\r", 1);
+        int none = wait_for("hasn't asked to be trusted in that folder", 4000);
+        if (!(typed && said && none)) { printf("    (97b: typed %d said %d none %d)\n", typed, said, none); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("moved to another folder from c3 tui's Ctrl+K: /cd asked, Claude Code's why said; trust with nothing asked, said", typed && said && none);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

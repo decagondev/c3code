@@ -148,6 +148,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*steer_state)(void *ctx, int what, const char *text);   /* a message sent while Claude Code works (roadmap 88): TS_STEER_*, and the message */
     void (*git)(void *ctx, const char *kind, const char *branch, const char *words, int what);   /* what Claude Code did to the repository (roadmap 91): kind (and branch) when it says it changed ("commit", "push", "merge", "rebase": look again); or words, what it did, with what (AG_*: work/agent_git) */
     void (*fast_state)(void *ctx, int on, const char *state, const char *reason);   /* Fast (roadmap 89), when what the agent says of it changes: on (running fast); Claude Code's fast_mode_state and why it's off; Codex's tier (reason NULL) */
+    void (*cwd)(void *ctx, int what, const char *folder);   /* Claude Code moved to another folder (roadmap 97): CWD_MOVED, the folder it runs in now (the thread's, from now); CWD_TRUST, the folder to ask the person to trust, exactly */
     void (*fill)(void *ctx, double used, double window, double compact_at);   /* how full, by Claude Code's own measure, after each turn (roadmap 85): compact_at -1 when it won't compact, 0 unsaid */
     int draws_results;   /* the front end draws a result's words and fix itself (the desktop's render): not said again (roadmap 84) */
 } TurnSink;
@@ -226,6 +227,8 @@ int  turn_stop_task(Turn *t, const char *task_id);
 const AtTask *turn_foreground(const Turn *t);
 int  turn_background(Turn *t, const char *task_id);
 int  turn_status(Turn *t);   /* Claude: its own /status (roadmap 96), said when it answers (sink.said, AS_LOCAL; one that fails, sink.error); 0 if it can't */
+int  turn_set_cwd(Turn *t, const char *path, const char *trusted);   /* Claude: its own /cd (roadmap 97): moved, said (sink.said, AS_NOTICE) and sink.cwd(CWD_MOVED); the same folder, said;
+                                                                     * one that needs trust, sink.cwd(CWD_TRUST, the folder: ask, then again with trusted); refused, sink.error with its why; 0 if it can't */
 /* An MCP server that needs signing in or didn't start, fixed from c3code (roadmap 54): MCPF_SIGNIN (its sign-in page:
  * sink.mcp_fix's MF_URL, then asked about until it's connected), MCPF_RESTART, MCPF_OFF (for this session). 1 if asked;
  * 0 if this agent can't (Codex can't turn one off) */

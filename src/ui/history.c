@@ -181,6 +181,16 @@ void send_prompt(void)
         free(text);
         return;
     }
+    if (t->provider == PROV_CLAUDE && !_strnicmp(text, "/cd", 3) && (text[3] == 0 || text[3] == ' ' || text[3] == '\t')) {   /* Claude Code moved (roadmap 97), as its own /cd: asked, never a message */
+        claude_cd(t, text + 3);
+        hist_add(t, text);
+        SetWindowTextW(g_input, L"");
+        free(t->draft);
+        t->draft = NULL;
+        t->hist_pos = -1;
+        free(text);
+        return;
+    }
     {   /* Claude Code's status (roadmap 96), as its own /status: asked, never a message */
         const char *e = text + 7;
         while (*e == ' ' || *e == '\n' || *e == '\t' || *e == '\r') e++;

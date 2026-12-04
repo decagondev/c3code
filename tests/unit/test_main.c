@@ -4628,6 +4628,58 @@ static void test_claude_status(void)   /* roadmap 96: Claude Code's own /status,
     turn_free(&ft);
 }
 
+static int g_cwd_what = -9; static char g_cwd_f[300];
+static void cwd_sink(void *c, int what, const char *f) { (void)c; g_cwd_what = what; snprintf(g_cwd_f, sizeof g_cwd_f, "%s", f ? f : ""); }
+
+static void test_claude_cd(void)   /* roadmap 97: Claude Code's own /cd, as 2.1.336 answers set_cwd */
+{
+    char *r = cs_set_cwd("/p/b", NULL);
+    CHECK(r && strstr(r, "\"request_id\":\"c3-cd\"") && strstr(r, "\"subtype\":\"set_cwd\"") && strstr(r, "\"path\":\"/p/b\"") && !strstr(r, "trust"));
+    free(r);
+    r = cs_set_cwd("/p/b", "/real/b");
+    CHECK(r && strstr(r, "\"trust_accepted\":true") && strstr(r, "\"trusted_directory\":\"/real/b\""));
+    free(r);
+    char o[200];
+    CHECK(cs_cwd_answer("{\"status\":\"ok\",\"cwd\":\"/real/b\",\"changed\":true,\"transcript_relocated\":true}", o, sizeof o) == CWD_MOVED && !strcmp(o, "/real/b"));
+    CHECK(cs_cwd_answer("{\"status\":\"ok\",\"cwd\":\"/real/a\",\"changed\":false}", o, sizeof o) == CWD_SAME && !strcmp(o, "/real/a"));
+    CHECK(cs_cwd_answer("{\"status\":\"needs_trust\",\"directory\":\"/real/u\"}", o, sizeof o) == CWD_TRUST && !strcmp(o, "/real/u"));
+    CHECK(cs_cwd_answer("{\"status\":\"rejected\",\"reason\":\"not_found\",\"message\":\"Couldn't find a directory at /x.\"}", o, sizeof o) == CWD_REFUSED && !strcmp(o, "Couldn't find a directory at /x."));
+    CHECK(cs_cwd_answer("{\"status\":\"rejected\",\"reason\":\"blocked_by_rule\"}", o, sizeof o) == CWD_REFUSED && !strcmp(o, "blocked_by_rule"));
+    CHECK(cs_cwd_answer("not json", o, sizeof o) == CWD_REFUSED);
+    Turn ft;
+    TurnSink fs = ts_sink();
+    fs.said = as_sink;
+    fs.cwd = cwd_sink;
+    turn_init(&ft, TK_CLAUDE, "/w", "default", NULL, NULL, fs);
+    turn_opened(&ft);
+    g_tw[0] = g_te[0] = 0; g_as_n = 0; g_cwd_what = -9;
+    CHECK(!turn_set_cwd(&ft, "", NULL));
+    CHECK(turn_set_cwd(&ft, "/p/b", NULL) && strstr(g_tw, "\"set_cwd\""));
+    turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-cd\",\"response\":{\"status\":\"ok\",\"cwd\":\"/real/b\",\"changed\":true,\"transcript_relocated\":true}}}");
+    CHECK(g_as_n == 1 && g_as_kind == AS_NOTICE && !strcmp(g_as_text, "Claude Code moved to /real/b.") && g_cwd_what == CWD_MOVED && !strcmp(g_cwd_f, "/real/b") && !strcmp(ft.folder, "/real/b"));
+    g_cwd_what = -9;
+    turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-cd\",\"response\":{\"status\":\"ok\",\"cwd\":\"/real/b\",\"changed\":false}}}");
+    CHECK(g_as_n == 2 && !strcmp(g_as_text, "Claude Code is in /real/b already.") && g_cwd_what == -9);
+    turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-cd\",\"response\":{\"status\":\"needs_trust\",\"directory\":\"/real/u\"}}}");
+    CHECK(g_as_n == 2 && g_cwd_what == CWD_TRUST && !strcmp(g_cwd_f, "/real/u") && !strcmp(ft.folder, "/real/b"));
+    turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-cd\",\"response\":{\"status\":\"rejected\",\"reason\":\"busy\",\"message\":\"A turn is in progress.\"}}}");
+    CHECK(strstr(g_te, "error Claude Code didn't move: A turn is in progress."));
+    turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"c3-cd\",\"error\":\"set_cwd: request rejected\"}}");
+    CHECK(strstr(g_te, "error Claude Code didn't move: set_cwd: request rejected"));
+    turn_free(&ft);
+    fs.cwd = NULL;   /* a front end that can't ask: said, nothing moves */
+    turn_init(&ft, TK_CLAUDE, "/w", "default", NULL, NULL, fs);
+    turn_opened(&ft);
+    g_te[0] = 0;
+    CHECK(turn_set_cwd(&ft, "/p/u", NULL));
+    turn_line(&ft, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"c3-cd\",\"response\":{\"status\":\"needs_trust\",\"directory\":\"/real/u\"}}}");
+    CHECK(strstr(g_te, "error Claude Code didn't move: it hasn't been trusted in /real/u."));
+    turn_free(&ft);
+    turn_init(&ft, TK_CODEX, "/w", "default", NULL, NULL, fs);   /* (Claude Code's alone) */
+    CHECK(!turn_set_cwd(&ft, "/p/b", NULL));
+    turn_free(&ft);
+}
+
 static void test_steer(void)   /* roadmap 61: a message while it works, as Claude Code's SDK types and Codex's turn/steer say */
 {
     char *l = cs_user_message_next("use port 8080", "s1", NULL);
@@ -6630,7 +6682,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "codex_subagents", test_codex_subagents }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

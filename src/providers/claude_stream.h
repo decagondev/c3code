@@ -75,6 +75,13 @@ int cs_background_answer(const char *response_json);   /* 0 if it had already en
  * Code's status", then each section's title and its rows ("label: value"), a blank line before each; NULL if it has no rows. */
 char *cs_status(void);
 char *cs_status_text(const char *response_json);
+/* Claude Code moved to another folder (roadmap 97): set_cwd, its own /cd, with path; trusted: the folder Claude Code named
+ * as needing trust, echoed exactly, once the person said yes (NULL: not yet). Checked against Claude Code 2.1.336.
+ * cs_cwd_answer reads its answer: CWD_MOVED (out: the folder it runs in now), CWD_SAME (out: that folder), CWD_TRUST (out:
+ * the folder to ask about, exactly), CWD_REFUSED (out: its own why: not there, a turn in progress...). */
+enum { CWD_REFUSED = -1, CWD_SAME = 0, CWD_MOVED = 1, CWD_TRUST = 2 };
+char *cs_set_cwd(const char *path, const char *trusted);
+int cs_cwd_answer(const char *response_json, char *out, size_t cap);
 /* A model or an effort, in a running session (roadmap 55): set_model (model NULL or "": the default), apply_flag_settings
  * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */
 char *cs_set_model(const char *model);

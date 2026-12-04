@@ -285,6 +285,7 @@ void codex_compact_now(Thread *t);
 void compact_start(Thread *t);
 void side_ask(Thread *t, const char *question);   /* a question on the side, to Claude Code (roadmap 87) */
 void claude_status(Thread *t);   /* Claude Code's status, its own /status, said in the thread (roadmap 96) */
+void claude_cd(Thread *t, const char *path);   /* Claude Code moved to another folder, its own /cd, and the thread with it (roadmap 97) */
 void compact_choose(Thread *t, const char *choice);   /* where Claude Code compacts, for this thread (roadmap 86) */
 void handoff_finish(Thread *t);
 void proc_stop(BgProc *bp);
@@ -436,6 +437,7 @@ void main_status_text(wchar_t *buf, int n);   /* ui/main_window.c: what the stat
 extern void (*g_ext_import_show)(void *thread, int what, int ok, const char *json);   /* providers/codex_engine.c; set by features/ext_import_ui.c (roadmap 69a) */
 extern void (*g_sandbox_show)(void *thread, int ws, const char *words);   /* providers/codex_engine.c; set by features/win_sandbox_ui.c (roadmap 64a) */
 extern void (*g_side_show)(void *thread, int ok, const char *text);   /* providers/claude_engine.c; set by features/side_question.c (roadmap 87a) */
+extern void (*g_claude_cwd)(void *thread, int what, const char *folder);   /* providers/claude_engine.c; set by features/claude_cd.c (roadmap 97) */
 extern void (*g_side_ended)(void *thread);
 extern void (*g_steer_state)(void *thread, int what, const char *text);   /* providers/claude_engine.c; set by features/steer_back.c (roadmap 88a) */
 extern void (*g_git_did)(void *thread, const char *kind, const char *branch, const char *words, int what);   /* providers/claude_engine.c; set by features/agent_git_ui.c (roadmap 91a) */

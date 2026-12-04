@@ -116,6 +116,7 @@ typedef struct {
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
     char *ctx_md, *ctx_why; time_t ctx_at, ctx_asked;
     char *side_q, *side_next, *side_hist; int side_waiting;
+    char cd_trust[1024];   /* Claude Code moved to another folder (roadmap 97b): the folder it asked to be trusted in, exactly, until the person answers ("" none) */
     char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
@@ -919,6 +920,44 @@ static int status_ask(HThread *t, char *why, size_t cap)   /* Claude Code's stat
     if (!turn_status(&t->tn)) { snprintf(why, cap, "Claude Code's status wasn't read: Claude Code isn't running."); return 0; }
     t->ev_known = 0;
     return 1;
+}
+static int cd_is(const char *text)   /* "/cd" and a folder, or alone (roadmap 97b) */
+{
+    return text && !strncasecmp(text, "/cd", 3) && (!text[3] || text[3] == ' ' || text[3] == '\t' || text[3] == '\n');
+}
+static int cd_ask(HThread *t, const char *path, int trust, char *why, size_t cap)   /* Claude Code moved to another folder (roadmap 97b): its own /cd; trust: the folder it asked about */
+{
+    char p[1024] = "";
+    if (strcmp(t->agent, "claude")) { snprintf(why, cap, "Moving to another folder is for a Claude Code thread."); return 0; }
+    if (trust) {
+        if (!t->cd_trust[0] || (path && *path && strcmp(path, t->cd_trust))) { snprintf(why, cap, "Claude Code hasn't asked to be trusted in that folder."); return 0; }
+        snprintf(p, sizeof p, "%s", t->cd_trust);
+    } else if (path) {
+        while (*path == ' ' || *path == '\t') path++;
+        snprintf(p, sizeof p, "%s", path);
+        for (size_t n = strlen(p); n && (p[n - 1] == ' ' || p[n - 1] == '\t' || p[n - 1] == '\n' || p[n - 1] == '\r'); n--) p[n - 1] = 0;
+    }
+    if (!p[0]) { snprintf(why, cap, "Type the folder after /cd: Claude Code moves there, and the thread with it."); return 0; }
+    if (!t->proc && !agent_start(t)) { snprintf(why, cap, "Claude Code didn't move: Claude Code didn't start."); return 0; }
+    if (!turn_set_cwd(&t->tn, p, trust ? p : NULL)) { snprintf(why, cap, "Claude Code didn't move: Claude Code isn't running."); return 0; }
+    t->cd_trust[0] = 0;   /* (asked: answered, either way) */
+    t->ev_known = 0;
+    return 1;
+}
+static void sk_cwd(void *c, int what, const char *folder)   /* Claude Code moved: the thread's folder from now; or it asks to be trusted in a folder */
+{
+    HThread *t = c;
+    if (what == CWD_MOVED) {
+        snprintf(t->folder, sizeof t->folder, "%s", folder);
+        t->cd_trust[0] = 0;
+        save_index();
+    } else if (what == CWD_TRUST) {
+        char m[1400];
+        snprintf(t->cd_trust, sizeof t->cd_trust, "%s", folder);
+        snprintf(m, sizeof m, "Claude Code hasn't been trusted in %s. Its settings, hooks and tools would run there: trust it to move this thread there.", folder);
+        add_entry(t, "info", m, 1);
+    }
+    t->ev_known = 0;
 }
 static void sk_steer_state(void *c, int what, const char *text)   /* a message sent while Claude Code works (roadmap 88b): taken in, taken back, too late */
 {
@@ -2996,7 +3035,7 @@ static int agent_start(HThread *t)
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
     TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
-                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .steer_state = sk_steer_state, .fast_state = sk_fast_state, .git = sk_git };
+                      .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .cwd = sk_cwd, .steer_state = sk_steer_state, .fast_state = sk_fast_state, .git = sk_git };
     side_end(t);   /* (a question on the side: the new session starts with none before it, roadmap 87b) */
     turn_free(&t->tn);
     t->mcp_trouble = 0;   /* a new session: its MCP servers say again how they started (roadmap 45b) */
@@ -4773,6 +4812,8 @@ static void api_main(void *arg)
           if (fg) { cJSON *f = cJSON_AddObjectToObject(o, "foreground"); cJSON_AddStringToObject(f, "id", fg->id); cJSON_AddStringToObject(f, "description", fg->desc); } }
         context_fill_json(o, t);   /* how full, by Claude Code's own measure (roadmap 85b) */
         if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
+        cJSON_AddStringToObject(o, "folder", t->folder);
+        if (t->cd_trust[0]) cJSON_AddStringToObject(o, "cd_trust", t->cd_trust);   /* the folder Claude Code asked to be trusted in (roadmap 97b) */
         if (t->proc && t->tn.kind == TK_CLAUDE && turn_steer_waiting(&t->tn)) cJSON_AddNumberToObject(o, "steer_waiting", turn_steer_waiting(&t->tn));   /* sent while it works, not yet taken in (roadmap 88b) */
         if (t->back_n) { cJSON *x = cJSON_AddObjectToObject(o, "taken_back"); cJSON_AddNumberToObject(x, "n", t->back_n); cJSON_AddStringToObject(x, "text", t->back_text); }   /* (the last taken back: for the page's message box) */
         if (t->side_n) { cJSON *x = cJSON_AddObjectToObject(o, "side_last"); cJSON_AddNumberToObject(x, "n", t->side_n); cJSON_AddBoolToObject(x, "ok", t->side_last_ok); cJSON_AddStringToObject(x, "text", t->side_last); }   /* (the last answer, to say) */
@@ -5260,6 +5301,11 @@ static void api_main(void *arg)
             if (!sr) j->resp = err_reply(400, swhy, &j->resp_len);
             else { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "ok", 1); cJSON_AddBoolToObject(o, "side", 1); if (sr == 2) cJSON_AddBoolToObject(o, "waits", 1); j->resp = reply(200, o, &j->resp_len); }
         }
+        else if (!strcmp(t->agent, "claude") && cd_is(text)) {   /* Claude Code moved to another folder (roadmap 97b): never a message */
+            char cwhy[300];
+            if (!cd_ask(t, text + 3, 0, cwhy, sizeof cwhy)) j->resp = err_reply(400, cwhy, &j->resp_len);
+            else { cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "ok", 1); cJSON_AddBoolToObject(o, "cd", 1); j->resp = reply(200, o, &j->resp_len); }
+        }
         else if (!strcmp(t->agent, "claude") && status_is(text)) {   /* Claude Code's status (roadmap 96b): never a message */
             char swhy[200];
             if (!status_ask(t, swhy, sizeof swhy)) j->resp = err_reply(400, swhy, &j->resp_len);
@@ -5284,6 +5330,13 @@ static void api_main(void *arg)
         else if (!t->proc) j->resp = err_reply(409, "Its session isn't running: send a message first.", &j->resp_len);
         else if (w == 9 ? !turn_mcp_callback(&t->tn, sv, url) : !turn_mcp_fix(&t->tn, sv, w)) j->resp = err_reply(400, w == 9 ? "Only Claude Code takes the address back, with a url." : "This agent can't do that from here.", &j->resp_len);
         else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/cwd")) {   /* Claude Code moved to another folder (roadmap 97b): path, or trust (the folder it asked about); the thread says the answer */
+        char cwhy[300];
+        const char *pa = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "path"));
+        int tr = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "trust"));
+        if (!cd_ask(t, pa, tr, cwhy, sizeof cwhy)) j->resp = err_reply(strcmp(t->agent, "claude") || (!tr && !(pa && *pa)) ? 400 : 409, cwhy, &j->resp_len);
+        else j->resp = ok_reply(&j->resp_len);
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/status")) {   /* Claude Code's status (roadmap 96b): the thread says it when it answers */
         char swhy[200];

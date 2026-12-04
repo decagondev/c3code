@@ -610,6 +610,39 @@ char *cs_status_text(const char *response_json)
     return b;
 }
 
+char *cs_set_cwd(const char *path, const char *trusted)   /* Claude Code moved to another folder (roadmap 97) */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "set_cwd");
+    cJSON_AddStringToObject(r, "path", path ? path : "");
+    if (trusted && *trusted) {   /* the person trusted exactly the folder it named */
+        cJSON_AddTrueToObject(r, "trust_accepted");
+        cJSON_AddStringToObject(r, "trusted_directory", trusted);
+    }
+    return control("c3-cd", r);
+}
+
+int cs_cwd_answer(const char *response_json, char *out, size_t cap)
+{
+    cJSON *j = response_json ? cJSON_Parse(response_json) : NULL;
+    const char *st = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "status"));
+    const char *cwd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "cwd"));
+    const char *dir = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "directory"));
+    const char *msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "message"));
+    const char *why = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "reason"));
+    int r = CWD_REFUSED;
+    if (out && cap) out[0] = 0;
+    if (st && !strcmp(st, "ok") && cwd) {
+        r = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(j, "changed")) ? CWD_SAME : CWD_MOVED;
+        if (out && cap) snprintf(out, cap, "%s", cwd);
+    } else if (st && !strcmp(st, "needs_trust") && dir && *dir) {
+        r = CWD_TRUST;
+        if (out && cap) snprintf(out, cap, "%s", dir);
+    } else if (out && cap) snprintf(out, cap, "%s", msg && *msg ? msg : why && *why ? why : "Claude Code didn't say why.");
+    cJSON_Delete(j);
+    return r;
+}
+
 char *cs_initialize(const char *request_id)
 {
     cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();
