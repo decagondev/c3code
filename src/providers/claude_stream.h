@@ -66,6 +66,10 @@ int cs_cancel_answer(const char *response_json);   /* 1 if it was taken back; 0 
 enum { CS_LC_QUEUED = 1, CS_LC_STARTED, CS_LC_COMPLETED, CS_LC_CANCELLED };
 int cs_lifecycle(const char *line, char *uuid, unsigned ucap);   /* a command_lifecycle line: CS_LC_* and its message's uuid; else 0 */
 char *cs_stop_task(const char *task_id);
+/* What runs in the foreground, sent to the background (roadmap 95): background_tasks, as Claude Code's own Ctrl+B, for the task
+ * its tool_use started (NULL: all of them). Checked against Claude Code 2.1.336. Its answer: cs_background_answer. */
+char *cs_background_tasks(const char *tool_use_id);
+int cs_background_answer(const char *response_json);   /* 0 if it had already ended (backgrounded: false); 1 if it went (or all did) */
 /* A model or an effort, in a running session (roadmap 55): set_model (model NULL or "": the default), apply_flag_settings
  * (effortLevel), get_settings (what it applied). Checked against Claude Code 2.1.332. */
 char *cs_set_model(const char *model);

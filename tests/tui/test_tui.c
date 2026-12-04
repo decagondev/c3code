@@ -1383,6 +1383,22 @@ int main(void)
         if (!last) { printf("    (91b: last %d)\n", last); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("what Claude Code last did to the repository, in c3 tui's status line", last);
     }
+    {   /* sent to the background (roadmap 95): while Claude Code runs a command in the foreground, from Ctrl+K; said; the turn goes on; its end said */
+        char srv[1200];
+        snprintf(srv, sizeof srv, "for i in $(seq 1 80); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q '\"busy\":false' && break; sleep 0.25; done; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"run the slow tests in front\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; "
+                 "for i in $(seq 1 120); do curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$(cat %s/askid)\" | grep -q '\"foreground\":{' && break; sleep 0.25; done", dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "send to background", 18); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Sending it to the background", 4000);
+        int said = wait_for("Sent to the background: Run the slow tests", 8000);
+        int ended = wait_for("A background task finished: Run the slow tests", 12000);
+        if (!(asked && said && ended)) { printf("    (95: asked %d said %d ended %d)\n", asked, said, ended); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("sent to the background from c3 tui's Ctrl+K: asked, said, and its end said after the turn", asked && said && ended);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

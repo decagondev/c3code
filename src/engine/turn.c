@@ -1096,6 +1096,22 @@ static void model_answer(Turn *t, const char *rid, const char *body)
         cJSON_Delete(uj);
         return;
     }
+    if (rid && !strcmp(rid, "c3-bg")) {   /* sent to the background (roadmap 95), or it had ended already */
+        cJSON *bj = body ? cJSON_Parse(body) : NULL;
+        const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bj, "subtype"));
+        const char *er = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bj, "error"));
+        char *r = sub && !strcmp(sub, "success") ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(bj, "response")) : NULL, m[400];
+        if (!r) { snprintf(m, sizeof m, "It wasn't sent to the background: %s", er && *er ? er : "Claude Code couldn't."); if (t->sink.error) t->sink.error(t->sink.ctx, m); }
+        else {
+            if (cs_background_answer(r)) snprintf(m, sizeof m, "Sent to the background: %s. Claude Code goes on.", t->bg_desc);
+            else snprintf(m, sizeof m, "It had already finished, so it wasn't sent to the background: %s.", t->bg_desc);
+            if (t->sink.said) t->sink.said(t->sink.ctx, AS_NOTICE, m);
+        }
+        t->bg_desc[0] = 0;
+        free(r);
+        cJSON_Delete(bj);
+        return;
+    }
     if (rid && !strcmp(rid, "c3-side")) {   /* a question on the side, answered (roadmap 87) */
         cJSON *sj = body ? cJSON_Parse(body) : NULL;
         const char *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(sj, "subtype"));
@@ -1716,6 +1732,26 @@ int turn_stop_task(Turn *t, const char *task_id)   /* one of Claude Code's backg
     if (at_stopping(&t->tasks, task_id) < 0) return 0;
     put(t, cs_stop_task(task_id));
     if (t->sink.tasks) t->sink.tasks(t->sink.ctx, &t->tasks, -1);
+    return 1;
+}
+
+const AtTask *turn_foreground(const Turn *t)   /* (roadmap 95) */
+{
+    if (!t || t->kind != TK_CLAUDE) return NULL;
+    for (int i = 0; i < t->tasks.n; i++)
+        if (t->tasks.t[i].state == AT_RUNNING && !t->tasks.t[i].background && t->tasks.t[i].tool_use_id[0]) return &t->tasks.t[i];
+    return NULL;
+}
+
+int turn_background(Turn *t, const char *task_id)   /* as Claude Code's Ctrl+B, for one task */
+{
+    if (!t || t->kind != TK_CLAUDE || !t->sink.write) return 0;
+    const AtTask *f = NULL;
+    for (int i = 0; i < t->tasks.n && !f; i++)
+        if (t->tasks.t[i].state == AT_RUNNING && !t->tasks.t[i].background && t->tasks.t[i].tool_use_id[0] && (!task_id || !*task_id || !strcmp(t->tasks.t[i].id, task_id))) f = &t->tasks.t[i];
+    if (!f) return 0;
+    snprintf(t->bg_desc, sizeof t->bg_desc, "%s", f->desc[0] ? f->desc : "what it was running");
+    put(t, cs_background_tasks(f->tool_use_id));
     return 1;
 }
 

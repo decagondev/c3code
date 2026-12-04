@@ -428,6 +428,7 @@ stages M and N.
 | 93 | v2.57 | *Done.* 92. A hook's output as it runs: the engine, so the desktop, c3code-server, the remote page and c3 tui at once | 92 |
 | 94 | v2.58 | *Done.* 93. Codex's subagents, when you turn them on: kept apart from the thread, listed, said, stoppable: the core, so the desktop, c3code-server, the remote page and c3 tui at once | 44, 81 |
 | 95 | v2.59 | *Done.* 94. A question on the side, to Codex too: the core, so the desktop, c3code-server, the remote page and c3 tui at once | 83, 94 |
+| 96 | v2.60 | *Done.* 95. Sent to the background: what Claude Code runs in the foreground, sent there as its Ctrl+B does: the engine, so the desktop, c3code-server, the remote page and c3 tui at once | 44, 56 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -540,6 +541,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 92. A hook's output as it runs | Done (v2.57): the engine, so the desktop, c3code-server, the remote page and c3 tui at once. |
 | 93. Codex's subagents, when you turn them on | Done (v2.58): the core, so the desktop, c3code-server, the remote page and c3 tui at once. |
 | 94. A question on the side, to Codex too | Done (v2.59): the core, so the desktop, c3code-server, the remote page and c3 tui at once. |
+| 95. Sent to the background | Done (v2.60): the engine, so the desktop, c3code-server, the remote page and c3 tui at once. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -2197,6 +2199,47 @@ desktop's test of a question on the side, a server check and a TUI check. What t
 end, so this ships whole at v2.59.
 
 *94 done at v2.59.* With the stand-in Codex, "/btw" in a Codex thread, while it works, is asked on an ephemeral, read-only fork that asks nothing, after the side conversation's boundary; the turn goes on, the answer is shown set apart and never sent as a message, the fork's steps and tokens aren't the thread's, the fork is closed, and the next question goes with the first as its history; a thread with nothing in it yet is said so; a thread whose session isn't running starts it first. On the desktop (t151, and t145 for Claude Code), in c3code-server and on the remote page (server checks), and in c3 tui (TUI check).
+
+## Round 41: sent to the background (written after v2.59, before its work)
+
+Research on 3 December 2026. Codex 0.174.0 is out: its app-server sends the same notifications and takes the same
+requests as 0.173.0; what's new is small (an MCP server's start says how long it took, `durationMs`; a filter by
+connector when listing MCP servers; an image's metadata on an item; moderation results on a reply). Run here as c3code
+runs it, with a stand-in model that runs a command asking "Proceed? [y/N]" and answers it, it says what the model typed
+(`item/commandExecution/terminalInteraction`, with its `stdin`); in a terminal the command's own output already shows
+it, so that is kept for later. Claude Code has no new release (2.1.336). Going through what Claude Code takes from a
+host that c3code doesn't send yet, one a person would use: `background_tasks`, in its SDK's types "the control-request
+equivalent of Ctrl+B". Claude Code 2.1.336 was run here as c3code runs it, told to run a 25-second command in the
+foreground:
+
+- **What it says of a command run in the foreground.** `task_started` with `is_backgrounded: false`, its `task_id`,
+  `tool_use_id`, description and `task_type` (`local_bash`); by its SDK's types, a subagent run in the foreground too.
+  c3code keeps these (44) and lists only the background ones; while one runs, the turn waits on it.
+- **Sending it there.** `background_tasks` with its `tool_use_id`: Claude Code answers `backgrounded: true`, says
+  `task_updated` (`is_backgrounded: true`) and `background_tasks_changed`, and the tool's result tells the model the
+  command "was manually backgrounded by user", with its output file. The turn goes on at once; the command runs on, and
+  its end is a `task_notification` like any background task's, between turns too.
+- **One that already ended.** The same request for a step that's done answers `backgrounded: false`, and nothing else.
+- **All at once.** With no `tool_use_id`, every foreground task goes (Ctrl+B); the answer is empty.
+
+Considered, not in this round: Codex (no such request: a long command already hands back to the model while it runs,
+and the model looks in on it), Codex's `terminalInteraction` (above), `start_shell_task` (a command started by the host, not the model: c3code's
+own commands, `&` in the message box, run beside the agent already), MCP servers' start times, and those still kept for
+later.
+
+**95. Sent to the background (S).** While Claude Code runs a command or a subagent in the foreground, "Send to
+background" sends it there, as its own Ctrl+B does: c3code says what's running in the foreground (its description), and
+asks `background_tasks` for its `tool_use_id`. Claude Code goes on with the turn; the command joins the thread's
+background tasks (44): listed, its output to hand (60), stoppable (56), and its end said. The thread says it: "Sent to
+the background: Run the full test suite. Claude Code goes on." One that had ended already is said so. engine/turn keeps
+which of Claude Code's tasks runs in the foreground (from work/agent_tasks), sends the request, and says the answer;
+providers/claude_stream makes the request. The desktop's Ctrl+K and c3 tui's palette have "Send to background" while
+one runs; c3code-server says it with the thread and takes `/api/background`; the remote page has the button beside
+Stop. tests/fake_claude runs a command in the foreground when asked and sends it to the background as 2.1.336 does;
+the unit tests, a desktop test, a server check and a TUI check. What the engine sends and says reaches every front end,
+so this ships whole at v2.60.
+
+*95 done at v2.60.* With the stand-in Claude Code, a command or subagent the turn waits on has "Send to background: X" in Ctrl+K (and c3code-server's /api/background, the remote page and c3 tui); it's asked of Claude Code for that one's tool_use_id, the answer is said in the thread, the task is one of the thread's background tasks from then (listed, its output, Stop) and its end is said; one that isn't running any more is said so. On the desktop (t152), in c3code-server and on the remote page (server checks), and in c3 tui (TUI check).
 
 ## Rules against drift
 

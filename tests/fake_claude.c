@@ -67,6 +67,14 @@ static DWORD WINAPI bg_task(LPVOID p) {   /* FAKE_BG (roadmap 44): the backgroun
     wr("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[]}");
     return 0;
 }
+static volatile LONG g_fg_on, g_fg_bg;   /* a command in the foreground (roadmap 95): running; sent to the background */
+static DWORD WINAPI fg_task(LPVOID p) {   /* ...which then ends between turns, as a background task's does */
+    (void)p;
+    Sleep(4000);
+    wr("{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"bgf\",\"tool_use_id\":\"tu_fg\",\"status\":\"completed\",\"output_file\":\"/tmp/claude/tasks/bgf.output\",\"summary\":\"Background command \\\"Run the slow tests\\\" completed (exit code 0)\",\"usage\":{\"total_tokens\":0,\"tool_uses\":1,\"duration_ms\":9000}}");
+    wr("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[]}");
+    return 0;
+}
 static char g_signin_wait[64];   /* the wait for a sign-in, until its code comes (roadmap 52b) */
 static DWORD WINAPI reader(LPVOID p) {
     (void)p;
@@ -244,6 +252,18 @@ static DWORD WINAPI reader(LPVOID p) {
                 for (int k = 0; k < asked && k < 6; k++) { char l[80]; snprintf(l, sizeof l, "PASS test/part%d.test.js\\n", k + 1); strcat(out, l); }
                 snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"output\":\"%s\",\"total_bytes\":%d,\"truncated\":false}}}", id, out, 30 + 25 * asked);
             } else snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"%s\",\"error\":\"get_task_output: no shell or Monitor task with that task_id in this session\"}}", id);
+            wr(buf);
+        } else if (strstr(line, "\"control_request\"") && strstr(line, "\"background_tasks\"")) {   /* sent to the background (roadmap 95): as 2.1.336 answers, for the one it names */
+            char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[300];
+            if (q) { q += 14; int k = 0; while (*q && *q != '"' && k < 95) id[k++] = *q++; id[k] = 0; }
+            int go = g_fg_on && !g_fg_bg && strstr(line, "\"tool_use_id\":\"tu_fg\"");
+            { FILE *bf = fopen("fake_claude_bg.txt", "a"); if (bf) { fputs(line, bf); fclose(bf); } }
+            if (go) {
+                InterlockedExchange(&g_fg_bg, 1);
+                wr("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[{\"task_id\":\"bgf\",\"task_type\":\"local_bash\",\"description\":\"Run the slow tests\"}]}");
+                wr("{\"type\":\"system\",\"subtype\":\"task_updated\",\"task_id\":\"bgf\",\"patch\":{\"is_backgrounded\":true}}");
+            }
+            snprintf(buf, sizeof buf, "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"%s\",\"response\":{\"backgrounded\":%s}}}", id, go ? "true" : "false");
             wr(buf);
         } else if (strstr(line, "\"control_request\"") && strstr(line, "\"stop_task\"")) {   /* one background task (roadmap 56): as 2.1.332 answers, then its notification */
             char id[96] = "?", *q = strstr(line, "\"request_id\":\""), buf[300];
@@ -607,6 +627,22 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
             if (getenv("FAKE_RETRY")) {   /* it retries an API error (roadmap 42), for FAKE_RETRY ms, before going on */
                 wr("{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":2,\"max_retries\":10,\"retry_delay_ms\":8000,\"error_status\":529,\"error\":\"overloaded\",\"uuid\":\"r\",\"session_id\":\"s\"}");
                 Sleep((DWORD)atoi(getenv("FAKE_RETRY")));
+            }
+            if (strstr(g_last_text, "slow tests in front")) {   /* a command in the foreground (roadmap 95), as Claude Code 2.1.336 says it; the turn waits on it, until it's sent to the background */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_fg\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run test:slow\",\"description\":\"Run the slow tests\"}}]}}");
+                InterlockedExchange(&g_fg_bg, 0); InterlockedExchange(&g_fg_on, 1);
+                wr("{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"bgf\",\"tool_use_id\":\"tu_fg\",\"description\":\"Run the slow tests\",\"task_type\":\"local_bash\",\"is_backgrounded\":false}");
+                int w = 0;
+                for (; w < 30000 && !g_fg_bg; w += 100) Sleep(100);
+                if (g_fg_bg) {
+                    wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_fg\",\"content\":\"Command was manually backgrounded by user with ID: bgf. Output is being written to: /tmp/claude/tasks/bgf.output\"}]}}");
+                    wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"The slow tests go on in the background; I'll go on meanwhile.\"}]}}");
+                    CreateThread(NULL, 0, fg_task, NULL, 0, NULL);
+                } else {
+                    wr("{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"bgf\",\"tool_use_id\":\"tu_fg\",\"status\":\"completed\",\"output_file\":\"\",\"summary\":\"done\"}");
+                    wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_fg\",\"content\":\"all passed\"}]}}");
+                }
+                InterlockedExchange(&g_fg_on, 0);
             }
             if (strstr(g_last_text, "commit and push")) {   /* it commits and pushes (roadmap 91), as Claude Code 2.1.334 says it: the signal as each git command ends, then the tool's result with what it did */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_git\",\"name\":\"Bash\",\"input\":{\"command\":\"git commit -am 'add b' && git push origin main\",\"description\":\"Commit and push\"}}]}}");

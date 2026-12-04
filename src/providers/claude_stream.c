@@ -557,6 +557,23 @@ char *cs_stop_task(const char *task_id)   /* one background task stopped (roadma
     return s;
 }
 
+char *cs_background_tasks(const char *tool_use_id)   /* (roadmap 95): it answers backgrounded true, or false if that one had ended */
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "subtype", "background_tasks");
+    if (tool_use_id && *tool_use_id) cJSON_AddStringToObject(r, "tool_use_id", tool_use_id);
+    return control("c3-bg", r);
+}
+
+int cs_background_answer(const char *response_json)
+{
+    cJSON *j = response_json ? cJSON_Parse(response_json) : NULL;
+    const cJSON *b = cJSON_GetObjectItemCaseSensitive(j, "backgrounded");
+    int went = !cJSON_IsBool(b) || cJSON_IsTrue(b);   /* (all of them: an empty answer) */
+    cJSON_Delete(j);
+    return went;
+}
+
 char *cs_initialize(const char *request_id)
 {
     cJSON *m = cJSON_CreateObject(), *r = cJSON_CreateObject();

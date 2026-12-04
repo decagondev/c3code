@@ -1137,6 +1137,34 @@ python3 "$T/stoppage.py" > "$T/stoppage.txt" 2>&1
 for i in $(seq 1 40); do [ $(api "/api/thread?id=$BG" | grep -o 'A background task was stopped' | wc -l) -ge 2 ] 2>/dev/null && break; sleep 0.25; done
 ok "the remote page: Stop beside it, said for a screen reader, and it stops it" "grep -q 'LABEL Stop this background task: Run the full test suite' '$T/stoppage.txt' && [ \$(api '/api/thread?id=$BG' | grep -o 'A background task was stopped' | wc -l) -ge 2 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- sent to the background (roadmap 95): what Claude Code runs in the foreground, said with the thread; /api/background; the turn goes on; the page's button ---
+mkdir -p "$T/fgs"
+export FAKE_STEPS=1; start; unset FAKE_STEPS
+FG=$(api /api/new "{\"folder\":\"$T/fgs\"}" | num id)
+api /api/send "{\"id\":$FG,\"text\":\"run the slow tests in front\"}" >/dev/null
+for i in $(seq 1 40); do api "/api/thread?id=$FG" | grep -q '"foreground":{' && break; sleep 0.25; done
+ok "in the foreground: said with the thread (not as a background task)" "api '/api/thread?id=$FG' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o['foreground']['description']=='Run the slow tests' and not any(x['id']=='bgf' for x in o.get('tasks',[])) else 1)\""
+api /api/background "{\"id\":$FG}" >/dev/null
+for i in $(seq 1 40); do said $FG 'Sent to the background' && break; sleep 0.25; done
+wait_idle $FG >/dev/null
+ok "sent for its tool_use_id; said; the turn went on and ended while it runs" "grep -q '\"background_tasks\",\"tool_use_id\":\"tu_fg\"' '$T/fgs/fake_claude_bg.txt' && said $FG 'Sent to the background: Run the slow tests. Claude Code goes on.' && said $FG 'go on in the background' && api '/api/thread?id=$FG' | grep -q '\"id\":\"bgf\"'"
+ok "nothing in the foreground: refused" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$FG'}' http://127.0.0.1:$PORT/api/background) = 409 ]"
+for i in $(seq 1 40); do said $FG 'A background task finished: Run the slow tests' && break; sleep 0.25; done
+ok "its end said after the turn" "said $FG 'A background task finished: Run the slow tests'"
+api /api/send "{\"id\":$FG,\"text\":\"run the slow tests in front\"}" >/dev/null
+cat > "$T/fgpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$FG']", timeout=8000); pg.click("[data-id='$FG']"); pg.wait_for_selector("#tobg:not(.hide)", timeout=10000)
+    print("LABEL", pg.get_attribute("#tobg", "aria-label"))
+    pg.click("#tobg"); pg.wait_for_timeout(2500); b.close()
+PY
+python3 "$T/fgpage.py" > "$T/fgpage.txt" 2>&1
+for i in $(seq 1 40); do [ $(api "/api/thread?id=$FG" | grep -o 'Sent to the background' | wc -l) -ge 2 ] 2>/dev/null && break; sleep 0.25; done
+ok "the remote page: To background while it runs, said for a screen reader, and it sends it" "grep -q 'LABEL Send to background: Run the slow tests' '$T/fgpage.txt' && [ \$(api '/api/thread?id=$FG' | grep -o 'Sent to the background' | wc -l) -ge 2 ]"
+wait_idle $FG >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a model switched in place (roadmap 55b): Claude Code's running session takes set_model, with no restart; one it refuses is said, and the thread stays on the model it had ---
 mkdir -p "$T/mip"
 rm -f "$T/in.log"; start   # (what the agents are sent: $T/in.log, from here)

@@ -188,6 +188,7 @@ typedef struct {
     AcList cmds;               /* its own commands or skills, as it last said them (roadmap 48) */
     int skills_rid;            /* Codex: the skills/list in flight */
     AtList tasks;              /* Claude's tasks: background ones go on across turns (roadmap 44b) */
+    char bg_desc[200];         /* what was sent to the background, until Claude Code answers (roadmap 95) */
     int signout_said;             /* "signed out" said this turn (roadmap 51) */
     int account_rid, account_said;  /* Codex's account/read (roadmap 53); the account said this session */
     char live_model[96], live_effort[24];   /* what the running session uses (roadmap 55): set at its start, then by each switch */
@@ -218,6 +219,12 @@ void turn_set_options(Turn *t, const TurnOpts *o);   /* before turn_opened */
 void turn_opened(Turn *t);                   /* the agent's process started: the handshake begins */
 void turn_line(Turn *t, const char *line);   /* a line from the agent */
 int  turn_stop_task(Turn *t, const char *task_id);
+/* Sent to the background (roadmap 95): what Claude Code runs in the foreground (a command or a subagent the turn waits on),
+ * if anything: its task, else NULL. turn_background sends it there (task_id NULL: that one), as Claude Code's Ctrl+B:
+ * the turn goes on, the task is one of its background tasks from then; the answer is said (sink.said, AS_NOTICE; an
+ * error, sink.error). 0 if it isn't Claude Code's, or nothing runs in the foreground. */
+const AtTask *turn_foreground(const Turn *t);
+int  turn_background(Turn *t, const char *task_id);
 /* An MCP server that needs signing in or didn't start, fixed from c3code (roadmap 54): MCPF_SIGNIN (its sign-in page:
  * sink.mcp_fix's MF_URL, then asked about until it's connected), MCPF_RESTART, MCPF_OFF (for this session). 1 if asked;
  * 0 if this agent can't (Codex can't turn one off) */

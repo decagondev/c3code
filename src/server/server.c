@@ -4755,6 +4755,8 @@ static void api_main(void *arg)
         { char rw[300]; if (running_words(t, rw, sizeof rw)) cJSON_AddStringToObject(o, "running", rw); }   /* what's running now (roadmap 66b) */
         if (t->session_lost) cJSON_AddBoolToObject(o, "lost", 1);   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
         cJSON_AddItemToObject(o, "tasks", tasks_json(t));   /* its background work still running (roadmap 44b) */
+        { const AtTask *fg = t->proc ? turn_foreground(&t->tn) : NULL;   /* what runs in the foreground, to send to the background (roadmap 95) */
+          if (fg) { cJSON *f = cJSON_AddObjectToObject(o, "foreground"); cJSON_AddStringToObject(f, "id", fg->id); cJSON_AddStringToObject(f, "description", fg->desc); } }
         context_fill_json(o, t);   /* how full, by Claude Code's own measure (roadmap 85b) */
         if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
         if (t->proc && t->tn.kind == TK_CLAUDE && turn_steer_waiting(&t->tn)) cJSON_AddNumberToObject(o, "steer_waiting", turn_steer_waiting(&t->tn));   /* sent while it works, not yet taken in (roadmap 88b) */
@@ -5262,6 +5264,11 @@ static void api_main(void *arg)
         if (!sv || !w) j->resp = err_reply(400, "Which server, and what: signin, restart, off or callback (with url).", &j->resp_len);
         else if (!t->proc) j->resp = err_reply(409, "Its session isn't running: send a message first.", &j->resp_len);
         else if (w == 9 ? !turn_mcp_callback(&t->tn, sv, url) : !turn_mcp_fix(&t->tn, sv, w)) j->resp = err_reply(400, w == 9 ? "Only Claude Code takes the address back, with a url." : "This agent can't do that from here.", &j->resp_len);
+        else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/background")) {   /* sent to the background (roadmap 95): what runs in the foreground (task: that one); the thread says the answer */
+        const char *task = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "task"));
+        if (!t->proc || !turn_background(&t->tn, task)) j->resp = err_reply(409, "Nothing is running in the foreground to send to the background.", &j->resp_len);
         else { t->ev_known = 0; j->resp = ok_reply(&j->resp_len); }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop_task")) {   /* one background task (roadmap 56b): its end says it stopped */

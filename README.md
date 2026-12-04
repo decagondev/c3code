@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.60: Sent to the background (round 41, feature 95; plan of record step 96). Feature 95 is done.
+- While Claude Code runs a command or a subagent in the foreground
+  (the turn waits on it), it can be sent to the background, as
+  Claude Code's own Ctrl+B does: "Send to background: ..." in the
+  desktop's Ctrl+K, "Send to background" in c3 tui's palette, the
+  remote page's "To background" button beside Stop, and
+  /api/background in c3code-server (whose thread now says what runs
+  in the foreground, "foreground").
+- c3code asks Claude Code (background_tasks) for that command alone.
+  The thread says it ("Sent to the background: Run the slow tests.
+  Claude Code goes on."), and Claude Code goes on with the turn. The
+  command is one of the thread's background tasks from then: listed,
+  its output to hand, Stop on it, and its end said, after the turn
+  too. One that had finished already is said so.
+- Tests: unit tests; a desktop test (t152); server checks, with the
+  remote page's button; a TUI check.
+
 v2.59: A question on the side, to Codex too (round 40, feature 94; plan of record step 95). Feature 94 is done.
 - "/btw" and a question, or "Ask on the side..." in the palette
   (Ctrl+K), now works in a Codex thread as in a Claude Code one,
