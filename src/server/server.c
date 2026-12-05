@@ -25,6 +25,8 @@
 #include "work/context_report.h"
 #include "work/fast_mode.h"
 #include "work/extra_repos.h"
+#include "work/saved_prompts.h"
+#include "core/placeholders.h"
 #include "work/agent_git.h"
 #include "work/onboarding.h"
 #include "work/outline.h"
@@ -3808,6 +3810,44 @@ static int shandoff_start(HThread *t, const char *recipient, const char *host, c
     return 1;
 }
 
+/* ---- your saved prompts (work/saved_prompts, roadmap 104): <data>/prompts.md, as the desktop keeps its own ---- */
+
+static int sprompts_load(SavedPrompt *out, int max)   /* read each time: the owner's edits count at once */
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/prompts.md", g_data);
+    char *all = pl_read_file(p, NULL);
+    if (!all) {   /* first use: the starter set, as the desktop writes it */
+        FILE *f = fopen(p, "wb");
+        if (f) { fputs(sp_starter(), f); fclose(f); }
+        return sp_parse(sp_starter(), out, max);
+    }
+    int n = sp_parse(all, out, max);
+    free(all);
+    return n;
+}
+
+static char *sprompt_value(const char *name, void *ctx)   /* a placeholder's value for this thread (core/placeholders), or NULL: left as written */
+{
+    const HThread *t = ctx;
+    if (!strcmp(name, "folder")) return strdup(t->folder);
+    if (!strcmp(name, "date")) { time_t now = time(NULL); char d[40]; strftime(d, sizeof d, "%Y-%m-%d", localtime(&now)); return strdup(d); }
+    if (!strcmp(name, "branch")) { char b[200]; return strdup(git_current_branch(t->folder, b, sizeof b) && b[0] ? b : "(no git branch)"); }
+    if (!strcmp(name, "changes")) {
+        int code = 0;
+        char *v = git_run(t->folder, NULL, &code, "diff HEAD --stat");
+        if (!v || !*v || code) { free(v); return strdup("(no uncommitted changes)"); }
+        size_t L = strlen(v);
+        while (L && (v[L - 1] == '\n' || v[L - 1] == '\r')) v[--L] = 0;
+        return v;
+    }
+    if (!strcmp(name, "last_error")) {
+        for (int i = t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "error")) return strdup(t->e[i].text);
+        return strdup("(no recent error in this thread)");
+    }
+    return NULL;   /* {{clipboard}} is the person's own: as written */
+}
+
 static int g_md_thoughts;   /* the agent's reasoning in the markdown: asked for (roadmap 103) */
 static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the shape the page renders */
 {
@@ -4800,6 +4840,21 @@ static void api_main(void *arg)
     } else if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
     else if (!strcmp(r->path, "/api/commands")) {   /* the agent's own commands (Claude) or skills (Codex), as it last said them (roadmap 48b) */
         cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "commands");
+        char aq0[8];
+        if (!(http_query_get(r->query, "all", aq0, sizeof aq0) && aq0[0] == '1')) { SavedPrompt sp[64]; int nsp = sprompts_load(sp, 64);   /* your saved prompts first, filled for the thread (roadmap 104); not with a Codex thread's skills to turn on and off (all=1) */
+          for (int i = 0; i < nsp; i++) {
+              char d[200], *filled = ph_expand(sp[i].body, sprompt_value, t);
+              sp_first_line(sp[i].body, d, sizeof d);
+              cJSON *x = cJSON_CreateObject();
+              cJSON_AddStringToObject(x, "name", sp[i].name);
+              cJSON_AddStringToObject(x, "description", d);
+              cJSON_AddStringToObject(x, "insert", "/");
+              cJSON_AddStringToObject(x, "prompt", filled ? filled : sp[i].body);
+              cJSON_AddBoolToObject(x, "saved", 1);
+              cJSON_AddItemToArray(a, x);
+              free(filled);
+          }
+          sp_free(sp, nsp); }
         cJSON_AddBoolToObject(o, "skills", t->tn.cmds.skills);
         char aq[8];
         int all = http_query_get(r->query, "all", aq, sizeof aq) && aq[0] == '1';   /* (all=1: a skill turned off too, marked, to turn it on again: roadmap 70b) */

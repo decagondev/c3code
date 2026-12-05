@@ -27,8 +27,8 @@ static const char k_remote_page[] =
 "if(cmdFor!==cur){cmdFor=cur;try{cmdl=await api('/api/commands?id='+cur);}catch(e){cmdl=null;}}"
 "const v=$('box').value;if(!/^[\\/$][^\\s]*$/.test(v)){c.innerHTML='';return;}"   /* (what's in the box now, after the fetch: not when it started) */
 "const q=v.slice(1).toLowerCase(),L=(cmdl&&cmdl.commands)||[],pre=L.filter(x=>x.name.toLowerCase().startsWith(q)),sub=L.filter(x=>!x.name.toLowerCase().startsWith(q)&&x.name.toLowerCase().includes(q));"
-"c.innerHTML=pre.concat(sub).slice(0,8).map(x=>'<button class=\"cmd\" role=\"option\" data-i=\"'+esc(x.insert+x.name)+'\"><b>'+esc(x.insert+x.name+(x.hint?' '+x.hint:''))+'</b><span>'+esc(x.description||'')+'</span></button>').join('');"
-"c.querySelectorAll('button').forEach(b=>b.onclick=()=>{$('box').value=b.dataset.i+' ';c.innerHTML='';$('box').focus();});}"
+"const sh=pre.concat(sub).slice(0,8);c.innerHTML=sh.map((x,i)=>'<button class=\"cmd\" role=\"option\" data-k=\"'+i+'\"><b>'+esc(x.insert+x.name+(x.hint?' '+x.hint:''))+'</b><span>'+esc((x.saved?'Your saved prompt: ':'')+(x.description||''))+'</span></button>').join('');"
+"c.querySelectorAll('button').forEach(b=>b.onclick=()=>{const x=sh[+b.dataset.k];$('box').value=x.saved?x.prompt:x.insert+x.name+' ';c.innerHTML='';$('box').focus();});}"   /* (a saved prompt: its text, filled for the thread, roadmap 104) */
 "const T=new URLSearchParams(location.search).get('t')||'';let cur=null,timer=null,lastMd='';"
 "const $=id=>document.getElementById(id);"
 "let es=null;function liveOk(){return es&&es.readyState===1;}"

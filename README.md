@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.69: Saved prompts, beyond the desktop (round 50, feature 104; plan of record step 105). Feature 104 is done.
+- The remote page and c3 tui now offer your saved prompts, as the
+  desktop's "/" menu does. c3code-server keeps its own prompts.md
+  in its data folder, with the desktop's starter set (review,
+  tests, explain, commit, plan) on first use. Edit it to add your
+  own; changes count at once.
+- On the remote page, type "/" and pick one: its text goes in the
+  message box. In c3 tui they come first in Ctrl+K's "The agent's
+  own commands and skills".
+- Placeholders are filled for the thread: {{branch}}, {{folder}},
+  {{date}}, {{changes}} and {{last_error}}. {{clipboard}} is left
+  as written.
+- Fixed: in c3 tui's lists, a description wider than its row (a
+  saved prompt's first line, say) was drawn past the list's edge,
+  over the label. It's now cut to fit.
+- Tests: unit tests; server checks; a TUI check.
+
 v2.68: The agent's reasoning, beyond the desktop (round 49, feature 103; plan of record step 104). Feature 103 is done.
 - c3code-server now keeps the agent's reasoning in the thread:
   Claude Code's thinking, Codex's reasoning summaries (or a local

@@ -853,6 +853,9 @@ static int h_commands(Engine *e, int thread, EngCmd *out, int max, char *err, un
         snprintf(out[n].desc, sizeof out[n].desc, "%s", ds ? ds : "");
         snprintf(out[n].hint, sizeof out[n].hint, "%s", hn ? hn : "");
         snprintf(out[n].insert, sizeof out[n].insert, "%s", in && *in ? in : "/");
+        out[n].saved = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "saved"));   /* (one of your saved prompts: roadmap 104) */
+        if (out[n].saved) snprintf(out[n].desc, sizeof out[n].desc, "Your saved prompt: %.170s", ds ? ds : "");
+        { const char *pr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "prompt")); snprintf(out[n].prompt, sizeof out[n].prompt, "%s", pr ? pr : ""); }
         n++;
     }
     cJSON_Delete(o);

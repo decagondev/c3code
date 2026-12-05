@@ -437,7 +437,7 @@ stages M and N.
 | 102 | v2.66 | *Done.* 101. A thread's other repositories in c3code-server, the remote page and c3 tui: attached and removed there, given to Claude Code and Codex as the desktop gives them, named to the other agents | 100 |
 | 103 | v2.67 | *Done.* 102. Codex thinking on a model that gives its reasoning as text (a local model): said as it thinks, as a summary's thinking is: the engine, so the desktop, c3code-server, the remote page and c3 tui at once | 66, 73 |
 | 104 | v2.68 | *Done.* 103. The agent's reasoning in c3code-server, the remote page and c3 tui: kept in the thread, shown or hidden as the desktop's "Show reasoning" is: the engine and the server, so the remote page and c3 tui | 102 |
-| 105 | v2.69 | 104. Your saved prompts on c3code-server, the remote page and c3 tui: the server's own prompts.md, offered first after "/" with their placeholders filled for the thread, as the desktop's are | 48 |
+| 105 | v2.69 | *Done.* 104. Your saved prompts on c3code-server, the remote page and c3 tui: the server's own prompts.md, offered first after "/" with their placeholders filled for the thread, as the desktop's are | 48 |
 | 106 | v2.70 | 105. CI checks on c3code-server, the remote page and c3 tui: a branch's pull request's checks asked for and said in the thread, and the failing ones' logs handed to the agent, as the desktop does | 104 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
@@ -560,7 +560,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 101. A thread's other repositories, beyond the desktop | Done (v2.66): c3code-server, the remote page and c3 tui. |
 | 102. Codex thinking on a local model, said as it thinks | Done (v2.67): the engine, so the desktop, c3code-server, the remote page and c3 tui at once. |
 | 103. The agent's reasoning, beyond the desktop | Done (v2.68): the engine and c3code-server, so the remote page and c3 tui. |
-| 104. Saved prompts, beyond the desktop | Planned (v2.69): c3code-server, so the remote page and c3 tui. |
+| 104. Saved prompts, beyond the desktop | Done (v2.69): c3code-server, so the remote page and c3 tui. |
 | 105. CI checks, beyond the desktop | Planned (v2.70): work/ci_checks (portable), c3code-server, so the remote page and c3 tui. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
@@ -2546,6 +2546,8 @@ that thread (`{{branch}}`, `{{folder}}`, `{{date}}`, `{{changes}}`, `{{last_erro
 own and stays as written). On the remote page a prompt picked after "/" puts its text in the message box; in c3 tui,
 "The agent's own commands and skills" (Ctrl+K) lists them first, and one picked goes in the message box. A file changed
 is read again. Server checks, c3 tui's TUI check and the unit tests. It ships whole at v2.69.
+
+*104 done at v2.69.* c3code-server keeps `prompts.md` in its data folder (the desktop's starter set on first use; read again each time, so the owner's edits count at once); `/api/commands` lists its prompts first, each with `saved`, its first line and its text with `{{branch}}`, `{{folder}}`, `{{date}}`, `{{changes}}` and `{{last_error}}` filled for the thread (`{{clipboard}}` as written), and not with a Codex thread's skills to turn on and off (`all=1`). The remote page's "/" menu says each as "Your saved prompt" and puts its text in the message box; c3 tui lists them first in "The agent's own commands and skills", and one picked goes in the message box. work/saved_prompts (portable) reads the file as the desktop does. Server checks, c3 tui's TUI check and the unit tests.
 
 ## Round 51: CI checks, beyond the desktop (written during v2.68's checks, before its work)
 

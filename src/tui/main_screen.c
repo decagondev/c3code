@@ -1077,7 +1077,10 @@ static void run_command(MainScreen *m, int c, int *quit)
             m->ac_items[i] = (PalItem){ m->ac_label[i], m->ac[i].desc, i + 1 };
         }
         palette_open(&m->pal, m->ac_items, n);
-        m->pal.title = m->ac[0].insert[0] == '$' ? "Codex's skills" : "Claude Code's commands";
+        int k = 0, nsaved;
+        while (k < n && m->ac[k].saved) k++;   /* (your saved prompts first: roadmap 104) */
+        nsaved = k;
+        m->pal.title = k == n ? "Your saved prompts" : m->ac[k].insert[0] == '$' ? (nsaved ? "Your saved prompts and Codex's skills" : "Codex's skills") : (nsaved ? "Your saved prompts and the agent's commands" : "Claude Code's commands");
         m->pal_mode = 16;
         break;
     }
@@ -1905,10 +1908,10 @@ int ms_key(MainScreen *m, const TermKey *k)
             say(m, msg);
             return 1;
         }
-        if (r >= 1 && m->pal_mode == 16 && r - 1 < m->nac) {   /* one of the agent's own: in the message box, for you to finish (roadmap 48b) */
+        if (r >= 1 && m->pal_mode == 16 && r - 1 < m->nac) {   /* one of the agent's own: in the message box, for you to finish (roadmap 48b); a saved prompt, its text (104) */
             char ins[80];
             snprintf(ins, sizeof ins, "%s%s ", m->ac[r - 1].insert, m->ac[r - 1].name);
-            input_set(&m->in, ins);
+            input_set(&m->in, m->ac[r - 1].saved ? m->ac[r - 1].prompt : ins);
             m->focus = F_COMPOSER;
             m->pal_mode = 0;
             return 1;

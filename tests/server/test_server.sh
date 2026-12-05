@@ -992,14 +992,14 @@ with sync_playwright() as p:
     b.close()
 PY
 python3 "$T/cmpage.py" > "$T/cmpage.txt" 2>&1; cp "$T/cmpage.txt" /tmp/c3_cmpage.txt 2>/dev/null; cp "$T/cmpage.png" /tmp/c3_cmpage.png 2>/dev/null
-ok "the remote page: as you type \"/\", the agent's commands, with what each does; one picked goes in the box" "grep -q 'PAGE /review-pr <number> *| *Review a pull request' '$T/cmpage.txt' && grep -q \"BOX '/review-pr '\" '$T/cmpage.txt'"
+ok "the remote page: as you type \"/\", the agent's commands, with what each does; one picked goes in the box" "grep -q 'PAGE .*/review-pr <number> *| *Review a pull request' '$T/cmpage.txt' && grep -q \"BOX '/review-pr '\" '$T/cmpage.txt'"
 CK=$(api /api/new "{\"folder\":\"$T/cproj\",\"agent\":\"codex\"}" | num id)
 api /api/send "{\"id\":$CK,\"text\":\"hi\"}" >/dev/null
 for k in 1 2; do for i in $(seq 1 40); do api "/api/thread?id=$CK" | grep -q '"approval"' && break; sleep 0.25; done; api /api/approve "{\"id\":$CK,\"choice\":0}" >/dev/null; sleep 0.5; done   # (its first command and edit ask)
 wait_idle $CK >/dev/null
 rm -f "$T/cproj/fake_codex_skills.txt"
 api /api/send "{\"id\":$CK,\"text\":\"\$pdf-reader summarise spec.pdf\"}" >/dev/null; wait_idle $CK >/dev/null
-ok "Codex's skills (the ones that are on), with \$; one named in a message goes to Codex as the skill" "api '/api/commands?id=$CK' | python3 -c \"import json,sys; o=json.load(sys.stdin); n=[x['name'] for x in o['commands']]; sys.exit(0 if o['skills'] and n == ['pdf-reader'] and o['commands'][0]['insert'] == '\$' else 1)\" && grep -q '\"name\":\"pdf-reader\"' '$T/cproj/fake_codex_skills.txt'"
+ok "Codex's skills (the ones that are on), with \$; one named in a message goes to Codex as the skill" "api '/api/commands?id=$CK' | python3 -c \"import json,sys; o=json.load(sys.stdin); n=[x['name'] for x in o['commands'] if not x.get('saved')]; sys.exit(0 if o['skills'] and n == ['pdf-reader'] and [x for x in o['commands'] if not x.get('saved')][0]['insert'] == '\$' else 1)\" && grep -q '\"name\":\"pdf-reader\"' '$T/cproj/fake_codex_skills.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- a conversation that starts again; what Claude recalled; a link that's done (roadmap 49b, 50b) ---
 mkdir -p "$T/rs"; rm -f "$T/rs/fake_claude_args.txt"
@@ -2132,5 +2132,27 @@ with sync_playwright() as p:
 PY
 python3 "$T/rsnpage.py" > "$T/rsnpage.txt" 2>&1
 ok "the remote page: Show reasoning shows it; remembered in that browser" "grep -q 'BEFORE False false' '$T/rsnpage.txt' && grep -q 'AFTER True true Hide reasoning' '$T/rsnpage.txt' && grep -q 'KEPT True true' '$T/rsnpage.txt'"
+# --- your saved prompts (roadmap 104): <data>/prompts.md, the starter set on first use; listed first after "/", filled for the thread; the page puts one's text in the box ---
+ok "saved prompts: the starter set, written on first use, listed first" "api '/api/commands?id=$RC' | python3 -c \"import json,sys; c=json.load(sys.stdin)['commands']; s=[x['name'] for x in c if x.get('saved')]; sys.exit(0 if s==['review','tests','explain','commit','plan'] and c[0].get('saved') else 1)\" && grep -q '^## review' '$T/data/prompts.md'"
+mkdir -p "$T/spr" && (cd "$T/spr" && git init -q && git commit -q --allow-empty -m init && git checkout -q -b feature-x)
+SPT=$(api /api/new "{\"folder\":\"$T/spr\"}" | num id)
+printf '# mine\n\n## fixit\nFix this: {{last_error}}\nOn {{branch}} in {{folder}}, {{clipboard}}.\n' > "$T/data/prompts.md"
+ok "a changed prompts.md: read again; its placeholders filled for the thread, {{clipboard}} as written" "api '/api/commands?id=$SPT' | python3 -c \"import json,sys; c=[x for x in json.load(sys.stdin)['commands'] if x.get('saved')]; sys.exit(0 if len(c)==1 and c[0]['name']=='fixit' and c[0]['description']=='Fix this: {{last_error}}' and c[0]['prompt']=='Fix this: (no recent error in this thread)\nOn feature-x in $T/spr, {{clipboard}}.' else 1)\""
+cat > "$T/sppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector(".t >> nth=0", timeout=8000)
+    pg.evaluate("open_($SPT)"); pg.wait_for_selector("#box", state="visible", timeout=4000)
+    pg.fill("#box", ""); pg.type("#box", "/fix")
+    pg.wait_for_selector("#cmds button", timeout=4000)
+    print("PAGE", pg.inner_text("#cmds").replace("\n", " | "))
+    pg.click("#cmds button:has-text('/fixit')")
+    print("BOX", pg.input_value("#box").replace("\n", " | "))
+    b.close()
+PY
+python3 "$T/sppage.py" > "$T/sppage.txt" 2>&1
+ok "the remote page: after \"/\", your saved prompt, said as yours; picked, its text in the box" "grep -qF 'PAGE /fixit | Your saved prompt: Fix this: {{last_error}}' '$T/sppage.txt' && grep -qF 'BOX Fix this: (no recent error in this thread) | On feature-x in $T/spr, {{clipboard}}.' '$T/sppage.txt'"
+rm -f "$T/data/prompts.md"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

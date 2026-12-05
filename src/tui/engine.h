@@ -35,7 +35,7 @@ typedef struct { char label[600]; int chosen; } EngSetupItem;
 typedef struct { char behavior[8], source[24], rule[400], where[60]; } EngRule;   /* a rule Claude Code keeps in a settings file (roadmap 83b) */
 typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skill, on or off (roadmap 70b) */   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
 
-typedef struct { char name[64], desc[200], hint[80], insert[2]; } EngCmd;   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
+typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;   /* saved: one of your saved prompts, its text filled for the thread in prompt (roadmap 104) */   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
 
 typedef struct { char where[300], status[900]; int own, sent, pending, keys_refused; } EngTraceExport;
 typedef struct { char trace_id[33], day[11], line[400]; int failed; } EngTvTurn;

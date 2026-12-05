@@ -45,6 +45,7 @@
 #include "work/claude_models.h"
 #include "work/fast_mode.h"
 #include "work/extra_repos.h"
+#include "work/saved_prompts.h"
 #include "work/agent_git.h"
 #include "work/ext_import.h"
 #include "work/onboarding.h"
@@ -1827,6 +1828,26 @@ static void test_widgets(void)
     CHECK(strstr(d, "item 15") && strstr(d, "item 17") && !strstr(d, "item 14"));
     CHECK(screen_style(s, 1, 2).bg == th->sel.bg);   /* the selected row is highlighted */
     free(d);
+    {   /* a right-hand text wider than the row stays in it, and leaves the label room (roadmap 104: a saved prompt's first line) */
+        ListItem wide[1] = { { "/plan", "Your saved prompt: Before changing anything, write a step-by-step plan", 0, 0 } };
+        ListView wv = { wide, 1, 0, 0 };
+        Screen *s2 = screen_new(40, 3);
+        screen_clear(s2, STYLE_PLAIN);
+        screen_fill(s2, 0, 0, 40, 3, '#', STYLE_PLAIN);
+        Rect wr = { 5, 0, 30, 1 };
+        list_draw(&wv, s2, wr, th, 0);
+        char *d2 = screen_dump(s2);
+        CHECK(!strncmp(d2, "#####", 5) && strstr(d2, "/plan") && !strncmp(d2 + 35, "#####", 5) && strstr(d2, "Your saved"));   /* (nothing drawn outside the row) */
+        free(d2);
+        ListItem side[1] = { { "A long thread title here", "can't resume", 0, 0 } };   /* (one that fits goes first, as ever: the label is cut) */
+        ListView sv = { side, 1, 0, 0 };
+        Rect sr = { 0, 1, 25, 1 };
+        list_draw(&sv, s2, sr, th, 0);
+        d2 = screen_dump(s2);
+        CHECK(strstr(d2, "A long thr can't resume"));
+        free(d2);
+        screen_free(s2);
+    }
 
     TLines ls = { 0 };
     for (int i = 0; i < 10; i++) { char t[16]; snprintf(t, 16, "line %d", i); tlines_add_text(&ls, t, th->text); }
@@ -6782,6 +6803,24 @@ static void test_mcp_ask(void)
     CHECK(!mcp_ask_claude_schema("{\"questions\":[]}", &ord) && !ord && mcp_ask_claude_count("{}", first, sizeof first) == 0);
 }
 
+static void test_saved_prompts(void)   /* roadmap 104: prompts.md as the desktop reads it */
+{
+    SavedPrompt p[8];
+    int n = sp_parse("# c3code saved prompts\n# a comment\n\n## review\r\nReview it.\nCarefully.\n\n\n## empty\n## last\n\n  Fix {{last_error}}", p, 8);
+    CHECK(n == 3 && !strcmp(p[0].name, "review") && !strcmp(p[0].body, "Review it.\nCarefully.") && !strcmp(p[1].name, "empty") && !p[1].body[0] && !strcmp(p[2].name, "last") && !strcmp(p[2].body, "  Fix {{last_error}}"));
+    sp_free(p, n);
+    n = sp_parse(sp_starter(), p, 8);
+    CHECK(n == 5 && !strcmp(p[0].name, "review") && !strcmp(p[4].name, "plan") && strstr(p[3].body, "commit message"));
+    char d[16];
+    sp_first_line(p[0].body, d, sizeof d);
+    CHECK(strlen(d) == 15 && !strncmp(d, p[0].body, 15));
+    sp_free(p, n);
+    sp_first_line("caf\xC3\xA9 au lait", d, 5);   /* (cut on a character's edge) */
+    CHECK(!strcmp(d, "caf"));
+    CHECK(sp_parse(NULL, p, 8) == 0 && sp_parse("## a\nx\n## b\ny", p, 1) == 1 && !strcmp(p[0].body, "x"));
+    sp_free(p, 1);
+}
+
 static void test_extra_repos(void)   /* roadmap 101: a thread's other repositories, beyond the desktop */
 {
     char d[200] = "", why[200];
@@ -6950,7 +6989,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_commands", test_codex_commands }, { "codex_reqs", test_codex_reqs }, { "codex_roots", test_codex_roots }, { "extra_repos", test_extra_repos }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_commands", test_codex_commands }, { "codex_reqs", test_codex_reqs }, { "codex_roots", test_codex_roots }, { "extra_repos", test_extra_repos }, { "saved_prompts", test_saved_prompts }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

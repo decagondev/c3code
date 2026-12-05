@@ -973,13 +973,27 @@ int main(void)
         }
         if (listed) {
             int desc = screen_has("Review a pull request");
-            pl_pty_write(p, "review", 6);
+            pl_pty_write(p, "review-pr", 9);   /* ("review" is one of your saved prompts too: roadmap 104) */
             wait_for("review", 800);
             pl_pty_write(p, "\r", 1);
             put = desc && wait_for("/review-pr ", 2000);
             pl_pty_write(p, "\x15", 1);   /* (Ctrl+U: the box emptied again) */
         }
         check("the agent's own commands in c3 tui: listed with what each does; one chosen in the message box", listed && put);
+        int saved = 0, text = 0;   /* your saved prompts (roadmap 104): first, said as yours; one picked, its text in the message box */
+        pl_pty_write(p, "\x0b", 1);
+        wait_for("Commands", 1500);
+        pl_pty_write(p, "own commands", 12);
+        wait_for("own commands and skills", 1500);
+        pl_pty_write(p, "\r", 1);
+        saved = wait_for("Your saved prompts and", 2000) && wait_for("Your saved prompt:", 1500);
+        pl_pty_write(p, "plan", 4);
+        wait_for("plan", 800);
+        pl_pty_write(p, "\r", 1);
+        text = wait_for("me to approve it:", 2000);   /* (the message box shows its end) */
+        pl_pty_write(p, "\x15", 1);
+        if (!(saved && text)) { printf("    (104: saved %d text %d)\n", saved, text); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("your saved prompts in c3 tui: listed first, said as yours; one picked, its text in the message box", saved && text);
     }
     {   /* a conversation that starts again (49b): said in the conversation */
         char srv[2000];

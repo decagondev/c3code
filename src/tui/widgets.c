@@ -120,6 +120,11 @@ void list_draw(ListView *v, Screen *s, Rect r, const Theme *th, int focused)
             screen_text(s, r.x + 1, r.y + row, "\xE2\x97\x8F", b, 1);
             lead = 2;
         }
+        if (rw) {   /* a right-hand text goes first, as ever, but one wider than the row leaves the label its first few columns; the rest of it is cut */
+            int avail = r.w - 2 - lead, tw = utf8_columns(it->text), keep = tw < 8 ? tw : 8;
+            if (rw > avail - keep - 1) rw = avail - keep - 1;
+            if (rw < 0) rw = 0;
+        }
         screen_text(s, r.x + 1 + lead, r.y + row, it->text, st, r.w - 2 - lead - (rw ? rw + 1 : 0));
         if (rw) { Style d = sel ? st : th->dim; screen_text(s, r.x + r.w - 1 - rw, r.y + row, it->right, d, rw); }
     }
