@@ -2203,5 +2203,46 @@ mkdir -p "$T/unch" && (cd "$T/unch" && git init -q)
 UN=$(api /api/new "{\"folder\":\"$T/unch\"}" | num id)
 api /api/send "{\"id\":$UN,\"text\":\"run the tests, unchecked\"}" >/dev/null; sleep 1; wait_idle $UN >/dev/null
 ok "what Auto mode couldn't check: which steps, what to do; the reply; not a failed turn, nor Claude Code's tag" "said $UN 'Auto mode couldn.t check some of Claude Code.s steps, so they didn.t run: Bash (2 calls), Write. They weren.t judged unsafe. Auto mode.s check doesn.t run in this session: to run them, switch this thread to another mode.' && said $UN 'I tried to run the tests but couldn' && ! said $UN 'The turn failed' && ! said $UN 'auto_mode_unchecked'"
+# --- other people's pull requests (roadmap 107): listed through gh; one's description and review comments; a thread on its branch to check it out, review it, or address them ---
+mkdir -p "$T/bin"; export PATH="$T/bin:$PATH"
+[ -f "$T/bin/gh" ] && cp "$T/bin/gh" "$T/gh.keep2"
+cat > "$T/bin/gh" <<'GH'
+#!/bin/sh
+# a stand-in GitHub CLI for pull requests
+case "$1 $2" in
+  "pr list") echo '[{"number":12,"title":"Fix the port","author":{"login":"ana"},"headRefName":"fix-port","isDraft":false,"reviewDecision":"CHANGES_REQUESTED","url":"u"},{"number":13,"title":"Docs","author":{"login":"bo"},"headRefName":"docs","isDraft":true,"reviewDecision":""}]' ;;
+  "pr view") echo '{"number":12,"title":"Fix the port","body":"It reads PORT.","url":"u","comments":[],"reviews":[{"author":{"login":"bo"},"state":"CHANGES_REQUESTED","body":"Add a test."}]}' ;;
+  "api repos/{owner}/{repo}/pulls/12/comments") echo '[{"path":"src/app.js","line":2,"user":{"login":"bo"},"body":"Use 8080 here."}]' ;;
+  "pr checkout") git checkout -q -b "pr-$3" 2>/dev/null; echo "Switched to branch 'fix-port'" ;;
+  *) echo "https://github.com/o/r/pull/7" ;;
+esac
+GH
+chmod +x "$T/bin/gh"
+rm -rf "$T/prr" && mkdir -p "$T/prr" && (cd "$T/prr" && git init -q && git commit -q --allow-empty -m init)
+PR=$(api /api/new "{\"folder\":\"$T/prr\"}" | num id)
+prs() { for i in $(seq 1 40); do o=$(api "/api/prs?id=$PR${1:-}"); echo "$o" | grep -q '"prs"' && { echo "$o"; return; }; sleep 0.25; done; echo "$o"; }
+ok "the open pull requests, through gh: number, title, author, branch, draft, the review in words" "prs | python3 -c \"import json,sys; p=json.load(sys.stdin)['prs']; sys.exit(0 if p[0]=={'number':12,'title':'Fix the port','author':'ana','branch':'fix-port','review':'changes requested'} and p[1]['draft'] and p[1]['review']=='' else 1)\""
+prv() { for i in $(seq 1 40); do o=$(api "/api/prs/view?id=$PR&number=12"); echo "$o" | grep -q '"title"' && { echo "$o"; return; }; sleep 0.25; done; echo "$o"; }
+ok "one's description and review comments, numbered, the comments on lines too" "prv | python3 -c \"import json,sys; v=json.load(sys.stdin); sys.exit(0 if v['body']=='It reads PORT.' and v['ncomments']==2 and v['comments']=='1. bo (review): Add a test.\n2. src/app.js, line 2 (bo): Use 8080 here.\n' else 1)\""
+RV=$(api /api/prs/thread "{\"id\":$PR,\"number\":12,\"kind\":\"review\"}" | num id)
+for i in $(seq 1 40); do said $RV 'On pull request #12' && break; sleep 0.25; done; sleep 1; wait_idle $RV >/dev/null
+ok "review it: a worktree thread on its branch, read-only, titled; checked out there; then the desktop's request" "api '/api/thread?id=$RV' | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if t['title']=='PR #12 review: Fix the port' else 1)\" && api /api/threads | python3 -c \"import json,sys; t=[x for x in json.load(sys.stdin) if x['id']==$RV][0]; sys.exit(0 if t['mode']=='plan' and t['folder']!='$T/prr' else 1)\" && said $RV 'On pull request #12.s branch.' && said $RV 'Review pull request #12, ..Fix the port.. by ana; you.re on its branch.'"
+AD=$(api /api/prs/thread "{\"id\":$PR,\"number\":12,\"kind\":\"address\"}" | num id)
+for i in $(seq 1 40); do said $AD 'Address the review comments' && break; sleep 0.25; done; wait_idle $AD >/dev/null
+ok "address its review comments: each one, numbered, in the request" "said $AD 'Address the review comments on pull request #12' && said $AD '2. src/app.js, line 2 (bo): Use 8080 here.'"
+ok "refused, said why: not in the list; a kind it doesn't know; nothing to address" "api /api/prs/thread '{\"id\":$PR,\"number\":99,\"kind\":\"review\"}' | grep -q 'isn.t in the list' && api /api/prs/thread '{\"id\":$PR,\"number\":12,\"kind\":\"merge\"}' | grep -q 'Which' && api /api/prs/thread '{\"id\":$PR,\"number\":13,\"kind\":\"address\"}' | grep -q 'no review comments'"
+cat > "$T/prpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PR']", timeout=8000); pg.click("[data-id='$PR']"); pg.wait_for_selector("#prsbtn", timeout=8000)
+    pg.click("#prsbtn"); pg.wait_for_selector("[data-pr='12']", timeout=10000)
+    print("LIST", pg.inner_text("#prs").replace("\n", " | "))
+    pg.click("[data-pr='12']"); pg.wait_for_selector("[data-prk='address']", timeout=10000)
+    print("VIEW", pg.inner_text("#prview").replace("\n", " | ")); b.close()
+PY
+python3 "$T/prpage.py" > "$T/prpage.txt" 2>&1
+ok "the remote page: Pull requests, the list; one's description, its review comments and the three" "grep -q 'LIST Pull requests.*#12 Fix the port.*ana.*fix-port.*changes requested' '$T/prpage.txt' && grep -q 'VIEW #12 Fix the port | It reads PORT.*Add a test.*Check it out in a thread.*Have the agent review it.*Have the agent address its review comments' '$T/prpage.txt'"
+if [ -f "$T/gh.keep2" ]; then cp "$T/gh.keep2" "$T/bin/gh"; else rm -f "$T/bin/gh"; fi
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

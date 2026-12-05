@@ -35,7 +35,8 @@ typedef struct { char label[600]; int chosen; } EngSetupItem;
 typedef struct { char behavior[8], source[24], rule[400], where[60]; } EngRule;   /* a rule Claude Code keeps in a settings file (roadmap 83b) */
 typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skill, on or off (roadmap 70b) */   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
 
-typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;   /* saved: one of your saved prompts, its text filled for the thread in prompt (roadmap 104) */   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
+typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
+typedef struct { int number; char title[200], about[240]; } EngPr;   /* a pull request (roadmap 107): about: its author, branch, draft, review in words */   /* saved: one of your saved prompts, its text filled for the thread in prompt (roadmap 104) */   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
 
 typedef struct { char where[300], status[900]; int own, sent, pending, keys_refused; } EngTraceExport;
 typedef struct { char trace_id[33], day[11], line[400]; int failed; } EngTvTurn;
@@ -196,7 +197,10 @@ struct Engine {
     int (*to_background)(Engine *e, int thread, char *err, unsigned errcap);   /* send what Claude Code runs in the foreground to the background (roadmap 95): 1 if asked; the answer comes in the thread */
     int (*claude_status)(Engine *e, int thread, char *err, unsigned errcap);   /* Claude Code's own /status (roadmap 96): 1 if asked; the thread says it */
     int (*repos)(Engine *e, int thread, const char *add, const char *remove, char *list, unsigned listcap, char *err, unsigned errcap);   /* a thread's other repositories (roadmap 101): one attached (add) or removed (remove), or neither; 1 if done, list: them now, one a line; what's said comes in the thread */
-    int (*ci)(Engine *e, int thread, int fix, char *err, unsigned errcap);   /* a branch's CI checks (roadmap 105): asked (fix 0), or the failing ones handed to the agent (fix 1); 1 if done; the thread says the answer */
+    int (*ci)(Engine *e, int thread, int fix, char *err, unsigned errcap);
+    int (*prs)(Engine *e, int thread, EngPr *out, int max, char *err, unsigned errcap);   /* other people's pull requests (roadmap 107): the thread's repository's open ones, how many, or -1 (err: why) */
+    int (*pr_comments)(Engine *e, int thread, int number, char *err, unsigned errcap);   /* how many review comments a pull request has (read now), or -1 */
+    int (*pr_thread)(Engine *e, int thread, int number, const char *kind, char *err, unsigned errcap);   /* a thread on its branch ("checkout", "review", "address"): the new thread, or 0 */   /* a branch's CI checks (roadmap 105): asked (fix 0), or the failing ones handed to the agent (fix 1); 1 if done; the thread says the answer */
     int (*cd_trust)(Engine *e, int thread, char *err, unsigned errcap);   /* Claude Code moved to another folder (roadmap 97): trust the folder it asked about, and move; the thread says the answer */
     int (*unsteer)(Engine *e, int thread, char *err, unsigned errcap);   /* take back the message sent while Claude Code works (roadmap 88b): 1 if asked; what happens comes in the thread */
     int (*fast)(Engine *e, int thread, int *now_on, char *err, unsigned errcap);   /* Fast, turned on if it isn't, off if it is (roadmap 89b): 1 if taken, *now_on what it is now; what the agent says comes in the thread */

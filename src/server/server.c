@@ -27,6 +27,7 @@
 #include "work/extra_repos.h"
 #include "work/saved_prompts.h"
 #include "work/ci_checks.h"
+#include "work/pull_reqs.h"
 #include "core/textutil.h"
 #include "core/placeholders.h"
 #include "work/agent_git.h"
@@ -124,6 +125,7 @@ typedef struct {
     char cd_trust[1024];   /* Claude Code moved to another folder (roadmap 97b): the folder it asked to be trusted in, exactly, until the person answers ("" none) */
     char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
+    char *prs_out; long long prs_at; int prs_asking; int prv_number, prv_asking; char *prv_view, *prv_lines;   /* other people's pull requests (work/pull_reqs, roadmap 107): gh's list, as last asked; one's view and line comments */
     char *ci_fix; int ci_asking;   /* CI checks (work/ci_checks, roadmap 105): the failure to hand to the agent, as last asked; a check under way */
     char repos[4200]; int repos_restart, repos_told;   /* its other repositories, one a line (work/extra_repos, roadmap 101); its session starts again with the next message to take them; another agent has been told them */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
@@ -3856,6 +3858,63 @@ static void sci_worker(void *arg)
     if (!pl_post_main(sci_deliver, c)) { free(c->fix); free(c); }
 }
 
+/* ---- other people's pull requests (work/pull_reqs, roadmap 107): gh, away from the main loop ---- */
+
+enum { SPR_LIST, SPR_VIEW, SPR_CHECKOUT };
+typedef struct { int tid, kind, number, code; char folder[1024], gh[1024]; char *out, *out2, *msg; } SPr;
+
+static void spr_deliver(void *arg)   /* main loop */
+{
+    SPr *c = arg;
+    HThread *t = by_id(c->tid);
+    if (t && c->kind == SPR_LIST) { free(t->prs_out); t->prs_out = c->out ? c->out : strdup(""); c->out = NULL; t->prs_at = (long long)time(NULL); t->prs_asking = 0; }
+    else if (t && c->kind == SPR_VIEW) { free(t->prv_view); free(t->prv_lines); t->prv_view = c->out; t->prv_lines = c->out2; c->out = c->out2 = NULL; t->prv_number = c->number; t->prv_asking = 0; }
+    else if (t && c->kind == SPR_CHECKOUT) {   /* the new thread on its branch: then the request, if there's one */
+        char m[400];
+        if (c->code == 0) {
+            snprintf(m, sizeof m, "On pull request #%d's branch.", c->number);
+            add_entry(t, "info", m, 1);
+            if (c->msg) thread_send(t, c->msg);
+        } else {
+            char w[260] = "";
+            snprintf(w, sizeof w, "%.250s", c->out && *c->out ? c->out : "gh failed");
+            for (char *x = w; *x; x++) if (*x == '\n' || *x == '\r') *x = ' ';
+            snprintf(m, sizeof m, "Couldn't check out pull request #%d: %s", c->number, w);
+            add_entry(t, "error", m, 1);
+        }
+        t->ev_known = 0;
+        save_index();
+    }
+    free(c->out); free(c->out2); free(c->msg);
+    free(c);
+}
+
+static void spr_worker(void *arg)
+{
+    SPr *c = arg;
+    char cmd[1300];
+    int code = 0;
+    if (!c->gh[0]) { c->code = -1; c->out = NULL; }
+    else if (c->kind == SPR_LIST) { snprintf(cmd, sizeof cmd, "\"%s\" pr list --json number,title,author,headRefName,isDraft,reviewDecision,url --limit 50", c->gh); c->out = pl_run(cmd, c->folder, NULL, 1u << 20, 60000, &code); }
+    else if (c->kind == SPR_VIEW) {
+        snprintf(cmd, sizeof cmd, "\"%s\" pr view %d --json number,title,body,url,comments,reviews", c->gh, c->number);
+        c->out = pl_run(cmd, c->folder, NULL, 1u << 20, 60000, &code);
+        snprintf(cmd, sizeof cmd, "\"%s\" api repos/{owner}/{repo}/pulls/%d/comments", c->gh, c->number);   /* comments on lines */
+        c->out2 = pl_run(cmd, c->folder, NULL, 1u << 20, 60000, &code);
+    } else { snprintf(cmd, sizeof cmd, "\"%s\" pr checkout %d --force", c->gh, c->number); c->out = pl_run(cmd, c->folder, NULL, 1u << 16, 120000, &c->code); }
+    if (!pl_post_main(spr_deliver, c)) { free(c->out); free(c->out2); free(c->msg); free(c); }
+}
+
+static void spr_start(HThread *t, int kind, int number, const char *msg)
+{
+    SPr *c = calloc(1, sizeof *c);
+    c->tid = t->id; c->kind = kind; c->number = number;
+    c->msg = msg ? strdup(msg) : NULL;
+    snprintf(c->folder, sizeof c->folder, "%s", t->folder);
+    if (!pl_find_program("gh", c->gh, sizeof c->gh)) c->gh[0] = 0;
+    pl_thread_start(spr_worker, c);
+}
+
 /* ---- your saved prompts (work/saved_prompts, roadmap 104): <data>/prompts.md, as the desktop keeps its own ---- */
 
 static int sprompts_load(SavedPrompt *out, int max)   /* read each time: the owner's edits count at once */
@@ -5554,6 +5613,88 @@ static void api_main(void *arg)
             save_index();
             j->resp = ok_reply(&j->resp_len);
         }
+    }
+    else if (!strcmp(r->path, "/api/prs") && strcmp(r->method, "POST")) {   /* the thread's repository's open pull requests (roadmap 107): asked of gh, again after a minute */
+        char rq[8];
+        int again = http_query_get(r->query, "refresh", rq, sizeof rq) && rq[0] == '1';
+        if (!t->prs_asking && (!t->prs_out || again || (long long)time(NULL) - t->prs_at > 60)) { t->prs_asking = 1; spr_start(t, SPR_LIST, 0, NULL); }
+        cJSON *o = cJSON_CreateObject();
+        if (t->prs_asking && !t->prs_out) cJSON_AddBoolToObject(o, "asking", 1);
+        else {
+            PrRow rows[50];
+            int n = pr_parse_list(t->prs_out, rows, 50);
+            if (n < 0) { char w[300]; snprintf(w, sizeof w, "Couldn't list pull requests: %.240s", t->prs_out && *t->prs_out ? t->prs_out : "is the GitHub CLI (gh) installed and signed in?"); for (char *x = w; *x; x++) if (*x == '\n' || *x == '\r') *x = ' '; cJSON_AddStringToObject(o, "error", w); }
+            cJSON *a = cJSON_AddArrayToObject(o, "prs");
+            for (int k = 0; k < n; k++) {
+                cJSON *x = cJSON_CreateObject();
+                cJSON_AddNumberToObject(x, "number", rows[k].number);
+                cJSON_AddStringToObject(x, "title", rows[k].title);
+                cJSON_AddStringToObject(x, "author", rows[k].author);
+                cJSON_AddStringToObject(x, "branch", rows[k].branch);
+                cJSON_AddStringToObject(x, "review", pr_decision_words(rows[k].decision));
+                if (rows[k].draft) cJSON_AddBoolToObject(x, "draft", 1);
+                cJSON_AddItemToArray(a, x);
+            }
+            if (t->prs_asking) cJSON_AddBoolToObject(o, "asking", 1);   /* (asked again: this is the last answer) */
+        }
+        j->resp = reply(200, o, &j->resp_len);
+    }
+    else if (!strcmp(r->path, "/api/prs/view")) {   /* one pull request: its description and review comments (roadmap 107) */
+        char nq[16];
+        int num = http_query_get(r->query, "number", nq, sizeof nq) ? atoi(nq) : 0;
+        if (num <= 0) j->resp = err_reply(400, "Which pull request? Its number, please.", &j->resp_len);
+        else {
+            if (!t->prv_asking && t->prv_number != num) { t->prv_asking = 1; t->prv_number = 0; spr_start(t, SPR_VIEW, num, NULL); }
+            cJSON *o = cJSON_CreateObject();
+            if (t->prv_asking || t->prv_number != num) cJSON_AddBoolToObject(o, "asking", 1);
+            else {
+                cJSON *v = t->prv_view ? cJSON_Parse(t->prv_view) : NULL;
+                cJSON_AddNumberToObject(o, "number", num);
+                if (!v) { char w[300]; snprintf(w, sizeof w, "Couldn't read pull request #%d: %.200s", num, t->prv_view && *t->prv_view ? t->prv_view : "is the GitHub CLI (gh) installed and signed in?"); cJSON_AddStringToObject(o, "error", w); }
+                else {
+                    const char *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(v, "title")), *bo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(v, "body"));
+                    cJSON_AddStringToObject(o, "title", ti ? ti : "");
+                    cJSON_AddStringToObject(o, "body", bo ? bo : "");
+                    int nt = 0;
+                    char *tasks = pr_tasks(t->prv_view, t->prv_lines, &nt);
+                    cJSON_AddStringToObject(o, "comments", tasks ? tasks : "");
+                    cJSON_AddNumberToObject(o, "ncomments", nt);
+                    free(tasks);
+                }
+                cJSON_Delete(v);
+            }
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/prs/thread")) {   /* a thread on its branch, in a worktree of its own: check it out, review it, or address its review comments (roadmap 107) */
+        int num = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "number"));
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "kind"));
+        int k = !kind ? -1 : !strcmp(kind, "checkout") ? 0 : !strcmp(kind, "review") ? 1 : !strcmp(kind, "address") ? 2 : -1;
+        PrRow rows[50];
+        int n = t->prs_out ? pr_parse_list(t->prs_out, rows, 50) : -1, at = -1;
+        for (int pq = 0; pq < n; pq++) if (rows[pq].number == num) at = pq;
+        char *tasks = k == 2 && t->prv_number == num ? pr_tasks(t->prv_view, t->prv_lines, NULL) : NULL;
+        char werr[320] = "", name[40];
+        if (k < 0) j->resp = err_reply(400, "Which: {\"number\": N, \"kind\": \"checkout\", \"review\" or \"address\"}.", &j->resp_len);
+        else if (at < 0) j->resp = err_reply(400, "That pull request isn't in the list: list them first.", &j->resp_len);
+        else if (k == 2 && !tasks) j->resp = err_reply(409, "It has no review comments to address (or they haven't been read yet).", &j->resp_len);
+        else {
+            snprintf(name, sizeof name, "pr %d%s", num, k == 1 ? " review" : k == 2 ? " fixes" : "");
+            const char *ro = !strcmp(t->agent, "claude") ? "plan" : is_codex(t) ? "read-only" : NULL;   /* a review reads; it doesn't change files */
+            HThread *w = worktree_thread_new(t->wt_main[0] ? t->wt_main : t->folder, name, t->agent, k == 1 ? ro : NULL, werr, sizeof werr);
+            if (!w) j->resp = err_reply(400, werr[0] ? werr : "It couldn't be started.", &j->resp_len);
+            else {
+                snprintf(w->title, sizeof w->title, "PR #%d%s: %.150s", num, k == 1 ? " review" : k == 2 ? " fixes" : "", rows[at].title);
+                char *msg = k == 1 ? pr_review_request(num, rows[at].title, rows[at].author) : k == 2 ? pr_address_request(num, rows[at].title, tasks) : NULL;
+                spr_start(w, SPR_CHECKOUT, num, msg);
+                free(msg);
+                save_index();
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "id", w->id);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        }
+        free(tasks);
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ci")) {   /* its branch's pull request's CI checks (roadmap 105): asked, said in the thread when gh answers */
         if (t->ci_asking) j->resp = err_reply(409, "CI is being checked already: the thread says when it's done.", &j->resp_len);

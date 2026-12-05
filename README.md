@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.72: Other people's pull requests, beyond the desktop (round 53, feature 107; plan of record step 108). Feature 107 is done.
+- The remote page and c3 tui can now review a repository's open
+  pull requests, as the desktop's "Review pull requests" can: the
+  list (author, branch, draft, review state), and one's
+  description and review comments, through gh.
+- From one, start a thread on its branch, in a worktree of its own:
+  to check it out, to have the agent review it (read-only), or to
+  have it address the review comments, each one listed for it.
+- On the page: "Pull requests" beside "Check CI". In c3 tui:
+  "Pull requests…" in Ctrl+K.
+- Tests: unit tests; server checks; a TUI check.
+
 v2.71: What Auto mode couldn't check (round 52, feature 106; plan of record step 107). Feature 106 is done.
 - Claude Code 2.1.337 reports steps that Auto mode refused without
   its safety check (the check doesn't run for the session, or gave

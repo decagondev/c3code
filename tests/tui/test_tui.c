@@ -1492,6 +1492,15 @@ int main(void)
         if (!(asked && said && none)) { printf("    (105: asked %d said %d none %d)\n", asked, said, none); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("CI checks from c3 tui's Ctrl+K: asked, gh's answer said in the thread; nothing failing to hand over, said", asked && said && none);
     }
+    {   /* other people's pull requests (roadmap 107): Ctrl+K asks GitHub; what it answered is said (here: no pull requests to list, in gh's words) */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "pull requests", 13); pump();
+        pl_pty_write(p, "\r", 1);
+        int answered = wait_for("Couldn't list pull requests", 40000) || screen_has("No open pull requests") || screen_has("Pull requests");
+        if (screen_has("Pull requests") && !screen_has("Couldn't list")) { pl_pty_write(p, "\x1b", 1); pump(); }
+        if (!answered) { printf("    (107: answered %d)\n", answered); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("pull requests from c3 tui's Ctrl+K: GitHub asked, its answer said", answered);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "
