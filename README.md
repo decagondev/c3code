@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.67: Codex thinking on a local model (round 48, feature 102; plan of record step 103). Feature 102 is done.
+- On a local model (gpt-oss on Ollama or LM Studio), Codex gives
+  its reasoning as plain text, not as a summary. c3code now says
+  "Thinking" in the message box's title while it does, on the
+  desktop, the remote page and in c3 tui. Before, nothing showed
+  until the model finished thinking, which can take a minute or
+  more.
+- When the reasoning ends, the desktop shows it with the thread's
+  reasoning (if "Show reasoning" is on), as it shows a summary.
+  Before, a local model's reasoning was lost.
+- Tests: unit tests; a server check; a desktop test (t158).
+
 v2.66: A thread's other repositories, beyond the desktop (round 47, feature 101; plan of record step 102). Feature 101 is done.
 - A thread on c3code-server can now work in up to four other
   repositories beside its folder, as a desktop thread can. Attach

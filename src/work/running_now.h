@@ -28,6 +28,7 @@ void rn_hook(RunNow *r, const char *event, const char *name);   /* a hook starte
 void rn_hook_output(RunNow *r, const char *output);   /* Claude Code: hook_progress, all its output so far: its last line is said (roadmap 92) */
 void rn_think_tokens(RunNow *r, long long estimated);   /* Claude Code: thinking_tokens, as it comes (roadmap 73) */
 void rn_think_text(RunNow *r, const char *delta);       /* Codex: its reasoning summary, as it comes; its first line's heading (**...**) is said */
+void rn_think_raw(RunNow *r);                           /* Codex: its reasoning as text, as it comes (a local model, roadmap 102): thinking; no heading is said from it */
 void rn_think_part(RunNow *r);                          /* Codex: a new part of its summary: a new heading to come */
 void rn_think_done(RunNow *r);                          /* it stopped thinking: a reply, or its reasoning done */
 void rn_held(RunNow *r, const char *const *reasons, int n);   /* Codex holds the reply for a safety check, for these reasons (none: not said why); n < 0: no longer held (roadmap 74) */

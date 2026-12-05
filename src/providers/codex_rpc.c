@@ -809,10 +809,11 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             e->failed = (cJSON_IsNumber(ec) && ec->valueint != 0) || (st && (!strcmp(st, "failed") || !strcmp(st, "declined")));
             if (str(item, "aggregatedOutput") && *str(item, "aggregatedOutput")) e->body = dupstr(str(item, "aggregatedOutput"));
             n++;
-        } else if (type && !strcmp(type, "reasoning")) {   /* its thinking: the summary, or the text */
+        } else if (type && !strcmp(type, "reasoning")) {   /* its thinking: the summary, or the text (a local model's: its content, roadmap 102) */
             const cJSON *sm = obj(item, "summary"), *x;
             size_t L = 0, cap = 0;
             char *b = NULL;
+            if (!cJSON_GetArraySize(sm) && cJSON_GetArraySize(obj(item, "content"))) sm = obj(item, "content");
             cJSON_ArrayForEach(x, sm) {
                 const char *s2 = cJSON_IsString(x) ? x->valuestring : str(x, "text");
                 if (!s2 || !*s2) continue;
@@ -886,7 +887,7 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
         n++;
     } else if (method && !strcmp(method, "item/commandExecution/outputDelta") && run_find(c, str(params, "itemId")) >= 0 && c->run[run_find(c, str(params, "itemId"))].bg) {
         /* (one that outlived its turn: its output is said at its end, roadmap 98) */
-    } else if (method && (!strcmp(method, "item/commandExecution/outputDelta") || !strcmp(method, "hook/started") || !strcmp(method, "item/reasoning/summaryTextDelta") || !strcmp(method, "item/reasoning/summaryPartAdded") || !strcmp(method, "item/mcpToolCall/progress") || !strcmp(method, "model/safetyBuffering/updated")) && params && max > 0) {   /* what's running now (roadmap 66) */
+    } else if (method && (!strcmp(method, "item/commandExecution/outputDelta") || !strcmp(method, "hook/started") || !strcmp(method, "item/reasoning/summaryTextDelta") || !strcmp(method, "item/reasoning/textDelta") || !strcmp(method, "item/reasoning/summaryPartAdded") || !strcmp(method, "item/mcpToolCall/progress") || !strcmp(method, "model/safetyBuffering/updated")) && params && max > 0) {   /* what's running now (roadmap 66) */
         CxEvent *e = NEW(CX_PROGRESS);
         cJSON *b = cJSON_CreateObject();
         cJSON_AddStringToObject(b, "method", method);

@@ -2100,5 +2100,12 @@ ok "the remote page: attached there, listed with Remove, named; said in the thre
 kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "after a restart: kept" "api '/api/thread?id=$XR' | grep -q '\"repos\":\[\"$T/xr-web\"\]'"
+# --- Codex thinking on a local model (roadmap 102): its reasoning as text, no summary: "Thinking" while it comes, no heading; gone when it's done ---
+mkdir -p "$T/lthink" && (cd "$T/lthink" && git init -q)
+LK=$(api /api/new "{\"folder\":\"$T/lthink\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$LK,\"text\":\"think locally about it\"}" >/dev/null
+seen=""; for i in $(seq 1 30); do r=$(api "/api/thread?id=$LK" | python3 -c "import json,sys; print(json.load(sys.stdin).get('running',''))"); seen="$seen|$r"; sleep 0.25; done
+wait_idle $LK >/dev/null
+ok "Codex thinking on a local model: said while its reasoning comes as text, with no heading; gone once it's done (roadmap 102)" "echo '$seen' | grep -q '|Thinking|' && ! echo '$seen' | grep -q 'Thinking:' && [ -z \"\$(api '/api/thread?id=$LK' | python3 -c \"import json,sys; print(json.load(sys.stdin).get('running',''))\")\" ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

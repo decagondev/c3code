@@ -5189,6 +5189,17 @@ static void test_running_now(void)   /* roadmap 66: what's running now, as tool_
     CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking: Planning the fix"));
     turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"r1\",\"summary\":[\"**Checking the build script**\",\"**Planning the fix**\"],\"content\":[]}}}");
     CHECK(!g_rn.thinking && !rn_words(&g_rn, 0, w, sizeof w));
+    /* its reasoning as text, as a local model gives it (roadmap 102): thinking, no heading; not a step's output; gone once it's done, its text the thought */
+    turn_line(&t, "{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[],\"content\":[]}}}");
+    turn_line(&t, "{\"method\":\"item/reasoning/textDelta\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"rs_1\",\"delta\":\"**Let me look \",\"contentIndex\":0}}");
+    CHECK(g_rn.thinking && rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking"));
+    turn_line(&t, "{\"method\":\"item/reasoning/textDelta\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"rs_1\",\"delta\":\"at the files** first.\",\"contentIndex\":0}}");
+    CHECK(rn_words(&g_rn, 0, w, sizeof w) && !strcmp(w, "Thinking") && !g_rn.out[0]);
+    turn_line(&t, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs_1\",\"summary\":[],\"content\":[\"Let me look at the files first.\"]}}}");
+    CHECK(!g_rn.thinking && !rn_words(&g_rn, 0, w, sizeof w));
+    { CxConn cc = { 0 }; CxEvent ev[4]; int ne = cx_parse(&cc, "{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs_2\",\"summary\":[],\"content\":[\"Let me look at the files first.\"]}}}", ev, 4);
+      CHECK(ne == 1 && ev[0].kind == CX_THOUGHT && !strcmp(ev[0].text, "Let me look at the files first."));   /* (its text, the thought shown) */
+      cx_free(ev, ne); }
     /* what Codex says while it works (roadmap 74): an MCP tool's progress; a reply held for a safety check, and a faster model said once */
     turn_line(&t, "{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"mcpToolCall\",\"id\":\"mc1\",\"server\":\"github\",\"tool\":\"search_issues\",\"status\":\"inProgress\",\"arguments\":{}}}}");
     turn_line(&t, "{\"method\":\"item/mcpToolCall/progress\",\"params\":{\"threadId\":\"th_1\",\"turnId\":\"t\",\"itemId\":\"mc1\",\"message\":\"Fetched 40 of 120 issues\"}}");

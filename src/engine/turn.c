@@ -663,6 +663,7 @@ static void codex_line(Turn *t, const char *line)
             } else if (m && !strcmp(m, "item/mcpToolCall/progress")) rn_output(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "itemId")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "message")));   /* an MCP tool's progress (roadmap 74) */
             else if (m && !strcmp(m, "item/reasoning/summaryTextDelta")) rn_think_text(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));   /* its thinking, as it comes (roadmap 73) */
             else if (m && !strcmp(m, "item/reasoning/summaryPartAdded")) rn_think_part(&t->rn);
+            else if (m && !strcmp(m, "item/reasoning/textDelta")) rn_think_raw(&t->rn);   /* ...its reasoning as text, as a local model gives it (roadmap 102): thinking, with no heading */
             else if (m && !strcmp(m, "hook/started")) rn_hook(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "eventName")) : "a",
                                                          cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(run, "statusMessage")));
             else rn_output(&t->rn, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "itemId")), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "delta")));

@@ -91,6 +91,7 @@ void rn_think_tokens(RunNow *r, long long estimated)
     if (estimated > 0) r->think_tokens = estimated;
 }
 
+void rn_think_raw(RunNow *r) { r->thinking = 1; }   /* (a summary's heading, if one came, stays) */
 void rn_think_part(RunNow *r) { r->thinking = 1; r->think_sum[0] = 0; }   /* (the heading so far stays until the new one comes) */
 
 void rn_think_text(RunNow *r, const char *delta)

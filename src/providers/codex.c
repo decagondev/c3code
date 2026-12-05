@@ -167,7 +167,9 @@ static void codex_item_completed(Thread *t, const cJSON *item)
         char *rb = NULL;
         size_t len = 0, cap = 0;
         const cJSON *sv;
-        cJSON_ArrayForEach(sv, cJSON_GetObjectItemCaseSensitive(item, "summary")) {
+        const cJSON *parts = cJSON_GetObjectItemCaseSensitive(item, "summary");
+        if (!cJSON_GetArraySize(parts)) parts = cJSON_GetObjectItemCaseSensitive(item, "content");   /* a local model's: its reasoning as text, no summary (roadmap 102) */
+        cJSON_ArrayForEach(sv, parts) {
             if (!cJSON_IsString(sv) || !*sv->valuestring) continue;
             if (len) buf_add(&rb, &len, &cap, "\n\n", 2);
             buf_add(&rb, &len, &cap, sv->valuestring, strlen(sv->valuestring));

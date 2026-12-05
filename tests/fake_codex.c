@@ -364,6 +364,15 @@ int main(int argc, char **argv) {
                 Sleep(4000);
                 wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Found 3 open issues about the login.\"}}}");
                 sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
+            } else if (strstr(line, "think locally")) {   /* a local model's thinking (roadmap 102): its reasoning as text, as 0.174.0 streams gpt-oss's; no summary */
+                wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs_9\",\"summary\":[],\"content\":[]}}}");
+                wr("{\"method\":\"item/reasoning/textDelta\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"rs_9\",\"delta\":\"Let me look \",\"contentIndex\":0}}");
+                Sleep(3000);
+                wr("{\"method\":\"item/reasoning/textDelta\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"rs_9\",\"delta\":\"at the files first.\",\"contentIndex\":0}}");
+                Sleep(3000);
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs_9\",\"summary\":[],\"content\":[\"Let me look at the files first.\"]}}}");
+                wr("{\"method\":\"item/completed\",\"params\":{\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Looked at them.\"}}}");
+                sprintf(buf, "{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"id\":\"turn_%d\",\"status\":\"completed\",\"items\":[]}}}", turn); wr(buf);
             } else if (strstr(line, "think hard")) {   /* its thinking, as it goes (roadmap 73): the summary's heading as it comes, then the reasoning done */
                 wr("{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"reasoning\",\"id\":\"rs1\",\"summary\":[],\"content\":[]}}}");
                 wr("{\"method\":\"item/reasoning/summaryPartAdded\",\"params\":{\"threadId\":\"th_fake123\",\"turnId\":\"t\",\"itemId\":\"rs1\",\"summaryIndex\":0}}");
