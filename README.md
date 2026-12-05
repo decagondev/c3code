@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.73: A thread's spending limit, beyond the desktop (round 54, feature 108; plan of record step 109). Feature 108 is done.
+- A thread on c3code-server can now have a spending limit, as a
+  desktop thread can. The thread warns at 80%; at the limit,
+  nothing more is sent until the limit is raised, and a message
+  sent then is refused, with why.
+- Set it on the remote page ("Spending limit", next to what the
+  thread has spent) or with c3 tui's Ctrl+K ("Limit this thread's
+  spending"). Only the thread's owner, or someone its sharing lets
+  manage it, can change it.
+- Tests: unit tests; server checks; a TUI check.
+
 v2.72: Other people's pull requests, beyond the desktop (round 53, feature 107; plan of record step 108). Feature 107 is done.
 - The remote page and c3 tui can now review a repository's open
   pull requests, as the desktop's "Review pull requests" can: the

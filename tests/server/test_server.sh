@@ -2244,5 +2244,33 @@ PY
 python3 "$T/prpage.py" > "$T/prpage.txt" 2>&1
 ok "the remote page: Pull requests, the list; one's description, its review comments and the three" "grep -q 'LIST Pull requests.*#12 Fix the port.*ana.*fix-port.*changes requested' '$T/prpage.txt' && grep -q 'VIEW #12 Fix the port | It reads PORT.*Add a test.*Check it out in a thread.*Have the agent review it.*Have the agent address its review comments' '$T/prpage.txt'"
 if [ -f "$T/gh.keep2" ]; then cp "$T/gh.keep2" "$T/bin/gh"; else rm -f "$T/bin/gh"; fi
+# --- a thread's spending limit (roadmap 108): set; the warning at 80%; the limit reached; nothing more sent until it's raised ---
+mkdir -p "$T/bud" && (cd "$T/bud" && git init -q)
+BU=$(api /api/new "{\"folder\":\"$T/bud\"}" | num id)
+ok "a limit set: said, with what's spent" "api /api/thread/budget '{\"id\":$BU,\"budget\":0.03}' | grep -q true && said $BU 'Spending limit: .0.03 (.0.00 spent so far).'"
+for k in 1 2 3; do api /api/send "{\"id\":$BU,\"text\":\"step $k\"}" >/dev/null; sleep 1; wait_idle $BU >/dev/null; done
+ok "the warning at 80%, then the limit reached, each said once" "said $BU 'This thread has used 80% of its spending limit (.0.02 of .0.03).' && said $BU 'This thread reached its spending limit (.0.03; .0.04 spent): nothing more is sent until you raise it.' && [ \$(api '/api/thread?id=$BU' | grep -o 'used 80%' | wc -l) = 1 ]"
+ok "at the limit: a message refused, said why (409); nothing sent" "[ \$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $TOK' -d '{\"id\":'$BU',\"text\":\"one more\"}' http://127.0.0.1:$PORT/api/send) = 409 ] && api /api/send '{\"id\":$BU,\"text\":\"one more\"}' | grep -q 'Not sent: this thread has reached its spending limit' && ! said $BU 'one more'"
+CYB=$(api /api/people/add '{"name":"Cyb"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+api /api/share "{\"id\":$BU,\"level\":\"control\"}" >/dev/null
+ok "a teammate with control can't raise it" "! as $CYB /api/thread/budget '{\"id\":$BU,\"budget\":5}' | grep -q true && as $CYB /api/send '{\"id\":$BU,\"text\":\"x\"}' | grep -q 'spending limit'"
+api /api/share "{\"id\":$BU,\"level\":\"private\"}" >/dev/null
+api /api/thread/budget "{\"id\":$BU,\"budget\":1}" >/dev/null
+api /api/send "{\"id\":$BU,\"text\":\"go on now\"}" >/dev/null; sleep 1; wait_idle $BU >/dev/null
+ok "raised: it goes on" "said $BU 'go on now' && said $BU 'Spending limit: .1.00'"
+cat > "$T/budpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$BU']", timeout=8000); pg.click("[data-id='$BU']"); pg.wait_for_selector("#budset", timeout=8000)
+    print("BOX", pg.inner_text("#budgetbox").replace("\n", " | "))
+    pg.fill("#budin", "2.5"); pg.click("#budset"); pg.wait_for_timeout(2000)
+    print("AFTER", pg.inner_text("#budgetbox").replace("\n", " | ")); b.close()
+PY
+python3 "$T/budpage.py" > "$T/budpage.txt" 2>&1
+ok "the remote page: what's spent and the limit; set there" "grep -q 'BOX .0.0[0-9] spent of a .1.00 limit' '$T/budpage.txt' && grep -q 'AFTER .0.0[0-9] spent of a .2.50 limit' '$T/budpage.txt' && said $BU 'Spending limit: .2.50'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+start
+ok "after a restart: kept" "api '/api/thread?id=$BU' | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin)['budget']==2.5 else 1)\""
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

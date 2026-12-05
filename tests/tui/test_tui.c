@@ -1501,6 +1501,24 @@ int main(void)
         if (!answered) { printf("    (107: answered %d)\n", answered); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("pull requests from c3 tui's Ctrl+K: GitHub asked, its answer said", answered);
     }
+    {   /* a thread's spending limit (roadmap 108): Ctrl+K asks for it, with what's spent; set, said; 0, none */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "limit this thread", 17); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Spending limit for this thread", 4000) && screen_has(" spent");   /* (its body wraps: its title, and what's spent) */
+        pl_pty_write(p, "\x15", 1); pl_pty_write(p, "5", 1); pump();
+        pl_pty_write(p, "\r", 1);
+        int set = wait_for("Spending limit: $5.00", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "limit this thread", 17); pump();
+        pl_pty_write(p, "\r", 1);
+        wait_for("Spending limit for this thread", 4000);
+        pl_pty_write(p, "\x15", 1); pl_pty_write(p, "0", 1); pump();
+        pl_pty_write(p, "\r", 1);
+        int none = wait_for("No spending limit for this thread.", 4000);
+        if (!(asked && set && none)) { printf("    (108: asked %d set %d none %d)\n", asked, set, none); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a thread's spending limit from c3 tui's Ctrl+K: asked with what's spent; set; none again", asked && set && none);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

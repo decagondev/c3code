@@ -28,6 +28,7 @@
 #include "work/saved_prompts.h"
 #include "work/ci_checks.h"
 #include "work/pull_reqs.h"
+#include "work/thread_budget.h"
 #include "core/textutil.h"
 #include "core/placeholders.h"
 #include "work/agent_git.h"
@@ -126,6 +127,7 @@ typedef struct {
     char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
     char *prs_out; long long prs_at; int prs_asking; int prv_number, prv_asking; char *prv_view, *prv_lines;   /* other people's pull requests (work/pull_reqs, roadmap 107): gh's list, as last asked; one's view and line comments */
+    Budget budget;   /* its spending limit (work/thread_budget, roadmap 108) */
     char *ci_fix; int ci_asking;   /* CI checks (work/ci_checks, roadmap 105): the failure to hand to the agent, as last asked; a check under way */
     char repos[4200]; int repos_restart, repos_told;   /* its other repositories, one a line (work/extra_repos, roadmap 101); its session starts again with the next message to take them; another agent has been told them */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
@@ -276,6 +278,7 @@ static void save_index(void)
         cJSON_AddNumberToObject(o, "cost", t->cost);
         if (t->compact[0]) cJSON_AddStringToObject(o, "compact", t->compact);   /* (roadmap 86b) */
         if (t->repos[0]) cJSON_AddStringToObject(o, "repos", t->repos);   /* (roadmap 101) */
+        if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.warned) cJSON_AddBoolToObject(o, "budget_warned", 1); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }   /* (roadmap 108) */
         if (t->repos_told) cJSON_AddBoolToObject(o, "repos_told", 1);
         if (t->fast) cJSON_AddNumberToObject(o, "fast", t->fast);   /* (roadmap 89b) */
         if (t->git_did[0]) { cJSON_AddStringToObject(o, "git_did", t->git_did); cJSON_AddNumberToObject(o, "git_did_at", (double)t->git_did_at); }   /* (roadmap 91b) */
@@ -355,6 +358,7 @@ static void load_all(void)
         GS("fork_from", t->fork_from); GS("fork_at", t->fork_at); GS("fork_drops", t->fork_drops); GS("fork_revert", t->fork_revert); GS("cl_uuid", t->cl_uuid);   /* (roadmap 67b) */
         GS("mode_before_plan", t->mode_before_plan);   /* (roadmap 80b) */
         GS("compact", t->compact); if (!compact_choice_valid(t->compact)) t->compact[0] = 0;   /* (roadmap 86b) */
+        { const cJSON *bv = cJSON_GetObjectItemCaseSensitive(o, "budget"); if (cJSON_IsNumber(bv) && bv->valuedouble > 0) { t->budget.budget = bv->valuedouble; t->budget.warned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_warned")); t->budget.hit = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_hit")); } }   /* (roadmap 108) */
         GS("repos", t->repos); t->repos_told = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repos_told"));   /* (roadmap 101) */
         { const cJSON *fv = cJSON_GetObjectItemCaseSensitive(o, "fast"); if (cJSON_IsNumber(fv) && fast_choice_valid(fv->valueint)) t->fast = fv->valueint; }   /* (roadmap 89b) */
         { const char *gd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "git_did")); const cJSON *ga = cJSON_GetObjectItemCaseSensitive(o, "git_did_at"); if (gd) { snprintf(t->git_did, sizeof t->git_did, "%s", gd); t->git_did_at = cJSON_IsNumber(ga) ? (long long)ga->valuedouble : 0; } }   /* (roadmap 91b) */
@@ -2704,6 +2708,9 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
         t->cost += cost;
         snprintf(m, sizeof m, "%s in %.1fs \xC2\xB7 $%.4f%s%.96s", failed ? "Stopped" : "Done", secs, cost, t->tn.ran_on[0] ? " \xC2\xB7 on " : "", t->tn.ran_on);   /* (the model it went on with: roadmap 90b) */
         add_entry(t, "result", m, 1);
+        char bw[300];   /* its spending limit (roadmap 108): the warning at 80%, the limit reached, once each */
+        tb_check(&t->budget, t->cost, bw, sizeof bw);
+        if (bw[0]) add_entry(t, "info", bw, 1);
     } else if (t->tn.kind == TK_CODEX) add_entry(t, "result", !failed ? "Done" : why && !strcmp(why, "interrupted") ? "Interrupted" : "The turn failed", 1);
     else {
         if (failed && t->tn.last_error[0]) { char em[500]; snprintf(em, sizeof em, "%s error: %.400s", agent_name(t), t->tn.last_error); add_entry(t, "error", em, 1); }
@@ -3093,6 +3100,8 @@ static int splain_level(const HThread *t)   /* the level it's at: its own, else 
 
 static int thread_send(HThread *t, const char *shown)
 {
+    char bref[300];
+    if (tb_refuses(&t->budget, t->cost, bref, sizeof bref)) { add_entry(t, "error", bref, 1); t->ev_known = 0; return 0; }   /* its spending limit reached (roadmap 108): nothing more is sent until it's raised */
     t->declined = 0;
     add_entry(t, "user", shown, 1);
     char top[1024], commit[48];   /* the files as they were when this turn started: what a rewind goes back to */
@@ -4058,7 +4067,7 @@ static void api_main(void *arg)
     if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
     else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
         int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
-                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
         static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
         int fits = !t->mirror;
         for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
@@ -5004,6 +5013,8 @@ static void api_main(void *arg)
         if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
         cJSON_AddStringToObject(o, "folder", t->folder);
         if (t->ci_fix) cJSON_AddBoolToObject(o, "ci_fix", 1);   /* failing checks to hand to the agent (roadmap 105) */
+        cJSON_AddNumberToObject(o, "spent", t->cost);   /* what it's spent, and its limit (roadmap 108) */
+        if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }
         if (t->ci_asking) cJSON_AddBoolToObject(o, "ci_asking", 1);
         { cJSON *ra = cJSON_AddArrayToObject(o, "repos"); char rb[sizeof t->repos]; snprintf(rb, sizeof rb, "%s", t->repos); for (char *d = strtok(rb, "\n"); d; d = strtok(NULL, "\n")) cJSON_AddItemToArray(ra, cJSON_CreateString(d)); }   /* its other repositories (roadmap 101) */
         if (t->cd_trust[0]) cJSON_AddStringToObject(o, "cd_trust", t->cd_trust);   /* the folder Claude Code asked to be trusted in (roadmap 97b) */
@@ -5488,6 +5499,7 @@ static void api_main(void *arg)
             }
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/send")) {
+        char bwhy[300];
         const char *text = in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")) : NULL;
         if (!text || !*text) j->resp = err_reply(400, "no text", &j->resp_len);
         else if (!strncasecmp(text, "/btw", 4) && (!text[4] || text[4] == ' ' || text[4] == '\n' || text[4] == '\t')) {   /* a question on the side (roadmap 87b): never a message */
@@ -5515,6 +5527,7 @@ static void api_main(void *arg)
             j->resp = reply(200, o, &j->resp_len);
         }
         else if (t->tn.busy) j->resp = err_reply(409, "the agent is still working: wait, or stop it", &j->resp_len);
+        else if (tb_refuses(&t->budget, t->cost, bwhy, sizeof bwhy)) j->resp = err_reply(409, bwhy, &j->resp_len);   /* its spending limit reached (roadmap 108) */
         else { t->done_rounds = 0; t->task_failed = 0; j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }   /* you wrote: the fix rounds start again */
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/stop")) { thread_stop(t); j->resp = ok_reply(&j->resp_len); }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/mcp_fix")) {   /* an MCP server fixed from here (roadmap 54b): what is signin, restart, off or callback (with url) */
@@ -5719,6 +5732,18 @@ static void api_main(void *arg)
             int ok = thread_send(t, m);
             if (!ok) t->ci_fix = m; else free(m);
             j->resp = ok ? ok_reply(&j->resp_len) : err_reply(500, "It couldn't be sent to the agent.", &j->resp_len);
+        }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/budget")) {   /* its spending limit (roadmap 108): {id, budget} in dollars, 0 none; whoever may manage it */
+        const cJSON *bv = cJSON_GetObjectItemCaseSensitive(in, "budget");
+        if (!cJSON_IsNumber(bv) || bv->valuedouble < 0) j->resp = err_reply(400, "The limit, in dollars: {\"budget\": 10}, or 0 for none.", &j->resp_len);
+        else {
+            char m[200];
+            tb_set(&t->budget, bv->valuedouble, t->cost, m, sizeof m);
+            add_entry(t, "info", m, 1);
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
         }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/repos")) {   /* its other repositories (roadmap 101): {id, add} or {id, remove}; they widen what its agent can write, so whoever may manage it */
