@@ -2107,5 +2107,30 @@ api /api/send "{\"id\":$LK,\"text\":\"think locally about it\"}" >/dev/null
 seen=""; for i in $(seq 1 30); do r=$(api "/api/thread?id=$LK" | python3 -c "import json,sys; print(json.load(sys.stdin).get('running',''))"); seen="$seen|$r"; sleep 0.25; done
 wait_idle $LK >/dev/null
 ok "Codex thinking on a local model: said while its reasoning comes as text, with no heading; gone once it's done (roadmap 102)" "echo '$seen' | grep -q '|Thinking|' && ! echo '$seen' | grep -q 'Thinking:' && [ -z \"\$(api '/api/thread?id=$LK' | python3 -c \"import json,sys; print(json.load(sys.stdin).get('running',''))\")\" ]"
+# --- the agent's reasoning (roadmap 103): kept in the thread, in its markdown only when asked; each agent's; the page's Show reasoning, remembered in that browser ---
+mkdir -p "$T/rsn" && (cd "$T/rsn" && git init -q)
+RC=$(api /api/new "{\"folder\":\"$T/rsn\"}" | num id)
+api /api/send "{\"id\":$RC,\"text\":\"hello\"}" >/dev/null; sleep 1; wait_idle $RC >/dev/null
+md() { api "/api/thread?id=$1$2" | python3 -c "import json,sys; print(json.load(sys.stdin)['markdown'])"; }
+ok "Claude Code's thinking: kept, shown only when asked, as a quote" "! md $RC | grep -q 'Thinking:' && md $RC '&reasoning=1' | grep -q '^> \*\*Thinking:\*\* The user wants turn'"
+RX=$(api /api/new "{\"folder\":\"$T/rsn\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$RX,\"text\":\"think hard about the build\"}" >/dev/null; sleep 1; wait_idle $RX >/dev/null
+ok "Codex's reasoning summary: kept, shown when asked" "md $RX '&reasoning=1' | grep -q 'Thinking:.*Checking the build script' && ! md $RX | grep -q 'Checking the build script'"
+RG=$(api /api/new "{\"folder\":\"$T/rsn\",\"agent\":\"grok\"}" | num id)
+api /api/send "{\"id\":$RG,\"text\":\"look around\"}" >/dev/null; sleep 1; wait_idle $RG >/dev/null; sleep 1
+ok "an ACP agent's thought: kept, shown when asked" "md $RG '&reasoning=1' | grep -q 'Thinking:.*Looking at the project structure first.'"
+cat > "$T/rsnpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$RC']", timeout=8000); pg.click("[data-id='$RC']"); pg.wait_for_selector("#reasonbtn", timeout=8000); pg.wait_for_timeout(1500)
+    print("BEFORE", "Thinking:" in pg.inner_text("#conv"), pg.get_attribute("#reasonbtn", "aria-pressed"))
+    pg.click("#reasonbtn"); pg.wait_for_timeout(2000)
+    print("AFTER", "Thinking:" in pg.inner_text("#conv"), pg.get_attribute("#reasonbtn", "aria-pressed"), pg.inner_text("#reasonbtn"))
+    pg.reload(); pg.wait_for_selector("[data-id='$RC']", timeout=8000); pg.click("[data-id='$RC']"); pg.wait_for_timeout(2500)
+    print("KEPT", "Thinking:" in pg.inner_text("#conv"), pg.get_attribute("#reasonbtn", "aria-pressed")); b.close()
+PY
+python3 "$T/rsnpage.py" > "$T/rsnpage.txt" 2>&1
+ok "the remote page: Show reasoning shows it; remembered in that browser" "grep -q 'BEFORE False false' '$T/rsnpage.txt' && grep -q 'AFTER True true Hide reasoning' '$T/rsnpage.txt' && grep -q 'KEPT True true' '$T/rsnpage.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

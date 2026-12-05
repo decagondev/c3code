@@ -130,8 +130,8 @@ static const EngThread *h_threads(Engine *e, int *n) { Http *h = e->self; if (!h
 
 static char *h_markdown(Engine *e, int id)
 {
-    char p[64];
-    snprintf(p, sizeof p, "/api/thread?id=%d", id);
+    char p[80];
+    snprintf(p, sizeof p, "/api/thread?id=%d%s", id, e->show_reasoning ? "&reasoning=1" : "");   /* (its reasoning too: roadmap 103) */
     cJSON *t = get(e->self, "GET", p, NULL, NULL, NULL, 0);
     const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "markdown"));
     char *r = NULL;

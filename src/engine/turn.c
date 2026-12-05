@@ -1475,6 +1475,7 @@ static void claude_line(Turn *t, const char *line)
             cJSON_Delete(j);
             break;
         }
+        case CS_THOUGHT: if (t->sink.thought) t->sink.thought(t->sink.ctx, ev[i].text); break;   /* its thinking, whole (roadmap 103) */
         case CS_LIMIT: { cJSON *j = cJSON_Parse(ev[i].input); AgentLimit l; if (al_from_claude(j, &l)) limit_out(t, &l); cJSON_Delete(j); break; }
         case CS_RETRY: { cJSON *j = cJSON_Parse(ev[i].input); retry_out(t, al_retry_claude(j)); cJSON_Delete(j); break; }
         case CS_INIT: set_session(t, ev[i].session); if (ev[i].model[0]) { snprintf(t->tr_model, sizeof t->tr_model, "%s", ev[i].model); if (t->trace) trace_model(t->trace, ev[i].model); } break;

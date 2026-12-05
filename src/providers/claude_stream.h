@@ -5,7 +5,7 @@
 
 typedef struct cJSON cJSON;
 
-typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE, CS_LIMIT, CS_RETRY, CS_NOTE, CS_TASK, CS_MCP, CS_COMMANDS, CS_AGENT_ERROR, CS_PROGRESS, CS_GIT } CsKind;   /* CS_GIT (roadmap 91): input is a vcs_state_changed message (tool "vcs"), or a Bash result's gitOperation (tool "op") */   /* CS_PROGRESS: input is a tool_progress message, or a hook_started one (roadmap 66) */   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
+typedef enum { CS_INIT, CS_TEXT, CS_TOOL, CS_TOOL_RESULT, CS_RESULT, CS_CONTROL, CS_PERMISSION, CS_WITHDRAWN, CS_ELICIT, CS_MODE, CS_LIMIT, CS_RETRY, CS_NOTE, CS_TASK, CS_MCP, CS_COMMANDS, CS_AGENT_ERROR, CS_PROGRESS, CS_GIT, CS_THOUGHT } CsKind;   /* CS_THOUGHT (roadmap 103): an assistant message's thinking block, its text in text */   /* CS_GIT (roadmap 91): input is a vcs_state_changed message (tool "vcs"), or a Bash result's gitOperation (tool "op") */   /* CS_PROGRESS: input is a tool_progress message, or a hook_started one (roadmap 66) */   /* CS_PERMISSION: it asks to use a tool (roadmap 36); CS_WITHDRAWN: it no longer waits for an answer to id */
 
 typedef struct {
     CsKind kind;

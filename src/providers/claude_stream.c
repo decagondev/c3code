@@ -257,6 +257,7 @@ int cs_parse(const char *line, CsEvent *ev, int max)
             if (!bt) continue;
             memset(&ev[n], 0, sizeof ev[n]);
             if (!strcmp(bt, "text") && !strcmp(type, "assistant") && str(b, "text") && *str(b, "text")) { ev[n].kind = CS_TEXT; ev[n].text = dupcut(str(b, "text"), 1u << 20); snprintf(ev[n].id, sizeof ev[n].id, "%s", str(j, "uuid") ? str(j, "uuid") : ""); n++; }   /* (id: its message's uuid, for a reply taken back: roadmap 72) */
+            else if (!strcmp(bt, "thinking") && !strcmp(type, "assistant") && str(b, "thinking") && *str(b, "thinking")) { ev[n].kind = CS_THOUGHT; ev[n].text = dupcut(str(b, "thinking"), 1u << 20); n++; }   /* its thinking (roadmap 103); a redacted one has nothing to show */
             else if (!strcmp(bt, "tool_use")) {
                 ev[n].kind = CS_TOOL;
                 snprintf(ev[n].tool, sizeof ev[n].tool, "%s", str(b, "name") ? str(b, "name") : "tool");

@@ -479,6 +479,9 @@ static void test_claude_stream(void)
     n = cs_parse("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":[{\"type\":\"text\",\"text\":\"2 lines\"}]}]}}", ev, 8);
     CHECK(n == 1 && ev[0].kind == CS_TOOL_RESULT && !strcmp(ev[0].text, "2 lines") && !ev[0].is_error);
     cs_free(ev, n);
+    n = cs_parse("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"thinking\",\"thinking\":\"Check the layout first.\",\"signature\":\"x\"},{\"type\":\"redacted_thinking\",\"data\":\"enc\"},{\"type\":\"thinking\",\"thinking\":\"\"},{\"type\":\"text\",\"text\":\"Done.\"}]}}", ev, 8);
+    CHECK(n == 2 && ev[0].kind == CS_THOUGHT && !strcmp(ev[0].text, "Check the layout first.") && ev[1].kind == CS_TEXT);   /* its thinking (roadmap 103): a redacted or empty one, nothing */
+    cs_free(ev, n);
     n = cs_parse("{\"type\":\"result\",\"subtype\":\"success\",\"total_cost_usd\":0.0123,\"duration_ms\":6100,\"is_error\":false,\"result\":\"Done.\"}", ev, 8);
     CHECK(n == 1 && ev[0].kind == CS_RESULT && ev[0].cost > 0.012 && ev[0].duration_ms == 6100 && !ev[0].is_error && !strcmp(ev[0].text, "Done."));
     cs_free(ev, n);

@@ -94,6 +94,7 @@ typedef struct { char task[64]; int ok, truncated, running, seq; long long total
 typedef struct Engine Engine;
 struct Engine {
     void *self;
+    int show_reasoning;   /* the agent's reasoning in a thread's markdown too (roadmap 103) */
     /* the threads, newest first; *n how many (the array is the engine's, valid until the next call) */
     const EngThread *(*threads)(Engine *e, int *n);
     /* a thread's conversation as Markdown (a new string), and its approval if it's waiting (0 if not) */

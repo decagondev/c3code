@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.68: The agent's reasoning, beyond the desktop (round 49, feature 103; plan of record step 104). Feature 103 is done.
+- c3code-server now keeps the agent's reasoning in the thread:
+  Claude Code's thinking, Codex's reasoning summaries (or a local
+  model's reasoning), and other agents' thoughts. Before, it was
+  dropped, so the remote page and c3 tui couldn't show it.
+- The remote page has "Show reasoning", remembered in that
+  browser, as the desktop's setting is on that computer. c3 tui
+  has "Show or hide the agent's reasoning" in Ctrl+K. Each piece
+  of reasoning shows as a quote under "Thinking". Hidden by
+  default: nothing else changes.
+- Tests: unit tests; server checks; a TUI check.
+
 v2.67: Codex thinking on a local model (round 48, feature 102; plan of record step 103). Feature 102 is done.
 - On a local model (gpt-oss on Ollama or LM Studio), Codex gives
   its reasoning as plain text, not as a summary. c3code now says

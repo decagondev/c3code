@@ -562,6 +562,7 @@ static void sk_goal_failed(void *c, const char *why) { char m[600]; snprintf(m, 
 static void sk_agent_turn(void *c) { ((HThread *)c)->ev_known = 0; }   /* (a turn Codex started itself: busy, from the engine) */
 static void sk_text(void *c, const char *x) { add_entry(c, "assistant", x, 1); }
 static void sk_tool(void *c, const char *x) { add_entry(c, "tool", x, 1); }
+static void sk_thought(void *c, const char *x) { if (x && *x) add_entry(c, "thought", x, 1); }   /* its reasoning, kept; shown when asked (roadmap 103) */
 static void sk_tool_error(void *c, const char *x) { add_entry(c, "error", x, 1); }
 static void sk_approval(void *c, const TurnApproval *a)
 {
@@ -3039,7 +3040,7 @@ static int agent_start(HThread *t)
     path_of(errp, sizeof errp, t, ".stderr");
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
-    TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .tool_error = sk_tool_error,
+    TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .thought = sk_thought, .tool_error = sk_tool_error,
                       .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .cwd = sk_cwd, .steer_state = sk_steer_state, .fast_state = sk_fast_state, .git = sk_git };
     side_end(t);   /* (a question on the side: the new session starts with none before it, roadmap 87b) */
     turn_free(&t->tn);
@@ -3807,14 +3808,31 @@ static int shandoff_start(HThread *t, const char *recipient, const char *host, c
     return 1;
 }
 
+static int g_md_thoughts;   /* the agent's reasoning in the markdown: asked for (roadmap 103) */
 static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the shape the page renders */
 {
     size_t cap = 4096, len = 0;
     char *b = malloc(cap);
     b[0] = 0;
-    for (int i = t->ne > 40 ? t->ne - 40 : 0; i < t->ne; i++) {
+    int from = t->ne;
+    for (int k = 0; from > 0 && k < 40; ) { from--; if (g_md_thoughts || strcmp(t->e[from].role, "thought")) k++; }   /* (its reasoning, hidden, isn't one of them) */
+    for (int i = from; i < t->ne; i++) {
         const Entry *e = &t->e[i];
-        if (!strcmp(e->role, "checkpoint") || !strcmp(e->role, "turn_ids")) continue;   /* bookkeeping (a turn's starting point; the agent's own ids for it, roadmap 67b), not conversation */
+        if (!strcmp(e->role, "checkpoint") || !strcmp(e->role, "turn_ids")) continue;
+        if (!strcmp(e->role, "thought")) {   /* its reasoning (roadmap 103): a quote, as the desktop's export writes it */
+            if (!g_md_thoughts) continue;
+            size_t need = len + strlen(e->text) * 2 + 64;
+            if (need > cap) { cap = need * 2; b = realloc(b, cap); }
+            len += (size_t)snprintf(b + len, cap - len, "> **Thinking:** ");
+            for (const char *l = e->text; *l; ) {
+                const char *nl = strchr(l, '\n');
+                int L = nl ? (int)(nl - l) : (int)strlen(l);
+                len += (size_t)snprintf(b + len, cap - len, "%.*s%s", L, l, nl ? "\n> " : "");
+                l = nl ? nl + 1 : l + L;
+            }
+            len += (size_t)snprintf(b + len, cap - len, "\n\n");
+            continue;
+        }   /* bookkeeping (a turn's starting point; the agent's own ids for it, roadmap 67b), not conversation */
         char by[64] = "";
         int other = e->who[0] && strcmp(e->who, g_actor);   /* someone else did it */
         if (!strcmp(e->role, "comment")) {   /* a teammate's comment */
@@ -4880,7 +4898,9 @@ static void api_main(void *arg)
           cJSON_AddBoolToObject(can, "comment", share_allows(t->share, ow, g_admin, SA_COMMENT, NULL)); cJSON_AddBoolToObject(can, "approve", share_allows(t->share, ow, g_admin, SA_APPROVE, NULL));
           cJSON_AddBoolToObject(can, "send", share_allows(t->share, ow, g_admin, SA_SEND, NULL)); cJSON_AddBoolToObject(can, "share", share_allows(t->share, ow, g_admin, SA_MANAGE, NULL)); }
         { const HThread *rt = t->related ? by_id(t->related) : NULL; if (rt) { cJSON *rl = cJSON_AddObjectToObject(o, "related"); cJSON_AddNumberToObject(rl, "thread", rt->id); cJSON_AddStringToObject(rl, "title", rt->title); } }
+        { char rq[8]; g_md_thoughts = http_query_get(r->query, "reasoning", rq, sizeof rq) && rq[0] == '1'; }   /* its reasoning too, if asked (roadmap 103) */
         char *md = t->mirror ? smirror_markdown(t) : thread_markdown(t);
+        g_md_thoughts = 0;
         cJSON_AddStringToObject(o, "markdown", md);
         if (t->mirror) {   /* a desktop's thread: busy and its approval as the desktop says */
             cJSON_ReplaceItemInObjectCaseSensitive(o, "busy", cJSON_CreateBool(t->mirror_busy));

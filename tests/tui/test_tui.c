@@ -1448,6 +1448,23 @@ int main(void)
         if (!(asked && added && listed && removed)) { printf("    (101: asked %d added %d listed %d removed %d)\n", asked, added, listed, removed); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("a thread's other repositories from c3 tui's Ctrl+K: one attached, said; offered to stop working in it, removed, said", asked && added && listed && removed);
     }
+    {   /* the agent's reasoning (roadmap 103): Ctrl+K shows it in the conversation, kept by the server; again, hidden */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "agent's reasoning", 17); pump();
+        pl_pty_write(p, "\r", 1);
+        int on = wait_for("Showing the agent's reasoning", 4000);
+        pl_pty_write(p, "think aloud", 11); pump();   /* (a turn now: its reasoning at the conversation's end, on screen) */
+        pl_pty_write(p, "\r", 1);
+        int shown = wait_for("Thinking:", 15000) && wait_for("The user wants turn", 3000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "agent's reasoning", 17); pump();
+        pl_pty_write(p, "\r", 1);
+        int off = wait_for("reasoning is hidden", 4000);
+        int gone = 0;
+        for (int k = 0; k < 20 && !gone; k++) { pump(); gone = !screen_has("Thinking:"); if (!gone) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); } }
+        if (!(on && shown && off && gone)) { printf("    (103: on %d shown %d off %d gone %d)\n", on, shown, off, gone); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("the agent's reasoning in c3 tui: Ctrl+K shows it in the conversation, and hides it again", on && shown && off && gone);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "
