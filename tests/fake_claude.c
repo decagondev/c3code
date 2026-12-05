@@ -611,6 +611,13 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
                 continue;
             }
+            if (strstr(g_last_text, "run the failing build")) {   /* a step that fails (roadmap 109): its error, for "Ask the agent to fix this" */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_build\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run build\"}}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_build\",\"content\":\"npm ERR! build failed: src/app.js:2 SyntaxError: Unexpected token\",\"is_error\":true}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"The build failed.\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"The build failed.\",\"total_cost_usd\":0.001,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
             if (strstr(g_last_text, "run the tests, unchecked")) {   /* what Auto mode couldn't check (roadmap 106) ("unchecked" alone is in the loops' own prompts), as 2.1.337 says it: the reply, and the steps that didn't run */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"I tried to run the tests but couldn't.\"}]},\"session_id\":\"sess-fake\"}");
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"I tried to run the tests but couldn't.\",\"errors\":[\"Auto mode could not check some actions Claude tried, so they did not run: Bash (2 calls), Write. To run them, use another permission mode. [auto_mode_unchecked]\"],"

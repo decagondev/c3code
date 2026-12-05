@@ -2,6 +2,7 @@
 #include "work/agent_say.h"
 #include "cJSON.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *s_(const cJSON *o, const char *k) { const cJSON *x = cJSON_GetObjectItemCaseSensitive(o, k); return cJSON_IsString(x) && *x->valuestring ? x->valuestring : NULL; }
@@ -274,4 +275,13 @@ int as_unchecked(const cJSON *result, char *out, size_t cap, int *only)   /* (ro
         *only = cJSON_GetArraySize(errs) == 1 && ll >= tl && !strcmp(last + ll - tl, "[auto_mode_unchecked]") && sub && !strcmp(sub, "success");
     }
     return 1;
+}
+
+char *as_fix_request(const char *error)   /* (roadmap 109) as features/fix_this says it */
+{
+    const char *body = error ? error : "";
+    size_t cap = strlen(body) + 120;
+    char *m = malloc(cap);
+    if (m) snprintf(m, cap, "This error came up:\n```\n%s\n```\nPlease find the cause and fix it.", body);
+    return m;
 }

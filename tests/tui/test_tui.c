@@ -1519,6 +1519,18 @@ int main(void)
         if (!(asked && set && none)) { printf("    (108: asked %d set %d none %d)\n", asked, set, none); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("a thread's spending limit from c3 tui's Ctrl+K: asked with what's spent; set; none again", asked && set && none);
     }
+    {   /* "Ask the agent to fix this" (roadmap 109): a step that failed; Ctrl+K sends it back, its error quoted */
+        for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }   /* (its turn over first: else it's taken into that one) */
+        pl_pty_write(p, "run the failing build", 21); pump();
+        pl_pty_write(p, "\r", 1);
+        int failed = wait_for("The build failed.", 20000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "fix the last error", 18); pump();
+        pl_pty_write(p, "\r", 1);
+        int sent = wait_for("Sent: the error", 4000) && wait_for("This error came up", 8000);
+        if (!(failed && sent)) { printf("    (109: failed %d sent %d)\n", failed, sent); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("ask the agent to fix the last error, from c3 tui's Ctrl+K: sent, its error quoted", failed && sent);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

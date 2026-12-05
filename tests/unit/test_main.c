@@ -6870,6 +6870,9 @@ static void test_unchecked(void)   /* roadmap 106: what Auto mode couldn't check
     r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"success\",\"permission_denials\":[{\"tool_name\":\"Bash\"}]}");
     CHECK(!as_unchecked(r, w, sizeof w, &only) && !w[0] && !as_unchecked(NULL, w, sizeof w, NULL));   /* (refused otherwise: as before, roadmap 43) */
     cJSON_Delete(r);
+    char *fx = as_fix_request("npm ERR! build failed");   /* "Ask the agent to fix this" (roadmap 109), in the desktop's words */
+    CHECK(fx && !strcmp(fx, "This error came up:\n```\nnpm ERR! build failed\n```\nPlease find the cause and fix it."));
+    free(fx);
 }
 
 static void test_ci_checks(void)   /* roadmap 105: gh pr checks, as the desktop says them */

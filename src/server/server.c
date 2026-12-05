@@ -127,6 +127,7 @@ typedef struct {
     char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
     char *prs_out; long long prs_at; int prs_asking; int prv_number, prv_asking; char *prv_view, *prv_lines;   /* other people's pull requests (work/pull_reqs, roadmap 107): gh's list, as last asked; one's view and line comments */
+    int fix_entry;   /* "Ask the agent to fix this" (roadmap 109): the last failed step, its entry + 1, until the next message */
     Budget budget;   /* its spending limit (work/thread_budget, roadmap 108) */
     char *ci_fix; int ci_asking;   /* CI checks (work/ci_checks, roadmap 105): the failure to hand to the agent, as last asked; a check under way */
     char repos[4200]; int repos_restart, repos_told;   /* its other repositories, one a line (work/extra_repos, roadmap 101); its session starts again with the next message to take them; another agent has been told them */
@@ -574,7 +575,7 @@ static void sk_agent_turn(void *c) { ((HThread *)c)->ev_known = 0; }   /* (a tur
 static void sk_text(void *c, const char *x) { add_entry(c, "assistant", x, 1); }
 static void sk_tool(void *c, const char *x) { add_entry(c, "tool", x, 1); }
 static void sk_thought(void *c, const char *x) { if (x && *x) add_entry(c, "thought", x, 1); }   /* its reasoning, kept; shown when asked (roadmap 103) */
-static void sk_tool_error(void *c, const char *x) { add_entry(c, "error", x, 1); }
+static void sk_tool_error(void *c, const char *x) { HThread *t = c; add_entry(t, "error", x, 1); t->fix_entry = t->ne; }   /* (a failed step: it can go back to the agent, roadmap 109) */
 static void sk_approval(void *c, const TurnApproval *a)
 {
     if (a->plan) {   /* Claude's plan (roadmap 40b), or Codex's (80b): in the thread, in full */
@@ -3103,6 +3104,7 @@ static int thread_send(HThread *t, const char *shown)
     char bref[300];
     if (tb_refuses(&t->budget, t->cost, bref, sizeof bref)) { add_entry(t, "error", bref, 1); t->ev_known = 0; return 0; }   /* its spending limit reached (roadmap 108): nothing more is sent until it's raised */
     t->declined = 0;
+    t->fix_entry = 0;   /* (you moved on: roadmap 109) */
     add_entry(t, "user", shown, 1);
     char top[1024], commit[48];   /* the files as they were when this turn started: what a rewind goes back to */
     if (git_toplevel(t->folder, top, sizeof top) && git_checkpoint(t->folder, commit)) { add_entry(t, "checkpoint", commit, 1); snprintf(t->turn_ckpt, sizeof t->turn_ckpt, "%s", commit); }
@@ -5013,6 +5015,7 @@ static void api_main(void *arg)
         if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
         cJSON_AddStringToObject(o, "folder", t->folder);
         if (t->ci_fix) cJSON_AddBoolToObject(o, "ci_fix", 1);   /* failing checks to hand to the agent (roadmap 105) */
+        if (t->fix_entry > 0 && t->fix_entry <= t->ne) { char fo[220]; snprintf(fo, sizeof fo, "%.200s", t->e[t->fix_entry - 1].text); cJSON_AddStringToObject(o, "fix_offer", fo); }   /* a failed step to hand back (roadmap 109) */
         cJSON_AddNumberToObject(o, "spent", t->cost);   /* what it's spent, and its limit (roadmap 108) */
         if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }
         if (t->ci_asking) cJSON_AddBoolToObject(o, "ci_asking", 1);
@@ -5708,6 +5711,16 @@ static void api_main(void *arg)
             }
         }
         free(tasks);
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/fix")) {   /* "Ask the agent to fix this" (roadmap 109): the last failed step, quoted, as the next message */
+        if (t->fix_entry <= 0 || t->fix_entry > t->ne) j->resp = err_reply(409, "Nothing failed since your last message.", &j->resp_len);
+        else if (t->proc && t->tn.busy) j->resp = err_reply(409, "It's working: ask it to fix this when the turn is over.", &j->resp_len);
+        else {
+            char *m = as_fix_request(t->e[t->fix_entry - 1].text);
+            int ok = m && thread_send(t, m);
+            free(m);
+            j->resp = ok ? ok_reply(&j->resp_len) : err_reply(500, "It couldn't be sent to the agent.", &j->resp_len);
+        }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ci")) {   /* its branch's pull request's CI checks (roadmap 105): asked, said in the thread when gh answers */
         if (t->ci_asking) j->resp = err_reply(409, "CI is being checked already: the thread says when it's done.", &j->resp_len);

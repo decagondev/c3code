@@ -28,6 +28,9 @@ int as_codex(const char *method, const cJSON *params, char *out, size_t cap);
  * "[auto_mode_unchecked]" and it's a "success" otherwise): it isn't a failed turn. */
 int as_unchecked(const cJSON *result, char *out, size_t cap, int *only);
 
+/* "Ask the agent to fix this" (roadmap 109): the request for an error, quoted, in the desktop's words (malloc'd). */
+char *as_fix_request(const char *error);
+
 int fallback_would_help(const char *result);   /* an error result another model would have taken (its model unavailable or overloaded: roadmap 90) */
 
 #endif

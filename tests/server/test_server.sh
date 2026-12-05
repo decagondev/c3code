@@ -2272,5 +2272,24 @@ ok "the remote page: what's spent and the limit; set there" "grep -q 'BOX .0.0[0
 kill -TERM $SPID; wait $SPID 2>/dev/null
 start
 ok "after a restart: kept" "api '/api/thread?id=$BU' | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin)['budget']==2.5 else 1)\""
+# --- "Ask the agent to fix this" (roadmap 109): a step that failed, offered; sent with its error quoted; gone once you move on ---
+mkdir -p "$T/fixt" && (cd "$T/fixt" && git init -q)
+FX=$(api /api/new "{\"folder\":\"$T/fixt\"}" | num id)
+ok "nothing failed: nothing to hand over, said" "api /api/fix '{\"id\":$FX}' | grep -q 'Nothing failed'"
+api /api/send "{\"id\":$FX,\"text\":\"run the failing build\"}" >/dev/null; sleep 1; wait_idle $FX >/dev/null
+ok "a step that failed: offered, with its error" "api '/api/thread?id=$FX' | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin).get('fix_offer','').startswith('npm ERR! build failed') else 1)\""
+api /api/fix "{\"id\":$FX}" >/dev/null; sleep 1; wait_idle $FX >/dev/null
+ok "...sent as your next message, the error quoted, in the desktop's words; offered no more" "said $FX 'This error came up:' && said $FX 'npm ERR! build failed: src/app.js:2 SyntaxError: Unexpected token' && said $FX 'Please find the cause and fix it.' && ! api '/api/thread?id=$FX' | grep -q '\"fix_offer\"'"
+cat > "$T/fixpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$FX']", timeout=8000); pg.click("[data-id='$FX']"); pg.wait_for_selector("#box", timeout=8000)
+    pg.fill("#box", "run the failing build"); pg.click("#send"); pg.wait_for_selector("#fixbtn", timeout=15000)
+    print("BTN", pg.inner_text("#fixbtn"), pg.get_attribute("#fixbtn", "title")); pg.click("#fixbtn"); pg.wait_for_timeout(2500)
+    print("GONE", pg.query_selector("#fixbtn") is None); b.close()
+PY
+python3 "$T/fixpage.py" > "$T/fixpage.txt" 2>&1
+ok "the remote page: Ask the agent to fix this, named by its error; sent; gone" "grep -q 'BTN Ask the agent to fix this npm ERR! build failed' '$T/fixpage.txt' && grep -q 'GONE True' '$T/fixpage.txt' && api '/api/thread?id=$FX' | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin)['markdown'].count('This error came up') == 2 else 1)\""
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

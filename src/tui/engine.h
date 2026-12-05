@@ -198,6 +198,7 @@ struct Engine {
     int (*claude_status)(Engine *e, int thread, char *err, unsigned errcap);   /* Claude Code's own /status (roadmap 96): 1 if asked; the thread says it */
     int (*repos)(Engine *e, int thread, const char *add, const char *remove, char *list, unsigned listcap, char *err, unsigned errcap);   /* a thread's other repositories (roadmap 101): one attached (add) or removed (remove), or neither; 1 if done, list: them now, one a line; what's said comes in the thread */
     int (*ci)(Engine *e, int thread, int fix, char *err, unsigned errcap);
+    int (*fix)(Engine *e, int thread, char *err, unsigned errcap);   /* "Ask the agent to fix this" (roadmap 109): the last failed step, quoted, sent; 1 if sent */
     int (*budget)(Engine *e, int thread, double set, double *limit, double *spent, char *err, unsigned errcap);   /* a thread's spending limit (roadmap 108): set (set >= 0; 0 none) or only read (set < 0); 1 if done, *limit and *spent as they now stand */
     int (*prs)(Engine *e, int thread, EngPr *out, int max, char *err, unsigned errcap);   /* other people's pull requests (roadmap 107): the thread's repository's open ones, how many, or -1 (err: why) */
     int (*pr_comments)(Engine *e, int thread, int number, char *err, unsigned errcap);   /* how many review comments a pull request has (read now), or -1 */

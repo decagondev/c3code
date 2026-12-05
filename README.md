@@ -2,6 +2,15 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.74: "Ask the agent to fix this", beyond the desktop (round 55, feature 109; plan of record step 110). Feature 109 is done.
+- When one of the agent's steps fails, the remote page now offers
+  "Ask the agent to fix this", and c3 tui's Ctrl+K has "Ask the
+  agent to fix the last error", as the desktop does. Either sends
+  the error, quoted, asking the agent to find the cause and fix
+  it.
+- The offer lasts until your next message.
+- Tests: unit tests; server checks; a TUI check.
+
 v2.73: A thread's spending limit, beyond the desktop (round 54, feature 108; plan of record step 109). Feature 108 is done.
 - A thread on c3code-server can now have a spending limit, as a
   desktop thread can. The thread warns at 80%; at the limit,
