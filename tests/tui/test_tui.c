@@ -1479,6 +1479,19 @@ int main(void)
         if (!(on && shown && off && gone)) { printf("    (103: on %d shown %d off %d gone %d)\n", on, shown, off, gone); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("the agent's reasoning in c3 tui: Ctrl+K shows it in the conversation, and hides it again", on && shown && off && gone);
     }
+    {   /* a branch's CI checks (roadmap 105): Ctrl+K asks; the thread says what gh answered; with nothing failing, nothing to hand over */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "check ci for", 12); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Checking CI for this branch", 4000);
+        int said = wait_for("CI: ", 20000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "fix the failing checks", 22); pump();
+        pl_pty_write(p, "\r", 1);
+        int none = wait_for("Nothing failing to hand over: check CI first.", 4000);
+        if (!(asked && said && none)) { printf("    (105: asked %d said %d none %d)\n", asked, said, none); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("CI checks from c3 tui's Ctrl+K: asked, gh's answer said in the thread; nothing failing to hand over, said", asked && said && none);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

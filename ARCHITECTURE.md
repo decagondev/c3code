@@ -78,6 +78,7 @@ Orchestration: loops, task batches, the allow list, routing, recipes, triage, pr
 | `work/project_settings.c` | 313 | per-project settings: worktree setup and hooks |
 | `work/extra_repos.c` | 94 | a thread's other repositories (roadmap 101): the rules for attaching and removing one, and the words, for c3code-server (and so the remote page and c3 tui); portable |
 | `work/saved_prompts.c` | 89 | saved prompts (roadmap 104): prompts.md read as the desktop reads it, and the starter set, for c3code-server (and so the remote page and c3 tui); portable |
+| `work/ci_checks.c` | 64 | a pull request's CI checks (roadmap 105): gh's answer read into what's said and which runs failed, and the message for the agent with their logs, for c3code-server (and so the remote page and c3 tui); portable |
 | `work/routing.c` | 139 | model routing: the right model for each kind of work |
 | `work/recipes.c` | 124 | recipes: a whole workflow, saved and run in one go (recipes.md) |
 | `work/github_issues.c` | 79 | GitHub issues on the board |

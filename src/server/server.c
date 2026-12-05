@@ -26,6 +26,8 @@
 #include "work/fast_mode.h"
 #include "work/extra_repos.h"
 #include "work/saved_prompts.h"
+#include "work/ci_checks.h"
+#include "core/textutil.h"
 #include "core/placeholders.h"
 #include "work/agent_git.h"
 #include "work/onboarding.h"
@@ -122,6 +124,7 @@ typedef struct {
     char cd_trust[1024];   /* Claude Code moved to another folder (roadmap 97b): the folder it asked to be trusted in, exactly, until the person answers ("" none) */
     char *back_text; int back_n;   /* a message sent while it works, the last one taken back, and how many (roadmap 88b: the page puts it back in its message box) */
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
+    char *ci_fix; int ci_asking;   /* CI checks (work/ci_checks, roadmap 105): the failure to hand to the agent, as last asked; a check under way */
     char repos[4200]; int repos_restart, repos_told;   /* its other repositories, one a line (work/extra_repos, roadmap 101); its session starts again with the next message to take them; another agent has been told them */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
     char git_did[600]; long long git_did_at;   /* what Claude Code last did to the repository, in words, and when (roadmap 91b) */
@@ -3810,6 +3813,49 @@ static int shandoff_start(HThread *t, const char *recipient, const char *host, c
     return 1;
 }
 
+/* ---- a branch's CI checks (work/ci_checks, roadmap 105): gh, away from the main loop; said in the thread ---- */
+
+typedef struct { int tid; char folder[1024], gh[1024], summary[800]; char *fix; } SCi;
+
+static void sci_deliver(void *arg)   /* main loop */
+{
+    SCi *c = arg;
+    HThread *t = by_id(c->tid);
+    if (t) {
+        t->ci_asking = 0;
+        free(t->ci_fix);
+        t->ci_fix = c->fix;   /* (NULL: nothing failing to hand over) */
+        c->fix = NULL;
+        add_entry(t, "info", c->summary, 1);
+        if (t->ci_fix) add_entry(t, "info", "The failing checks can go to the agent: \"Ask the agent to fix the failing checks\".", 1);
+        t->ev_known = 0;
+        save_index();
+    }
+    free(c->fix);
+    free(c);
+}
+
+static void sci_worker(void *arg)
+{
+    SCi *c = arg;
+    CiResult r;
+    int code = 0;
+    char cmd[1200], *out = NULL;
+    if (c->gh[0]) { snprintf(cmd, sizeof cmd, "\"%s\" pr checks --json name,state,bucket,link", c->gh); out = pl_run(cmd, c->folder, NULL, 1u << 20, 60000, &code); }
+    ci_parse(out, &r);
+    ci_summary(&r, out, c->summary, sizeof c->summary);
+    char *logs[2] = { NULL, NULL };
+    for (int k = 0; k < r.nruns && r.fail; k++) {   /* the failed runs' logs, their ends */
+        snprintf(cmd, sizeof cmd, "\"%s\" run view %s --log-failed", c->gh, r.runs[k]);
+        char *o = pl_run(cmd, c->folder, NULL, 1u << 20, 60000, &code);
+        if (o) { logs[k] = tu_tail_lines(o, 60); free(o); }
+    }
+    c->fix = ci_fix_message(&r, logs);
+    free(logs[0]); free(logs[1]);
+    free(out);
+    if (!pl_post_main(sci_deliver, c)) { free(c->fix); free(c); }
+}
+
 /* ---- your saved prompts (work/saved_prompts, roadmap 104): <data>/prompts.md, as the desktop keeps its own ---- */
 
 static int sprompts_load(SavedPrompt *out, int max)   /* read each time: the owner's edits count at once */
@@ -4898,6 +4944,8 @@ static void api_main(void *arg)
         context_fill_json(o, t);   /* how full, by Claude Code's own measure (roadmap 85b) */
         if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
         cJSON_AddStringToObject(o, "folder", t->folder);
+        if (t->ci_fix) cJSON_AddBoolToObject(o, "ci_fix", 1);   /* failing checks to hand to the agent (roadmap 105) */
+        if (t->ci_asking) cJSON_AddBoolToObject(o, "ci_asking", 1);
         { cJSON *ra = cJSON_AddArrayToObject(o, "repos"); char rb[sizeof t->repos]; snprintf(rb, sizeof rb, "%s", t->repos); for (char *d = strtok(rb, "\n"); d; d = strtok(NULL, "\n")) cJSON_AddItemToArray(ra, cJSON_CreateString(d)); }   /* its other repositories (roadmap 101) */
         if (t->cd_trust[0]) cJSON_AddStringToObject(o, "cd_trust", t->cd_trust);   /* the folder Claude Code asked to be trusted in (roadmap 97b) */
         if (t->proc && t->tn.kind == TK_CLAUDE && turn_steer_waiting(&t->tn)) cJSON_AddNumberToObject(o, "steer_waiting", turn_steer_waiting(&t->tn));   /* sent while it works, not yet taken in (roadmap 88b) */
@@ -5505,6 +5553,31 @@ static void api_main(void *arg)
             t->ev_known = 0;
             save_index();
             j->resp = ok_reply(&j->resp_len);
+        }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ci")) {   /* its branch's pull request's CI checks (roadmap 105): asked, said in the thread when gh answers */
+        if (t->ci_asking) j->resp = err_reply(409, "CI is being checked already: the thread says when it's done.", &j->resp_len);
+        else {
+            SCi *c = calloc(1, sizeof *c);
+            c->tid = t->id;
+            snprintf(c->folder, sizeof c->folder, "%s", t->folder);
+            if (!pl_find_program("gh", c->gh, sizeof c->gh)) c->gh[0] = 0;   /* (none: said as gh's absence) */
+            t->ci_asking = 1;
+            add_entry(t, "info", "Checking CI for this branch\xE2\x80\xA6", 1);
+            t->ev_known = 0;
+            pl_thread_start(sci_worker, c);
+            j->resp = ok_reply(&j->resp_len);
+        }
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/ci/fix")) {   /* the failing checks, with their logs, to the agent (roadmap 105) */
+        if (!t->ci_fix) j->resp = err_reply(409, "Nothing failing to hand over: check CI first.", &j->resp_len);
+        else if (t->proc && t->tn.busy) j->resp = err_reply(409, "It's working: ask it to fix the failing checks when this turn is over.", &j->resp_len);
+        else {
+            char *m = t->ci_fix;
+            t->ci_fix = NULL;
+            int ok = thread_send(t, m);
+            if (!ok) t->ci_fix = m; else free(m);
+            j->resp = ok ? ok_reply(&j->resp_len) : err_reply(500, "It couldn't be sent to the agent.", &j->resp_len);
         }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/repos")) {   /* its other repositories (roadmap 101): {id, add} or {id, remove}; they widen what its agent can write, so whoever may manage it */

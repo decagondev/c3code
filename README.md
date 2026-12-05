@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.70: CI checks, beyond the desktop (round 51, feature 105; plan of record step 106). Feature 105 is done.
+- The remote page and c3 tui can now check CI for a thread's
+  branch, as the desktop can: "Check CI" on the page, "Check CI for
+  this branch" in c3 tui's Ctrl+K. c3code-server asks GitHub
+  through gh and says the result in the thread, for example
+  "CI: 1 failing (build), 1 passed, 0 pending".
+- When a check failed, "Ask the agent to fix the failing checks"
+  sends the agent what failed and the end of each failed run's log.
+- If gh isn't installed or signed in, or the branch has no pull
+  request, the thread says so in gh's words.
+- Tests: unit tests; server checks; a TUI check.
+
 v2.69: Saved prompts, beyond the desktop (round 50, feature 104; plan of record step 105). Feature 104 is done.
 - The remote page and c3 tui now offer your saved prompts, as the
   desktop's "/" menu does. c3code-server keeps its own prompts.md

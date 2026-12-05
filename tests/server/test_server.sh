@@ -2111,7 +2111,7 @@ ok "Codex thinking on a local model: said while its reasoning comes as text, wit
 mkdir -p "$T/rsn" && (cd "$T/rsn" && git init -q)
 RC=$(api /api/new "{\"folder\":\"$T/rsn\"}" | num id)
 api /api/send "{\"id\":$RC,\"text\":\"hello\"}" >/dev/null; sleep 1; wait_idle $RC >/dev/null
-md() { api "/api/thread?id=$1$2" | python3 -c "import json,sys; print(json.load(sys.stdin)['markdown'])"; }
+md() { api "/api/thread?id=$1${2:-}" | python3 -c "import json,sys; print(json.load(sys.stdin)['markdown'])"; }
 ok "Claude Code's thinking: kept, shown only when asked, as a quote" "! md $RC | grep -q 'Thinking:' && md $RC '&reasoning=1' | grep -q '^> \*\*Thinking:\*\* The user wants turn'"
 RX=$(api /api/new "{\"folder\":\"$T/rsn\",\"agent\":\"codex\"}" | num id)
 api /api/send "{\"id\":$RX,\"text\":\"think hard about the build\"}" >/dev/null; sleep 1; wait_idle $RX >/dev/null
@@ -2154,5 +2154,49 @@ PY
 python3 "$T/sppage.py" > "$T/sppage.txt" 2>&1
 ok "the remote page: after \"/\", your saved prompt, said as yours; picked, its text in the box" "grep -qF 'PAGE /fixit | Your saved prompt: Fix this: {{last_error}}' '$T/sppage.txt' && grep -qF 'BOX Fix this: (no recent error in this thread) | On feature-x in $T/spr, {{clipboard}}.' '$T/sppage.txt'"
 rm -f "$T/data/prompts.md"
+# --- a branch's CI checks (roadmap 105): gh pr checks, said in the thread; a failure's logs to the agent; no gh, said ---
+mkdir -p "$T/bin"; export PATH="$T/bin:$PATH"   # (a fresh $T since the first: its own stand-in gh)
+[ -f "$T/bin/gh" ] && cp "$T/bin/gh" "$T/gh.keep"
+cat > "$T/bin/gh" <<'GH'
+#!/bin/sh
+# a stand-in GitHub CLI for CI: "pr checks" (FAKE_CI in the folder: fail or pass), "run view N --log-failed"
+case "$1 $2" in
+  "pr checks") if [ -f fake_ci_fail ]; then
+      echo '[{"name":"lint","state":"SUCCESS","bucket":"pass","link":"https://github.com/me/app/actions/runs/700/job/1"},{"name":"build","state":"FAILURE","bucket":"fail","link":"https://github.com/me/app/actions/runs/701/job/2"}]'; exit 1
+    else echo '[{"name":"lint","state":"SUCCESS","bucket":"pass","link":"x"},{"name":"build","state":"SUCCESS","bucket":"pass","link":"y"}]'; fi ;;
+  "run view") echo "build	Run npm test	src/app.test.js: expected 3000, got NaN"; echo "build	Run npm test	1 failing" ;;
+  *) echo "https://github.com/o/r/pull/7" ;;
+esac
+GH
+chmod +x "$T/bin/gh"
+mkdir -p "$T/ci" && (cd "$T/ci" && git init -q)
+CI=$(api /api/new "{\"folder\":\"$T/ci\"}" | num id)
+ci_said() { for i in $(seq 1 40); do said $1 "$2" && return 0; sleep 0.25; done; return 1; }
+api /api/ci "{\"id\":$CI}" >/dev/null
+ok "CI, all passing: said in the thread, nothing to hand over" "ci_said $CI 'CI: all 2 checks passed' && ! api '/api/thread?id=$CI' | grep -q '\"ci_fix\"' && api /api/ci/fix '{\"id\":$CI}' | grep -q 'check CI first'"
+touch "$T/ci/fake_ci_fail"
+api /api/ci "{\"id\":$CI}" >/dev/null
+ok "CI, one failing: said, as the desktop says it; the failure kept to hand over" "ci_said $CI 'CI: 1 failing (build), 1 passed, 0 pending' && api '/api/thread?id=$CI' | grep -q '\"ci_fix\":true'"
+rm -f "$T/ci/fake_claude_msgs.txt"
+api /api/ci/fix "{\"id\":$CI}" >/dev/null; sleep 1; wait_idle $CI >/dev/null
+ok "...handed to the agent: what failed and the end of the failed run's log" "said $CI 'The CI checks on this branch.s pull request are failing: build.' && said $CI 'The end of the failed log (run 701)' && said $CI 'expected 3000, got NaN' && ! api '/api/thread?id=$CI' | grep -q '\"ci_fix\"'"
+CYC=$(api /api/people/add '{"name":"Cyd"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+api /api/share "{\"id\":$CI,\"level\":\"watch\"}" >/dev/null
+ok "a teammate who may only watch can't ask" "! as $CYC /api/ci '{\"id\":$CI}' | grep -q true"
+api /api/share "{\"id\":$CI,\"level\":\"private\"}" >/dev/null
+cat > "$T/cipage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 860})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$CI']", timeout=8000); pg.click("[data-id='$CI']"); pg.wait_for_selector("#cibtn", timeout=8000)
+    pg.click("#cibtn"); pg.wait_for_selector("#cifix", timeout=10000)
+    print("FIX", pg.inner_text("#cifix")); print("CONV", pg.inner_text("#conv").replace("\n", " | ")); b.close()
+PY
+python3 "$T/cipage.py" > "$T/cipage.txt" 2>&1
+ok "the remote page: Check CI; after a failure, Ask the agent to fix the failing checks" "grep -q 'FIX Ask the agent to fix the failing checks' '$T/cipage.txt' && grep -q 'CI: 1 failing (build)' '$T/cipage.txt'"
+printf '#!/bin/sh\nexit 4\n' > "$T/bin/gh"   # (gh signed out: it says nothing)
+api /api/ci "{\"id\":$CI}" >/dev/null
+ok "gh signed out: said" "ci_said $CI 'CI: gh isn.t installed or isn.t signed in'"
+if [ -f "$T/gh.keep" ]; then cp "$T/gh.keep" "$T/bin/gh"; else rm -f "$T/bin/gh"; fi
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
