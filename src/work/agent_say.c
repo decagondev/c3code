@@ -241,3 +241,37 @@ int fallback_would_help(const char *result)
 {
     return result && (strstr(result, "issue with the selected model") || strstr(result, "verloaded") || strstr(result, "model is not available"));
 }
+
+int as_unchecked(const cJSON *result, char *out, size_t cap, int *only)   /* (roadmap 106) */
+{
+    char names[8][64]; int counts[8], nn = 0, in_session = 0, any = 0;
+    const cJSON *d;
+    if (only) *only = 0;
+    if (cap) out[0] = 0;
+    cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(result, "permission_denials")) {
+        const char *why = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "auto_mode_unchecked"));
+        const char *tool = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "tool_name"));
+        if (!why) continue;
+        any++;
+        if (!strcmp(why, "no_check_in_session")) in_session = 1;
+        int k = 0;
+        while (k < nn && strcmp(names[k], tool ? tool : "a tool")) k++;
+        if (k == nn && nn < 8) { snprintf(names[nn], sizeof names[0], "%s", tool ? tool : "a tool"); counts[nn++] = 0; }
+        if (k < nn) counts[k]++;
+    }
+    if (!any) return 0;
+    size_t L = (size_t)snprintf(out, cap, "Auto mode couldn't check some of Claude Code's steps, so they didn't run: ");
+    for (int k = 0; k < nn && L < cap; k++) {
+        if (counts[k] > 1) L += (size_t)snprintf(out + L, cap - L, "%s%s (%d calls)", k ? ", " : "", names[k], counts[k]);
+        else L += (size_t)snprintf(out + L, cap - L, "%s%s", k ? ", " : "", names[k]);
+    }
+    if (L < cap) snprintf(out + L, cap - L, ". They weren't judged unsafe. %s", in_session ? "Auto mode's check doesn't run in this session: to run them, switch this thread to another mode."
+                                                                                             : "Its check gave no verdict (an outage, say): try again, or switch this thread to another mode.");
+    if (only) {
+        const cJSON *errs = cJSON_GetObjectItemCaseSensitive(result, "errors");
+        const char *last = cJSON_GetStringValue(cJSON_GetArrayItem(errs, cJSON_GetArraySize(errs) - 1)), *sub = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(result, "subtype"));
+        size_t ll = last ? strlen(last) : 0, tl = strlen("[auto_mode_unchecked]");
+        *only = cJSON_GetArraySize(errs) == 1 && ll >= tl && !strcmp(last + ll - tl, "[auto_mode_unchecked]") && sub && !strcmp(sub, "success");
+    }
+    return 1;
+}

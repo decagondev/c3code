@@ -2198,5 +2198,10 @@ printf '#!/bin/sh\nexit 4\n' > "$T/bin/gh"   # (gh signed out: it says nothing)
 api /api/ci "{\"id\":$CI}" >/dev/null
 ok "gh signed out: said" "ci_said $CI 'CI: gh isn.t installed or isn.t signed in'"
 if [ -f "$T/gh.keep" ]; then cp "$T/gh.keep" "$T/bin/gh"; else rm -f "$T/bin/gh"; fi
+# --- what Auto mode couldn't check (roadmap 106): Claude Code 2.1.337's result, said plainly; not a failed turn ---
+mkdir -p "$T/unch" && (cd "$T/unch" && git init -q)
+UN=$(api /api/new "{\"folder\":\"$T/unch\"}" | num id)
+api /api/send "{\"id\":$UN,\"text\":\"run the tests, unchecked\"}" >/dev/null; sleep 1; wait_idle $UN >/dev/null
+ok "what Auto mode couldn't check: which steps, what to do; the reply; not a failed turn, nor Claude Code's tag" "said $UN 'Auto mode couldn.t check some of Claude Code.s steps, so they didn.t run: Bash (2 calls), Write. They weren.t judged unsafe. Auto mode.s check doesn.t run in this session: to run them, switch this thread to another mode.' && said $UN 'I tried to run the tests but couldn' && ! said $UN 'The turn failed' && ! said $UN 'auto_mode_unchecked'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

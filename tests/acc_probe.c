@@ -109,7 +109,16 @@ static BOOL CALLBACK each_child(HWND h, LPARAM lp)
     else if (!wcscmp(cls, L"C3Tabs")) dump_one(L"tabs", h);
     else if (!wcscmp(cls, L"C3Announce")) dump_one(L"announcer", h);
     else if (!wcscmp(cls, L"C3Status")) dump_one(L"status", h);   /* the status line (roadmap 66a) */
-    else if (!_wcsicmp(cls, L"RICHEDIT50W")) dump_one(L"conversation", h);
+    else if (!_wcsicmp(cls, L"RICHEDIT50W")) {   /* the conversation, and its text as drawn (roadmap 106: what a result says) */
+        dump_one(L"conversation", h);
+        static wchar_t tx[16384];
+        tx[0] = 0;
+        SendMessageW(h, WM_GETTEXT, 16384, (LPARAM)tx);
+        fprintf(g_out, ",\n  ");
+        js(L"conversation/value");
+        fprintf(g_out, ": ");
+        js(tx);
+    }
     else if (!wcscmp(cls, L"Button") || !wcscmp(cls, L"Edit") || !wcscmp(cls, L"BUTTON") || !wcscmp(cls, L"EDIT")) { _snwprintf(key, 119, L"control %d", ++n); dump_one(key, h); }
     return TRUE;
 }

@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.71: What Auto mode couldn't check (round 52, feature 106; plan of record step 107). Feature 106 is done.
+- Claude Code 2.1.337 reports steps that Auto mode refused without
+  its safety check (the check doesn't run for the session, or gave
+  no verdict, as in an outage). c3code now says which steps didn't
+  run and what to do, for example "Auto mode couldn't check some
+  of Claude Code's steps, so they didn't run: Bash (2 calls). They
+  weren't judged unsafe." with how to run them.
+- Such a turn is no longer shown as failed with Claude Code's raw
+  error and its tag: it finished and replied. On the desktop, the
+  remote page and in c3 tui.
+- Tests: unit tests; a server check; a desktop test (t159).
+
 v2.70: CI checks, beyond the desktop (round 51, feature 105; plan of record step 106). Feature 105 is done.
 - The remote page and c3 tui can now check CI for a thread's
   branch, as the desktop can: "Check CI" on the page, "Check CI for

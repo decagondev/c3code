@@ -131,6 +131,7 @@ void on_live_line(Thread *t, const char *line)
             ev_publish(EV_STREAM, t->id, "commit", NULL);   /* never lose a half-written reply */
             CsEvent r;   /* how the turn ended: providers/claude_stream */
             cs_result_from(j, &r);
+            { char uw[800]; int only = 0; if (as_unchecked(j, uw, sizeof uw, &only) && only) r.is_error = 0; }   /* (an error only for what Auto mode couldn't check isn't one: roadmap 106) */
             t->offer = r.max_turns ? 2 : r.is_error ? 1 : 0;   /* Continue at the turn limit; Retry after an error */
             cs_free(&r, 1);
             char w[1024], f[8];   /* it didn't start, and said why: its process's end says no more (roadmap 84a); the words whole (with no reason, they're how a conversation it no longer has is known) */

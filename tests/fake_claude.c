@@ -611,6 +611,13 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
                 continue;
             }
+            if (strstr(g_last_text, "run the tests, unchecked")) {   /* what Auto mode couldn't check (roadmap 106) ("unchecked" alone is in the loops' own prompts), as 2.1.337 says it: the reply, and the steps that didn't run */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"I tried to run the tests but couldn't.\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"I tried to run the tests but couldn't.\",\"errors\":[\"Auto mode could not check some actions Claude tried, so they did not run: Bash (2 calls), Write. To run them, use another permission mode. [auto_mode_unchecked]\"],"
+                   "\"permission_denials\":[{\"tool_name\":\"Bash\",\"tool_use_id\":\"tu1\",\"tool_input\":{\"command\":\"npm test\"},\"auto_mode_unchecked\":\"no_check_in_session\"},{\"tool_name\":\"Bash\",\"tool_use_id\":\"tu2\",\"tool_input\":{\"command\":\"npm run lint\"},\"auto_mode_unchecked\":\"no_check_in_session\"},"
+                   "{\"tool_name\":\"Write\",\"tool_use_id\":\"tu3\",\"tool_input\":{\"file_path\":\"/tmp/x\"},\"auto_mode_unchecked\":\"no_check_in_session\"},{\"tool_name\":\"Edit\",\"tool_use_id\":\"tu4\",\"tool_input\":{}}],\"total_cost_usd\":0.001,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
             if (strstr(g_last_text, "refuse this")) {   /* declined, and no other model takes it (roadmap 72), as the SDK says */
                 char rb[700];
                 snprintf(rb, sizeof rb, "{\"type\":\"system\",\"subtype\":\"model_refusal_no_fallback\",\"original_model\":\"claude-opus-5-5\",\"request_id\":\"req_1\",\"api_refusal_category\":\"cyber\",\"api_refusal_explanation\":\"It asked for working malware\",\"refused_user_message_uuid\":%s%s%s,\"content\":\"\",\"uuid\":\"r-1\",\"session_id\":\"sess-fake\"}",

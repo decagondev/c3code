@@ -1582,6 +1582,16 @@ static void claude_line(Turn *t, const char *line)
             break;
         }
         case CS_RESULT:
+            {   /* what Auto mode couldn't check (roadmap 106): said once, plainly; a result that's an error for that alone isn't a failed turn */
+                cJSON *uj = cJSON_Parse(line);
+                char uw[800];
+                int only = 0;
+                if (as_unchecked(uj, uw, sizeof uw, &only)) {
+                    if (t->sink.notice) t->sink.notice(t->sink.ctx, uw);
+                    if (only) ev[i].is_error = 0;
+                }
+                cJSON_Delete(uj);
+            }
             if (t->o_fork_at[0]) {   /* a rewind's fork, up to there (roadmap 67): its first result says if it took */
                 t->o_fork_at[0] = 0;
                 if (t->sink.rewind_result) t->sink.rewind_result(t->sink.ctx, !ev[i].is_error, ev[i].text);

@@ -520,6 +520,9 @@ static void render_event(Thread *t, const cJSON *j)
         const cJSON *dur = cJSON_GetObjectItemCaseSensitive(j, "duration_ms");
         const cJSON *cost = cJSON_GetObjectItemCaseSensitive(j, "total_cost_usd");
         BOOL is_error = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "is_error"));
+        char uw[800];   /* what Auto mode couldn't check (roadmap 106): said plainly; an error for that alone isn't a failed turn */
+        int only = 0, unchecked = as_unchecked(j, uw, sizeof uw, &only);
+        if (only) is_error = FALSE;
         char buf[512];
         out_para(0, TW(110), TW(60));
         char words[1500], fix[700];
@@ -544,6 +547,7 @@ static void render_event(Thread *t, const cJSON *j)
                      cJSON_IsNumber(cost) ? cost->valuedouble : 0.0, speed && !strcmp(speed, "fast") ? "  \xC2\xB7  fast" : "", ran_on);
             out(buf, &ST_FOOTER);
         }
+        if (unchecked) { snprintf(buf, sizeof buf, "%.500s\n", uw); out(buf, &ST_INFO); }
     }
 }
 
