@@ -15,19 +15,15 @@ static void done_deliver(void *arg)   /* main thread */
     Thread *t = thread_by_id(j->tid);
     if (t) {
         if (j->legacy) {   /* just the test command: as it always was */
+            char *m = done_command_words(&j->def, j->r);   /* (work/done_checks: c3code-server says it the same) */
             if (!j->failed) {
-                char head[800];
-                snprintf(head, sizeof head, "Tests passed (%s, %.1fs)", j->def.c[0].run, j->r[0].secs);
-                log_c3(t, "info", head);
+                log_c3(t, "info", m ? m : "Tests passed");
                 u8_set(t->test_summary, sizeof t->test_summary, "tests passed");
             } else {
-                size_t cap = strlen(j->r[0].tail) + 800;
-                char *m = malloc(cap);
-                snprintf(m, cap, "Tests failed (%s, exit %d, %.1fs):\n%s", j->def.c[0].run, j->r[0].code, j->r[0].secs, j->r[0].tail);
-                emit_c3(t, c3_event("error", m));
-                free(m);
+                emit_c3(t, c3_event("error", m ? m : "Tests failed"));
                 u8_set(t->test_summary, sizeof t->test_summary, "tests failing");
             }
+            free(m);
         } else {
             char *sum = done_summary(&j->def, j->r);
             if (!j->failed) {
@@ -100,11 +96,7 @@ void tests_after_changes(Thread *t)   /* the turn changed files: the definition 
     if (got != 1) {
         const char *cmd = projset_get(t, "test_command");
         if (!cmd) { free(j); return; }
-        memset(&j->def, 0, sizeof j->def);
-        j->def.n = 1;
-        snprintf(j->def.c[0].name, sizeof j->def.c[0].name, "tests");
-        snprintf(j->def.c[0].run, sizeof j->def.c[0].run, "%s", cmd);
-        j->def.c[0].timeout_s = 600;
+        done_from_command(&j->def, cmd);
         j->legacy = 1;
     }
     pl_thread_start(done_worker, j);

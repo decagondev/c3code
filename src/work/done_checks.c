@@ -101,3 +101,23 @@ char *done_report(const DoneDef *d, const DoneResult *r)
 }
 
 void done_results_free(DoneResult *r, int n) { for (int i = 0; i < n; i++) { free(r[i].tail); r[i].tail = NULL; } }
+
+void done_from_command(DoneDef *d, const char *cmd)   /* the project's test command as the one check (roadmap 113) */
+{
+    memset(d, 0, sizeof *d);
+    d->n = 1;
+    snprintf(d->c[0].name, sizeof d->c[0].name, "tests");
+    snprintf(d->c[0].run, sizeof d->c[0].run, "%s", cmd ? cmd : "");
+    d->c[0].timeout_s = 600;
+}
+
+char *done_command_words(const DoneDef *d, const DoneResult *r)   /* the test command's result, as the desktop has always said it */
+{
+    const char *tail = r[0].tail ? r[0].tail : "";
+    size_t cap = strlen(d->c[0].run) + strlen(tail) + 120;
+    char *m = malloc(cap);
+    if (!m) return NULL;
+    if (!r[0].code) snprintf(m, cap, "Tests passed (%s, %.1fs)", d->c[0].run, r[0].secs);
+    else snprintf(m, cap, "Tests failed (%s, exit %d, %.1fs):\n%s", d->c[0].run, r[0].code, r[0].secs, tail);
+    return m;
+}

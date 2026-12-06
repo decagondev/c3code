@@ -238,6 +238,8 @@ struct Engine {
      * as plain_tightened answers */
     int (*sharpen)(Engine *e, int id, const char *text, char *err, unsigned cap);
     int (*sharpened)(Engine *e, int id, char **text);
+    /* a project's test command (roadmap 113): set (NULL: just ask; "": none); what it is now, and the guess from its files */
+    int (*tests)(Engine *e, int thread, const char *set, char *cmd, unsigned cmdcap, char *guess, unsigned gcap, char *err, unsigned errcap);
     /* the checker (roadmap 26b): the last reply's marks, markdown (a new string); hand the worst sentences back or not (the
      * owner's; handback -1: as it is; out: what it is now) */
     char *(*plain_check)(Engine *e, int id);

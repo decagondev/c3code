@@ -2356,5 +2356,31 @@ with sync_playwright() as p:
 PY
 python3 "$T/shpage.py" > "$T/shpage.txt" 2>&1
 ok "the remote page: Sharpen and Tighten beside Send; too short, said; the brief in the box; your own words back" "grep -q 'MENU Sharpen: a clear brief | Tighten to plain language true' '$T/shpage.txt' && grep -q 'SHORT Type a request first, then sharpen it' '$T/shpage.txt' && grep -qF \"BOX 'Find where the project sets the port.\\\\n\\\\nAcceptance criteria:\" '$T/shpage.txt' && grep -q 'SAID Sharpened: check it, then send.' '$T/shpage.txt' && grep -q \"BACK 'the port thing again, from the page' True\" '$T/shpage.txt'"
+# --- a project's test command (roadmap 113): the guess; set; run after a turn that changed files; said as the desktop says it ---
+mkdir -p "$T/tst" && (cd "$T/tst" && git init -q && echo '{}' > package.json && printf 'fake_*\n' > .gitignore && git add . && git -c user.email=t@t -c user.name=t commit -qm one)
+TS=$(api /api/new "{\"folder\":\"$T/tst\"}" | num id)
+ok "test command: none; a guess from the project's files" "api '/api/tests?id=$TS' | grep -q '\"command\":\"\",\"guess\":\"npm test\"' && api '/api/thread?id=$TS' | grep -q '\"test_guess\":\"npm test\"'"
+api /api/send "{\"id\":$TS,\"text\":\"touch a file\"}" >/dev/null; sleep 1; wait_idle $TS >/dev/null; sleep 2
+ok "test command: none set, nothing runs" "! said $TS 'Tests passed' && ! said $TS 'Tests failed'"
+ok "test command: what isn't one, refused" "api /api/tests '{\"id\":$TS}' | grep -q 'The command' && api /api/tests '{\"id\":$TS,\"command\":\"a\\nb\"}' | grep -q 'One line'"
+ok "test command: set (trimmed), kept in tests.json, said in the thread" "api /api/tests '{\"id\":$TS,\"command\":\"  test -f touched.txt && echo all good  \"}' | grep -q '\"command\":\"test -f touched.txt && echo all good\"' && grep -q 'all good' '$T/data/tests.json' && said $TS 'is now test -f touched.txt' && api '/api/thread?id=$TS' | grep -q '\"test_command\":\"test -f touched.txt'"
+api /api/send "{\"id\":$TS,\"text\":\"touch a file again\"}" >/dev/null; sleep 1; wait_idle $TS >/dev/null
+for i in $(seq 1 30); do said $TS 'Tests passed' && break; sleep 0.3; done
+ok "test command: run after a turn that changed files, said as the desktop says it" "said $TS 'Tests passed (test -f touched.txt && echo all good, '"
+api /api/tests "{\"id\":$TS,\"command\":\"echo 2 failing; exit 3\"}" >/dev/null; echo more > "$T/tst/b.txt"
+api /api/send "{\"id\":$TS,\"text\":\"look around\"}" >/dev/null; sleep 1; wait_idle $TS >/dev/null
+for i in $(seq 1 30); do said $TS 'Tests failed' && break; sleep 0.3; done
+ok "test command: a failure, with its last lines; it can go to the agent" "said $TS 'Tests failed (echo 2 failing; exit 3, exit 3, ' && said $TS '2 failing' && api '/api/thread?id=$TS' | grep -q '\"fix_offer\":\"Tests failed'"
+cat > "$T/tspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$TS']", timeout=8000); pg.click("[data-id='$TS']"); pg.wait_for_selector("#testsin", timeout=8000)
+    print("LABEL", pg.inner_text("#testsbox label"), "VALUE", pg.input_value("#testsin"))
+    pg.fill("#testsin", "npm run check"); pg.click("#testsset"); pg.wait_for_timeout(1200); b.close()
+PY
+python3 "$T/tspage.py" > "$T/tspage.txt" 2>&1
+ok "the remote page: the test command beside the thread's other settings; set from it" "grep -q 'LABEL Test command: it runs after a turn that changes files VALUE echo 2 failing; exit 3' '$T/tspage.txt' && api '/api/tests?id=$TS' | grep -q '\"command\":\"npm run check\"'"
+ok "test command: none again" "api /api/tests '{\"id\":$TS,\"command\":\"\"}' | grep -q '\"command\":\"\",\"guess\":\"npm test\"' && said $TS 'has no test command now' && ! grep -q 'tst' '$T/data/tests.json'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

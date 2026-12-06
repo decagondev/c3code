@@ -106,6 +106,8 @@ typedef struct {
     int plain_own, plain_sent;   /* the plain-language mode (work/plain_lang): its own level + 1 (0: as its project); the level + 1 its agent has had the rules at */
     int tighten_of;              /* a helper tightening a thread's request to the plain-language rules: that thread */
     int tighten_state; char *tightened;   /* (that thread) 0 none, 1 working, 2 done (tightened), 3 it couldn't */
+    char tests_top[1024]; int tests_known;   /* (roadmap 113) its repository's top folder, as the test command's key: once (the guess from its files, each time: they change) */
+    int done_legacy;             /* the checks that ran were the test command's (roadmap 113), not a definition of done */
     int tighten_brief;           /* (that thread) what's asked of the helper: 1 a clear brief (the sharpener, roadmap 112), 0 plain language */
     int ste_handbacks, ste_handback_sent, ste_score, ste_total, ste_marked;
     int plain_trial;             /* a side of a plain-language trial (roadmap 27b): its number */   /* the checker (work/ste_check): handed back for this request; its last reply's score */
@@ -2830,6 +2832,48 @@ static void strace_load(void)
     if (gethostname(g_hostname, sizeof g_hostname - 1)) snprintf(g_hostname, sizeof g_hostname, "%s", "localhost");
 }
 
+/* ---- a project's test command (roadmap 113): the owner's, by the repository's top folder, in <data>/tests.json; run after
+ * a turn that changed files where the repository has no definition of done, as the desktop does ---- */
+static cJSON *g_tests;
+
+static void stests_load(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/tests.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    g_tests = s ? cJSON_Parse(s) : NULL;
+    free(s);
+    if (!cJSON_IsObject(g_tests)) { cJSON_Delete(g_tests); g_tests = cJSON_CreateObject(); }
+}
+
+static void stests_known(HThread *t)   /* its key, once (git) */
+{
+    if (t->tests_known) return;
+    t->tests_known = 1;
+    if (!git_toplevel(t->folder, t->tests_top, sizeof t->tests_top)) snprintf(t->tests_top, sizeof t->tests_top, "%s", t->folder);
+}
+
+static const char *stests_guess(HThread *t) { stests_known(t); return ns_test_guess(t->tests_top); }   /* the likely command, from the project's files as they are now */
+
+static const char *stests_get(HThread *t)   /* its test command; NULL none */
+{
+    stests_known(t);
+    const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(g_tests, t->tests_top));
+    return c && *c ? c : NULL;
+}
+
+static void stests_set(HThread *t, const char *cmd)
+{
+    stests_known(t);
+    cJSON_DeleteItemFromObjectCaseSensitive(g_tests, t->tests_top);
+    if (cmd && *cmd) cJSON_AddStringToObject(g_tests, t->tests_top, cmd);
+    char p[1100];
+    snprintf(p, sizeof p, "%s/tests.json", g_data);
+    char *s = cJSON_Print(g_tests);
+    if (s) pl_write_file(p, s, strlen(s));
+    free(s);
+}
+
 static void strace_save(void)
 {
     char p[1100];
@@ -4075,7 +4119,7 @@ static void api_main(void *arg)
     if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
     else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
         int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
-                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") || !strcmp(r->path, "/api/tests") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
         static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
         int fits = !t->mirror;
         for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
@@ -5029,6 +5073,7 @@ static void api_main(void *arg)
             cJSON_AddStringToObject(o, "next_chip", chip);
         }
         if (t->fix_entry > 0 && t->fix_entry <= t->ne) { char fo[220]; snprintf(fo, sizeof fo, "%.200s", t->e[t->fix_entry - 1].text); cJSON_AddStringToObject(o, "fix_offer", fo); }   /* a failed step to hand back (roadmap 109) */
+        { const char *tc = stests_get(t); if (tc) cJSON_AddStringToObject(o, "test_command", tc); else if (*stests_guess(t)) cJSON_AddStringToObject(o, "test_guess", stests_guess(t)); }   /* its project's test command (roadmap 113), or the guess */
         cJSON_AddNumberToObject(o, "spent", t->cost);   /* what it's spent, and its limit (roadmap 108) */
         if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }
         if (t->ci_asking) cJSON_AddBoolToObject(o, "ci_asking", 1);
@@ -5780,7 +5825,7 @@ static void api_main(void *arg)
         else {
             char *owned = NULL;
             if (kind == NS_CI) { if (t->ci_fix) { owned = t->ci_fix; t->ci_fix = NULL; } else snprintf(m, sizeof m, "Check this branch's CI and fix the failing checks."); }
-            else if (kind == NS_TESTS) { char top[1024]; ns_test_message(ns_test_guess(git_toplevel(t->folder, top, sizeof top) ? top : t->folder), m, sizeof m); }
+            else if (kind == NS_TESTS) { const char *tc = stests_get(t); ns_test_message(tc ? tc : stests_guess(t), m, sizeof m); }   /* (its own test command, roadmap 113, or the guess) */
             else if (kind == NS_COMMIT) snprintf(m, sizeof m, "Commit these changes with a clear message, push the branch and open a pull request.");
             else if (kind == NS_SPEC) { SpecInfo si; if (sspec_read(t, &si, NULL, 0) && si.next_line) spec_next_prompt(&si, m, sizeof m); }
             if (!owned && !m[0]) j->resp = err_reply(409, "That isn't due now.", &j->resp_len);
@@ -5824,6 +5869,33 @@ static void api_main(void *arg)
             int ok = thread_send(t, m);
             if (!ok) t->ci_fix = m; else free(m);
             j->resp = ok ? ok_reply(&j->resp_len) : err_reply(500, "It couldn't be sent to the agent.", &j->resp_len);
+        }
+    }
+    else if (!strcmp(r->path, "/api/tests")) {   /* its project's test command (roadmap 113): GET it (or the guess); POST {id, command} sets it, "" none */
+        const cJSON *cv = cJSON_GetObjectItemCaseSensitive(in, "command");
+        if (!strcmp(r->method, "POST") && !cJSON_IsString(cv)) j->resp = err_reply(400, "The command: {\"command\": \"npm test\"}, or \"\" for none.", &j->resp_len);
+        else if (!strcmp(r->method, "POST") && (strlen(cv->valuestring) > 500 || strpbrk(cv->valuestring, "\r\n"))) j->resp = err_reply(400, "One line, at most 500 characters.", &j->resp_len);
+        else {
+            if (!strcmp(r->method, "POST")) {
+                char c[512];
+                size_t a = 0, b = strlen(cv->valuestring);
+                while (cv->valuestring[a] == ' ' || cv->valuestring[a] == '\t') a++;
+                while (b > a && (cv->valuestring[b - 1] == ' ' || cv->valuestring[b - 1] == '\t')) b--;
+                snprintf(c, sizeof c, "%.*s", (int)(b - a), cv->valuestring + a);
+                stests_set(t, c);
+                char m[1000];
+                if (c[0]) snprintf(m, sizeof m, "The test command for %.300s is now %s: it runs after a turn that changes files.", t->tests_top, c);
+                else snprintf(m, sizeof m, "%.300s has no test command now.", t->tests_top);
+                add_entry(t, "info", m, 1);
+                t->ev_known = 0;
+            }
+            const char *tc = stests_get(t);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "command", tc ? tc : "");
+            cJSON_AddStringToObject(o, "guess", stests_guess(t));
+            cJSON_AddStringToObject(o, "folder", t->tests_top);
+            if (done_load(t->tests_top, &(DoneDef){ 0 }) == 1) cJSON_AddBoolToObject(o, "done_json", 1);   /* (the definition of done goes first) */
+            j->resp = reply(200, o, &j->resp_len);
         }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/thread/budget")) {   /* its spending limit (roadmap 108): {id, budget} in dollars, 0 none; whoever may manage it */
@@ -6540,6 +6612,17 @@ static void done_deliver(void *arg)   /* main thread: into the conversation, the
     if (t) {
         t->done_running = 0;
         snprintf(t->done_print, sizeof t->done_print, "%s", j->print);
+        if (t->done_legacy) {   /* the test command (roadmap 113): as the desktop says it; "Ask the agent to fix this" picks a failure up */
+            char *w = done_command_words(&j->def, j->r);
+            add_entry(t, j->failed ? "error" : "info", w ? w : j->failed ? "Tests failed" : "Tests passed", 1);
+            if (j->failed) t->fix_entry = t->ne;   /* (it can go back to the agent: "Ask the agent to fix this", roadmap 109) */
+            free(w);
+            t->done_state = j->failed ? 2 : 1;
+            t->ev_known = 0;
+            done_results_free(j->r, j->def.n);
+            free(j);
+            return;
+        }
         char *sum = done_summary(&j->def, j->r);
         size_t cap = strlen(sum) + 64;
         for (int i = 0; i < j->def.n; i++) if (j->r[i].code) cap += strlen(j->r[i].tail) + 80;
@@ -6574,10 +6657,23 @@ static void done_after_turn(HThread *t)
     if (t->done_running) return;
     DoneJob *j = calloc(1, sizeof *j);
     j->id = t->id;
-    if (!git_toplevel(t->folder, j->folder, sizeof j->folder) || done_load(j->folder, &j->def) != 1) { free(j); return; }
+    if (!git_toplevel(t->folder, j->folder, sizeof j->folder)) { free(j); return; }
+    int legacy = 0;
+    if (done_load(j->folder, &j->def) != 1) {   /* no definition of done: the project's test command, if it has one (roadmap 113) */
+        const char *cmd = stests_get(t);
+        if (!cmd) { free(j); return; }
+        int code;
+        char *st = git_run(j->folder, NULL, &code, "--no-optional-locks status --porcelain");
+        int changed = st && *st;
+        free(st);
+        if (!changed) { free(j); return; }   /* (after a turn that changed files, as the desktop runs it) */
+        done_from_command(&j->def, cmd);
+        legacy = 1;
+    }
     repo_print(j->folder, j->print);
     if (!strcmp(j->print, t->done_print)) { free(j); return; }   /* nothing changed since the checks last ran */
     t->done_running = 1;
+    t->done_legacy = legacy;
     pl_thread_start(done_worker, j);
 }
 
@@ -6626,8 +6722,8 @@ static void snext_worker(void *arg)
             }
             free(ns); free(u);
         }
-        snprintf(x->f.test_cmd, sizeof x->f.test_cmd, "%s", ns_test_guess(top));
-    } else snprintf(x->f.test_cmd, sizeof x->f.test_cmd, "%s", ns_test_guess(x->folder));
+        if (!x->f.test_cmd[0]) snprintf(x->f.test_cmd, sizeof x->f.test_cmd, "%s", ns_test_guess(top));
+    } else if (!x->f.test_cmd[0]) snprintf(x->f.test_cmd, sizeof x->f.test_cmd, "%s", ns_test_guess(x->folder));
     if (!pl_post_main(snext_deliver, x)) free(x);
 }
 
@@ -6642,6 +6738,7 @@ static void next_after_turn(HThread *t)
     snprintf(x->folder, sizeof x->folder, "%s", t->folder);
     x->f.ci_failing = t->ci_fix != NULL;
     x->f.worktree = t->wt_branch[0] != 0;
+    { const char *tc = stests_get(t); if (tc) snprintf(x->f.test_cmd, sizeof x->f.test_cmd, "%.119s", tc); }   /* the project's own test command (roadmap 113), over the guess */
     const char *cmds[64];
     int nc = 0, from = 0;
     for (int i = t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "user")) { from = i + 1; break; }
@@ -6809,6 +6906,7 @@ int main(int argc, char **argv)
     slocal_load();   /* <data>/local_models.json */
     claude_models_load();   /* <data>/claude_models.json (roadmap 68b) */
     strace_load();   /* <data>/traces.json */
+    stests_load();   /* <data>/tests.json */
     sgate_load();   /* <data>/review_gate.json */
     stx_load();      /* <data>/trace_export.json */
     ste_settings_load();   /* <data>/plain.json */

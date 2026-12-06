@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.78: A project's test command, beyond the desktop (round 59, feature 113; plan of record step 114). Feature 113 is done.
+- c3code-server now keeps a test command per repository, as the
+  desktop keeps one per project. After a turn that changed files,
+  where the repository has no .c3code/done.json, it runs, and the
+  thread says how it went as the desktop says it: "Tests passed
+  (npm test, 4.2s)", or "Tests failed (...)" with the last lines,
+  which "Ask the agent to fix this" offers to hand back.
+- The remote page has "Test command" beside the thread's spending
+  limit, starting from a guess from the project's files; c3 tui
+  has "Set the test command…" in Ctrl+K. "What to do next" asks
+  for that command.
+- c3code-server: `GET /api/tests?id=` and `POST /api/tests` {id,
+  command} ("" for none), kept in <data>/tests.json.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.77: Sharpen what you typed, beyond the desktop (round 58, feature 112; plan of record step 113). Feature 112 is done.
 - The remote page has a ✎ button beside Send. "Sharpen: a clear
   brief" has a helper rewrite what you typed as the desktop's

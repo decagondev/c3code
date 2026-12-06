@@ -1577,6 +1577,26 @@ int main(void)
         for (size_t k = 0; k < strlen(rough) + 2; k++) pl_pty_write(p, "\x7f", 1);   /* (the box empty again) */
         pump();
     }
+    {   /* a project's test command (roadmap 113): Ctrl+K asks for it, starting from what it is or the guess; set; none again */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "set the test command", 20); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Test command for this project", 4000) && wait_for("runs after a turn that changes files", 2000);
+        for (int k = 0; k < 60; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "make check", 10); pump();
+        pl_pty_write(p, "\r", 1);
+        int set = wait_for("Test command: make check. It runs after a turn that changes files.", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "set the test command", 20); pump();
+        pl_pty_write(p, "\r", 1);
+        int again = wait_for("Test command for this project", 4000) && wait_for("make check", 2000);
+        for (int k = 0; k < 60; k++) pl_pty_write(p, "\x7f", 1);
+        pump();
+        pl_pty_write(p, "\r", 1);
+        int none = wait_for("No test command now.", 4000);
+        if (!(asked && set && again && none)) { printf("    (113: asked %d set %d again %d none %d)\n", asked, set, again, none); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a project's test command from c3 tui's Ctrl+K: asked; set; what it is shown; none again", asked && set && again && none);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

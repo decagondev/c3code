@@ -19,5 +19,10 @@ int done_run(const char *folder, const DoneDef *d, const char *shell_fmt, DoneRe
 char *done_summary(const DoneDef *d, const DoneResult *r);   /* "✓ tests 4.2s · ✗ types (exit 2)" (a new string) */
 char *done_report(const DoneDef *d, const DoneResult *r);    /* for the agent: what failed, with output (a new string) */
 void done_results_free(DoneResult *r, int n);
+/* A project's test command as the one check, where the repository has no definition (roadmap 113: the desktop's and
+ * c3code-server's); and its result as it has always been said: "Tests passed (npm test, 4.2s)", or "Tests failed (npm
+ * test, exit 1, 4.2s):" and the output's last lines (a new string). */
+void done_from_command(DoneDef *d, const char *cmd);
+char *done_command_words(const DoneDef *d, const DoneResult *r);
 
 #endif
