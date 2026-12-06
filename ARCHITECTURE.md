@@ -178,6 +178,7 @@ them stops compiling without Windows.
 | `work/board_rules` | which board column a thread's card belongs in |
 | `work/insights_calc` | the cost and cache arithmetic: totals, the share read from the cache, expensive turns; the report c3code-server answers (`usage_report`, roadmap 110) |
 | `work/next_steps` | what to do next after a turn (roadmap 111): which steps are due, best first, the chip's words, whether a turn ran the tests, the likely test command |
+| `work/sharpen_brief` | the prompt sharpener's request to its helper (roadmap 112), as the desktop and c3code-server ask it, and its reply made ready for the message box (a whole-reply fence taken off) |
 | `text/lexer` | the syntax lexers (languages, diff, HTML/XML): tokens to a callback; `text/highlight.c` lays them out in RichEdit |
 | `git/git_core` | running git, the repository's top folder, checkpoints and restores (the machinery behind Undo / Redo) |
 | `providers/acp_rpc` | the Agent Client Protocol (Grok, OpenCode, Cursor): initialize, sign-in, sessions, prompts, updates, permissions |

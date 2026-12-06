@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.77: Sharpen what you typed, beyond the desktop (round 58, feature 112; plan of record step 113). Feature 112 is done.
+- The remote page has a ✎ button beside Send. "Sharpen: a clear
+  brief" has a helper rewrite what you typed as the desktop's
+  sharpener does (Ctrl+Shift+S there): the goal, acceptance
+  criteria, the likely files. "Tighten to plain language" rewrites
+  it to the plain-language rules. What comes back goes into the
+  message box for you to check, and "Restore my original" puts
+  your words back.
+- c3 tui has "Sharpen this prompt: a clear brief" and "Restore my
+  original prompt" in Ctrl+K.
+- c3code-server: `POST /api/sharpen` {id, text} and
+  `GET /api/sharpen?id=`, beside the plain-language tightening. The
+  desktop and the server ask the helper in the same words
+  (work/sharpen_brief), and a reply fenced as a whole comes back
+  without its fence.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.76: What to do next, beyond the desktop (round 57, feature 111; plan of record step 112). Feature 111 is done.
 - After a turn, c3code-server works out what to do next, as the
   desktop does, with no model call: the failing CI checks, changes

@@ -14,14 +14,14 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
     { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Another model when Claude's fails\xE2\x80\xA6", C_FALLBACK, -1 }, { "Send to background (what Claude Code runs now)", C_TO_BG, -1 }, { "Claude Code's status", C_CL_STATUS, -1 }, { "Move this thread to another folder\xE2\x80\xA6", C_CD, -1 }, { "Trust the folder Claude Code asked about", C_CD_TRUST, -1 }, { "Work in another repository too\xE2\x80\xA6", C_REPO_ADD, -1 }, { "Remove one of this thread's other repositories\xE2\x80\xA6", C_REPO_REMOVE, -1 }, { "Show or hide the agent's reasoning", C_REASONING, -1 }, { "Check CI for this branch", C_CI, -1 }, { "Ask the agent to fix the failing checks", C_CI_FIX, -1 }, { "Pull requests\xE2\x80\xA6", C_PRS, -1 }, { "Limit this thread's spending\xE2\x80\xA6", C_BUDGET, -1 }, { "Ask the agent to fix the last error", C_FIX, -1 }, { "Cost and cache for this thread", C_INSIGHTS, -1 }, { "What to do next\xE2\x80\xA6", C_NEXT, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
-    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 },
+    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 },
     { "Plain language: check the last reply", C_PL_CHECK, -1 }, { "Plain language: hand back the worst sentences (or not)", C_PL_HANDBACK, -1 },
     { "Plain language: does it help? Try what you typed both ways", C_PL_TRIAL, -1 }, { "Plain language: the trial's report", C_PL_TRIAL_REPORT, -1 },
     { "Review gate: on or off for this project", C_GATE, -1 }, { "Review gate: answer it (commit anyway, send the findings, or neither)\xE2\x80\xA6", C_GATE_ANSWER, -1 },
@@ -65,7 +65,7 @@ struct MainScreen {
     char *diff; TLines dlines; TextView dview; TextInput commitmsg; Modal confirm; char confirm_body[700];
     int spending; EngSpending sp; int sp_ok;   /* the spending view */
     int explaining; TLines elines; int elines_w; char *explain_md;   /* the review's right pane: the explanation, not the diff */
-    Keymap km; PalItem cmds[95 + 40]; int help; char sugg[3][220]; int ncmds;
+    Keymap km; PalItem cmds[100 + 40]; int help; char sugg[3][220]; int ncmds;
     Intent intent; char intent_label[340];   /* a request in plain words (work/intent), pinned first in the palette */
     EngRequest *reqs; int nreqs; PalItem req_items[64]; char req_labels[64][90];   /* rewind: your requests, newest first */
     int team_view, team_tick; EngTeam tm;   /* the agent team (work/team_core): its plan or its graph, in the document view */
@@ -90,7 +90,7 @@ struct MainScreen {
     char to_task[64], to_title[260], to_body[9000]; int to_shown, to_tick, to_seq, to_end; Modal to_modal; EngTaskOut to;   /* a background task's output, shown (roadmap 60b) */   /* the modes to switch to (roadmap 57b) */   /* a sign-in: waiting for its link, then its address pasted back */
     char tx_folder[512], tx_title[400], tx_kind[16], tx_region[16]; PalItem tx_items[8]; int tx_act[8], ntx;   /* trace export: for everything ("") or a project */
     EngTool tl[8]; int ntl, tl_i; PalItem tl_items[8];
-    int pl_project, pl_tightening, pl_tick, pl_for, pl_trial_n; char pl_title[200];   /* the plain-language mode: which one's level is being chosen; a request being tightened (for thread pl_for) */   /* tracing tools to run locally; the one chosen */
+    int pl_project, pl_tightening, pl_tick, pl_for, pl_trial_n, pl_brief; char pl_title[200], *pl_orig;   /* (pl_brief: it's the sharpener's brief, roadmap 112; pl_orig: what you typed before it) */   /* the plain-language mode: which one's level is being chosen; a request being tightened (for thread pl_for) */   /* tracing tools to run locally; the one chosen */
     int tv_view, tv_sel, tv_top, tv_failed; EngTvList tv; char tv_agent[32], tv_project[400], tv_day[11];   /* the trace viewer: the turns, what they're filtered by */
     int ask_for, ask_hidden, ask_filling, ask_fi; EngAsk ask; MaForm askf; char ask_val[MA_MAX_FIELDS][256]; Modal ask_modal; TextInput askin;   /* an MCP server's question (roadmap 38b) */
     int asking_tx, tx_nf, tx_fi; const char *tx_label[6], *tx_hint[6]; int tx_secret[6]; char tx_val[6][700]; TextInput txin;   /* ...what it needs, asked in turn */
@@ -520,10 +520,11 @@ int ms_tick(MainScreen *m)
     }
     if (m->pl_tightening && ++m->pl_tick % 4 == 0) {   /* the request being tightened: back yet? */
         char *tx = NULL;
-        int st = m->e->plain_tightened(m->e, m->pl_for, &tx);
+        int st = m->pl_brief ? m->e->sharpened(m->e, m->pl_for, &tx) : m->e->plain_tightened(m->e, m->pl_for, &tx);
         if (st != 1) {
             m->pl_tightening = 0;
-            if (st == 2 && tx && m->cur == m->pl_for) { input_set(&m->in, tx); say(m, "Tightened to plain language: check it, then send."); }
+            if (st == 2 && tx && m->cur == m->pl_for) { input_set(&m->in, tx); say(m, m->pl_brief ? "Sharpened: check it, then send (Ctrl+K > Restore my original prompt to undo)." : "Tightened to plain language: check it, then send."); }
+            else if (m->pl_brief) say(m, st == 2 ? "Sharpened (it's in that thread's box)." : "Couldn't sharpen it; your text is unchanged.");
             else say(m, st == 2 ? "Tightened (it's in that thread's box)." : "Couldn't tighten it; your text is unchanged.");
             free(tx);
             return 1;
@@ -1046,8 +1047,28 @@ static void run_command(MainScreen *m, int c, int *quit)
         if (!m->in.buf || m->in.len < 8) { say(m, "Type a request first, then tighten it."); break; }
         if (!m->e->plain_tighten(m->e, m->cur, m->in.buf, err, sizeof err)) { say(m, err[0] ? err : "Couldn't."); break; }
         m->pl_tightening = 1;
+        m->pl_brief = 0;
         m->pl_for = m->cur;
         say(m, "Tightening it to plain language\xE2\x80\xA6");
+        break;
+    }
+    case C_SHARPEN: {   /* the prompt sharpener (roadmap 112): what you typed, rewritten by a helper as a clear brief; back in the box to check */
+        if (!m->cur || !m->e->sharpen) { say(m, m->cur ? "This needs c3code-server." : "Open a thread first."); break; }
+        if (!m->in.buf || m->in.len < 8) { say(m, "Type a request first, then sharpen it into a clear brief."); break; }
+        if (m->pl_tightening) { say(m, "It's rewriting a request already."); break; }
+        if (!m->e->sharpen(m->e, m->cur, m->in.buf, err, sizeof err)) { say(m, err[0] ? err : "Couldn't."); break; }
+        free(m->pl_orig);
+        { size_t n = strlen(m->in.buf) + 1; m->pl_orig = malloc(n); if (m->pl_orig) memcpy(m->pl_orig, m->in.buf, n); }   /* (no strdup in C11) */
+        m->pl_tightening = 1;
+        m->pl_brief = 1;
+        m->pl_for = m->cur;
+        say(m, "Sharpening the prompt\xE2\x80\xA6");
+        break;
+    }
+    case C_UNSHARPEN: {   /* your own words back */
+        if (!m->pl_orig) { say(m, "There's nothing sharpened to undo."); break; }
+        input_set(&m->in, m->pl_orig);
+        say(m, "Your original prompt is back.");
         break;
     }
     case C_TL:   /* which tool */

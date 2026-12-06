@@ -28,6 +28,7 @@
 #include "work/saved_prompts.h"
 #include "work/ci_checks.h"
 #include "work/next_steps.h"
+#include "work/sharpen_brief.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
 #include "work/insights_calc.h"
@@ -105,6 +106,7 @@ typedef struct {
     int plain_own, plain_sent;   /* the plain-language mode (work/plain_lang): its own level + 1 (0: as its project); the level + 1 its agent has had the rules at */
     int tighten_of;              /* a helper tightening a thread's request to the plain-language rules: that thread */
     int tighten_state; char *tightened;   /* (that thread) 0 none, 1 working, 2 done (tightened), 3 it couldn't */
+    int tighten_brief;           /* (that thread) what's asked of the helper: 1 a clear brief (the sharpener, roadmap 112), 0 plain language */
     int ste_handbacks, ste_handback_sent, ste_score, ste_total, ste_marked;
     int plain_trial;             /* a side of a plain-language trial (roadmap 27b): its number */   /* the checker (work/ste_check): handed back for this request; its last reply's score */
     char handoff_for[40], handoff_by[40];
@@ -3269,7 +3271,7 @@ static void shandoff_done(HThread *sc)   /* the writer answered: the handoff, ke
     free(rep);
 }
 
-static void stighten_done(HThread *sc)   /* its answer: the request tightened, for the thread's composer (GET /api/plain/tighten) */
+static void stighten_done(HThread *sc)   /* its answer: the request tightened or sharpened, for the thread's composer (GET /api/plain/tighten, /api/sharpen) */
 {
     HThread *t = by_id(sc->tighten_of);
     sc->tighten_of = -1;   /* (a helper still, until it goes) */
@@ -3277,18 +3279,17 @@ static void stighten_done(HThread *sc)   /* its answer: the request tightened, f
     char *rep = last_reply(sc);
     free(t->tightened);
     t->tightened = NULL;
+    if (rep) sharpen_brief_clean(rep);
     if (rep && *rep) {
-        size_t L = strlen(rep);
-        while (L && (rep[L - 1] == '\n' || rep[L - 1] == ' ')) rep[--L] = 0;
         t->tightened = rep;
         t->tighten_state = 2;
     } else { free(rep); t->tighten_state = 3; }
     t->ev_known = 0;
 }
 
-static int stighten_start(HThread *t, const char *text, char *err, size_t cap)
+static int stighten_start(HThread *t, const char *text, int brief, char *err, size_t cap)   /* brief: the sharpener's brief (roadmap 112), not plain language */
 {
-    if (t->tighten_state == 1) { snprintf(err, cap, "It's tightening a request already"); return 0; }
+    if (t->tighten_state == 1) { snprintf(err, cap, t->tighten_brief ? "It's sharpening a request already" : "It's tightening a request already"); return 0; }
     if (!text || strlen(text) < 8) { snprintf(err, cap, "Type a request first (text)"); return 0; }
     PrivacyPolicy pp;
     int local_only = privacy_load(t->folder, &pp) == 1 && pp.local_only;
@@ -3298,15 +3299,16 @@ static int stighten_start(HThread *t, const char *text, char *err, size_t cap)
     sc->judge_of = -1;   /* a helper: not listed, not saved */
     sc->tighten_of = t->id;
     if (!strcmp(ag, t->agent)) { snprintf(sc->model, sizeof sc->model, "%s", t->model); snprintf(sc->local_ep, sizeof sc->local_ep, "%s", t->local_ep); }   /* (on its thread's model) */
-    snprintf(sc->title, sizeof sc->title, "Tightening for thread %d", t->id);
+    snprintf(sc->title, sizeof sc->title, brief ? "Sharpening for thread %d" : "Tightening for thread %d", t->id);
     int l = splain_level(t);
-    char *pr = plain_tighten_prompt(l > PL_OFF ? l : PL_STANDARD, text);
-    int ok = thread_send(sc, pr);
+    char *pr = brief ? sharpen_brief_prompt(text) : plain_tighten_prompt(l > PL_OFF ? l : PL_STANDARD, text);
+    int ok = pr && thread_send(sc, pr);
     free(pr);
     if (!ok) { sc->tighten_of = 0; snprintf(err, cap, "couldn't reach the agent"); return 0; }
     free(t->tightened);
     t->tightened = NULL;
     t->tighten_state = 1;
+    t->tighten_brief = brief;
     return 1;
 }
 
@@ -5438,16 +5440,18 @@ static void api_main(void *arg)
         else if (l <= PL_OFF) j->resp = err_reply(400, "level: light, standard or strict", &j->resp_len);
         else if (!(tid = strial_start(t, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")), l, err, sizeof err))) j->resp = err_reply(400, err, &j->resp_len);
         else { cJSON *o = cJSON_CreateObject(); cJSON_AddNumberToObject(o, "trial", tid); j->resp = reply(202, o, &j->resp_len); }
-    } else if (!strcmp(r->path, "/api/plain/tighten")) {   /* what you typed, rewritten to the rules by a helper; you check it before it goes */
+    } else if (!strcmp(r->path, "/api/plain/tighten") || !strcmp(r->path, "/api/sharpen")) {   /* what you typed, rewritten by a helper to the rules, or as a clear brief (roadmap 112); you check it before it goes */
+        int brief = !strcmp(r->path, "/api/sharpen");
         if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
         else if (!strcmp(r->method, "POST")) {
             char m[200];
-            if (!stighten_start(t, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")), m, sizeof m)) j->resp = err_reply(409, m, &j->resp_len);
+            if (!stighten_start(t, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text")), brief, m, sizeof m)) j->resp = err_reply(409, m, &j->resp_len);
             else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "state", "working"); j->resp = reply(202, o, &j->resp_len); }
         } else {
             cJSON *o = cJSON_CreateObject();
-            cJSON_AddStringToObject(o, "state", t->tighten_state == 1 ? "working" : t->tighten_state == 2 ? "done" : t->tighten_state == 3 ? "failed" : "none");
-            if (t->tighten_state == 2 && t->tightened) cJSON_AddStringToObject(o, "text", t->tightened);
+            int st = t->tighten_brief == brief ? t->tighten_state : 0;   /* (the other kind's isn't this one's) */
+            cJSON_AddStringToObject(o, "state", st == 1 ? "working" : st == 2 ? "done" : st == 3 ? "failed" : "none");
+            if (st == 2 && t->tightened) cJSON_AddStringToObject(o, "text", t->tightened);
             j->resp = reply(200, o, &j->resp_len);
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/handoff")) {   /* write a handoff of this thread (work/handoff_core) */

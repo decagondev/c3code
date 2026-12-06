@@ -234,6 +234,10 @@ struct Engine {
     int (*plain_set)(Engine *e, int id, const char *level, int project, char *msg, unsigned cap);
     int (*plain_tighten)(Engine *e, int id, const char *text, char *err, unsigned cap);
     int (*plain_tightened)(Engine *e, int id, char **text);
+    /* the prompt sharpener (roadmap 112): what you typed, rewritten by a helper as a clear brief; then ask how it's going,
+     * as plain_tightened answers */
+    int (*sharpen)(Engine *e, int id, const char *text, char *err, unsigned cap);
+    int (*sharpened)(Engine *e, int id, char **text);
     /* the checker (roadmap 26b): the last reply's marks, markdown (a new string); hand the worst sentences back or not (the
      * owner's; handback -1: as it is; out: what it is now) */
     char *(*plain_check)(Engine *e, int id);

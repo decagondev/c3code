@@ -2334,5 +2334,27 @@ with sync_playwright() as p:
 PY
 python3 "$T/nxpage.py" > "$T/nxpage.txt" 2>&1
 ok "the remote page: the chip; its list; the spec's next item sent from it" "grep -q 'CHIP ▸ Next: Run the tests (npm test) *(+2)' '$T/nxpage.txt' && grep -q 'LIST Run the tests (npm test) | Review the risky change: a secrets file (.env) | Next in the spec: Add the login page' '$T/nxpage.txt' && grep -q 'GONE True' '$T/nxpage.txt' && said $NX 'Work on the next item of the project spec'"
+# --- sharpen what you typed (roadmap 112): a helper writes a clear brief, for you to check; the plain-language tightening apart ---
+SH=$(api /api/new "{\"folder\":\"$T/nxt\"}" | num id)
+ok "sharpen: a request too short, refused, said why" "api /api/sharpen '{\"id\":$SH,\"text\":\"fix\"}' | grep -q 'Type a request first'"
+api /api/sharpen "{\"id\":$SH,\"text\":\"pls look at the port thing, sharpened\"}" > "$T/sh.json"
+for i in $(seq 1 40); do api "/api/sharpen?id=$SH" | grep -q '"state":"done"' && break; sleep 0.3; done
+ok "sharpen: the brief, its fence taken off, for you to check" "grep -q working '$T/sh.json' && api '/api/sharpen?id=$SH' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o['state']=='done' and o['text']=='Find where the project sets the port.\\n\\nAcceptance criteria:\\n- the port is named, with its file' else 1)\""
+ok "sharpen: the helper asked as the desktop asks, read-only, without the plain-language rules" "INL 'pls look at the port thing, sharpened' '\"clear brief for a coding agent\" in L[-1] and \"Acceptance criteria:\" in L[-1] and \"Plain-language mode\" not in L[-1]'"
+ok "sharpen: the helper isn't a thread; the thread's own conversation untouched; the tightening's state apart" "! api /api/threads | grep -q 'Sharpening for thread' && [ \"\$(api \"/api/thread?id=$SH\" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)[\"requests\"]))')\" = 0 ] && api '/api/plain/tighten?id=$SH' | grep -q '\"state\":\"none\"'"
+cat > "$T/shpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$SH']", timeout=8000); pg.click("[data-id='$SH']"); pg.wait_for_selector("#box", state="visible", timeout=8000)
+    pg.fill("#box", "short"); pg.click("#shbtn"); print("MENU", " | ".join(x.inner_text() for x in pg.query_selector_all("[data-sh]")), pg.get_attribute("#shbtn", "aria-expanded"))
+    pg.click("[data-sh='sharpen']"); pg.wait_for_timeout(300); print("SHORT", pg.inner_text("#shbox [role=status]"))
+    pg.fill("#box", "the port thing again, from the page"); pg.click("[data-sh='sharpen']")
+    pg.wait_for_function("document.getElementById('box').value.startsWith('Find where')", timeout=15000)
+    print("BOX", repr(pg.input_value("#box"))); print("SAID", pg.inner_text("#shbox [role=status]"))
+    pg.click("#shback"); print("BACK", repr(pg.input_value("#box")), pg.is_hidden("#shbox")); b.close()
+PY
+python3 "$T/shpage.py" > "$T/shpage.txt" 2>&1
+ok "the remote page: Sharpen and Tighten beside Send; too short, said; the brief in the box; your own words back" "grep -q 'MENU Sharpen: a clear brief | Tighten to plain language true' '$T/shpage.txt' && grep -q 'SHORT Type a request first, then sharpen it' '$T/shpage.txt' && grep -qF \"BOX 'Find where the project sets the port.\\\\n\\\\nAcceptance criteria:\" '$T/shpage.txt' && grep -q 'SAID Sharpened: check it, then send.' '$T/shpage.txt' && grep -q \"BACK 'the port thing again, from the page' True\" '$T/shpage.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

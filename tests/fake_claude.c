@@ -611,6 +611,11 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
                 continue;
             }
+            if (strstr(g_last_text, "clear brief for a coding agent")) {   /* the prompt sharpener's helper (roadmap 112): a brief, fenced as a model sometimes does */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"```\\nFind where the project sets the port.\\n\\nAcceptance criteria:\\n- the port is named, with its file\\n```\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"```\\nFind where the project sets the port.\\n\\nAcceptance criteria:\\n- the port is named, with its file\\n```\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
             if (strstr(g_last_text, "run the failing build")) {   /* a step that fails (roadmap 109): its error, for "Ask the agent to fix this" */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_build\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run build\"}}]},\"session_id\":\"sess-fake\"}");
                 wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_build\",\"content\":\"npm ERR! build failed: src/app.js:2 SyntaxError: Unexpected token\",\"is_error\":true}]},\"session_id\":\"sess-fake\"}");

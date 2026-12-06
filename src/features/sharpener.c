@@ -1,4 +1,5 @@
 #include "app/c3.h"
+#include "work/sharpen_brief.h"
 
 /* this file's own functions */
 static BOOL cmd_sharpen_when(Thread *t);
@@ -37,13 +38,7 @@ static void sharpen_go(Thread *t, int plain)
     free(t->sharpen_orig);
     t->sharpen_orig = xstrdup(text);
     g_sharpen_plain = plain;
-    size_t cap = strlen(text) + 1200;
-    char *pr = plain ? plain_tighten_prompt(plain, text) : malloc(cap);
-    if (!plain) snprintf(pr, cap, "Rewrite this request as a clear brief for a coding agent working in this repository. Keep the person's intent exactly; don't "
-             "invent requirements. You may look at the code to name the right files. Use this shape:\n\n"
-             "<one line: the goal>\n\nAcceptance criteria:\n- <verifiable outcome>\n\nLikely files: @path ... (only files you checked exist)\n\n"
-             "Open questions: (at most three, only if the request is genuinely ambiguous; leave the section out otherwise)\n\n"
-             "Reply with the brief only, nothing before or after it.\n\nThe request:\n%s", text);
+    char *pr = plain ? plain_tighten_prompt(plain, text) : sharpen_brief_prompt(text);   /* (work/sharpen_brief: c3code-server asks the same) */
     free(text);
     send_text(sc, pr, NULL, NULL);
     free(pr);
@@ -62,9 +57,8 @@ void sharpen_done(Thread *sc)   /* the brief goes into the message box it came f
     char *brief = n ? reply_text(v, from, n) : NULL;
     free(v);
     free(storage);
+    if (brief) sharpen_brief_clean(brief);
     if (t && brief && *brief && sc->offer != 1) {
-        size_t L = strlen(brief);
-        while (L && (brief[L - 1] == '\n' || brief[L - 1] == ' ')) brief[--L] = 0;
         if (t == g_cur) composer_set(brief); else { free(t->draft); t->draft = utf8_to_wide(brief); }   /* drafts are wide */
         wcscpy(g_flash, g_sharpen_plain ? L"Tightened to plain language: review it, then send (Ctrl+K > Restore my original prompt to undo)" : L"Sharpened: review it, then send (Ctrl+K > Restore my original prompt to undo)");
     } else wcscpy(g_flash, g_sharpen_plain ? L"Couldn't tighten it; your text is unchanged" : L"Couldn't sharpen the prompt; your text is unchanged");

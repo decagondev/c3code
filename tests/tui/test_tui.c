@@ -1560,6 +1560,23 @@ int main(void)
         check("what to do next in c3 tui's Ctrl+K: listed after a turn, best first; one chosen, sent", listed && sent);
         for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
     }
+    {   /* sharpen what you typed (roadmap 112): Ctrl+K has a helper rewrite it as a clear brief, back in the box; your words back */
+        const char *rough = "pls look at the port thing";
+        pl_pty_write(p, rough, strlen(rough)); pump();
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "sharpen this prompt", 19); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Sharpening the prompt", 4000);
+        int back = wait_for("Sharpened: check it, then send", 15000) && wait_for("Find where the project sets the port.", 3000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "restore my original", 19); pump();
+        pl_pty_write(p, "\r", 1);
+        int orig = wait_for("Your original prompt is back.", 4000) && wait_for(rough, 3000);
+        if (!(asked && back && orig)) { printf("    (112: asked %d back %d orig %d)\n", asked, back, orig); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("sharpen what you typed, from c3 tui's Ctrl+K: the brief back in the box; your own words back", asked && back && orig);
+        for (size_t k = 0; k < strlen(rough) + 2; k++) pl_pty_write(p, "\x7f", 1);   /* (the box empty again) */
+        pump();
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "
