@@ -611,6 +611,11 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
                 continue;
             }
+            if (strstr(g_last_text, "say nothing to report")) {   /* a scheduled automation with nothing worth a look (roadmap 114): narrated, then the marker */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"I looked at the issues.\\nNOTHING_TO_REPORT\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"I looked at the issues.\\nNOTHING_TO_REPORT\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
             if (strstr(g_last_text, "clear brief for a coding agent")) {   /* the prompt sharpener's helper (roadmap 112): a brief, fenced as a model sometimes does */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"```\\nFind where the project sets the port.\\n\\nAcceptance criteria:\\n- the port is named, with its file\\n```\"}]},\"session_id\":\"sess-fake\"}");
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"```\\nFind where the project sets the port.\\n\\nAcceptance criteria:\\n- the port is named, with its file\\n```\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");

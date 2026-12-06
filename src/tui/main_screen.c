@@ -14,14 +14,14 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
     { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Another model when Claude's fails\xE2\x80\xA6", C_FALLBACK, -1 }, { "Send to background (what Claude Code runs now)", C_TO_BG, -1 }, { "Claude Code's status", C_CL_STATUS, -1 }, { "Move this thread to another folder\xE2\x80\xA6", C_CD, -1 }, { "Trust the folder Claude Code asked about", C_CD_TRUST, -1 }, { "Work in another repository too\xE2\x80\xA6", C_REPO_ADD, -1 }, { "Remove one of this thread's other repositories\xE2\x80\xA6", C_REPO_REMOVE, -1 }, { "Show or hide the agent's reasoning", C_REASONING, -1 }, { "Check CI for this branch", C_CI, -1 }, { "Ask the agent to fix the failing checks", C_CI_FIX, -1 }, { "Pull requests\xE2\x80\xA6", C_PRS, -1 }, { "Limit this thread's spending\xE2\x80\xA6", C_BUDGET, -1 }, { "Ask the agent to fix the last error", C_FIX, -1 }, { "Cost and cache for this thread", C_INSIGHTS, -1 }, { "What to do next\xE2\x80\xA6", C_NEXT, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
-    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 },
+    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 },
     { "Plain language: check the last reply", C_PL_CHECK, -1 }, { "Plain language: hand back the worst sentences (or not)", C_PL_HANDBACK, -1 },
     { "Plain language: does it help? Try what you typed both ways", C_PL_TRIAL, -1 }, { "Plain language: the trial's report", C_PL_TRIAL_REPORT, -1 },
     { "Review gate: on or off for this project", C_GATE, -1 }, { "Review gate: answer it (commit anyway, send the findings, or neither)\xE2\x80\xA6", C_GATE_ANSWER, -1 },
@@ -72,6 +72,7 @@ struct MainScreen {
     PalItem lm_items[64]; char lm_labels[64][160], lm_ep[64][40], lm_model[64][96]; int nlm;   /* local models to pick from */
     int tr_rec, tr_con; char tr_title[120];   /* traces: as they were when asked */
     EngCmd ac[96]; int nac; PalItem ac_items[96]; char ac_label[96][150];   /* the agent's own commands or skills, as last asked (roadmap 48b) */
+    EngAuto au[32]; int nau, au_at; PalItem au_items[32], auk_items[3]; char au_right[32][220], au_file[600];   /* the server's scheduled automations (roadmap 114), as last asked */
     EngNext nx[5]; int nnx; PalItem nx_items[5];   /* what to do next (roadmap 111), as last asked */
     EngPr pr[50]; int npr, pr_at, pr_ncom; PalItem pr_items[50]; char pr_label[50][220]; PalItem prk_items[3];   /* other people's pull requests (roadmap 107): the list; the one chosen, its review comments */
     EngTask bt[12]; int nbt; PalItem bt_items[12]; char bt_label[12][260];   /* its background tasks, to stop one (roadmap 56b) */
@@ -145,7 +146,7 @@ static void load_list(MainScreen *m)
     int sel = 0;
     for (int i = 0; i < m->n; i++) {
         const EngThread *t = &m->list[i];
-        if (t->waiting) snprintf(m->right[i], sizeof m->right[i], "needs you");
+        if (t->waiting || t->auto_look) snprintf(m->right[i], sizeof m->right[i], "needs you");   /* (an automation's result worth a look too: roadmap 114) */
         else if (t->lost) snprintf(m->right[i], sizeof m->right[i], "can't resume");   /* (roadmap 43b) */
         else if (t->task_failed) snprintf(m->right[i], sizeof m->right[i], "task failed");   /* (roadmap 44b) */
         else if (t->mcp_trouble) snprintf(m->right[i], sizeof m->right[i], "MCP failed");   /* (roadmap 45b) */
@@ -153,7 +154,7 @@ static void load_list(MainScreen *m)
         else if (t->done == 2) snprintf(m->right[i], sizeof m->right[i], "\xE2\x9C\x97 not done");   /* its checks failed */
         else if (t->done == 1) snprintf(m->right[i], sizeof m->right[i], "\xE2\x9C\x93 %s", t->agent);
         else snprintf(m->right[i], sizeof m->right[i], "%s", t->agent);
-        m->li[i] = (ListItem){ t->title[0] ? t->title : "New thread", m->right[i], 0, t->waiting ? 2 : t->busy ? 1 : t->done == 2 ? 3 : 0 };
+        m->li[i] = (ListItem){ t->title[0] ? t->title : "New thread", m->right[i], 0, t->waiting || t->auto_look ? 2 : t->busy ? 1 : t->done == 2 ? 3 : 0 };
         if (t->id == m->cur) sel = i;
     }
     m->lv.items = m->li;
@@ -1179,6 +1180,24 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->asking_note = 12;
         break;
     }
+    case C_AUTOS: {   /* the server's scheduled automations (roadmap 114): listed; one chosen, what to do with it */
+        if (!m->e->autos) { say(m, "That needs c3code-server."); break; }
+        int n = m->e->autos(m->e, m->au, 32, m->au_file, sizeof m->au_file, err, sizeof err);
+        if (n < 0) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        if (!n) { char w[800]; snprintf(w, sizeof w, "No automations yet: edit %.600s on the server (the desktop's format).", m->au_file); say(m, w); break; }
+        m->nau = n;
+        for (int i = 0; i < n; i++) {
+            const EngAuto *a = &m->au[i];
+            if (a->wrong[0]) snprintf(m->au_right[i], sizeof m->au_right[i], "%.40s \xC2\xB7 can't run", a->schedule);
+            else if (!a->enabled) snprintf(m->au_right[i], sizeof m->au_right[i], "%.40s \xC2\xB7 off", a->schedule);
+            else snprintf(m->au_right[i], sizeof m->au_right[i], "%.40s%s%.40s%s%.120s", a->schedule, a->next[0] ? " \xC2\xB7 next " : "", a->next, a->last[0] ? " \xC2\xB7 last " : "", a->last);
+            m->au_items[i] = (PalItem){ a->name, m->au_right[i], i + 1 };
+        }
+        palette_open(&m->pal, m->au_items, n);
+        m->pal.title = "Automations";
+        m->pal_mode = 46;
+        break;
+    }
     case C_NEXT: {   /* what to do next after the last turn (roadmap 111): best first; one chosen is done */
         if (!m->cur || !m->e->next) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
         int n = m->e->next(m->e, m->cur, m->nx, 5, err, sizeof err);
@@ -1963,6 +1982,27 @@ int ms_key(MainScreen *m, const TermKey *k)
             m->pal_mode = 0;
             if (!m->e->set_fallback(m->e, r == 1 ? "" : m->fb[r - 2].value, said, sizeof said, fe, sizeof fe)) say(m, fe[0] ? fe : "Couldn't ask the server.");
             else say(m, said[0] ? said : "Chosen.");
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 46 && r - 1 < m->nau) {   /* an automation chosen (roadmap 114): run it now, turn it off or on, its last run */
+            const EngAuto *a = &m->au[r - 1];
+            m->au_at = r - 1;
+            m->auk_items[0] = (PalItem){ "Run it now", a->wrong[0] ? a->wrong : "a new thread in its folder", 1 };
+            m->auk_items[1] = (PalItem){ a->enabled ? "Turn it off" : "Turn it on", a->enabled ? "it won't run until it's on again" : "from its next slot", 2 };
+            m->auk_items[2] = (PalItem){ "Open its last run", a->last, 3 };
+            palette_open(&m->pal, m->auk_items, a->thread ? 3 : 2);
+            m->pal.title = a->name;
+            m->pal_mode = 47;
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 47 && m->au_at < m->nau) {
+            const EngAuto *a = &m->au[m->au_at];
+            int th = 0;
+            m->pal_mode = 0;
+            if (r == 3 && a->thread) { open_thread(m, a->thread); return 1; }
+            if (!m->e->auto_do(m->e, a->name, r == 1 ? "run" : a->enabled ? "off" : "on", &th, err, sizeof err)) { say(m, err[0] ? err : "Couldn't ask the server."); return 1; }
+            if (r == 1) { if (th > 0) open_thread(m, th); say(m, "Running it now: this is its thread."); }
+            else say(m, a->enabled ? "Turned off: it won't run until it's on again." : "Turned on: it runs from its next slot.");
             return 1;
         }
         if (r >= 1 && m->pal_mode == 45 && r - 1 < m->nnx) {   /* a next step chosen (roadmap 111): a risky change opens the review; the rest go to the agent */

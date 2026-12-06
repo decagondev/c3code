@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.79: Scheduled automations, beyond the desktop (round 60, feature 114; plan of record step 115). Feature 114 is done.
+- c3code-server now runs scheduled automations, on the machine
+  that stays on. They live in its own automations.md, in the
+  desktop's format (so you can copy yours over): a "## name"
+  section each, with its folder, agent, schedule ("daily 09:00",
+  "weekdays 09:00", "every 2h", "hourly") and prompt.
+- Each run is a new thread. A quiet result (the agent replies
+  NOTHING_TO_REPORT) is set aside; the rest are marked as needing
+  you until you open them.
+- The remote page has "Automations": each with when it runs next,
+  how it last went and what's wrong with one that can't run; run
+  one now, or turn it off or on. c3 tui has "Automations" in
+  Ctrl+K.
+- c3code-server: `GET /api/automations`, `POST
+  /api/automations/run` {name}, `POST /api/automations/enable`
+  {name, on}; the last runs in <data>/automations.json.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.78: A project's test command, beyond the desktop (round 59, feature 113; plan of record step 114). Feature 113 is done.
 - c3code-server now keeps a test command per repository, as the
   desktop keeps one per project. After a turn that changed files,

@@ -186,7 +186,7 @@ them stops compiling without Windows.
 | `providers/codex_rpc` | the Codex app-server JSON-RPC: requests with their ids, responses and notifications as events, approval answers |
 | `providers/claude_stream` | Claude Code's stream-json lines as plain events (session, text, tool, result); the stdin lines; the arguments |
 | `core/http` | HTTP/1.1 request parsing, URL decoding, responses, constant-time token comparison (the remote page) |
-| `work/automations_core` | parsing automations.md; whether a schedule (daily, weekdays, every N) is due, catching up missed runs |
+| `work/automations_core` | parsing automations.md; whether a schedule (daily, weekdays, every N) is due, catching up missed runs; when it next runs; the message to the agent and whether its reply is quiet (NOTHING_TO_REPORT); one turned off or on in the file (roadmap 114: the desktop's and c3code-server's) |
 
 ### The platform layer
 

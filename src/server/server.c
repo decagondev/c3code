@@ -29,6 +29,7 @@
 #include "work/ci_checks.h"
 #include "work/next_steps.h"
 #include "work/sharpen_brief.h"
+#include "work/automations_core.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
 #include "work/insights_calc.h"
@@ -107,7 +108,9 @@ typedef struct {
     int tighten_of;              /* a helper tightening a thread's request to the plain-language rules: that thread */
     int tighten_state; char *tightened;   /* (that thread) 0 none, 1 working, 2 done (tightened), 3 it couldn't */
     char tests_top[1024]; int tests_known;   /* (roadmap 113) its repository's top folder, as the test command's key: once (the guess from its files, each time: they change) */
-    int done_legacy;             /* the checks that ran were the test command's (roadmap 113), not a definition of done */
+    int done_legacy;
+    char auto_name[96];          /* (roadmap 114) the scheduled automation this turn runs, until it ends */
+    int auto_look, aside;        /* an automation's result: worth a look (it needs you, until you open it); quiet (set aside, out of the list) */             /* the checks that ran were the test command's (roadmap 113), not a definition of done */
     int tighten_brief;           /* (that thread) what's asked of the helper: 1 a clear brief (the sharpener, roadmap 112), 0 plain language */
     int ste_handbacks, ste_handback_sent, ste_score, ste_total, ste_marked;
     int plain_trial;             /* a side of a plain-language trial (roadmap 27b): its number */   /* the checker (work/ste_check): handed back for this request; its last reply's score */
@@ -288,6 +291,8 @@ static void save_index(void)
         if (t->repos[0]) cJSON_AddStringToObject(o, "repos", t->repos);   /* (roadmap 101) */
         if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.warned) cJSON_AddBoolToObject(o, "budget_warned", 1); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }   /* (roadmap 108) */
         if (t->repos_told) cJSON_AddBoolToObject(o, "repos_told", 1);
+        if (t->auto_look) cJSON_AddBoolToObject(o, "auto_look", 1);   /* (roadmap 114) */
+        if (t->aside) cJSON_AddBoolToObject(o, "aside", 1);
         if (t->fast) cJSON_AddNumberToObject(o, "fast", t->fast);   /* (roadmap 89b) */
         if (t->git_did[0]) { cJSON_AddStringToObject(o, "git_did", t->git_did); cJSON_AddNumberToObject(o, "git_did_at", (double)t->git_did_at); }   /* (roadmap 91b) */
         if (t->ctx_window > 0) { cJSON_AddNumberToObject(o, "ctx_used", t->ctx_used); cJSON_AddNumberToObject(o, "ctx_window", t->ctx_window); cJSON_AddNumberToObject(o, "ctx_compact", t->ctx_compact); }   /* (roadmap 85b) */
@@ -368,6 +373,7 @@ static void load_all(void)
         GS("compact", t->compact); if (!compact_choice_valid(t->compact)) t->compact[0] = 0;   /* (roadmap 86b) */
         { const cJSON *bv = cJSON_GetObjectItemCaseSensitive(o, "budget"); if (cJSON_IsNumber(bv) && bv->valuedouble > 0) { t->budget.budget = bv->valuedouble; t->budget.warned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_warned")); t->budget.hit = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_hit")); } }   /* (roadmap 108) */
         GS("repos", t->repos); t->repos_told = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repos_told"));   /* (roadmap 101) */
+        t->auto_look = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "auto_look")); t->aside = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "aside"));   /* (roadmap 114) */
         { const cJSON *fv = cJSON_GetObjectItemCaseSensitive(o, "fast"); if (cJSON_IsNumber(fv) && fast_choice_valid(fv->valueint)) t->fast = fv->valueint; }   /* (roadmap 89b) */
         { const char *gd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "git_did")); const cJSON *ga = cJSON_GetObjectItemCaseSensitive(o, "git_did_at"); if (gd) { snprintf(t->git_did, sizeof t->git_did, "%s", gd); t->git_did_at = cJSON_IsNumber(ga) ? (long long)ga->valuedouble : 0; } }   /* (roadmap 91b) */
         { const char *pv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "plain")); if (plain_level_parse(pv) >= 0) t->plain_own = plain_level_parse(pv) + 1; }
@@ -4014,6 +4020,177 @@ static char *sprompt_value(const char *name, void *ctx)   /* a placeholder's val
     return NULL;   /* {{clipboard}} is the person's own: as written */
 }
 
+/* ---- scheduled automations (work/automations_core, roadmap 114): <data>/automations.md, in the desktop's format, run
+ * on their schedule here, the machine that stays on; the last runs in <data>/automations.json. A quiet result is set
+ * aside; the rest need you. ---- */
+#define SAUTO_MAX 32
+static cJSON *g_auto_runs;   /* {name: {"last": when, "result": "...", "thread": uid}} */
+static time_t g_auto_checked;
+
+static void sautos_runs_save(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/automations.json", g_data);
+    char *s = cJSON_Print(g_auto_runs);
+    if (s) pl_write_file(p, s, strlen(s));
+    free(s);
+}
+
+static cJSON *sautos_rec(const char *name)   /* its record (made when there's none) */
+{
+    if (!g_auto_runs) {
+        char p[1100];
+        snprintf(p, sizeof p, "%s/automations.json", g_data);
+        char *s = pl_read_file(p, NULL);
+        g_auto_runs = s ? cJSON_Parse(s) : NULL;
+        free(s);
+        if (!cJSON_IsObject(g_auto_runs)) { cJSON_Delete(g_auto_runs); g_auto_runs = cJSON_CreateObject(); }
+    }
+    cJSON *r = cJSON_GetObjectItemCaseSensitive(g_auto_runs, name);
+    if (!cJSON_IsObject(r)) { cJSON_DeleteItemFromObjectCaseSensitive(g_auto_runs, name); r = cJSON_AddObjectToObject(g_auto_runs, name); }
+    return r;
+}
+
+static void sautos_set(const char *name, const char *key, const char *str, double num)
+{
+    cJSON *r = sautos_rec(name);
+    cJSON_DeleteItemFromObjectCaseSensitive(r, key);
+    if (str) cJSON_AddStringToObject(r, key, str); else cJSON_AddNumberToObject(r, key, num);
+    sautos_runs_save();
+}
+
+static char *sautos_path(char *p, size_t cap) { snprintf(p, cap, "%s/automations.md", g_data); return p; }
+
+static int sautos_load(Automation *a, int max)   /* read each time: the owner's edits count at once; a file that isn't there yet starts as the desktop's */
+{
+    char p[1100];
+    char *all = pl_read_file(sautos_path(p, sizeof p), NULL);
+    if (!all) {
+        FILE *f = fopen(p, "wb");
+        if (f) { fputs(automations_defaults, f); fclose(f); }
+        return automations_parse(automations_defaults, a, max);
+    }
+    int n = automations_parse(all, a, max);
+    free(all);
+    return n;
+}
+
+static const char *sauto_wrong(const Automation *a)   /* why it can't run ("" it can) */
+{
+    static char w[700];
+    struct stat st;
+    static const char *known[] = { "", "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot", NULL };
+    int ok = 0;
+    for (int k = 0; known[k] && !ok; k++) ok = !strcmp(a->agent, known[k]);
+    if (!sched_valid(a->schedule)) snprintf(w, sizeof w, "Its schedule isn't one: \"%.40s\" (daily 09:00, weekdays 09:00, every 2h, every 30m, hourly).", a->schedule);
+    else if (!a->folder[0] || stat(a->folder, &st) || !S_ISDIR(st.st_mode)) snprintf(w, sizeof w, "Its folder isn't one here: \"%.500s\".", a->folder);
+    else if (!ok) snprintf(w, sizeof w, "Its agent isn't one c3code-server runs: \"%s\".", a->agent);
+    else if (!a->recipe[0] && (!a->prompt || !*a->prompt)) snprintf(w, sizeof w, "It has no prompt (after its ---).");
+    else w[0] = 0;
+    return w;
+}
+
+static HThread *sauto_run(const Automation *a, char *err, size_t cap)   /* a new thread in its folder, with its prompt */
+{
+    const char *why = sauto_wrong(a);
+    if (*why) { snprintf(err, cap, "%s", why); return NULL; }
+    char *body = NULL;
+    if (a->recipe[0]) {   /* one of your saved prompts */
+        SavedPrompt sp[64];
+        int nsp = sprompts_load(sp, 64);
+        for (int i = 0; i < nsp && !body; i++) if (!strcasecmp(sp[i].name, a->recipe)) body = strdup(sp[i].body);
+        sp_free(sp, nsp);
+        if (!body) { snprintf(err, cap, "Its recipe isn't one of your saved prompts (prompts.md): \"%s\".", a->recipe); return NULL; }
+    }
+    char actor[40];
+    snprintf(actor, sizeof actor, "%s", g_actor);
+    g_actor[0] = 0;   /* (the owner's) */
+    HThread *t = thread_new(a->folder, NULL, a->agent[0] ? a->agent : "claude");
+    snprintf(g_actor, sizeof g_actor, "%s", actor);
+    if (!t) { free(body); snprintf(err, cap, "Couldn't start a thread there."); return NULL; }
+    char *filled = ph_expand(body ? body : a->prompt, sprompt_value, t), *msg = automations_message(filled ? filled : body ? body : a->prompt, a->name);
+    free(filled);
+    free(body);
+    snprintf(t->auto_name, sizeof t->auto_name, "%s", a->name);
+    int ok = msg && thread_send(t, msg);
+    free(msg);
+    char date[32];
+    time_t now = time(NULL);
+    strftime(date, sizeof date, "%d %b %H:%M", localtime(&now));
+    snprintf(t->title, sizeof t->title, "\xE2\x8F\xB0 %.60s (%s)", a->name, date);   /* after sending: sending names the thread */
+    sautos_set(a->name, "last", NULL, (double)now);
+    sautos_set(a->name, "thread", t->uid, 0);
+    sautos_set(a->name, "result", ok ? "running" : "failed", 0);
+    if (!ok) { t->auto_name[0] = 0; add_entry(t, "error", "The automation couldn't reach the agent.", 1); }
+    t->ev_known = 0;
+    save_index();
+    return t;
+}
+
+static void sautos_tick(void)   /* what's due now: twice a minute */
+{
+    time_t now = time(NULL);
+    if (now - g_auto_checked < 30) return;
+    g_auto_checked = now;
+    cJSON_Delete(g_auto_runs);   /* (read again: the owner's edits count) */
+    g_auto_runs = NULL;
+    Automation a[SAUTO_MAX];
+    int n = sautos_load(a, SAUTO_MAX);
+    for (int i = 0; i < n; i++) {
+        if (!a[i].enabled || !sched_valid(a[i].schedule)) continue;
+        double last = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(sautos_rec(a[i].name), "last"));
+        if (last != last || last <= 0) { sautos_set(a[i].name, "last", NULL, (double)now); continue; }   /* first seen: its first slot comes later */
+        if (!sched_due(a[i].schedule, (time_t)last, now)) continue;
+        char err[700];
+        if (!sauto_run(&a[i], err, sizeof err)) { sautos_set(a[i].name, "last", NULL, (double)now); sautos_set(a[i].name, "result", err, 0); }
+    }
+    automations_free(a, n);
+}
+
+static void sauto_turn_done(HThread *t)   /* its turn ended: a quiet result is set aside; the rest need you */
+{
+    char name[96];
+    snprintf(name, sizeof name, "%s", t->auto_name);
+    t->auto_name[0] = 0;
+    char *rep = last_reply(t);
+    int quiet = automations_quiet(rep), failed = !rep || !*rep;
+    free(rep);
+    sautos_set(name, "result", quiet ? "nothing to report" : failed ? "failed" : "reported", 0);
+    if (quiet) { add_entry(t, "info", "Nothing to report: set aside.", 1); t->aside = 1; }
+    else { add_entry(t, "info", failed ? "The automation didn't finish: worth a look." : "Automation finished: worth a look.", 1); t->auto_look = 1; }
+    t->ev_known = 0;
+    save_index();
+}
+
+static cJSON *sautos_json(void)   /* the list, for /api/automations */
+{
+    Automation a[SAUTO_MAX];
+    int n = sautos_load(a, SAUTO_MAX);
+    time_t now = time(NULL);
+    cJSON *o = cJSON_CreateObject(), *arr = cJSON_AddArrayToObject(o, "automations");
+    char p[1100];
+    cJSON_AddStringToObject(o, "file", sautos_path(p, sizeof p));
+    for (int i = 0; i < n; i++) {
+        cJSON *x = cJSON_CreateObject(), *r = sautos_rec(a[i].name);
+        cJSON_AddStringToObject(x, "name", a[i].name);
+        cJSON_AddStringToObject(x, "folder", a[i].folder);
+        cJSON_AddStringToObject(x, "agent", a[i].agent[0] ? a[i].agent : "claude");
+        cJSON_AddStringToObject(x, "schedule", a[i].schedule);
+        if (a[i].recipe[0]) cJSON_AddStringToObject(x, "recipe", a[i].recipe);
+        cJSON_AddBoolToObject(x, "enabled", a[i].enabled);
+        const char *why = sauto_wrong(&a[i]);
+        if (*why) cJSON_AddStringToObject(x, "wrong", why);
+        double last = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(r, "last"));
+        const char *res = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "result")), *tu = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(r, "thread"));
+        if (res) { cJSON_AddNumberToObject(x, "last_run", last == last ? last : 0); cJSON_AddStringToObject(x, "last_result", res); }
+        { const HThread *lt = tu ? by_uid(tu) : NULL; if (lt) cJSON_AddNumberToObject(x, "thread", lt->id); }
+        if (a[i].enabled && !*why) { time_t nx = sched_next_run(a[i].schedule, last == last && last > 0 ? (time_t)last : now, now); if (nx) cJSON_AddNumberToObject(x, "next_run", (double)nx); }
+        cJSON_AddItemToArray(arr, x);
+    }
+    automations_free(a, n);
+    return o;
+}
+
 static int g_md_thoughts;   /* the agent's reasoning in the markdown: asked for (roadmap 103) */
 static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the shape the page renders */
 {
@@ -4111,7 +4288,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -4327,6 +4504,7 @@ static void api_main(void *arg)
             HThread *x = g_t[i];
             if (x->judge_of) continue;   /* a race's judge: a helper, not a thread of yours */
             if (!share_visible(x->share, is_owner(x), g_admin)) continue;   /* not shared with them */
+            if (x->aside) continue;   /* an automation's quiet result (roadmap 114): set aside */
             cJSON *o = cJSON_CreateObject();
             cJSON_AddNumberToObject(o, "id", x->id);
             cJSON_AddStringToObject(o, "owner", x->owner);
@@ -4350,6 +4528,7 @@ static void api_main(void *arg)
             if (x->git_did[0]) { cJSON *g = cJSON_AddObjectToObject(o, "git_did"); cJSON_AddStringToObject(g, "words", x->git_did); cJSON_AddNumberToObject(g, "at", (double)x->git_did_at); }   /* what Claude Code last did to the repository, for c3 tui's status line (roadmap 91b) */
             if (x->declined > 0 && x->declined <= x->ne) { cJSON *dq = cJSON_AddObjectToObject(o, "declined"); cJSON_AddNumberToObject(dq, "entry", x->declined - 1); cJSON_AddStringToObject(dq, "text", x->e[x->declined - 1].text); }   /* (roadmap 72b) */
             cJSON_AddBoolToObject(o, "waiting", x->tn.appr.id != NULL || x->tn.ask.id != NULL || x->gate_state == 2);   /* an approval, an MCP server's question, or the review gate */
+            if (x->auto_look) cJSON_AddBoolToObject(o, "auto_look", 1);   /* an automation's result worth a look (roadmap 114) */
             cJSON_AddNumberToObject(o, "done", x->done_state);   /* the definition of done: 0 none, 1 met, 2 not */
             cJSON_AddNumberToObject(o, "sandbox", x->sandbox);   /* -1 no policy; 0 none, 1 partial, 2 enforced */
             cJSON_AddStringToObject(o, "kind", project_kind(x->folder));   /* Node.js, Python... (work/onboarding): for the welcome */
@@ -4819,6 +4998,32 @@ static void api_main(void *arg)
         if (st == 2) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "error", m); cJSON_AddBoolToObject(o, "needs_trust", 1); j->resp = reply(409, o, &j->resp_len); }
         else if (!st) j->resp = err_reply(400, in ? m : "which plugin, which command?", &j->resp_len);
         else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "message", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/automations") && strcmp(r->method, "POST")) {   /* the scheduled automations (roadmap 114): each, how it last went, when next */
+        j->resp = reply(200, sautos_json(), &j->resp_len);
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/automations/run") || !strcmp(r->path, "/api/automations/enable"))) {   /* {name}: run it now; {name, on}: turned off or on, in the file */
+        const char *nm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name"));
+        const cJSON *on = cJSON_GetObjectItemCaseSensitive(in, "on");
+        Automation a[SAUTO_MAX];
+        int n = sautos_load(a, SAUTO_MAX), k = -1;
+        for (int i = 0; nm && i < n && k < 0; i++) if (!strcmp(a[i].name, nm)) k = i;
+        if (k < 0) j->resp = err_reply(404, "No automation by that name (GET /api/automations).", &j->resp_len);
+        else if (!strcmp(r->path, "/api/automations/run")) {
+            char err[700];
+            HThread *nt = sauto_run(&a[k], err, sizeof err);
+            if (!nt) j->resp = err_reply(409, err, &j->resp_len);
+            else { cJSON *o = cJSON_CreateObject(); cJSON_AddNumberToObject(o, "thread", nt->id); j->resp = reply(200, o, &j->resp_len); }
+        } else if (!cJSON_IsBool(on)) j->resp = err_reply(400, "On or off: {\"name\": ..., \"on\": true}.", &j->resp_len);
+        else {
+            char p[1100];
+            char *all = pl_read_file(sautos_path(p, sizeof p), NULL), *nw = all ? automations_set_enabled(all, nm, cJSON_IsTrue(on)) : NULL;
+            if (!nw || !pl_write_file(p, nw, strlen(nw))) j->resp = err_reply(500, "Couldn't change automations.md.", &j->resp_len);
+            else {
+                if (cJSON_IsTrue(on)) sautos_set(nm, "last", NULL, (double)time(NULL));   /* back on: from its next slot, not a missed one */
+                j->resp = reply(200, sautos_json(), &j->resp_len);
+            }
+            free(all); free(nw);
+        }
+        automations_free(a, n);
     } else if (!strcmp(r->path, "/api/races") && strcmp(r->method, "POST")) {   /* every race (work/race_core), newest first */
         cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "races");
         for (int k = g_race_seq; k > 0; k--) { SRace *R = srace_by_id(k); if (R) cJSON_AddItemToArray(a, srace_json(R)); }
@@ -5050,6 +5255,7 @@ static void api_main(void *arg)
         j->resp = reply(200, o, &j->resp_len);
     }
     else if (!strcmp(r->path, "/api/thread")) {
+        if (t->auto_look && (g_admin || is_owner(t))) { t->auto_look = 0; t->ev_known = 0; save_index(); }   /* an automation's result, opened: seen (roadmap 114) */
         cJSON *o = cJSON_CreateObject();
         cJSON_AddNumberToObject(o, "id", t->id);
         cJSON_AddStringToObject(o, "title", t->title[0] ? t->title : "New thread");
@@ -6770,7 +6976,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
         HThread *t = g_t[i];
         int waiting = t->tn.appr.id != NULL || t->tn.ask.id != NULL || t->gate_state == 2;   /* an approval, an MCP server's question, or the review gate's */
         const char *title = t->title[0] ? t->title : "New thread";
-        if (t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); next_after_turn(t); }   /* a turn just ended (even when something said as it ended, as Fast is, has the thread republished) */
+        if (t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); next_after_turn(t); if (t->auto_name[0]) sauto_turn_done(t); }   /* a turn just ended (even when something said as it ended, as Fast is, has the thread republished) */
         if (!t->ev_known) t->ev_cost = t->cost;
         char rw[300];
         running_words(t, rw, sizeof rw);   /* (what's running now changes it too, each second a step's time goes on: roadmap 66b) */
@@ -6931,7 +7137,7 @@ int main(int argc, char **argv)
     printf("Keep the link private. No encryption: across the internet, use a private network (Tailscale, WireGuard).\n");
     fflush(stdout);
     pl_thread_start(accept_loop, NULL);
-    while (g_run) { pl_run_posted(); ssi_tick(); sp_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); srewind_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
+    while (g_run) { pl_run_posted(); ssi_tick(); sp_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); srewind_tick(); sautos_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
     save_index();
     pl_sock_close(g_listener);

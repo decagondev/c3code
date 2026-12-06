@@ -6,7 +6,6 @@ static BOOL auto_acc_item(HWND h, int i, AccItem *o);   /* (screen readers; belo
 #define MAX_AUTOS 32
 static Automation g_autos[MAX_AUTOS];
 static int g_nautos;
-static const char k_quiet_marker[] = "NOTHING_TO_REPORT";
 
 static void autos_path(wchar_t *out) { _snwprintf(out, MAX_PATH - 1, L"%ls\\automations.md", g_data_dir); out[MAX_PATH - 1] = 0; }
 
@@ -74,10 +73,7 @@ static void autos_run(const Automation *a)   /* a thread in its folder, with its
     if (!t) return;
     snprintf(t->auto_name, sizeof t->auto_name, "%s", a->name);
     char *expanded = expand_placeholders(t, body);
-    size_t cap = strlen(expanded ? expanded : body) + 300;
-    char *msg = malloc(cap);
-    snprintf(msg, cap, "%s\n\n(This is the scheduled automation \"%s\". If there is nothing worth my attention, reply with exactly %s and nothing else.)",
-             expanded ? expanded : body, a->name, k_quiet_marker);
+    char *msg = automations_message(expanded ? expanded : body, a->name);   /* (work/automations_core: c3code-server sends the same) */
     free(expanded);
     send_text(t, msg, NULL, NULL);
     free(msg);
@@ -122,15 +118,7 @@ static void autos_on_turn_done(const Event *e, void *ctx)
     char name[96];
     snprintf(name, sizeof name, "%s", t->auto_name);
     t->auto_name[0] = 0;
-    BOOL quiet = FALSE;   /* the reply's last line is the marker (agents may narrate before it) */
-    if (reply) {
-        size_t L = strlen(reply);
-        while (L && (reply[L - 1] == '\n' || reply[L - 1] == '\r' || reply[L - 1] == ' ' || reply[L - 1] == '`' || reply[L - 1] == '.')) L--;
-        size_t st = L;
-        while (st && reply[st - 1] != '\n') st--;
-        while (st < L && (reply[st] == ' ' || reply[st] == '`')) st++;
-        quiet = L - st == sizeof k_quiet_marker - 1 && !strncmp(reply + st, k_quiet_marker, L - st);
-    }
+    BOOL quiet = automations_quiet(reply);   /* the reply's last line is the marker (agents may narrate before it) */
     autos_record(name, quiet ? "nothing to report" : t->offer == 1 ? "failed" : "reported");
     if (quiet) {
         log_c3(t, "info", "Nothing to report: archived");

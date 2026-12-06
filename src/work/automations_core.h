@@ -24,4 +24,13 @@ time_t sched_last_slot(const char *spec, time_t now);
 /* Due: a slot came after the last run. last_run 0 means "never seen": not due (the first slot comes later). */
 int sched_due(const char *spec, time_t last_run, time_t now);
 
+/* What the desktop and c3code-server share (roadmap 114): the message an automation sends (its prompt, and the line
+ * asking for exactly automations_quiet_marker when there's nothing worth a look; a new string), whether a reply is quiet
+ * (its last line is the marker), the next time the schedule asks for a run (0 if it doesn't parse), and the file with one
+ * automation turned off or on (a new string; NULL if there's no such automation). */
+extern const char automations_quiet_marker[];
+char *automations_message(const char *body, const char *name);
+int automations_quiet(const char *reply);
+time_t sched_next_run(const char *spec, time_t last_run, time_t now);
+char *automations_set_enabled(const char *src, const char *name, int on);
 #endif

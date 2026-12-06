@@ -22,6 +22,7 @@ typedef struct {
     int lost;                   /* its session couldn't be saved: it can't be resumed (roadmap 43b) */
     int background, task_failed;   /* background tasks running; one failed (roadmap 44b) */
     int mcp_trouble;            /* an MCP server didn't start (roadmap 45b) */
+    int auto_look;              /* an automation's result worth a look (roadmap 114) */
     int declined_entry;         /* the request the model declined, no other model taking it: its entry + 1 (0 none), and its words, for the message box (roadmap 72b) */
     char declined[1200];
     char git_did[200];          /* what Claude Code last did to the repository, in words ("" none yet: roadmap 91b) */
@@ -36,6 +37,7 @@ typedef struct { char behavior[8], source[24], rule[400], where[60]; } EngRule; 
 typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skill, on or off (roadmap 70b) */   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
 
 typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
+typedef struct { char name[96], schedule[48], agent[16], folder[300], last[160], next[40], wrong[300]; int enabled, thread; } EngAuto;   /* a scheduled automation on the server (roadmap 114) */
 typedef struct { char kind[12], label[240]; } EngNext;   /* what to do next (roadmap 111): "ci", "tests", "risk", "commit", "spec", in the desktop's words */
 typedef struct { int number; char title[200], about[240]; } EngPr;   /* a pull request (roadmap 107): about: its author, branch, draft, review in words */   /* saved: one of your saved prompts, its text filled for the thread in prompt (roadmap 104) */   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
 
@@ -238,6 +240,10 @@ struct Engine {
      * as plain_tightened answers */
     int (*sharpen)(Engine *e, int id, const char *text, char *err, unsigned cap);
     int (*sharpened)(Engine *e, int id, char **text);
+    /* the server's scheduled automations (roadmap 114): how many (-1 couldn't), and its file; one run now (the thread, in
+     * *thread), or turned off or on ("run", "on", "off") */
+    int (*autos)(Engine *e, EngAuto *out, int max, char *file, unsigned fcap, char *err, unsigned errcap);
+    int (*auto_do)(Engine *e, const char *name, const char *act, int *thread, char *err, unsigned errcap);
     /* a project's test command (roadmap 113): set (NULL: just ask; "": none); what it is now, and the guess from its files */
     int (*tests)(Engine *e, int thread, const char *set, char *cmd, unsigned cmdcap, char *guess, unsigned gcap, char *err, unsigned errcap);
     /* the checker (roadmap 26b): the last reply's marks, markdown (a new string); hand the worst sentences back or not (the

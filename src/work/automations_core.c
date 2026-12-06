@@ -145,3 +145,83 @@ int sched_due(const char *spec, time_t last_run, time_t now)
     time_t slot = sched_last_slot(spec, now);
     return slot && slot > last_run && now - slot < 12 * 3600;   /* missed by more than 12 hours: skip it */
 }
+
+/* ---- what the desktop and c3code-server share (roadmap 114) ---- */
+
+const char automations_quiet_marker[] = "NOTHING_TO_REPORT";
+
+char *automations_message(const char *body, const char *name)
+{
+    if (!body) body = "";
+    if (!name) name = "";
+    size_t cap = strlen(body) + strlen(name) + 300;
+    char *m = malloc(cap);
+    if (!m) return NULL;
+    snprintf(m, cap, "%s\n\n(This is the scheduled automation \"%s\". If there is nothing worth my attention, reply with exactly %s and nothing else.)",
+             body, name, automations_quiet_marker);
+    return m;
+}
+
+int automations_quiet(const char *reply)   /* the reply's last line is the marker (agents may narrate before it) */
+{
+    if (!reply) return 0;
+    size_t L = strlen(reply);
+    while (L && (reply[L - 1] == '\n' || reply[L - 1] == '\r' || reply[L - 1] == ' ' || reply[L - 1] == '`' || reply[L - 1] == '.')) L--;
+    size_t st = L;
+    while (st && reply[st - 1] != '\n') st--;
+    while (st < L && (reply[st] == ' ' || reply[st] == '`')) st++;
+    return L - st == sizeof automations_quiet_marker - 1 && !strncmp(reply + st, automations_quiet_marker, L - st);
+}
+
+time_t sched_next_run(const char *spec, time_t last_run, time_t now)
+{
+    Sched s;
+    if (!parse(spec, &s)) return 0;
+    if (s.kind == 3) { time_t n = (last_run ? last_run : now) + (time_t)s.every; return n > now ? n : now; }
+    for (int ahead = 0; ahead < 9; ahead++) {   /* today, then the days after */
+        time_t day = now + (time_t)ahead * 86400;
+        struct tm tm;
+        local_tm(day, &tm);
+        tm.tm_hour = s.hh; tm.tm_min = s.mm; tm.tm_sec = 0; tm.tm_isdst = -1;
+        time_t slot = mktime(&tm);
+        struct tm chk;
+        local_tm(slot, &chk);
+        if (slot <= now) continue;
+        if (s.kind == 2 && (chk.tm_wday == 0 || chk.tm_wday == 6)) continue;
+        return slot;
+    }
+    return 0;
+}
+
+char *automations_set_enabled(const char *src, const char *name, int on)
+{
+    if (!src || !name) return NULL;
+    size_t sl = strlen(src), nl = strlen(name);
+    const char *sec = NULL;
+    for (const char *q = src; q && *q; ) {   /* its "## name" line */
+        if (!strncmp(q, "## ", 3) && !strncmp(q + 3, name, nl) && (q[3 + nl] == '\n' || q[3 + nl] == '\r' || !q[3 + nl])) { sec = q; break; }
+        q = strchr(q, '\n');
+        if (q) q++;
+    }
+    if (!sec) return NULL;
+    const char *after = strchr(sec, '\n');
+    after = after ? after + 1 : src + sl;
+    const char *val = on ? "yes" : "no";
+    char *o = malloc(sl + 32);
+    if (!o) return NULL;
+    for (const char *q = after; q && *q; ) {   /* its settings, until --- or the next section */
+        const char *e = strchr(q, '\n');
+        size_t L = e ? (size_t)(e - q) : strlen(q);
+        if (L >= 3 && !strncmp(q, "---", 3)) break;
+        if (!strncmp(q, "## ", 3)) break;
+        if (!strncmp(q, "enabled:", 8)) {   /* there: its value changed */
+            int k = snprintf(o, sl + 32, "%.*senabled: %s", (int)(q - src), src, val);
+            snprintf(o + k, sl + 32 - (size_t)k, "%s", q + L - (L && q[L - 1] == '\r' ? 1 : 0));
+            return o;
+        }
+        q = e ? e + 1 : NULL;
+    }
+    int k = snprintf(o, sl + 32, "%.*senabled: %s\n", (int)(after - src), src, val);   /* not there: after its name */
+    snprintf(o + k, sl + 32 - (size_t)k, "%s", after);
+    return o;
+}

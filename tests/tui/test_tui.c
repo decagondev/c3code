@@ -1870,6 +1870,22 @@ int main(void)
         }
         check("hooks in c3 tui: one that blocked a step, said", said);
     }
+    {   /* scheduled automations (roadmap 114): Ctrl+K lists the server's; one chosen, run now: its thread, said */
+        char ac[1200];
+        snprintf(ac, sizeof ac, "printf '## Nightly look\\nfolder: %s/askp\\nschedule: daily 03:00\\n---\\nlook at the issues tonight\\n' > %s/data/automations.md", dir, dir);
+        if (system(ac)) {}
+        if (screen_has("Needs your approval")) { pl_pty_write(p, "\x1b", 1); wait_for("Approval hidden", 1000); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "automations", 11); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Nightly look", 5000) && screen_has("daily 03:00") && screen_has("next");
+        pl_pty_write(p, "\r", 1);
+        int asked = listed && wait_for("Run it now", 3000) && screen_has("Turn it off");
+        pl_pty_write(p, "\r", 1);
+        int ran = asked && wait_for("Running it now: this is its thread.", 5000) && wait_for("look at the issues tonight", 8000) && wait_for("Automation finished: worth a look.", 15000);
+        if (!(listed && asked && ran)) { printf("    (114: listed %d asked %d ran %d)\n", listed, asked, ran); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("scheduled automations in c3 tui's Ctrl+K: listed with when next; one run now, its thread opened, its result said", listed && asked && ran);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

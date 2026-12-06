@@ -2382,5 +2382,35 @@ PY
 python3 "$T/tspage.py" > "$T/tspage.txt" 2>&1
 ok "the remote page: the test command beside the thread's other settings; set from it" "grep -q 'LABEL Test command: it runs after a turn that changes files VALUE echo 2 failing; exit 3' '$T/tspage.txt' && api '/api/tests?id=$TS' | grep -q '\"command\":\"npm run check\"'"
 ok "test command: none again" "api /api/tests '{\"id\":$TS,\"command\":\"\"}' | grep -q '\"command\":\"\",\"guess\":\"npm test\"' && said $TS 'has no test command now' && ! grep -q 'tst' '$T/data/tests.json'"
+# --- scheduled automations (roadmap 114): the server's automations.md, in the desktop's format; run on schedule or now; a quiet result set aside, the rest need you ---
+ok "automations: none yet, the desktop's starter file written" "api /api/automations | grep -q 'Morning issue triage (example)' && grep -q '^## Morning issue triage' '$T/data/automations.md'"
+mkdir -p "$T/au" && (cd "$T/au" && git init -q)
+printf '## Quiet check\nfolder: %s\nagent: claude\nschedule: every 5m\n---\nsay nothing to report about {{folder}}\n## Report\nfolder: %s\nschedule: daily 09:00\nenabled: yes\n---\nlook at the issues\n## Broken\nfolder: /nope/nowhere\nschedule: sometimes\n---\nx\n' "$T/au" "$T/au" > "$T/data/automations.md"
+auj() { api /api/automations | python3 -c "import json,sys; L={a['name']:a for a in json.load(sys.stdin)['automations']}; print(eval(sys.argv[1]))" "$1"; }
+ok "automations: listed, each with its schedule, when next, and what's wrong with one that can't run" "[ \"\$(auj 'sorted(L)')\" = \"['Broken', 'Quiet check', 'Report']\" ] && [ \"\$(auj 'L[\"Quiet check\"][\"enabled\"] and L[\"Report\"][\"next_run\"] > 0 and \"next_run\" not in L[\"Broken\"]')\" = True ] && auj 'L[\"Broken\"][\"wrong\"]' | grep -q \"schedule isn't one\""
+ok "automations: one that can't run, refused, said why; one that isn't there" "api /api/automations/run '{\"name\":\"Broken\"}' | grep -q \"schedule isn't one\" && api /api/automations/run '{\"name\":\"Nope\"}' | grep -q 'No automation by that name'"
+AQ=$(api /api/automations/run '{"name":"Quiet check"}' | num thread)
+wait_idle $AQ >/dev/null; sleep 1
+ok "automations: run now: its thread, the prompt with the quiet line, its placeholders filled" "INL 'say nothing to report about $T/au' '\"reply with exactly NOTHING_TO_REPORT and nothing else\" in L[-1] and \"scheduled automation\" in L[-1] and \"Quiet check\" in L[-1]'"
+ok "automations: a quiet result set aside, said; out of the list of threads" "said $AQ 'Nothing to report: set aside.' && ! api /api/threads | python3 -c \"import json,sys; sys.exit(0 if any(x['id']==$AQ for x in json.load(sys.stdin)) else 1)\" && [ \"\$(auj 'L[\"Quiet check\"][\"last_result\"]')\" = 'nothing to report' ]"
+AR=$(api /api/automations/run '{"name":"Report"}' | num thread)
+for i in $(seq 1 60); do api /api/threads | python3 -c "import json,sys; sys.exit(0 if [x['busy'] for x in json.load(sys.stdin) if x['id']==$AR]==[False] else 1)" && break; sleep 0.3; done; sleep 1   # (not the thread itself: opening it is seeing it)
+ok "automations: the rest need you, until it's opened" "api /api/threads | python3 -c \"import json,sys; sys.exit(0 if [x.get('auto_look') for x in json.load(sys.stdin) if x['id']==$AR]==[True] else 1)\" && said $AR 'Automation finished: worth a look.' && ! api /api/threads | grep -q auto_look && [ \"\$(auj 'L[\"Report\"][\"last_result\"] + str(L[\"Report\"][\"thread\"])')\" = \"reported$AR\" ]"
+ok "automations: turned off and on, in the file" "api /api/automations/enable '{\"name\":\"Report\",\"on\":false}' | grep -q '\"name\":\"Report\"' && python3 -c \"import sys; s=open('$T/data/automations.md').read(); sys.exit(0 if '## Report\nfolder: $T/au\nschedule: daily 09:00\nenabled: no\n' in s else 1)\" && [ \"\$(auj 'L[\"Report\"][\"enabled\"]')\" = False ] && api /api/automations/enable '{\"name\":\"Report\",\"on\":true}' >/dev/null && [ \"\$(auj 'L[\"Report\"][\"enabled\"]')\" = True ]"
+python3 -c "import json,time; p='$T/data/automations.json'; j=json.load(open(p)); j['Quiet check']['last']=time.time()-400; json.dump(j,open(p,'w'))"
+for i in $(seq 1 45); do [ "$(api /api/automations | python3 -c "import json,sys; print([a.get('thread') for a in json.load(sys.stdin)['automations'] if a['name']=='Quiet check'][0])")" != "$AQ" ] && break; sleep 1; done
+ok "automations: due on its schedule, run by the server on its own" "[ \"\$(auj 'L[\"Quiet check\"][\"thread\"]')\" != '$AQ' ]"
+cat > "$T/aupage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#au:not(.hide)", timeout=8000); pg.click("#au"); pg.wait_for_selector(".auto", timeout=8000)
+    print("NAMES", " | ".join(x.inner_text() for x in pg.query_selector_all(".auto b")))
+    print("BROKEN", pg.query_selector_all(".auto")[2].inner_text().replace("\n", " / "))
+    pg.click("[data-aue='1']"); pg.wait_for_timeout(800); print("OFF", pg.query_selector_all(".auto")[1].inner_text().replace("\n", " / "))
+    pg.click("[data-aur='1']"); pg.wait_for_selector("#box", state="visible", timeout=8000); print("OPENED", pg.inner_text("#title")); b.close()
+PY
+python3 "$T/aupage.py" > "$T/aupage.txt" 2>&1
+ok "the remote page: Automations, each with what's wrong or when next; one turned off; one run, its thread opened" "grep -q 'NAMES Quiet check | Report | Broken' '$T/aupage.txt' && grep -q \"BROKEN Broken.*schedule isn't one\" '$T/aupage.txt' && grep -q 'OFF Report / daily 09:00 · claude · au · off / Last: .*, reported' '$T/aupage.txt' && grep -q 'OPENED ⏰ Report (' '$T/aupage.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
