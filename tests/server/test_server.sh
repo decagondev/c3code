@@ -2514,6 +2514,35 @@ with sync_playwright() as p:
 PY
 python3 "$T/linpage.py" > "$T/linpage.txt" 2>&1
 ok "the remote page: Linear: as whom, your issues; one started in a folder, its thread opened" "grep -q 'WHO Connected as Test User' '$T/linpage.txt' && grep -q 'ISSUES ENG-42 / Validate the PORT setting / .*In Review / Start a thread$' '$T/linpage.txt' && grep -q 'OPENED ENG-42' '$T/linpage.txt' && grep -q 'IMPORT Imported 0 Linear issues into the board' '$T/linpage.txt'"
+# (Linear and the spec, roadmap 122: open items sent once; an issue's sub-issues added; a thread's issue Done)
+mkdir -p "$T/lins" && (cd "$T/lins" && git init -q && printf '# Spec\n\n- [x] Done already\n- [ ] Add the port check\n- [ ] Log the port\n' > SPEC.md)
+LS=$(api /api/new "{\"folder\":\"$T/lins\"}" | num id)
+ok "Linear and the spec: which team, asked" "api /api/linear/spec_send '{\"id\":$LS}' | grep -q 'Which team'"
+api /api/linear/spec_send "{\"id\":$LS,\"team\":\"ENG\"}" >/dev/null
+for i in $(seq 1 30); do said $LS 'from the spec' && break; sleep 0.3; done
+ok "Linear and the spec: the open items sent as issues, said as the desktop says it" "said $LS 'Linear: 2 new issues in ENG from the spec' && linlog '[x[\"title\"] for x in L if x[\"op\"]==\"create\"]==[\"Add the port check\",\"Log the port\"]' && grep -q 'spec:$T/lins|Add the port check' '$T/data/linear_links.json'"
+api /api/linear/spec_send "{\"id\":$LS,\"team\":\"ENG\"}" >/dev/null
+for i in $(seq 1 30); do said $LS 'everything was copied before' && break; sleep 0.3; done
+ok "Linear and the spec: again, none twice" "said $LS 'Linear: 0 new issues in ENG from the spec (everything was copied before)'"
+api /api/linear/spec_add "{\"id\":$LS,\"issue\":\"ENG-42\"}" >/dev/null
+for i in $(seq 1 30); do said $LS 'sub-issues of ENG-42' && break; sleep 0.3; done
+ok "Linear and the spec: an issue's sub-issues added, ticked when done; said" "grep -qx -- '- \[ \] ENG-50: Reject non-numbers' '$T/lins/SPEC.md' && grep -qx -- '- \[x\] ENG-51: Reject out-of-range ports' '$T/lins/SPEC.md' && said $LS 'SPEC.md: 2 sub-issues of ENG-42 added.'"
+ok "Linear: Done, refused for a thread not on an issue" "api /api/linear/done '{\"id\":$LS}' | grep -q \"isn't on a Linear issue\""
+api /api/linear/done "{\"id\":$LT}" >/dev/null
+for i in $(seq 1 30); do said $LT 'ENG-42 is Done' && break; sleep 0.3; done
+ok "Linear: a thread's issue marked Done with the desktop's comment" "said $LT 'Linear: ENG-42 is Done (with a summary comment).' && linlog 'any(x[\"op\"]==\"move\" and x[\"issue\"]==\"ENG-42\" and x[\"state\"]==\"Done\" for x in L)'"
+cat > "$T/linspec.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$LS']", timeout=8000); pg.click("[data-id='$LS']"); pg.wait_for_selector("#lnsendbtn", timeout=8000)
+    print("DONEBTN", pg.query_selector("#lndonebtn") is not None)
+    pg.click("#lnsendbtn"); pg.fill("#lnsx", "ENG"); pg.click("#lnsgo"); pg.wait_for_selector("#lnsgo", state="detached", timeout=5000)
+    pg.wait_for_function("(document.getElementById('conv').innerText.match(/everything was copied before/g)||[]).length>=2", timeout=15000); print("SENT twice-said")
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$LT']", timeout=8000); pg.click("[data-id='$LT']"); pg.wait_for_selector("#lndonebtn", timeout=8000); print("DONE", pg.inner_text("#lndonebtn")); b.close()
+PY
+python3 "$T/linspec.py" > "$T/linspec.txt" 2>&1
+ok "the remote page: the spec's open items sent to a team (a sub-issue from Linear not sent back); Done offered only on a thread on an issue" "linlog 'not any(x[\"op\"]==\"create\" and \"ENG-50\" in x[\"title\"] for x in L)' && grep -q 'DONEBTN False' '$T/linspec.txt' && grep -q 'SENT twice-said' '$T/linspec.txt' && grep -q 'DONE Mark ENG-42 Done in Linear' '$T/linspec.txt'"
 ok "Linear: forgotten" "api /api/linear '{\"key\":\"\"}' | grep -q '\"connected\":false' && [ ! -e '$T/data/linear.json' ]"
 kill $LINPID 2>/dev/null
 # --- project notes (roadmap 118): a helper proposes rules from the last exchange; one kept under "## Notes" ---

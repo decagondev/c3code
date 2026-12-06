@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.87: Linear and the spec, beyond the desktop (round 68, feature 122; plan of record step 123). Feature 122 is done.
+- c3code-server now joins the project spec and Linear, as the
+  desktop does: the spec's open items sent to a team as new
+  issues, each once (what's been sent is kept on the server); an
+  issue's sub-issues added to SPEC.md as items, ticked when done;
+  and a thread's issue marked Done with a summary comment.
+- The remote page has "Send the spec's open items to Linear…",
+  "Add a Linear issue's sub-issues to the spec…" and, on a thread
+  started from an issue, "Mark ENG-42 Done in Linear" beside the
+  thread's other questions; c3 tui has the three in Ctrl+K.
+- Fixed with it, in the desktop too: an item that came from Linear
+  ("- [ ] ENG-50: ...") is no longer sent back as a new issue.
+- c3code-server: `POST /api/linear/spec_send` {id, team},
+  `POST /api/linear/spec_add` {id, issue}, `POST /api/linear/done`
+  {id}.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.86: Bookmarks, beyond the desktop (round 67, feature 121; plan of record step 122). Feature 121 is done.
 - A thread's bookmarks now live on c3code-server too, as the
   desktop's Ctrl+B ones: a reply marked (64 at most), the marks

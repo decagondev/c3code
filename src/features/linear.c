@@ -110,7 +110,7 @@ static void lj_worker(void *x)
         for (int i = 0; i < n; i++) {
             char key[700];
             snprintf(key, sizeof key, "spec:%s|%s", j->folder, items[i]);
-            if (cJSON_GetObjectItemCaseSensitive(j->links, key)) continue;
+            if (cJSON_GetObjectItemCaseSensitive(j->links, key) || linear_spec_item_from_linear(items[i])) continue;   /* (one from Linear stays there) */
             char d[700];
             snprintf(d, sizeof d, "From the project spec (SPEC.md) in %s.", j->folder);
             char *id = linear_create(&j->c, j->team, items[i], d, j->err, sizeof j->err);
@@ -229,20 +229,9 @@ static void lj_deliver(void *x)
         BOOL had = spec_path(wf ? wf : L".", p);
         free(wf);
         char *md = had ? read_file(p, NULL) : NULL;
-        size_t cap = (md ? strlen(md) : 0) + 4096, len = 0;
-        char *out = malloc(cap);
-        len = (size_t)snprintf(out, cap, "%s", md ? md : "# Spec\n\n## Requirements\n");
-        if (len && out[len - 1] != '\n') out[len++] = '\n', out[len] = 0;
         int added = 0;
-        const cJSON *ch;
-        cJSON_ArrayForEach(ch, cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(j->data, "children"), "nodes")) {
-            const char *id = jstr(ch, "identifier");
-            if (!id || (md && strstr(md, id))) continue;
-            const char *ty = jstr(cJSON_GetObjectItemCaseSensitive(ch, "state"), "type");
-            if (len + 600 < cap) len += (size_t)snprintf(out + len, cap - len, "- [%c] %s: %s\n", ty && !strcmp(ty, "completed") ? 'x' : ' ', id, jstr(ch, "title") ? jstr(ch, "title") : "");
-            added++;
-        }
-        if (added) write_text_file(p, out);
+        char *out = linear_spec_add_children(md, j->data, &added);   /* (work/linear_api: c3code-server adds them the same) */
+        if (added && out) write_text_file(p, out);
         free(out);
         free(md);
         char m[300];

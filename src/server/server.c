@@ -4214,6 +4214,29 @@ static void slin_conn(LinearConn *c)
     snprintf(c->url, sizeof c->url, "%s", u && *u ? u : "");
 }
 
+static cJSON *slin_links(void)   /* what's been sent to Linear from a spec (roadmap 122): {"spec:<top>|<item>": "ENG-60"}, in <data>/linear_links.json */
+{
+    static cJSON *links;
+    if (!links) {
+        char p[1100];
+        snprintf(p, sizeof p, "%s/linear_links.json", g_data);
+        char *s = pl_read_file(p, NULL);
+        links = s ? cJSON_Parse(s) : NULL;
+        free(s);
+        if (!cJSON_IsObject(links)) { cJSON_Delete(links); links = cJSON_CreateObject(); }
+    }
+    return links;
+}
+
+static void slin_links_save(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/linear_links.json", g_data);
+    char *s = cJSON_Print(slin_links());
+    if (s) pl_write_file(p, s, strlen(s));
+    free(s);
+}
+
 static void slin_save(void)
 {
     char p[1100];
@@ -4242,7 +4265,7 @@ static void slin_load(void)
 }
 
 typedef struct { int kind, tid; LinearConn c; char ident[40], team[40], arg[600], name[120], err[300]; char *text, *out; int ok; } SLin;
-enum { SLIN_CHECK, SLIN_ISSUES, SLIN_START, SLIN_PR, SLIN_IMPORT, SLIN_MOVE, SLIN_DONE };
+enum { SLIN_CHECK, SLIN_ISSUES, SLIN_START, SLIN_PR, SLIN_IMPORT, SLIN_MOVE, SLIN_DONE, SLIN_SPEC_SEND, SLIN_SUBSPEC };
 
 static void slin_deliver(void *arg)   /* main loop */
 {
@@ -4292,6 +4315,36 @@ static void slin_deliver(void *arg)   /* main loop */
         if (!j->out) snprintf(g_lin.imported, sizeof g_lin.imported, "Couldn't import from Linear: %.240s", j->err[0] ? j->err : "no answer");
         else snprintf(g_lin.imported, sizeof g_lin.imported, "Imported %d Linear issue%s into the board's backlog.", added, added == 1 ? "" : "s");
         save_index();
+    } else if (j->kind == SLIN_SPEC_SEND) {   /* the spec's open items sent (roadmap 122): the new links kept; said as the desktop says it */
+        cJSON *nl = j->out ? cJSON_Parse(j->out) : NULL, *l;
+        int n = 0;
+        cJSON_ArrayForEach(l, nl) if (cJSON_IsString(l)) { cJSON_DeleteItemFromObjectCaseSensitive(slin_links(), l->string); cJSON_AddStringToObject(slin_links(), l->string, l->valuestring); n++; }
+        cJSON_Delete(nl);
+        if (n) slin_links_save();
+        if (t) {
+            char m[400];
+            if (j->err[0] && !n) snprintf(m, sizeof m, "Linear: %.300s", j->err);
+            else snprintf(m, sizeof m, "Linear: %d new issue%s in %s from the spec%s", n, n == 1 ? "" : "s", j->team, n ? "" : " (everything was copied before)");
+            add_entry(t, j->err[0] && !n ? "error" : "info", m, 1);
+            t->ev_known = 0;
+        }
+    } else if (j->kind == SLIN_SUBSPEC && t) {   /* an issue's sub-issues into the spec (roadmap 122) */
+        char m[400];
+        cJSON *is = j->out ? cJSON_Parse(j->out) : NULL;
+        if (!is) snprintf(m, sizeof m, "Linear: couldn't read %s (%.240s).", j->ident, j->err[0] ? j->err : "no answer");
+        else {
+            char p[1100];
+            sspec_path(t, p, sizeof p);
+            char *md = pl_read_file(p, NULL);
+            int added = 0;
+            char *out = linear_spec_add_children(md, is, &added);
+            if (added && out) pl_write_file(p, out, strlen(out));
+            snprintf(m, sizeof m, "SPEC.md: %d sub-issue%s of %s added%s.", added, added == 1 ? "" : "s", j->ident, added ? "" : " (they were there already, or it has none)");
+            free(md); free(out);
+        }
+        cJSON_Delete(is);
+        add_entry(t, is || j->out ? "info" : "error", m, 1);
+        t->ev_known = 0;
     } else if ((j->kind == SLIN_MOVE || j->kind == SLIN_DONE) && t) {
         char m[400];
         if (j->kind == SLIN_MOVE) snprintf(m, sizeof m, j->ok ? "Linear: %s is In Progress." : "Linear: couldn't move %s to In Progress (%.240s).", j->ident, j->err);
@@ -4323,7 +4376,26 @@ static void slin_worker(void *arg)
             j->ok = linear_move(&j->c, j->ident, "In Progress", "started", j->err, sizeof j->err);
             cJSON_Delete(is);
         }
-    } else if (j->kind == SLIN_IMPORT) { cJSON *a = linear_issues(&j->c, j->team[0] ? j->team : NULL, j->err, sizeof j->err); if (a) j->out = cJSON_PrintUnformatted(a); cJSON_Delete(a); }
+    } else if (j->kind == SLIN_SPEC_SEND) {   /* each open item not sent before (j->text: the spec; j->out in: the keys sent) */
+        char (*items)[400] = malloc(sizeof(char[400]) * 60);
+        int n = items ? spec_open_items(j->text, items, 60) : 0;
+        cJSON *sent = j->out ? cJSON_Parse(j->out) : NULL, *nl = cJSON_CreateObject();
+        free(j->out);
+        j->out = NULL;
+        for (int i = 0; i < n; i++) {
+            char key[1200];
+            snprintf(key, sizeof key, "spec:%s|%s", j->arg, items[i]);
+            if (cJSON_GetObjectItemCaseSensitive(sent, key) || linear_spec_item_from_linear(items[i])) continue;   /* (one from Linear stays there) */
+            char d[800];
+            snprintf(d, sizeof d, "From the project spec (SPEC.md) in %.600s.", j->arg);
+            char *id = linear_create(&j->c, j->team, items[i], d, j->err, sizeof j->err);
+            if (id) { cJSON_AddStringToObject(nl, key, id); free(id); }
+        }
+        j->out = cJSON_PrintUnformatted(nl);
+        cJSON_Delete(nl); cJSON_Delete(sent); free(items);
+    }
+    else if (j->kind == SLIN_SUBSPEC) { cJSON *is = linear_issue(&j->c, j->ident, j->err, sizeof j->err); if (is) j->out = cJSON_PrintUnformatted(is); cJSON_Delete(is); }
+    else if (j->kind == SLIN_IMPORT) { cJSON *a = linear_issues(&j->c, j->team[0] ? j->team : NULL, j->err, sizeof j->err); if (a) j->out = cJSON_PrintUnformatted(a); cJSON_Delete(a); }
     else if (j->kind == SLIN_MOVE) j->ok = linear_move(&j->c, j->ident, "In Progress", "started", j->err, sizeof j->err);
     else if (j->kind == SLIN_DONE) { j->ok = linear_move(&j->c, j->ident, "Done", "completed", j->err, sizeof j->err); if (j->ok && j->text) linear_comment(&j->c, j->ident, j->text, j->err, sizeof j->err); }
     else if (j->kind == SLIN_PR) {
@@ -5403,6 +5475,40 @@ static void api_main(void *arg)
                 if (g_lin.team[0]) cJSON_AddStringToObject(o, "team", g_lin.team);
             }
             j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/linear/spec_send") || !strcmp(r->path, "/api/linear/spec_add") || !strcmp(r->path, "/api/linear/done"))) {   /* Linear and the spec; a thread's issue Done (roadmap 122) */
+        HThread *lt = by_id(id);
+        const char *tm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "team")), *is = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "issue"));
+        if (!g_lin.key[0]) j->resp = err_reply(409, "Linear isn't connected: POST /api/linear {key} first.", &j->resp_len);
+        else if (!lt) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else if (!strcmp(r->path, "/api/linear/done")) {
+            if (!lt->linear_id[0]) j->resp = err_reply(409, "This thread isn't on a Linear issue.", &j->resp_len);
+            else { slin_card_done(lt); cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "issue", lt->linear_id); j->resp = reply(202, o, &j->resp_len); }
+        } else if (!strcmp(r->path, "/api/linear/spec_add")) {
+            int good = is && *is && strlen(is) < 40;
+            for (const char *c = is; good && *c; c++) good = isalnum((unsigned char)*c) || *c == '-' || *c == '_';
+            if (!good) j->resp = err_reply(400, "Which issue: {\"issue\": \"ENG-42\"}.", &j->resp_len);
+            else { slin_start(SLIN_SUBSPEC, lt->id, NULL, is, NULL, NULL); cJSON *o = cJSON_CreateObject(); cJSON_AddBoolToObject(o, "adding", 1); j->resp = reply(202, o, &j->resp_len); }
+        } else {
+            SpecInfo si;
+            char sp[1100], top[1024];
+            if (!tm || !*tm || strlen(tm) > 20) j->resp = err_reply(400, "Which team: {\"team\": \"ENG\"} (its key).", &j->resp_len);
+            else if (!sspec_read(lt, &si, sp, sizeof sp) || !si.total) j->resp = err_reply(409, "This project has no SPEC.md with items yet.", &j->resp_len);
+            else {
+                if (!git_toplevel(lt->folder, top, sizeof top)) snprintf(top, sizeof top, "%s", lt->folder);
+                SLin *jj = calloc(1, sizeof *jj);
+                jj->kind = SLIN_SPEC_SEND;
+                jj->tid = lt->id;
+                slin_conn(&jj->c);
+                snprintf(jj->team, sizeof jj->team, "%s", tm);
+                snprintf(jj->arg, sizeof jj->arg, "%.590s", top);
+                jj->text = pl_read_file(sp, NULL);
+                jj->out = cJSON_PrintUnformatted(slin_links());   /* (what's been sent, for the worker to leave) */
+                pl_thread_start(slin_worker, jj);
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddBoolToObject(o, "sending", 1);
+                j->resp = reply(202, o, &j->resp_len);
+            }
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/linear/import")) {   /* {folder, team}: your issues (or a team's) as backlog cards there, each once (roadmap 119); GET /api/linear says how many */
         const char *fo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")), *tm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "team"));

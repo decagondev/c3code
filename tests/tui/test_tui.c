@@ -1969,12 +1969,34 @@ int main(void)
         int imp_asked = wait_for("Import Linear issues to the board", 4000);
         pl_pty_write(p, "\r", 1);
         int imported = imp_asked && wait_for("Imported 1 Linear issue into the board's backlog.", 15000);
+        /* (Linear and the spec, roadmap 122: the open items sent to a team; an issue's sub-issues added; this thread's issue Done) */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "send the spec's open items", 26); pump();
+        pl_pty_write(p, "\r", 1);
+        int sp_asked = wait_for("Send the spec to Linear", 4000);
+        pl_pty_write(p, "ENG\r", 4);
+        int sp_sent = sp_asked && wait_for(" in ENG from the spec", 15000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "sub-issues to the spec", 22); pump();
+        pl_pty_write(p, "\r", 1);
+        int sa_asked = wait_for("Linear sub-issues into the spec", 4000);
+        pl_pty_write(p, "ENG-42\r", 7);
+        int sa_added = sa_asked && wait_for("SPEC.md: 2 sub-issues of ENG-42 added.", 15000);
+        snprintf(lc, sizeof lc, "F=$(grep -rlx --include=SPEC.md -- '- \\[x\\] ENG-51: Reject out-of-range ports' %s | head -1); [ -n \"$F\" ] && grep -qx -- '- \\[ \\] ENG-50: Reject non-numbers' \"$F\" && "
+                 "{ git -C \"$(dirname \"$F\")\" checkout -q -- SPEC.md 2>/dev/null || rm -f \"$F\"; }", dir);   /* (the thread's spec, wherever it is; put back after) */
+        int sa_file = sa_added && !system(lc);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "mark the linear issue done", 26); pump();
+        pl_pty_write(p, "\r", 1);
+        int done = wait_for("Linear: ENG-42 is Done (with a summary comment).", 15000);
         snprintf(lc, sizeof lc, "kill $(cat %s/linear.pid) 2>/dev/null", dir);
         if (system(lc)) {}
         if (!(asked && masked && con && listed && started)) { printf("    (116: asked %d masked %d con %d listed %d started %d)\n", asked, masked, con, listed, started); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Linear in c3 tui's Ctrl+K: its key asked (masked) and checked; your issues; one started, In Progress", asked && masked && con && listed && started);
         if (!(imp_asked && imported)) printf("    (119: asked %d imported %d)\n", imp_asked, imported);
         check("Linear's issues into the board from c3 tui's Ctrl+K: a team's or yours, each once, said", imp_asked && imported);
+        if (!(sp_asked && sp_sent && sa_asked && sa_added && sa_file && done)) { printf("    (122: send asked %d sent %d; add asked %d added %d file %d; done %d)\n", sp_asked, sp_sent, sa_asked, sa_added, sa_file, done); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Linear and the spec from c3 tui's Ctrl+K: the open items sent to a team; an issue's sub-issues added; this thread's issue Done", sp_asked && sp_sent && sa_asked && sa_added && sa_file && done);
     }
     {   /* project notes (roadmap 118): Ctrl+K asks a helper about the last exchange; one rule chosen, edited, kept in AGENTS.md */
         for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }

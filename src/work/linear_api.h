@@ -18,6 +18,12 @@ char *linear_create(const LinearConn *c, const char *team_key, const char *title
 char *linear_task_text(const cJSON *issue);
 /* The comment on an issue marked Done (a new string): "Done in c3code on branch <b>." and what the last answer said. */
 char *linear_done_comment(const char *branch, const char *reply);
+/* The spec with an issue's sub-issues added as items (a new string; "- [ ] ENG-50: title", ticked when done; the ones
+ * there already left; a new spec when md is NULL); how many in *added. */
+char *linear_spec_add_children(const char *md, const cJSON *issue, int *added);
+/* Whether a spec item came from Linear (it starts with an issue's key: "ENG-50: ..."), so it isn't sent back as a new
+ * issue (roadmap 122). */
+int linear_spec_item_from_linear(const char *item);
 /* The issues blocking this one that aren't done yet ("blocks" relations pointing at it): up to max identifiers. */
 int linear_blockers(const cJSON *issue, char ids[][24], int max);   /* a task for an agent: the issue, its description and comments (new string) */
 #endif

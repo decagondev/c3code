@@ -1,4 +1,5 @@
 /* c3code work: Linear's GraphQL API (see linear_api.h). */
+#include <ctype.h>
 #include "work/linear_api.h"
 #include "platform/platform.h"
 #include "cJSON.h"
@@ -187,4 +188,35 @@ char *linear_done_comment(const char *branch, const char *reply)   /* the deskto
     if (!m) return NULL;
     snprintf(m, cap, "Done in c3code%s%s.\n\n%.1200s", branch && *branch ? " on branch " : "", branch && *branch ? branch : "", reply ? reply : "");
     return m;
+}
+
+char *linear_spec_add_children(const char *md, const cJSON *issue, int *added)   /* (roadmap 122: the desktop's and c3code-server's) */
+{
+    const cJSON *nodes = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(issue, "children"), "nodes"), *ch;
+    size_t cap = (md ? strlen(md) : 0) + 64;
+    cJSON_ArrayForEach(ch, nodes) { const char *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ch, "title")); cap += 80 + (ti ? strlen(ti) : 0); }
+    char *out = malloc(cap);
+    if (!out) return NULL;
+    size_t len = (size_t)snprintf(out, cap, "%s", md ? md : "# Spec\n\n## Requirements\n");
+    if (len && out[len - 1] != '\n' && len + 1 < cap) out[len++] = '\n', out[len] = 0;
+    int n = 0;
+    cJSON_ArrayForEach(ch, nodes) {
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ch, "identifier")), *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ch, "title"));
+        if (!id || (md && strstr(md, id))) continue;   /* there already */
+        const char *ty = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(ch, "state"), "type"));
+        len += (size_t)snprintf(out + len, cap - len, "- [%c] %s: %s\n", ty && !strcmp(ty, "completed") ? 'x' : ' ', id, ti ? ti : "");
+        n++;
+    }
+    if (added) *added = n;
+    return out;
+}
+
+int linear_spec_item_from_linear(const char *item)   /* (roadmap 122) */
+{
+    const char *c = item;
+    if (!c || !isupper((unsigned char)*c)) return 0;
+    while (isupper((unsigned char)*c) || isdigit((unsigned char)*c)) c++;
+    if (*c++ != '-' || !isdigit((unsigned char)*c)) return 0;
+    while (isdigit((unsigned char)*c)) c++;
+    return *c == ':' && c[1] == ' ';
 }

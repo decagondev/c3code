@@ -455,13 +455,15 @@ stages M and N.
 | 120 | v2.84 | *Done.* 119. Linear on c3code-server's board: your issues (or a team's) imported as backlog cards, each once; a card started is a thread on its issue (In Progress); a card moved to Done marks the issue Done with a summary, as the desktop's board does | 116 |
 | 121 | v2.85 | *Done.* 120. A thread saved as a prompt on c3code-server, the remote page and c3 tui: your messages in it as the steps, under {{task}}, as the desktop saves one as a recipe; then offered after "/" with the rest of your saved prompts | 104 |
 | 122 | v2.86 | *Done.* 121. Bookmarks in a thread on c3code-server, the remote page and c3 tui: a message marked, the marks listed by their first line, one chosen shown, as the desktop's Ctrl+B | 120 |
-| 123 | v2.87 | 122. Linear and the spec on c3code-server, the remote page and c3 tui: the spec's open items sent to a Linear team (each once), an issue's sub-issues added to the spec, and a thread's issue marked Done with a summary from the thread, as the desktop does | 119 |
+| 123 | v2.87 | *Done.* 122. Linear and the spec on c3code-server, the remote page and c3 tui: the spec's open items sent to a Linear team (each once), an issue's sub-issues added to the spec, and a thread's issue marked Done with a summary from the thread, as the desktop does | 119 |
 | 124 | v2.88 | 123. "While you were away" on c3code-server, the remote page and c3 tui: since you last looked, what needs you, what finished (turns, changes, spending) and what went wrong, by thread, as the desktop's digest | 122 |
 | 125 | v2.89 | 124. Search inside conversations on c3code-server, the remote page and c3 tui: every thread whose conversation says it, how often, a snippet around the first time, and the thread opened there, as the desktop's sidebar search | 123 |
 | 126 | v2.90 | 125. The changes across projects on c3code-server, the remote page and c3 tui: every project folder with work not committed, its latest thread, branch, files and lines, the spec and the last CI result, as the desktop's changes overview | 124 |
 | 127 | v2.91 | 126. A thread exported to Markdown from c3code-server, the remote page and c3 tui: the whole conversation, with its title, agent, folder and when, each message headed by who and when, as the desktop's export | 125 |
 | 128 | v2.92 | 127. A message that waits for another thread on c3code-server, the remote page and c3 tui: sent when that thread's turn ends well, kept waiting when it fails, given back when that thread goes, as the desktop's pipeline | 126 |
 | 129 | v2.93 | 128. Your last message sent again with another model, for that turn only, on c3code-server, the remote page and c3 tui, as the desktop's "Resend with" | 127 |
+| 130 | v2.94 | 129. The agent doctor on c3code-server, the remote page and c3 tui: each agent installed or not, its version, whether it answers (a real handshake, no tokens) and whether you're signed in; git, gh and the data folder, as the desktop's doctor | 128 |
+| 131 | v2.95 | 130. Spending on the remote page: the last 30 days as stacked bars by agent, each agent's total, by project, and the desktop's CSV from c3code-server; c3 tui saves the same CSV | 129 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -601,13 +603,15 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 119. Linear's board, beyond the desktop | Done (v2.84): c3code-server, so the remote page and c3 tui. |
 | 120. A thread saved as a prompt, beyond the desktop | Done (v2.85): work/saved_prompts (portable) and c3code-server, so the remote page and c3 tui. |
 | 121. Bookmarks, beyond the desktop | Done (v2.86): c3code-server, so the remote page and c3 tui. |
-| 122. Linear and the spec, beyond the desktop | Planned (v2.87): work/linear_api (portable) and c3code-server, so the remote page and c3 tui. |
+| 122. Linear and the spec, beyond the desktop | Done (v2.87): work/linear_api (portable) and c3code-server, so the remote page and c3 tui. |
 | 123. While you were away, beyond the desktop | Planned (v2.88): work/away_digest (portable) and c3code-server, so the remote page and c3 tui. |
 | 124. Search inside conversations, beyond the desktop | Planned (v2.89): work/convo_search (portable) and c3code-server, so the remote page and c3 tui. |
 | 125. The changes across projects, beyond the desktop | Planned (v2.90): git/git_core (portable) and c3code-server, so the remote page and c3 tui. |
 | 126. A thread exported to Markdown, beyond the desktop | Planned (v2.91): c3code-server, so the remote page and c3 tui. |
 | 127. A message that waits for another thread, beyond the desktop | Planned (v2.92): c3code-server (work/sched_core's rule), so the remote page and c3 tui. |
 | 128. Resend with another model, beyond the desktop | Planned (v2.93): c3code-server, so the remote page and c3 tui. |
+| 129. The agent doctor, beyond the desktop | Planned (v2.94): work/agent_doctor (portable) and c3code-server, so the remote page and c3 tui. |
+| 130. Spending on the remote page | Planned (v2.95): c3code-server's `/api/spending` (its rows), the remote page and c3 tui. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -3016,6 +3020,8 @@ and the thread's questions have them; c3 tui has "Send the spec's open items to 
 sub-issues to the spec…" and "Mark the Linear issue Done" in Ctrl+K. Server checks (the stand-in Linear), c3 tui's TUI
 check and the unit tests. It ships whole at v2.87.
 
+*122 done at v2.87.* work/linear_api has `linear_spec_add_children` (the desktop uses it from there) and `linear_spec_item_from_linear`. c3code-server: `POST /api/linear/spec_send` {id, team} (refused without a team or a SPEC.md with items) sends each open item not sent before on a worker, keyed by the repository's top and the item in <data>/linear_links.json, and says "Linear: N new issues in ENG from the spec" ("everything was copied before" when none); `POST /api/linear/spec_add` {id, issue} reads the issue on a worker and writes its sub-issues into SPEC.md, said; `POST /api/linear/done` {id} marks the thread's issue Done with the desktop's comment (refused when the thread isn't on one). Found and fixed with it, in the desktop too: an item added from Linear ("ENG-50: ...") was sent back as a new issue; such items stay in Linear now. The remote page's thread questions ("Mark ENG-42 Done in Linear" only on a thread on an issue); c3 tui's three in Ctrl+K. Unit tests, server checks (the stand-in Linear), c3 tui's TUI check and the desktop suite.
+
 ## Round 69: while you were away, beyond the desktop (written during v2.87's checks, before its work)
 
 Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337 of 4 December, Codex 0.174.0 of 4
@@ -3137,12 +3143,52 @@ in this round: replaying a turn and the agent doctor (round 70's reasons), a ter
 server (round 73's reasons), and those still kept for later.
 
 **128. Resend with another model, beyond the desktop (S).** c3code-server: `POST /api/resend` {id, model} sends your
-last message again with that model (one of the agent's, as `/api/models` lists them; refused while it works, or with no
-message of yours yet), the thread's model kept to come back to; when that turn ends it goes back (said: "Back to …
+last message again with that model (its name, as the thread's model picker gives them; refused while it works, with no
+message of yours yet, or on a local model), the thread's model kept to come back to; when that turn ends it goes back (said: "Back to …
 for your next message"). The switch and the return go the way `/api/thread/model` does (in place for Claude Code's
 running session). The remote page has "Resend my last message with…" beside the thread's other questions (the models
 to pick from); c3 tui has "Resend my last message with another model…" in Ctrl+K. Server checks (with the page) and c3
 tui's TUI check. It ships whole at v2.93.
+
+## Round 75: the agent doctor, beyond the desktop (written during v2.93's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+what the desktop has and c3code-server doesn't: the desktop's agent doctor (features/doctor) checks each agent without
+spending tokens: is it installed, which version, does it answer (Codex's app-server `initialize`, then whether you're
+signed in, `account/read`; an ACP agent's `initialize`, signing in if it asks, and a session opened), and git, gh and the
+data folder; the report is shown and kept as doctor.md. Rounds 70 to 74 kept it for later because the server's setup
+warnings (65b) say what's missing as a thread starts; but when an agent won't start on the server, the question "is it
+installed, and does it answer" is asked from wherever you are, and the server's machine is the one to ask. Considered,
+not in this round: replaying a turn (the page shows each step's diff), a terminal or background processes on the server
+(round 73's reasons), and those still kept for later.
+
+**129. The agent doctor, beyond the desktop (M).** work/agent_doctor (portable) runs the desktop's probes on a worker:
+for an agent given its command line, its `--version` and its handshake through the shared protocol cores (Codex's
+app-server and ACP; Claude Code "not tried: only a real turn checks it, and that costs tokens"), each as the desktop's
+Markdown lines; the desktop's doctor uses it from there (its Windows parts, the executable's path and the sandbox's
+readiness, stay its own). c3code-server: `POST /api/doctor` (the owner's) runs it for the agents it's set up with
+(`--claude`, `--codex`, `--grok`, `--cursor`...), and git, gh and its data folder, on a worker; `GET /api/doctor` gives
+the report (`running` until it's done) and keeps it as <data>/doctor.md. The remote page has "Agent doctor" (the
+owner's: the report as it comes); c3 tui has "Agent doctor" in Ctrl+K (the document view). Unit tests (the report's
+lines from given answers), server checks (the stand-in agents, one missing), c3 tui's TUI check and the desktop suite.
+It ships whole at v2.94.
+
+## Round 76: spending on the remote page (written during v2.94's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+what the desktop has and the remote page doesn't: the desktop's spending window (features/spend_chart: the last 30
+days as stacked bars, one colour per agent, a day's amounts on hover, each agent's total, where the money went by
+project, and a CSV of it all, `date,agent,project,cost_usd,tokens`). c3code-server has had `/api/spending` (the
+owner's: days, agents' and projects' totals) since c3 tui's Ctrl+S, but the page never showed it, and the CSV is the
+desktop's alone. Considered, not in this round: replaying a turn (the page shows each step's diff), a terminal or
+background processes on the server (round 73's reasons), and those still kept for later.
+
+**130. Spending on the remote page (S).** c3code-server's `/api/spending` adds `rows`: each day, agent and project
+with what it cost and its tokens, the desktop's CSV's rows. The remote page has "Spending" (the owner's): the last 30
+days as stacked bars, one colour per agent (each bar says its day and amounts to a screen reader, and on hover or
+focus), each agent's total, by project, and "Download CSV" (the desktop's columns and file name); c3 tui has "Export
+the spending as CSV…" in Ctrl+K (the file's name asked, written where it runs). Server checks (with the page) and c3
+tui's TUI check. It ships whole at v2.95.
 
 ## Rules against drift
 

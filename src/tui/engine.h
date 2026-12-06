@@ -266,6 +266,7 @@ struct Engine {
     int (*linear_issues)(Engine *e, EngIssue *out, int max, char *err, unsigned errcap);
     int (*linear_import)(Engine *e, const char *folder, const char *team, char *said, unsigned scap, char *err, unsigned errcap);   /* into the board (roadmap 119): what it says */
     int (*linear_start)(Engine *e, const char *issue, const char *folder, const char *agent, int *thread, char *err, unsigned errcap);
+    int (*linear_spec)(Engine *e, int thread, int what, const char *arg, char *err, unsigned errcap);   /* roadmap 122: 0 the spec's open items to a team (arg), 1 an issue's (arg) sub-issues into the spec, 2 the thread's issue Done; what happens is said in the thread */
     /* a project's test command (roadmap 113): set (NULL: just ask; "": none); what it is now, and the guess from its files */
     int (*tests)(Engine *e, int thread, const char *set, char *cmd, unsigned cmdcap, char *guess, unsigned gcap, char *err, unsigned errcap);
     /* the checker (roadmap 26b): the last reply's marks, markdown (a new string); hand the worst sentences back or not (the
