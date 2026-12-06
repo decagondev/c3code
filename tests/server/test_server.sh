@@ -10,7 +10,7 @@ gcc -O2 -w -o $B/fake_acp_native tests/fake_acp.c -lpthread || exit 2
 mkdir -p "$T/proj" "$T/cproj" "$T/gproj" "$T/uproj" "$T/data"
 FAILS=0
 ok() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILS=$((FAILS + 1)); fi; }
-start() { FAKE_INPUT_LOG="$T/in.log" C3_TEST_LF_KEY=sk-lf-9 C3CODE_TRACE_EXPORT_MS=400 FAKE_STREAM_MS=${SLOW_MS:-10} FAKE_STEPS=${SLOW_STEPS:-2} ./$B/c3code-server --port $PORT --token $TOK --data "$T/data" --claude "$PWD/$B/fake_claude_native" --codex "$PWD/$B/fake_codex_native" --grok "$PWD/$B/fake_acp_native" --cursor "$PWD/$B/fake_acp_native" > "$T/out.txt" 2>&1 & SPID=$!; sleep 0.8; }
+start() { C3CODE_LINEAR_URL=http://127.0.0.1:38896/graphql FAKE_INPUT_LOG="$T/in.log" C3_TEST_LF_KEY=sk-lf-9 C3CODE_TRACE_EXPORT_MS=400 FAKE_STREAM_MS=${SLOW_MS:-10} FAKE_STEPS=${SLOW_STEPS:-2} ./$B/c3code-server --port $PORT --token $TOK --data "$T/data" --claude "$PWD/$B/fake_claude_native" --codex "$PWD/$B/fake_codex_native" --grok "$PWD/$B/fake_acp_native" --cursor "$PWD/$B/fake_acp_native" >> "$T/out.txt" 2>&1 & SPID=$!; sleep 0.8; }   # (appended: a server that stops early says who stopped it)
 api() { curl -s -H "Authorization: Bearer $TOK" ${2:+-d "$2"} "http://127.0.0.1:$PORT$1"; }
 wait_appr() { for i in $(seq 1 60); do api "/api/thread?id=$1" | grep -q '"approval"' && return 0; sleep 0.3; done; return 1; }
 wait_idle() { for i in $(seq 1 60); do api "/api/thread?id=$1" | grep -q '"busy":false' && return 0; sleep 0.3; done; return 1; }
@@ -2450,6 +2450,41 @@ for i in $(seq 1 30); do api /api/notify | grep -q '"state":"sent"' && break; sl
 ok "notify: through Telegram (after a restart: kept)" "pushed 'any(x[\"path\"]==\"/bot123:ABC/sendMessage\" and json.loads(x[\"body\"])[\"chat_id\"]==\"42\" and json.loads(x[\"body\"])[\"text\"].startswith(\"c3code: a test\") for x in L)'"
 ok "notify and automations: the server's owner's alone" "as $TN /api/notify | grep -q 'Only the server.s owner' && as $TN /api/notify/test '{}' | grep -q 'Only the server.s owner' && as $TN /api/automations | grep -q 'Only the server.s owner'"
 kill $PUSHPID 2>/dev/null
-if [ $FAILS -ne 0 ] && ! kill -0 $SPID 2>/dev/null; then echo "  (the server had stopped before the end: its last words)"; tail -5 "$T/out.txt" | sed 's/^/    /'; fi
+# --- Linear (roadmap 116): connected with a key, your issues, a thread from one (In Progress), its pull request attached (In Review) ---
+python3 tests/fake_linear.py 38896 "$T/linear.log" >/dev/null 2>&1 & LINPID=$!; sleep 0.5
+linlog() { python3 -c "import json,sys,os; L=[json.loads(l) for l in open('$T/linear.log')] if os.path.exists('$T/linear.log') else []; sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "Linear: not connected; the issues refused till it is" "api /api/linear | grep -q '\"connected\":false' && api /api/linear/issues | grep -q \"Linear isn't connected\""
+api /api/linear '{"key":"lin_api_wrong"}' >/dev/null
+for i in $(seq 1 30); do api /api/linear | grep -q '"checking"' || break; sleep 0.3; done
+ok "Linear: a key it doesn't take, said; not kept" "api /api/linear | grep -q \"Linear didn't take that key\" && api /api/linear | grep -q '\"connected\":false' && [ ! -e '$T/data/linear.json' ]"
+api /api/linear '{"key":"lin_api_testkey"}' >/dev/null
+for i in $(seq 1 30); do api /api/linear | grep -q '"checking"' || break; sleep 0.3; done
+ok "Linear: connected, as whom; the key kept for the owner alone, never sent back" "api /api/linear | grep -q '\"connected\":true,\"name\":\"Test User\"' && ! api /api/linear | grep -q lin_api_testkey && grep -q lin_api_testkey '$T/data/linear.json' && [ \"\$(stat -c %a '$T/data/linear.json')\" = 600 ]"
+for i in $(seq 1 30); do api /api/linear/issues | grep -q '"issues"' && break; sleep 0.3; done
+ok "Linear: your open issues" "api /api/linear/issues | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if [(x['identifier'],x['state'],x['team']) for x in o['issues']]==[('ENG-42','Todo','ENG'),('ENG-43','Backlog','ENG')] else 1)\""
+mkdir -p "$T/bin" && printf '#!/bin/sh\necho "https://github.com/o/r/pull/7"\n' > "$T/bin/gh" && chmod +x "$T/bin/gh"   # (the stand-in GitHub CLI again: the folder was started again above)
+mkdir -p "$T/lin" && git init -q --bare "$T/lin/remote.git" && mkdir "$T/lin/app" && (cd "$T/lin/app" && git init -q -b main && git config user.email t@t && git config user.name T && printf 'fake_*\n' > .gitignore && echo v0 > a.txt && git add -A && git commit -qm init && git remote add origin "$T/lin/remote.git" && git push -q -u origin main 2>/dev/null)
+ok "Linear: an issue that isn't one, refused" "api /api/linear/start '{\"issue\":\"ENG 42; rm\",\"folder\":\"$T/lin/app\"}' | grep -q 'Which issue'"
+LT=$(api /api/linear/start "{\"issue\":\"ENG-42\",\"folder\":\"$T/lin/app\"}" | num thread)
+for i in $(seq 1 40); do said $LT 'is In Progress' && break; sleep 0.3; done
+wait_idle $LT >/dev/null
+ok "Linear: a thread from an issue: its task the issue and its comments, In Progress, said; its title the issue's" "INL 'ENG-42' '\"Validate the PORT setting\" in L[-1] and \"Seen in production twice this week.\" in L[-1]' && linlog 'any(x[\"op\"]==\"move\" and x[\"issue\"]==\"ENG-42\" and x[\"state\"]==\"In Progress\" for x in L)' && said $LT 'Linear: ENG-42 is In Progress.' && api \"/api/thread?id=$LT\" | grep -q '\"title\":\"ENG-42: Validate the PORT setting\"' && api \"/api/thread?id=$LT\" | grep -q '\"linear\":\"ENG-42\"'"
+echo change > "$T/lin/app/b.txt"
+api /api/commit "{\"id\":$LT,\"action\":\"pr\",\"message\":\"Validate the port\"}" >/dev/null
+for i in $(seq 1 60); do said $LT 'is In Review' && break; sleep 0.3; done
+ok "Linear: its pull request opened from here: attached, In Review, said" "linlog 'any(x[\"op\"]==\"attach\" and x[\"issue\"]==\"ENG-42\" and x[\"url\"]==\"https://github.com/o/r/pull/7\" for x in L) and any(x[\"op\"]==\"move\" and x[\"state\"]==\"In Review\" for x in L)' && said $LT 'Linear: ENG-42 has the pull request (https://github.com/o/r/pull/7) and is In Review.'"
+cat > "$T/linpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#ln:not(.hide)", timeout=8000); pg.click("#ln"); pg.wait_for_selector(".issue", timeout=10000)
+    print("WHO", pg.inner_text("#lnwho")); print("ISSUES", " | ".join(x.inner_text().replace("\n", " / ") for x in pg.query_selector_all(".issue")))
+    pg.fill("#lnfolder", "$T/lin/app"); pg.click("[data-lns='1']"); pg.wait_for_selector("#box", state="visible", timeout=8000); pg.wait_for_timeout(2500); print("OPENED", pg.inner_text("#title")); b.close()
+PY
+python3 "$T/linpage.py" > "$T/linpage.txt" 2>&1
+ok "the remote page: Linear: as whom, your issues; one started in a folder, its thread opened" "grep -q 'WHO Connected as Test User' '$T/linpage.txt' && grep -q 'ISSUES ENG-42 / Validate the PORT setting / .*In Review / Start a thread | ENG-43' '$T/linpage.txt' && grep -q 'OPENED ENG-43' '$T/linpage.txt'"
+ok "Linear: forgotten" "api /api/linear '{\"key\":\"\"}' | grep -q '\"connected\":false' && [ ! -e '$T/data/linear.json' ]"
+kill $LINPID 2>/dev/null
+if [ $FAILS -ne 0 ]; then echo "  (how its servers stopped; this test is process $$:)"; grep 'c3code-server: stopped' "$T/out.txt" | sed 's/^/    /'; ps -o pid=,args= --ppid $$ 2>/dev/null | head -5 | sed 's/^/    /'; fi
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

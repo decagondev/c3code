@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.81: Linear, beyond the desktop (round 62, feature 116; plan of record step 117). Feature 116 is done.
+- c3code-server now works with Linear, as the desktop does:
+  connect with a personal API key (checked with Linear first),
+  list your open issues, and start a thread from one: the issue,
+  its description and comments become the agent's task, and the
+  issue moves to In Progress.
+- When that thread's pull request is opened from c3code-server,
+  it's attached to the issue and the issue moves to In Review.
+- The remote page has "Linear" beside Automations; c3 tui has
+  "Linear issues…" in Ctrl+K (an issue starts in the current
+  thread's folder).
+- The key is the server owner's, in <data>/linear.json, readable
+  by the owner alone and never sent back.
+- c3code-server: `GET/POST /api/linear`, `GET
+  /api/linear/issues`, `POST /api/linear/start`.
+- Tests: server checks (a stand-in Linear); a TUI check; the
+  desktop suite.
+
 v2.80: Phone notifications, beyond the desktop (round 61, feature 115; plan of record step 116). Feature 115 is done.
 - c3code-server now sends a push to your phone, through ntfy or a
   Telegram bot, as the desktop does: when a thread needs you,

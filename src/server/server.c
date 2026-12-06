@@ -13,6 +13,7 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <ctype.h>
 #include "cJSON.h"
 #include "platform/platform.h"
 #include "core/sse_hub.h"
@@ -32,6 +33,7 @@
 #include "work/sharpen_brief.h"
 #include "work/automations_core.h"
 #include "work/push_req.h"
+#include "work/linear_api.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
 #include "work/insights_calc.h"
@@ -111,6 +113,7 @@ typedef struct {
     int tighten_state; char *tightened;   /* (that thread) 0 none, 1 working, 2 done (tightened), 3 it couldn't */
     char tests_top[1024]; int tests_known;   /* (roadmap 113) its repository's top folder, as the test command's key: once (the guess from its files, each time: they change) */
     int done_legacy;
+    char linear_id[40];          /* (roadmap 116) the Linear issue it was started from ("" none) */
     char auto_name[96];          /* (roadmap 114) the scheduled automation this turn runs, until it ends */
     int auto_look, aside;        /* an automation's result: worth a look (it needs you, until you open it); quiet (set aside, out of the list) */             /* the checks that ran were the test command's (roadmap 113), not a definition of done */
     int tighten_brief;           /* (that thread) what's asked of the helper: 1 a clear brief (the sharpener, roadmap 112), 0 plain language */
@@ -294,6 +297,7 @@ static void save_index(void)
         if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.warned) cJSON_AddBoolToObject(o, "budget_warned", 1); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }   /* (roadmap 108) */
         if (t->repos_told) cJSON_AddBoolToObject(o, "repos_told", 1);
         if (t->auto_look) cJSON_AddBoolToObject(o, "auto_look", 1);   /* (roadmap 114) */
+        if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* (roadmap 116) */
         if (t->aside) cJSON_AddBoolToObject(o, "aside", 1);
         if (t->fast) cJSON_AddNumberToObject(o, "fast", t->fast);   /* (roadmap 89b) */
         if (t->git_did[0]) { cJSON_AddStringToObject(o, "git_did", t->git_did); cJSON_AddNumberToObject(o, "git_did_at", (double)t->git_did_at); }   /* (roadmap 91b) */
@@ -375,6 +379,7 @@ static void load_all(void)
         GS("compact", t->compact); if (!compact_choice_valid(t->compact)) t->compact[0] = 0;   /* (roadmap 86b) */
         { const cJSON *bv = cJSON_GetObjectItemCaseSensitive(o, "budget"); if (cJSON_IsNumber(bv) && bv->valuedouble > 0) { t->budget.budget = bv->valuedouble; t->budget.warned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_warned")); t->budget.hit = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_hit")); } }   /* (roadmap 108) */
         GS("repos", t->repos); t->repos_told = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repos_told"));   /* (roadmap 101) */
+        { const char *li = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "linear")); if (li) snprintf(t->linear_id, sizeof t->linear_id, "%s", li); }
         t->auto_look = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "auto_look")); t->aside = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "aside"));   /* (roadmap 114) */
         { const cJSON *fv = cJSON_GetObjectItemCaseSensitive(o, "fast"); if (cJSON_IsNumber(fv) && fast_choice_valid(fv->valueint)) t->fast = fv->valueint; }   /* (roadmap 89b) */
         { const char *gd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "git_did")); const cJSON *ga = cJSON_GetObjectItemCaseSensitive(o, "git_did_at"); if (gd) { snprintf(t->git_did, sizeof t->git_did, "%s", gd); t->git_did_at = cJSON_IsNumber(ga) ? (long long)ga->valuedouble : 0; } }   /* (roadmap 91b) */
@@ -1882,6 +1887,8 @@ static void smem_first_turn(HThread *t)   /* its first turn ended: anything rela
 
 typedef struct { int tid; char folder[1024]; char *msg, *before; GitFlowReq rq; GitFlowRes res; char gh[1024]; } SFlow;
 
+static void slin_pr(HThread *t, const char *url);   /* (below: Linear, roadmap 116) */
+
 static void sflow_deliver(void *arg)
 {
     SFlow *f = arg;
@@ -1893,6 +1900,7 @@ static void sflow_deliver(void *arg)
             char m[400];
             snprintf(m, sizeof m, "%s: %s", strstr(f->res.pr_url, "/compare/") ? "Create the pull request on GitHub" : "The pull request", f->res.pr_url);
             add_entry(t, "info", m, 1);
+            if (t->linear_id[0] && !strstr(f->res.pr_url, "/compare/")) slin_pr(t, f->res.pr_url);   /* onto its Linear issue, In Review (roadmap 116) */
         }
         t->ev_known = 0;
     }
@@ -4047,11 +4055,23 @@ static void snotify_load(void)
     cJSON_Delete(o);
 }
 
+static int write_private(const char *p, const char *s)   /* the owner's alone (0600) from the start, then into place */
+{
+    char tmp[1200];
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return 0;
+    size_t n = s ? strlen(s) : 0;
+    int ok = s && write(fd, s, n) == (ssize_t)n;
+    close(fd);
+    if (ok) { chmod(tmp, 0600); ok = rename(tmp, p) == 0; } else unlink(tmp);
+    return ok;
+}
+
 static void snotify_save(void)
 {
-    char p[1100], tmp[1110];
+    char p[1100];
     snprintf(p, sizeof p, "%s/notify.json", g_data);
-    snprintf(tmp, sizeof tmp, "%s.tmp", p);
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "service", g_nf.service == 1 ? "ntfy" : g_nf.service == 2 ? "telegram" : "off");
     cJSON_AddStringToObject(o, "ntfy", g_nf.ntfy);
@@ -4060,8 +4080,7 @@ static void snotify_save(void)
     if (g_nf.tg_api[0]) cJSON_AddStringToObject(o, "telegram_api", g_nf.tg_api);
     cJSON_AddBoolToObject(o, "needs", g_nf.needs); cJSON_AddBoolToObject(o, "finished", g_nf.done); cJSON_AddBoolToObject(o, "failed", g_nf.failed); cJSON_AddBoolToObject(o, "automations", g_nf.autos);
     char *s = cJSON_Print(o);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);   /* (the owner's alone, from the start: the token) */
-    if (fd >= 0) { size_t n = s ? strlen(s) : 0; int ok = s && write(fd, s, n) == (ssize_t)n; close(fd); if (ok) { chmod(tmp, 0600); rename(tmp, p); } else unlink(tmp); }
+    write_private(p, s);   /* (the owner's alone, from the start: the token) */
     free(s);
     cJSON_Delete(o);
 }
@@ -4138,6 +4157,137 @@ static cJSON *snotify_json(void)
     snprintf(p, sizeof p, "%s/notify.json", g_data);
     cJSON_AddStringToObject(o, "file", p);
     if (g_nf_test.state) { cJSON *x = cJSON_AddObjectToObject(o, "test"); cJSON_AddStringToObject(x, "state", g_nf_test.state == 1 ? "sending" : g_nf_test.state == 2 ? "sent" : "failed"); if (g_nf_test.state > 1) cJSON_AddStringToObject(x, "said", g_nf_test.said); }
+    return o;
+}
+
+/* ---- Linear (work/linear_api, roadmap 116): the owner's personal key in <data>/linear.json (0600, in the clear, never
+ * sent back); your open issues; a thread started from one (In Progress); its pull request attached (In Review) when it's
+ * opened from here. The calls block: each on a worker, the answers on the main loop. ---- */
+static struct { char key[200], name[120], err[300]; int checking; char *issues; char team[40]; time_t issues_at; int asking; } g_lin;
+
+static void slin_conn(LinearConn *c)
+{
+    memset(c, 0, sizeof *c);
+    snprintf(c->key, sizeof c->key, "%s", g_lin.key);
+    const char *u = getenv("C3CODE_LINEAR_URL");   /* (tests: the stand-in) */
+    snprintf(c->url, sizeof c->url, "%s", u && *u ? u : "");
+}
+
+static void slin_save(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/linear.json", g_data);
+    if (!g_lin.key[0]) { unlink(p); return; }
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "key", g_lin.key);
+    cJSON_AddStringToObject(o, "name", g_lin.name);
+    char *s = cJSON_Print(o);
+    write_private(p, s);
+    free(s);
+    cJSON_Delete(o);
+}
+
+static void slin_load(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/linear.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    cJSON *o = s ? cJSON_Parse(s) : NULL;
+    free(s);
+    const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "key")), *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "name"));
+    snprintf(g_lin.key, sizeof g_lin.key, "%s", k ? k : "");
+    snprintf(g_lin.name, sizeof g_lin.name, "%s", n ? n : "");
+    cJSON_Delete(o);
+}
+
+typedef struct { int kind, tid; LinearConn c; char ident[40], team[40], arg[600], name[120], err[300]; char *text, *out; int ok; } SLin;
+enum { SLIN_CHECK, SLIN_ISSUES, SLIN_START, SLIN_PR };
+
+static void slin_deliver(void *arg)   /* main loop */
+{
+    SLin *j = arg;
+    HThread *t = j->tid ? by_id(j->tid) : NULL;
+    if (j->kind == SLIN_CHECK) {
+        g_lin.checking = 0;
+        if (j->ok) { snprintf(g_lin.key, sizeof g_lin.key, "%s", j->c.key); snprintf(g_lin.name, sizeof g_lin.name, "%s", j->name); g_lin.err[0] = 0; free(g_lin.issues); g_lin.issues = NULL; slin_save(); }
+        else snprintf(g_lin.err, sizeof g_lin.err, "Linear didn't take that key: %.240s", j->err[0] ? j->err : "no answer");
+    } else if (j->kind == SLIN_ISSUES) {
+        g_lin.asking = 0;
+        free(g_lin.issues);
+        g_lin.issues = j->out;   /* (the list as JSON, or NULL with g_lin.err) */
+        j->out = NULL;
+        g_lin.issues_at = time(NULL);
+        snprintf(g_lin.team, sizeof g_lin.team, "%s", j->team);
+        if (!g_lin.issues) snprintf(g_lin.err, sizeof g_lin.err, "Couldn't list Linear's issues: %.240s", j->err[0] ? j->err : "no answer"); else g_lin.err[0] = 0;
+    } else if (j->kind == SLIN_START && t) {
+        char m[400];
+        if (!j->text) { snprintf(m, sizeof m, "Linear: couldn't read %s (%.240s).", j->ident, j->err[0] ? j->err : "no answer"); add_entry(t, "error", m, 1); }
+        else {
+            if (j->name[0]) snprintf(t->title, sizeof t->title, "%s: %.150s", j->ident, j->name);
+            thread_send(t, j->text);
+            snprintf(m, sizeof m, j->ok ? "Linear: %s is In Progress." : "Linear: couldn't move %s to In Progress (%.240s).", j->ident, j->err);
+            add_entry(t, "info", m, 1);
+        }
+        t->ev_known = 0;
+        save_index();
+    } else if (j->kind == SLIN_PR && t) {
+        char m[900];
+        snprintf(m, sizeof m, j->ok ? "Linear: %s has the pull request (%.600s) and is In Review." : "Linear: couldn't update %s (%.240s).", j->ident, j->ok ? j->arg : j->err);
+        add_entry(t, j->ok ? "info" : "error", m, 1);
+        t->ev_known = 0;
+    }
+    free(j->text); free(j->out);
+    memset(j->c.key, 0, sizeof j->c.key);
+    free(j);
+}
+
+static void slin_worker(void *arg)
+{
+    SLin *j = arg;
+    if (j->kind == SLIN_CHECK) j->ok = linear_viewer(&j->c, j->name, sizeof j->name, j->err, sizeof j->err);
+    else if (j->kind == SLIN_ISSUES) { cJSON *a = linear_issues(&j->c, j->team[0] ? j->team : NULL, j->err, sizeof j->err); if (a) j->out = cJSON_PrintUnformatted(a); cJSON_Delete(a); }
+    else if (j->kind == SLIN_START) {
+        cJSON *is = linear_issue(&j->c, j->ident, j->err, sizeof j->err);
+        if (is) {
+            j->text = linear_task_text(is);
+            const char *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(is, "title"));
+            snprintf(j->name, sizeof j->name, "%s", ti ? ti : "");
+            j->ok = linear_move(&j->c, j->ident, "In Progress", "started", j->err, sizeof j->err);
+            cJSON_Delete(is);
+        }
+    } else if (j->kind == SLIN_PR) {
+        char title[120];
+        snprintf(title, sizeof title, "Pull request");
+        j->ok = linear_attach(&j->c, j->ident, j->arg, title, j->err, sizeof j->err) && linear_move(&j->c, j->ident, "In Review", "started", j->err, sizeof j->err);
+    }
+    if (!pl_post_main(slin_deliver, j)) { free(j->text); free(j->out); free(j); }
+}
+
+static void slin_start(int kind, int tid, const char *key, const char *ident, const char *team, const char *arg)
+{
+    SLin *j = calloc(1, sizeof *j);
+    j->kind = kind;
+    j->tid = tid;
+    slin_conn(&j->c);
+    if (key) snprintf(j->c.key, sizeof j->c.key, "%s", key);
+    snprintf(j->ident, sizeof j->ident, "%s", ident ? ident : "");
+    snprintf(j->team, sizeof j->team, "%s", team ? team : "");
+    snprintf(j->arg, sizeof j->arg, "%s", arg ? arg : "");
+    pl_thread_start(slin_worker, j);
+}
+
+static void slin_pr(HThread *t, const char *url) { if (g_lin.key[0]) slin_start(SLIN_PR, t->id, NULL, t->linear_id, NULL, url); }
+
+static cJSON *slin_json(void)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "connected", g_lin.key[0] != 0);
+    if (g_lin.name[0]) cJSON_AddStringToObject(o, "name", g_lin.name);
+    if (g_lin.checking) cJSON_AddBoolToObject(o, "checking", 1);
+    if (g_lin.err[0]) cJSON_AddStringToObject(o, "error", g_lin.err);
+    char p[1100];
+    snprintf(p, sizeof p, "%s/linear.json", g_data);
+    cJSON_AddStringToObject(o, "file", p);
     return o;
 }
 
@@ -4413,7 +4563,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -5123,6 +5273,63 @@ static void api_main(void *arg)
         if (st == 2) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "error", m); cJSON_AddBoolToObject(o, "needs_trust", 1); j->resp = reply(409, o, &j->resp_len); }
         else if (!st) j->resp = err_reply(400, in ? m : "which plugin, which command?", &j->resp_len);
         else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "message", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/linear")) {   /* Linear (roadmap 116): GET whether it's connected, as whom; POST {key} checks it with Linear and keeps it ("" forgets it) */
+        if (!strcmp(r->method, "POST")) {
+            const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "key"));
+            if (!k) { j->resp = err_reply(400, "The key: {\"key\": \"lin_api_...\"}, or \"\" to forget it.", &j->resp_len); goto lin_done; }
+            if (!*k) { g_lin.key[0] = g_lin.name[0] = g_lin.err[0] = 0; free(g_lin.issues); g_lin.issues = NULL; slin_save(); }
+            else if (strlen(k) >= sizeof g_lin.key || strpbrk(k, " \r\n\t")) { j->resp = err_reply(400, "That isn't a Linear key.", &j->resp_len); goto lin_done; }
+            else { g_lin.checking = 1; g_lin.err[0] = 0; slin_start(SLIN_CHECK, 0, k, NULL, NULL, NULL); }
+        }
+        j->resp = reply(!strcmp(r->method, "POST") && g_lin.checking ? 202 : 200, slin_json(), &j->resp_len);
+        lin_done:;
+    } else if (!strcmp(r->path, "/api/linear/issues")) {   /* your open issues ({team}: a team's), asked of Linear, again after a minute */
+        char tm[40] = "", rq[8] = "";
+        http_query_get(r->query, "team", tm, sizeof tm);
+        int again = http_query_get(r->query, "refresh", rq, sizeof rq) && rq[0] == '1';
+        if (!g_lin.key[0]) j->resp = err_reply(409, "Linear isn't connected: POST /api/linear {key} first.", &j->resp_len);
+        else {
+            if (!g_lin.asking && (!g_lin.issues || again || strcmp(tm, g_lin.team) || time(NULL) - g_lin.issues_at > 60)) { g_lin.asking = 1; free(g_lin.issues); g_lin.issues = NULL; slin_start(SLIN_ISSUES, 0, NULL, NULL, tm, NULL); }
+            cJSON *o = cJSON_CreateObject();
+            if (g_lin.asking) cJSON_AddBoolToObject(o, "asking", 1);
+            else if (!g_lin.issues) cJSON_AddStringToObject(o, "error", g_lin.err);
+            else {
+                cJSON *src = cJSON_Parse(g_lin.issues), *a = cJSON_AddArrayToObject(o, "issues"), *x;
+                cJSON_ArrayForEach(x, src) {
+                    cJSON *y = cJSON_CreateObject();
+                    const char *v;
+#define LS(k) if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, k)))) cJSON_AddStringToObject(y, k, v)
+                    LS("identifier"); LS("title"); LS("url");
+#undef LS
+                    if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(x, "state"), "name")))) cJSON_AddStringToObject(y, "state", v);
+                    if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(x, "team"), "key")))) cJSON_AddStringToObject(y, "team", v);
+                    cJSON_AddItemToArray(a, y);
+                }
+                cJSON_Delete(src);
+                if (g_lin.team[0]) cJSON_AddStringToObject(o, "team", g_lin.team);
+            }
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/linear/start")) {   /* {issue, folder, agent}: a thread there with the issue as its task; the issue In Progress */
+        const char *is = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "issue")), *fo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")), *ag = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));
+        int good = is && *is && strlen(is) < 40;
+        for (const char *c = is; good && *c; c++) good = isalnum((unsigned char)*c) || *c == '-' || *c == '_';
+        if (!g_lin.key[0]) j->resp = err_reply(409, "Linear isn't connected: POST /api/linear {key} first.", &j->resp_len);
+        else if (!good) j->resp = err_reply(400, "Which issue: {\"issue\": \"ENG-42\", \"folder\": ...}.", &j->resp_len);
+        else {
+            HThread *nt = thread_new(fo, NULL, ag);
+            if (!nt) j->resp = err_reply(400, "Couldn't start a thread there: is the folder one here, and the agent one c3code-server runs?", &j->resp_len);
+            else {
+                snprintf(nt->linear_id, sizeof nt->linear_id, "%s", is);
+                snprintf(nt->title, sizeof nt->title, "%s", is);
+                add_entry(nt, "info", "Reading the issue from Linear\xE2\x80\xA6", 1);
+                save_index();
+                slin_start(SLIN_START, nt->id, NULL, is, NULL, NULL);
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "thread", nt->id);
+                j->resp = reply(202, o, &j->resp_len);
+            }
+        }
     } else if (!strcmp(r->path, "/api/notify")) {   /* phone notifications (roadmap 115): GET them (never the token); POST sets them */
         if (!strcmp(r->method, "POST")) {
             const char *sv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "service")), *v;
@@ -5429,6 +5636,7 @@ static void api_main(void *arg)
         }
         if (t->fix_entry > 0 && t->fix_entry <= t->ne) { char fo[220]; snprintf(fo, sizeof fo, "%.200s", t->e[t->fix_entry - 1].text); cJSON_AddStringToObject(o, "fix_offer", fo); }   /* a failed step to hand back (roadmap 109) */
         { const char *tc = stests_get(t); if (tc) cJSON_AddStringToObject(o, "test_command", tc); else if (*stests_guess(t)) cJSON_AddStringToObject(o, "test_guess", stests_guess(t)); }   /* its project's test command (roadmap 113), or the guess */
+        if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* the Linear issue it was started from (roadmap 116) */
         cJSON_AddNumberToObject(o, "spent", t->cost);   /* what it's spent, and its limit (roadmap 108) */
         if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }
         if (t->ci_asking) cJSON_AddBoolToObject(o, "ci_asking", 1);
@@ -7217,7 +7425,8 @@ static void stream_events(PlSock *c, const char *who, int admin)   /* GET /api/e
 }
 
 static void accept_loop(void *arg) { (void)arg; PlSock *c; while (g_run && (c = pl_tcp_accept(g_listener))) pl_thread_start(client, c); }
-static void on_signal(int s) { (void)s; g_run = 0; }
+static volatile sig_atomic_t g_stop_sig, g_stop_pid;
+static void on_signal(int s, siginfo_t *si, void *uc) { (void)uc; g_stop_sig = s; g_stop_pid = si ? si->si_pid : 0; g_run = 0; }   /* (who asked it to stop: said as it stops) */
 
 int main(int argc, char **argv)
 {
@@ -7264,6 +7473,7 @@ int main(int argc, char **argv)
     strace_load();   /* <data>/traces.json */
     stests_load();   /* <data>/tests.json */
     snotify_load();   /* <data>/notify.json */
+    slin_load();   /* <data>/linear.json */
     sgate_load();   /* <data>/review_gate.json */
     stx_load();      /* <data>/trace_export.json */
     ste_settings_load();   /* <data>/plain.json */
@@ -7278,8 +7488,7 @@ int main(int argc, char **argv)
     char err[160];
     g_listener = pl_tcp_listen(g_port, g_lan, err, sizeof err);
     if (!g_listener) { fprintf(stderr, "c3code-server: %s\n", err); return 1; }
-    signal(SIGINT, on_signal);
-    signal(SIGTERM, on_signal);
+    { struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = on_signal; sa.sa_flags = SA_SIGINFO; sigemptyset(&sa.sa_mask); sigaction(SIGINT, &sa, NULL); sigaction(SIGTERM, &sa, NULL); }
     signal(SIGPIPE, SIG_IGN);
     char lan[64] = "";
     printf("c3code-server: %d thread%s, data in %s\n", g_nt, g_nt == 1 ? "" : "s", g_data);
@@ -7292,6 +7501,6 @@ int main(int argc, char **argv)
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
     save_index();
     pl_sock_close(g_listener);
-    printf("c3code-server: stopped\n");
+    if (g_stop_sig) printf("c3code-server: stopped (%s from process %d)\n", g_stop_sig == SIGINT ? "SIGINT" : "SIGTERM", (int)g_stop_pid); else printf("c3code-server: stopped\n");
     return 0;
 }

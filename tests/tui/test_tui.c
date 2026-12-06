@@ -1920,6 +1920,35 @@ int main(void)
         if (!(shown && asked && set && sent && got)) { printf("    (115: shown %d asked %d set %d sent %d got %d)\n", shown, asked, set, sent, got); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("phone notifications from c3 tui's Ctrl+K: through ntfy, its address asked; a test sent and said", shown && asked && set && sent && got);
     }
+    {   /* Linear (roadmap 116): Ctrl+K asks for the key once (checked with Linear: a stand-in); then your issues; one started here */
+        char lc[1200];
+        if (system("pkill -f '[f]ake_linear.py 38895' 2>/dev/null")) {}
+        snprintf(lc, sizeof lc, "python3 tests/fake_linear.py 38895 %s/linear.log >/dev/null 2>&1 & echo $! > %s/linear.pid; "
+                 "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt C3CODE_LINEAR_URL=http://127.0.0.1:38895/graphql "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1.5",
+                 dir, dir, dir, dir, dir, dir, dir, dir);
+        if (system(lc)) {}
+        pump();
+        if (screen_has("Needs your approval")) { pl_pty_write(p, "\x1b", 1); wait_for("Approval hidden", 1000); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "linear issues", 13); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Connect to Linear", 5000);
+        pl_pty_write(p, "lin_api_testkey", 15); pump();
+        int masked = !screen_has("lin_api_testkey");
+        pl_pty_write(p, "\r", 1);
+        int con = asked && wait_for("Connected to Linear as Test User", 10000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "linear issues", 13); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = con && wait_for("ENG-42  Validate the PORT setting", 10000) && screen_has("Todo");
+        pl_pty_write(p, "\r", 1);
+        int started = listed && wait_for("Started on ENG-42", 5000) && wait_for("Linear: ENG-42 is In Progress.", 10000);
+        snprintf(lc, sizeof lc, "kill $(cat %s/linear.pid) 2>/dev/null", dir);
+        if (system(lc)) {}
+        if (!(asked && masked && con && listed && started)) { printf("    (116: asked %d masked %d con %d listed %d started %d)\n", asked, masked, con, listed, started); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Linear in c3 tui's Ctrl+K: its key asked (masked) and checked; your issues; one started, In Progress", asked && masked && con && listed && started);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

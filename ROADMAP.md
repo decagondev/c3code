@@ -449,9 +449,11 @@ stages M and N.
 | 114 | v2.78 | *Done.* 113. A project's test command on c3code-server, the remote page and c3 tui: set there (a guess from the project's files to start), run after a turn that changed files where the repository has no definition of done, its result said in the thread, as the desktop does | 112 |
 | 115 | v2.79 | *Done.* 114. Scheduled automations on c3code-server, the remote page and c3 tui: the server's own automations.md, in the desktop's format, run on their schedule on the machine that stays on; a quiet result set aside, the rest marked as needing you; listed, run now, turned off or on | 113 |
 | 116 | v2.80 | *Done.* 115. Phone notifications from c3code-server: when a thread needs you, finishes or fails, or an automation has something to say, a push through ntfy or a Telegram bot, as the desktop sends them; set from the remote page and c3 tui, with a test | 114 |
-| 117 | v2.81 | 116. Linear on c3code-server, the remote page and c3 tui: connected with a personal key, your open issues listed, a thread started from one (In Progress), and its pull request attached (In Review) when it's opened from there, as the desktop keeps an issue up to date | 115 |
+| 117 | v2.81 | *Done.* 116. Linear on c3code-server, the remote page and c3 tui: connected with a personal key, your open issues listed, a thread started from one (In Progress), and its pull request attached (In Review) when it's opened from there, as the desktop keeps an issue up to date | 115 |
 | 118 | v2.82 | 117. Quiet hours for c3code-server's pushes: set from the remote page and c3 tui; what happens in them held and sent as one digest when they end, a thread that needs you still sent if you say so, as the desktop does | 115 |
 | 119 | v2.83 | 118. Project notes on c3code-server, the remote page and c3 tui: a helper reads a thread's last exchange and the repository's AGENTS.md and proposes at most three new rules; one kept goes under "## Notes" in the project's main context file, as the desktop's "Suggest project notes" and "Remember this" | 117 |
+| 120 | v2.84 | 119. Linear on c3code-server's board: your issues (or a team's) imported as backlog cards, each once; a card started is a thread on its issue (In Progress); a card moved to Done marks the issue Done with a summary, as the desktop's board does | 116 |
+| 121 | v2.85 | 120. A thread saved as a prompt on c3code-server, the remote page and c3 tui: your messages in it as the steps, under {{task}}, as the desktop saves one as a recipe; then offered after "/" with the rest of your saved prompts | 104 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -585,9 +587,11 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 113. A project's test command, beyond the desktop | Done (v2.78): work/done_checks (portable) and c3code-server, so the remote page and c3 tui. |
 | 114. Scheduled automations, beyond the desktop | Done (v2.79): work/automations_core (portable) and c3code-server, so the remote page and c3 tui. |
 | 115. Phone notifications, beyond the desktop | Done (v2.80): work/push_req (portable) and c3code-server, so the remote page and c3 tui. |
-| 116. Linear, beyond the desktop | Planned (v2.81): work/linear_api (portable) and c3code-server, so the remote page and c3 tui. |
+| 116. Linear, beyond the desktop | Done (v2.81): work/linear_api (portable) and c3code-server, so the remote page and c3 tui. |
 | 117. Quiet hours, beyond the desktop | Planned (v2.82): work/focus and work/push_req (portable) and c3code-server, so the remote page and c3 tui. |
 | 118. Project notes, beyond the desktop | Planned (v2.83): work/project_notes (portable) and c3code-server, so the remote page and c3 tui. |
+| 119. Linear's board, beyond the desktop | Planned (v2.84): c3code-server, so the remote page and c3 tui. |
+| 120. A thread saved as a prompt, beyond the desktop | Planned (v2.85): work/saved_prompts (portable) and c3code-server, so the remote page and c3 tui. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -2866,6 +2870,8 @@ moved to In Review, said in the thread. The remote page has "Linear" beside Auto
 started in a folder; c3 tui has "Linear issues…" in Ctrl+K, started in the current thread's folder. Server checks (the
 stand-in Linear, tests/fake_linear.py), c3 tui's TUI check and the unit tests. It ships whole at v2.81.
 
+*116 done at v2.81.* c3code-server keeps the owner's Linear key in <data>/linear.json (0600, written through the same private write as notify.json; never sent back), checked with Linear first (`linear_viewer`, on a worker: `checking`, then connected as whom or why not). `GET /api/linear/issues` (asked again after a minute, or `refresh=1`), `POST /api/linear/start` {issue, folder, agent}: the thread at once, the issue read on a worker (`linear_task_text`: its description and comments), sent as its task, moved to In Progress, said; the thread keeps `linear`. A pull request opened from `/api/commit` "pr" on it is attached and the issue moved to In Review, said. The remote page's "Linear" view; c3 tui's "Linear issues…" in Ctrl+K (the key typed masked; an issue starts in the current thread's folder). Server checks (tests/fake_linear.py), c3 tui's TUI check and the desktop suite.
+
 ## Round 63: quiet hours for the server's pushes (written during v2.80's checks, before its work)
 
 Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on from round
@@ -2905,6 +2911,46 @@ its state and the rules; `POST /api/notes/keep` {id, rule} adds one (edited, if 
 main context file at the repository's top, said in the thread. The remote page has "Project notes" beside the thread's
 other questions: the rules, each with Keep (editable first); c3 tui has "Suggest project notes from this thread" in
 Ctrl+K: the rules, one chosen kept. Server checks, c3 tui's TUI check and the unit tests. It ships whole at v2.83.
+
+## Round 65: Linear's board, beyond the desktop (written during v2.82's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on from round
+62: the desktop's board takes Linear's issues too (features/linear): "Import Linear issues to the board…" adds yours,
+or a team's, as backlog cards (the issue as its task, each once: one already a card or a thread is left), a card
+started is a thread on its issue (In Progress), and a card moved to Done marks the issue Done with a comment ("Done in
+c3code on branch ...", and what the last answer said). c3code-server has the board (9b) and, since 116, Linear; the
+two don't meet: a card from Linear would be typed in by hand, and Done on the board isn't Done in Linear. Considered,
+not in this round: the desktop's GitHub issues to Linear and back (its own round, if wanted), suggesting project notes
+on their own after real work (round 64's reasons), saving a thread as a recipe and bookmarks (round 58's reasons), and
+those still kept for later.
+
+**119. Linear's board, beyond the desktop (S-M).** c3code-server's `POST /api/linear/import` {folder, team} adds the
+issues as backlog cards in that folder (work/linear_api's task text, the card keeping `linear` and `url`; one already a
+card, or a thread's, is left: `backlog_has_linear`), said with how many; a card started from the board makes a thread
+that keeps its issue and moves it to In Progress (as 116's start); a thread's card moved to Done moves its issue to
+Done with the desktop's comment. The remote page's Linear view has "Import into the board"; c3 tui has "Import Linear
+issues to the board…" in Ctrl+K. Server checks (the stand-in Linear), c3 tui's TUI check. It ships whole at v2.84.
+
+## Round 66: a thread saved as a prompt, beyond the desktop (written during v2.84's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+what the desktop has and c3code-server doesn't: the desktop's "Save this thread as a recipe…" (features/thread_recipe)
+turns a finished conversation into a template: its name asked (one not taken), the messages you sent in it as numbered
+steps (eight at most, one line each) under {{task}}, "Work through it the way an earlier thread did ("...")". The
+server's saved prompts (104) are its recipes: <data>/prompts.md, offered after "/" with their placeholders filled.
+Round 58 kept this for later because prompts.md is the owner's file, edited there; adding one to it, as the desktop adds
+to recipes.md, leaves the rest of it as it is. Considered, not in this round: the recipe's agent, model, mode and
+worktree (the server's saved prompts have no settings: the thread you use one in has its own), bookmarks (the
+desktop's own transcript), GitHub issues to Linear and back, project notes suggested on their own (round 64's reasons),
+and those still kept for later.
+
+**120. A thread saved as a prompt, beyond the desktop (S).** work/saved_prompts (portable) gains the desktop's steps
+(`sp_steps_body`: {{task}}, the line naming the earlier thread, your messages numbered) and a name not taken
+(`sp_unique_name`), and the desktop's recipes use the first from there. c3code-server's `POST /api/prompts/save`
+{id, name} adds the thread as a prompt at the end of prompts.md (the starter set written first if there's none), said in
+the thread; refused with no messages of yours. The remote page has "Save as a prompt…" beside the thread's other
+questions; c3 tui has "Save this thread as a prompt…" in Ctrl+K. Server checks, c3 tui's TUI check and the unit tests.
+It ships whole at v2.85.
 
 ## Rules against drift
 
