@@ -2485,16 +2485,34 @@ echo change > "$T/lin/app/b.txt"
 api /api/commit "{\"id\":$LT,\"action\":\"pr\",\"message\":\"Validate the port\"}" >/dev/null
 for i in $(seq 1 60); do said $LT 'is In Review' && break; sleep 0.3; done
 ok "Linear: its pull request opened from here: attached, In Review, said" "linlog 'any(x[\"op\"]==\"attach\" and x[\"issue\"]==\"ENG-42\" and x[\"url\"]==\"https://github.com/o/r/pull/7\" for x in L) and any(x[\"op\"]==\"move\" and x[\"state\"]==\"In Review\" for x in L)' && said $LT 'Linear: ENG-42 has the pull request (https://github.com/o/r/pull/7) and is In Review.'"
+# (Linear's board, roadmap 119: imported as backlog cards, each once; a card started, In Progress; moved to Done, Done with a summary)
+mkdir -p "$T/linb" && (cd "$T/linb" && git init -q && echo a > a.txt && git add a.txt && git -c user.email=t@t -c user.name=t commit -qm one)
+ok "Linear's board: the folder it's for, refused when it isn't one" "api /api/linear/import '{\"folder\":\"/nope/nowhere\"}' | grep -q 'The folder the cards work in'"
+api /api/linear/import "{\"folder\":\"$T/linb\"}" >/dev/null
+for i in $(seq 1 30); do api /api/linear | grep -q '"importing"' || break; sleep 0.3; done
+ok "Linear's board: your open issues as backlog cards, each once (one already a thread's left), said" "api /api/linear | grep -q 'Imported 1 Linear issue into the board' && api /api/board | python3 -c \"import json,sys; c=[x for x in json.load(sys.stdin)['cards'] if x.get('kind')=='backlog' and x.get('linear')]; sys.exit(0 if [x['linear'] for x in c]==['ENG-43'] and 'Log the port on start' in c[0]['text'] and c[0]['folder']=='$T/linb' else 1)\""
+api /api/linear/import "{\"folder\":\"$T/linb\"}" >/dev/null
+for i in $(seq 1 30); do api /api/linear | grep -q '"importing"' || break; sleep 0.3; done
+ok "Linear's board: again, nothing twice" "api /api/linear | grep -q 'Imported 0 Linear issues'"
+BI=$(api /api/board | python3 -c "import json,sys; print([x['index'] for x in json.load(sys.stdin)['cards'] if x.get('kind')=='backlog' and x.get('linear')=='ENG-43'][0])")
+LB=$(api /api/board/move "{\"kind\":\"backlog\",\"index\":$BI,\"col\":\"Working\",\"agent\":\"claude\"}" | python3 -c "import json,sys; print(json.load(sys.stdin).get('thread', 0))")
+for i in $(seq 1 30); do said $LB 'ENG-43 is In Progress' && break; sleep 0.3; done
+wait_idle $LB >/dev/null
+ok "Linear's board: a card started, its thread on the issue, In Progress" "said $LB 'Linear: ENG-43 is In Progress.' && api \"/api/thread?id=$LB\" | grep -q '\"linear\":\"ENG-43\"' && linlog 'any(x[\"op\"]==\"move\" and x[\"issue\"]==\"ENG-43\" and x[\"state\"]==\"In Progress\" for x in L)'"
+api /api/board/move "{\"kind\":\"thread\",\"id\":$LB,\"col\":\"Done\"}" >/dev/null
+for i in $(seq 1 30); do said $LB 'ENG-43 is Done' && break; sleep 0.3; done
+ok "Linear's board: moved to Done, the issue Done with the desktop's comment" "said $LB 'Linear: ENG-43 is Done (with a summary comment).' && linlog 'any(x[\"op\"]==\"move\" and x[\"issue\"]==\"ENG-43\" and x[\"state\"]==\"Done\" for x in L) and any(x[\"op\"]==\"comment\" and x[\"issue\"]==\"ENG-43\" and x[\"body\"].startswith(\"Done in c3code\") for x in L)'"
 cat > "$T/linpage.py" <<PY
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
     pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#ln:not(.hide)", timeout=8000); pg.click("#ln"); pg.wait_for_selector(".issue", timeout=10000)
     print("WHO", pg.inner_text("#lnwho")); print("ISSUES", " | ".join(x.inner_text().replace("\n", " / ") for x in pg.query_selector_all(".issue")))
-    pg.fill("#lnfolder", "$T/lin/app"); pg.click("[data-lns='1']"); pg.wait_for_selector("#box", state="visible", timeout=8000); pg.wait_for_timeout(2500); print("OPENED", pg.inner_text("#title")); b.close()
+    pg.fill("#lnfolder", "$T/linb"); pg.click("#lnimp"); pg.wait_for_function("document.getElementById('lnimpsaid').textContent.startsWith('Imported')", timeout=15000); print("IMPORT", pg.inner_text("#lnimpsaid"))
+    pg.fill("#lnfolder", "$T/lin/app"); pg.click("[data-lns='0']"); pg.wait_for_selector("#box", state="visible", timeout=8000); pg.wait_for_timeout(2500); print("OPENED", pg.inner_text("#title")); b.close()
 PY
 python3 "$T/linpage.py" > "$T/linpage.txt" 2>&1
-ok "the remote page: Linear: as whom, your issues; one started in a folder, its thread opened" "grep -q 'WHO Connected as Test User' '$T/linpage.txt' && grep -q 'ISSUES ENG-42 / Validate the PORT setting / .*In Review / Start a thread | ENG-43' '$T/linpage.txt' && grep -q 'OPENED ENG-43' '$T/linpage.txt'"
+ok "the remote page: Linear: as whom, your issues; one started in a folder, its thread opened" "grep -q 'WHO Connected as Test User' '$T/linpage.txt' && grep -q 'ISSUES ENG-42 / Validate the PORT setting / .*In Review / Start a thread$' '$T/linpage.txt' && grep -q 'OPENED ENG-42' '$T/linpage.txt' && grep -q 'IMPORT Imported 0 Linear issues into the board' '$T/linpage.txt'"
 ok "Linear: forgotten" "api /api/linear '{\"key\":\"\"}' | grep -q '\"connected\":false' && [ ! -e '$T/data/linear.json' ]"
 kill $LINPID 2>/dev/null
 # --- project notes (roadmap 118): a helper proposes rules from the last exchange; one kept under "## Notes" ---

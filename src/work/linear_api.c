@@ -179,3 +179,12 @@ int linear_blockers(const cJSON *is, char ids[][24], int max)
     }
     return n;
 }
+
+char *linear_done_comment(const char *branch, const char *reply)   /* the desktop's words, c3code-server's too (roadmap 119) */
+{
+    size_t cap = 1400 + (branch ? strlen(branch) : 0);
+    char *m = malloc(cap);
+    if (!m) return NULL;
+    snprintf(m, cap, "Done in c3code%s%s.\n\n%.1200s", branch && *branch ? " on branch " : "", branch && *branch ? branch : "", reply ? reply : "");
+    return m;
+}

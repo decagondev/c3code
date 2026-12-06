@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.84: Linear's board, beyond the desktop (round 65, feature 119; plan of record step 120). Feature 119 is done.
+- c3code-server's board now takes Linear's issues, as the
+  desktop's does: yours (or a team's) imported as backlog cards,
+  each once (one already a card or a thread's is left).
+- A card from Linear, started, is a thread on its issue (In
+  Progress); moved to Done, the issue is marked Done with a
+  comment ("Done in c3code on branch ...", and what the last
+  answer said).
+- The remote page's Linear view has "Import into the board"; c3
+  tui has "Import Linear issues to the board…" in Ctrl+K.
+- c3code-server: `POST /api/linear/import` {folder, team}.
+- Tests: server checks (the stand-in Linear); a TUI check; the
+  desktop suite.
+
 v2.83: Project notes, beyond the desktop (round 64, feature 118; plan of record step 119). Feature 118 is done.
 - The remote page and c3 tui can now ask for project notes, as
   the desktop's "Suggest project notes" does: a read-only helper

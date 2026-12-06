@@ -1890,6 +1890,8 @@ static void smem_first_turn(HThread *t)   /* its first turn ended: anything rela
 typedef struct { int tid; char folder[1024]; char *msg, *before; GitFlowReq rq; GitFlowRes res; char gh[1024]; } SFlow;
 
 static void slin_pr(HThread *t, const char *url);   /* (below: Linear, roadmap 116) */
+static void slin_card_started(HThread *t, const char *ident);   /* (roadmap 119: a board card from a Linear issue, started; its thread done) */
+static void slin_card_done(HThread *t);
 
 static void sflow_deliver(void *arg)
 {
@@ -2698,15 +2700,19 @@ static int board_move(const cJSON *in, char *msg, size_t cap)
         HThread *n = folder && git_toplevel(folder, top, sizeof top) ? worktree_thread_new(top, name, agent ? agent : "claude", NULL, err, sizeof err) : NULL;   /* git: its own worktree */
         if (!n) n = thread_new(folder ? folder : "", NULL, agent ? agent : "claude");
         if (!n) { snprintf(msg, cap, "couldn't start it: that folder doesn't exist on this computer, or the agent is unknown"); return 0; }
+        char lin[40] = "";
+        { const char *li = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "linear")); if (li) snprintf(lin, sizeof lin, "%s", li); }   /* (a card from Linear, roadmap 119) */
         BacklogCard card;
         backlog_take(g_backlog, idx, &card);   /* off the backlog, started */
         thread_send(n, card.text);
         free(card.text);
+        if (lin[0]) slin_card_started(n, lin);
         save_index();
         snprintf(msg, cap, "Started%s: thread %d.", n->wt_branch[0] ? " in its own worktree" : "", n->id);
         return n->id;
     }
     t->board_stage = act == BM_REVIEW ? BOARD_STAGE_REVIEW : BOARD_STAGE_DONE;
+    if (act == BM_DONE) slin_card_done(t);   /* its Linear issue Done, with a summary (roadmap 119) */
     save_index();
     snprintf(msg, cap, "Moved to %s.", board_col_name(to));
     return 1;
@@ -4195,7 +4201,7 @@ static cJSON *snotify_json(void)
 /* ---- Linear (work/linear_api, roadmap 116): the owner's personal key in <data>/linear.json (0600, in the clear, never
  * sent back); your open issues; a thread started from one (In Progress); its pull request attached (In Review) when it's
  * opened from here. The calls block: each on a worker, the answers on the main loop. ---- */
-static struct { char key[200], name[120], err[300]; int checking; char *issues; char team[40]; time_t issues_at; int asking; } g_lin;
+static struct { char key[200], name[120], err[300]; int checking; char *issues; char team[40]; time_t issues_at; int asking, importing; char imported[300]; } g_lin;   /* (importing, imported: the board's import, roadmap 119) */
 
 static void slin_conn(LinearConn *c)
 {
@@ -4233,7 +4239,7 @@ static void slin_load(void)
 }
 
 typedef struct { int kind, tid; LinearConn c; char ident[40], team[40], arg[600], name[120], err[300]; char *text, *out; int ok; } SLin;
-enum { SLIN_CHECK, SLIN_ISSUES, SLIN_START, SLIN_PR };
+enum { SLIN_CHECK, SLIN_ISSUES, SLIN_START, SLIN_PR, SLIN_IMPORT, SLIN_MOVE, SLIN_DONE };
 
 static void slin_deliver(void *arg)   /* main loop */
 {
@@ -4262,6 +4268,33 @@ static void slin_deliver(void *arg)   /* main loop */
         }
         t->ev_known = 0;
         save_index();
+    } else if (j->kind == SLIN_IMPORT) {   /* the issues as backlog cards, each once (roadmap 119) */
+        g_lin.importing = 0;
+        cJSON *arr = j->out ? cJSON_Parse(j->out) : NULL, *is;
+        int added = 0;
+        cJSON_ArrayForEach(is, arr) {
+            const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(is, "identifier")), *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(is, "url"));
+            if (!id) continue;
+            int have = backlog_has_linear(g_backlog, id);   /* already on the board, or a thread's */
+            for (int i = 0; i < g_nt && !have; i++) have = !strcmp(g_t[i]->linear_id, id);
+            if (have) continue;
+            char *task = linear_task_text(is);
+            cJSON *card = backlog_add(&g_backlog, task ? task : id, j->arg);
+            cJSON_AddStringToObject(card, "linear", id);
+            if (url) cJSON_AddStringToObject(card, "url", url);
+            free(task);
+            added++;
+        }
+        cJSON_Delete(arr);
+        if (!j->out) snprintf(g_lin.imported, sizeof g_lin.imported, "Couldn't import from Linear: %.240s", j->err[0] ? j->err : "no answer");
+        else snprintf(g_lin.imported, sizeof g_lin.imported, "Imported %d Linear issue%s into the board's backlog.", added, added == 1 ? "" : "s");
+        save_index();
+    } else if ((j->kind == SLIN_MOVE || j->kind == SLIN_DONE) && t) {
+        char m[400];
+        if (j->kind == SLIN_MOVE) snprintf(m, sizeof m, j->ok ? "Linear: %s is In Progress." : "Linear: couldn't move %s to In Progress (%.240s).", j->ident, j->err);
+        else snprintf(m, sizeof m, j->ok ? "Linear: %s is Done (with a summary comment)." : "Linear: couldn't mark %s Done (%.240s).", j->ident, j->err);
+        add_entry(t, j->ok ? "info" : "error", m, 1);
+        t->ev_known = 0;
     } else if (j->kind == SLIN_PR && t) {
         char m[900];
         snprintf(m, sizeof m, j->ok ? "Linear: %s has the pull request (%.600s) and is In Review." : "Linear: couldn't update %s (%.240s).", j->ident, j->ok ? j->arg : j->err);
@@ -4287,7 +4320,10 @@ static void slin_worker(void *arg)
             j->ok = linear_move(&j->c, j->ident, "In Progress", "started", j->err, sizeof j->err);
             cJSON_Delete(is);
         }
-    } else if (j->kind == SLIN_PR) {
+    } else if (j->kind == SLIN_IMPORT) { cJSON *a = linear_issues(&j->c, j->team[0] ? j->team : NULL, j->err, sizeof j->err); if (a) j->out = cJSON_PrintUnformatted(a); cJSON_Delete(a); }
+    else if (j->kind == SLIN_MOVE) j->ok = linear_move(&j->c, j->ident, "In Progress", "started", j->err, sizeof j->err);
+    else if (j->kind == SLIN_DONE) { j->ok = linear_move(&j->c, j->ident, "Done", "completed", j->err, sizeof j->err); if (j->ok && j->text) linear_comment(&j->c, j->ident, j->text, j->err, sizeof j->err); }
+    else if (j->kind == SLIN_PR) {
         char title[120];
         snprintf(title, sizeof title, "Pull request");
         j->ok = linear_attach(&j->c, j->ident, j->arg, title, j->err, sizeof j->err) && linear_move(&j->c, j->ident, "In Review", "started", j->err, sizeof j->err);
@@ -4310,6 +4346,27 @@ static void slin_start(int kind, int tid, const char *key, const char *ident, co
 
 static void slin_pr(HThread *t, const char *url) { if (g_lin.key[0]) slin_start(SLIN_PR, t->id, NULL, t->linear_id, NULL, url); }
 
+static void slin_card_started(HThread *t, const char *ident)
+{
+    snprintf(t->linear_id, sizeof t->linear_id, "%s", ident);
+    save_index();
+    if (g_lin.key[0]) slin_start(SLIN_MOVE, t->id, NULL, ident, NULL, NULL);
+}
+
+static void slin_card_done(HThread *t)   /* Done, with what the last answer said */
+{
+    if (!t->linear_id[0] || !g_lin.key[0]) return;
+    char *rep = last_reply(t);
+    SLin *j = calloc(1, sizeof *j);
+    j->kind = SLIN_DONE;
+    j->tid = t->id;
+    slin_conn(&j->c);
+    snprintf(j->ident, sizeof j->ident, "%s", t->linear_id);
+    j->text = linear_done_comment(t->wt_branch[0] ? t->wt_branch : NULL, rep);
+    free(rep);
+    pl_thread_start(slin_worker, j);
+}
+
 static cJSON *slin_json(void)
 {
     cJSON *o = cJSON_CreateObject();
@@ -4317,6 +4374,8 @@ static cJSON *slin_json(void)
     if (g_lin.name[0]) cJSON_AddStringToObject(o, "name", g_lin.name);
     if (g_lin.checking) cJSON_AddBoolToObject(o, "checking", 1);
     if (g_lin.err[0]) cJSON_AddStringToObject(o, "error", g_lin.err);
+    if (g_lin.importing) cJSON_AddBoolToObject(o, "importing", 1);   /* (roadmap 119) */
+    if (g_lin.imported[0]) cJSON_AddStringToObject(o, "imported", g_lin.imported);
     char p[1100];
     snprintf(p, sizeof p, "%s/linear.json", g_data);
     cJSON_AddStringToObject(o, "file", p);
@@ -5341,6 +5400,19 @@ static void api_main(void *arg)
                 if (g_lin.team[0]) cJSON_AddStringToObject(o, "team", g_lin.team);
             }
             j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/linear/import")) {   /* {folder, team}: your issues (or a team's) as backlog cards there, each once (roadmap 119); GET /api/linear says how many */
+        const char *fo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")), *tm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "team"));
+        struct stat st;
+        if (!g_lin.key[0]) j->resp = err_reply(409, "Linear isn't connected: POST /api/linear {key} first.", &j->resp_len);
+        else if (!fo || stat(fo, &st) || !S_ISDIR(st.st_mode)) j->resp = err_reply(400, "The folder the cards work in: one here.", &j->resp_len);
+        else if (g_lin.importing) j->resp = err_reply(409, "It's importing already.", &j->resp_len);
+        else {
+            g_lin.importing = 1;
+            g_lin.imported[0] = 0;
+            slin_start(SLIN_IMPORT, 0, NULL, NULL, tm && strlen(tm) < 40 ? tm : NULL, fo);
+            cJSON *o = slin_json();
+            j->resp = reply(202, o, &j->resp_len);
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/linear/start")) {   /* {issue, folder, agent}: a thread there with the issue as its task; the issue In Progress */
         const char *is = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "issue")), *fo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")), *ag = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));

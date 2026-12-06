@@ -257,6 +257,7 @@ struct Engine {
     int (*notes_keep)(Engine *e, int thread, const char *rule, char *err, unsigned errcap);
     int (*linear)(Engine *e, const char *key, char *name, unsigned ncap, char *err, unsigned errcap);
     int (*linear_issues)(Engine *e, EngIssue *out, int max, char *err, unsigned errcap);
+    int (*linear_import)(Engine *e, const char *folder, const char *team, char *said, unsigned scap, char *err, unsigned errcap);   /* into the board (roadmap 119): what it says */
     int (*linear_start)(Engine *e, const char *issue, const char *folder, const char *agent, int *thread, char *err, unsigned errcap);
     /* a project's test command (roadmap 113): set (NULL: just ask; "": none); what it is now, and the guess from its files */
     int (*tests)(Engine *e, int thread, const char *set, char *cmd, unsigned cmdcap, char *guess, unsigned gcap, char *err, unsigned errcap);

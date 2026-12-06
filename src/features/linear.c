@@ -292,7 +292,7 @@ void linear_done(Thread *t)   /* Done, with what the last answer said */
     char *reply = n ? reply_text(v, from, n) : NULL;
     free(v);
     free(storage);
-    snprintf(j->arg, sizeof j->arg, "Done in c3code%s%s.\n\n%.1200s", t->wt_main[0] ? " on branch " : "", t->wt_main[0] ? t->wt_branch : "", reply ? reply : "");
+    { char *dc = linear_done_comment(t->wt_main[0] ? t->wt_branch : NULL, reply); snprintf(j->arg, sizeof j->arg, "%s", dc ? dc : "Done in c3code."); free(dc); }   /* (work/linear_api: c3code-server says it the same) */
     free(reply);
     lj_go(j);
 }

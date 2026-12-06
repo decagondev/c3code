@@ -1963,10 +1963,18 @@ int main(void)
         int listed = con && wait_for("ENG-42  Validate the PORT setting", 10000) && screen_has("Todo");
         pl_pty_write(p, "\r", 1);
         int started = listed && wait_for("Started on ENG-42", 5000) && wait_for("Linear: ENG-42 is In Progress.", 10000);
+        pl_pty_write(p, "\x0b", 1); pump();   /* (and into the board, roadmap 119: ENG-43, the one not yet a thread's) */
+        pl_pty_write(p, "import linear issues", 20); pump();
+        pl_pty_write(p, "\r", 1);
+        int imp_asked = wait_for("Import Linear issues to the board", 4000);
+        pl_pty_write(p, "\r", 1);
+        int imported = imp_asked && wait_for("Imported 1 Linear issue into the board's backlog.", 15000);
         snprintf(lc, sizeof lc, "kill $(cat %s/linear.pid) 2>/dev/null", dir);
         if (system(lc)) {}
         if (!(asked && masked && con && listed && started)) { printf("    (116: asked %d masked %d con %d listed %d started %d)\n", asked, masked, con, listed, started); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Linear in c3 tui's Ctrl+K: its key asked (masked) and checked; your issues; one started, In Progress", asked && masked && con && listed && started);
+        if (!(imp_asked && imported)) printf("    (119: asked %d imported %d)\n", imp_asked, imported);
+        check("Linear's issues into the board from c3 tui's Ctrl+K: a team's or yours, each once, said", imp_asked && imported);
     }
     {   /* project notes (roadmap 118): Ctrl+K asks a helper about the last exchange; one rule chosen, edited, kept in AGENTS.md */
         for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
