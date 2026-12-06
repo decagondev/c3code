@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.85: A thread saved as a prompt, beyond the desktop (round 66, feature 120; plan of record step 121). Feature 120 is done.
+- The remote page ("Save as a prompt…") and c3 tui ("Save this
+  thread as a prompt…" in Ctrl+K) now save a thread as one of
+  c3code-server's saved prompts, as the desktop saves one as a
+  recipe: your messages in it become numbered steps under
+  {{task}}, with a name that isn't taken.
+- It's added at the end of the server's prompts.md and offered
+  after "/" with the rest.
+- c3code-server: `POST /api/prompts/save` {id, name}.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.84: Linear's board, beyond the desktop (round 65, feature 119; plan of record step 120). Feature 119 is done.
 - c3code-server's board now takes Linear's issues, as the
   desktop's does: yours (or a team's) imported as backlog cards,

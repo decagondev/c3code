@@ -2543,6 +2543,24 @@ with sync_playwright() as p:
 PY
 python3 "$T/pnpage.py" > "$T/pnpage.txt" 2>&1
 ok "the remote page: Project notes: the rules, one edited and kept" "grep -q 'RULES Run npm run lint before committing. | The port is set in src/app.js.' '$T/pnpage.txt' && grep -q 'KEPT Kept' '$T/pnpage.txt' && grep -q -- '- The port is set in src/app.js, and checked in src/port.js.' '$T/pn/AGENTS.md'"
+# --- a thread saved as a prompt (roadmap 120): your messages as the steps under {{task}}; offered after "/" ---
+mkdir -p "$T/sp" && (cd "$T/sp" && git init -q)
+SP2=$(api /api/new "{\"folder\":\"$T/sp\"}" | num id)
+ok "saved as a prompt: nothing to save with no messages of yours" "api /api/prompts/save '{\"id\":$SP2,\"name\":\"x\"}' | grep -q 'no messages of yours'"
+api /api/send "{\"id\":$SP2,\"text\":\"find the flaky test\"}" >/dev/null; sleep 1; wait_idle $SP2 >/dev/null
+api /api/send "{\"id\":$SP2,\"text\":\"then fix it\nand say why\"}" >/dev/null; sleep 1; wait_idle $SP2 >/dev/null
+ok "saved as a prompt: named, at the end of prompts.md, the desktop's steps; said" "api /api/prompts/save '{\"id\":$SP2,\"name\":\"Flaky test\"}' | grep -q '\"name\":\"Flaky test\"' && python3 -c \"import sys; s=open('$T/data/prompts.md').read(); sys.exit(0 if s.endswith('\n## Flaky test\n{{task}}\n\nWork through it the way an earlier thread did (\\\"find the flaky test\\\"):\n1. find the flaky test\n2. then fix it and say why\n') else 1)\" && said $SP2 'Saved as the prompt'"
+ok "saved as a prompt: a name not taken; offered after / with the rest" "api /api/prompts/save '{\"id\":$SP2,\"name\":\"flaky test\"}' | grep -q '\"name\":\"flaky test (2)\"' && api \"/api/commands?id=$SP2\" | grep -q '\"name\":\"Flaky test\"'"
+cat > "$T/sppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$SP2']", timeout=8000); pg.click("[data-id='$SP2']"); pg.wait_for_selector("#spsavebtn", timeout=8000)
+    pg.click("#spsavebtn"); print("NAME", pg.input_value("#spname")); pg.fill("#spname", "From the page"); pg.click("#spsave"); pg.wait_for_function("document.getElementById('spsaid').textContent.length>0", timeout=8000)
+    print("SAID", pg.inner_text("#spsaid")); b.close()
+PY
+python3 "$T/sppage.py" > "$T/sppage.txt" 2>&1
+ok "the remote page: Save as a prompt, named there" "grep -q 'NAME find the flaky test' '$T/sppage.txt' && grep -q 'SAID Saved as “From the page”.' '$T/sppage.txt' && grep -q '^## From the page$' '$T/data/prompts.md'"
 if [ $FAILS -ne 0 ]; then echo "  (how its servers stopped; this test is process $$:)"; grep 'c3code-server: stopped' "$T/out.txt" | sed 's/^/    /'; ps -o pid=,args= --ppid $$ 2>/dev/null | head -5 | sed 's/^/    /'; fi
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

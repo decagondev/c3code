@@ -253,6 +253,7 @@ struct Engine {
      * Linear's answer); your open issues (how many, -1 couldn't); a thread started from one (its id in *thread) */
     /* project notes (roadmap 118): a helper's rules from the thread's last exchange (how many, up to 3 of 400 bytes each; -1
      * couldn't: err says why; waits for the helper), and one kept under "## Notes" in the project's context file */
+    int (*prompts_save)(Engine *e, int thread, const char *name, char *saved, unsigned scap, char *err, unsigned errcap);   /* the thread as a saved prompt (roadmap 120): the name it got */
     int (*notes)(Engine *e, int thread, char rules[][400], int max, char *err, unsigned errcap);
     int (*notes_keep)(Engine *e, int thread, const char *rule, char *err, unsigned errcap);
     int (*linear)(Engine *e, const char *key, char *name, unsigned ncap, char *err, unsigned errcap);

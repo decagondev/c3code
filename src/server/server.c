@@ -6168,6 +6168,37 @@ static void api_main(void *arg)
             if (st == 2 && t->tightened) cJSON_AddStringToObject(o, "text", t->tightened);
             j->resp = reply(200, o, &j->resp_len);
         }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/prompts/save")) {   /* {id, name}: the thread as one of your saved prompts (roadmap 120), as the desktop saves one as a recipe */
+        const char *msgs[8];
+        int k = 0;
+        for (int i = 0; i < t->ne && k < 8; i++) if (!strcmp(t->e[i].role, "user") && t->e[i].text && *t->e[i].text) msgs[k++] = t->e[i].text;
+        char *body = sp_steps_body(t->title, msgs, k);
+        if (!body) j->resp = err_reply(409, "Nothing to save: this thread has no messages of yours.", &j->resp_len);
+        else {
+            const char *want = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "name"));
+            SavedPrompt sp[64];
+            int nsp = sprompts_load(sp, 64);   /* (the starter set written first, where there's no prompts.md) */
+            char name[64], p[1100];
+            sp_unique_name(sp, nsp, want && *want ? want : t->title, name, sizeof name);
+            sp_free(sp, nsp);
+            snprintf(p, sizeof p, "%s/prompts.md", g_data);
+            char *old = pl_read_file(p, NULL);
+            size_t L = (old ? strlen(old) : 0) + strlen(body) + strlen(name) + 16;
+            char *all = malloc(L);
+            snprintf(all, L, "%s%s\n## %s\n%s", old ? old : "", old && *old && old[strlen(old) - 1] != '\n' ? "\n" : "", name, body);
+            if (!pl_write_file(p, all, strlen(all))) j->resp = err_reply(500, "Couldn't write prompts.md.", &j->resp_len);
+            else {
+                char m[300];
+                snprintf(m, sizeof m, "Saved as the prompt \xE2\x80\x9C%s\xE2\x80\x9D: it's offered after \"/\", with {{task}} for you to fill in.", name);
+                add_entry(t, "info", m, 1);
+                t->ev_known = 0;
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "name", name);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+            free(old); free(all);
+        }
+        free(body);
     } else if (!strcmp(r->path, "/api/notes")) {   /* project notes (roadmap 118): POST {id} asks a helper about the thread's last exchange; GET its state and the rules */
         if (!strcmp(r->method, "POST")) {
             char *rep2 = last_reply(t), m[200];

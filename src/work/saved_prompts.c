@@ -87,3 +87,45 @@ void sp_first_line(const char *body, char *out, int cap)
     memcpy(out, body ? body : "", (size_t)L);
     out[L] = 0;
 }
+
+/* ---- a thread saved as a prompt (roadmap 120): the desktop's recipe steps; a name not taken ---- */
+
+char *sp_steps_body(const char *title, const char *const *msgs, int n)
+{
+    size_t cap = 400 + (title ? strlen(title) : 0);
+    int k = 0;
+    for (int i = 0; i < n && k < 8; i++) if (msgs[i] && *msgs[i]) { cap += strlen(msgs[i]) + 16; k++; }
+    if (!k) return NULL;
+    char *o = malloc(cap);
+    if (!o) return NULL;
+    size_t len = (size_t)snprintf(o, cap, "{{task}}\n\nWork through it the way an earlier thread did (\"%.100s\"):\n", title ? title : "");
+    k = 0;
+    for (int i = 0; i < n && k < 8 && len < cap; i++) {
+        if (!msgs[i] || !*msgs[i]) continue;
+        char one[700];
+        snprintf(one, sizeof one, "%s", msgs[i]);
+        for (char *c = one; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';   /* one line each */
+        len += (size_t)snprintf(o + len, cap - len, "%d. %s\n", ++k, one);
+    }
+    return o;
+}
+
+static int same_name(const char *a, const char *b)   /* ASCII letters' case aside (strcasecmp isn't everywhere) */
+{
+    for (; *a && *b; a++, b++) { int x = (unsigned char)*a, y = (unsigned char)*b; if (x >= 'A' && x <= 'Z') x += 32; if (y >= 'A' && y <= 'Z') y += 32; if (x != y) return 0; }
+    return !*a && !*b;
+}
+
+void sp_unique_name(const SavedPrompt *p, int n, const char *want, char *out, int cap)
+{
+    char base[200];
+    snprintf(base, sizeof base, "%s", want && *want ? want : "Prompt");
+    for (char *c = base; *c; c++) if (*c == '\n' || *c == '\r' || *c == '#') *c = ' ';
+    snprintf(out, (size_t)cap, "%.63s", base);
+    for (int dup = 2; dup < 100; dup++) {
+        int taken = 0;
+        for (int i = 0; i < n && !taken; i++) taken = same_name(p[i].name, out);
+        if (!taken) return;
+        snprintf(out, (size_t)cap, "%.55s (%d)", base, dup);
+    }
+}

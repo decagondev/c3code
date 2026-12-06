@@ -1993,6 +1993,21 @@ int main(void)
         if (!(listed && asked && kept && inf)) { printf("    (118: listed %d asked %d kept %d in the file %d)\n", listed, asked, kept, inf); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("project notes from c3 tui's Ctrl+K: the helper's rules; one edited and kept in AGENTS.md", listed && asked && kept && inf);
     }
+    {   /* a thread saved as a prompt (roadmap 120): Ctrl+K asks its name (the thread's title to start); saved, said */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "save this thread as a prompt", 28); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Save this thread as a prompt", 4000) && wait_for("offered after", 2000);
+        for (int k = 0; k < 120; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "Linear task", 11); pump();
+        pl_pty_write(p, "\r", 1);
+        int saved = asked && wait_for("Saved as the prompt \xE2\x80\x9CLinear task\xE2\x80\x9D: type / to use it.", 5000);
+        char sc[600];
+        snprintf(sc, sizeof sc, "grep -q '^## Linear task$' %s/data/prompts.md", dir);
+        int inf = system(sc) == 0;
+        if (!(asked && saved && inf)) { printf("    (120: asked %d saved %d in the file %d)\n", asked, saved, inf); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a thread saved as a prompt from c3 tui's Ctrl+K: named, saved in prompts.md, said", asked && saved && inf);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

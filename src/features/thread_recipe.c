@@ -2,6 +2,7 @@
  * messages that drove it as the steps, under {{task}}. It's appended to recipes.md, which opens in the editor at the
  * new recipe: turning one conversation into a template is yours to finish. */
 #include "app/c3.h"
+#include "work/saved_prompts.h"
 
 static const char *k_recipe_agent[PROV_COUNT] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot" };
 
@@ -31,36 +32,30 @@ static void thread_to_recipe(Thread *t)
         if (paren) *paren = 0;
         snprintf(final_name, sizeof final_name, "%s (%d)", base, dup);
     }
-    /* the messages that drove it */
+    /* the messages that drove it (work/saved_prompts: c3code-server words them the same) */
     int n = 0;
     char *storage = NULL, **v = log_lines(t, &n, &storage);
-    size_t cap = 4096, len = 0;
-    char *steps = malloc(cap);
-    steps[0] = 0;
+    char *msgs[8];
     int k = 0;
     for (int i = 0; i < n && k < 8; i++) {
         cJSON *j = cJSON_Parse(v[i]);
         const char *c3 = j ? jstr(j, "c3") : NULL, *text = j ? jstr(j, "text") : NULL;
-        if (c3 && !strcmp(c3, "user") && text && *text) {
-            char one[700];
-            u8_set(one, sizeof one, text);
-            for (char *c = one; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';   /* one line each */
-            size_t need = len + strlen(one) + 16;
-            if (need > cap) { cap = need * 2; steps = realloc(steps, cap); }
-            len += (size_t)snprintf(steps + len, cap - len, "%d. %s\n", ++k, one);
-        }
+        if (c3 && !strcmp(c3, "user") && text && *text) msgs[k++] = xstrdup(text);
         cJSON_Delete(j);
     }
     free(v);
     free(storage);
-    if (!k) { free(steps); wcscpy(g_flash, L"Nothing to save: this thread has no messages of yours"); g_flash_tick = GetTickCount(); return; }
+    char *steps = sp_steps_body(t->title, (const char *const *)msgs, k);
+    for (int i = 0; i < k; i++) free(msgs[i]);
+    if (!steps) { wcscpy(g_flash, L"Nothing to save: this thread has no messages of yours"); g_flash_tick = GetTickCount(); return; }
+    size_t len = strlen(steps);
     size_t rcap = len + 1200;
     char *rec = malloc(rcap);
     size_t rl = (size_t)snprintf(rec, rcap, "\n## %s\nagent: %s\n", final_name, k_recipe_agent[t->provider]);
     if (t->model_sel[0]) rl += (size_t)snprintf(rec + rl, rcap - rl, "model: %s\n", t->model_sel);
     if (t->mode == 2) rl += (size_t)snprintf(rec + rl, rcap - rl, "mode: read-only\n");
     if (t->wt_main[0]) rl += (size_t)snprintf(rec + rl, rcap - rl, "worktree: yes\n");
-    snprintf(rec + rl, rcap - rl, "---\n{{task}}\n\nWork through it the way an earlier thread did (\"%.100s\"):\n%s", t->title, steps);
+    snprintf(rec + rl, rcap - rl, "---\n%s", steps);
     free(steps);
     /* append it, then show it */
     wchar_t path[MAX_PATH];

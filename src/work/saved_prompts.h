@@ -13,5 +13,10 @@ int sp_parse(const char *all, SavedPrompt *out, int max);
 void sp_free(SavedPrompt *p, int n);
 /* The first line of a prompt, cut to cap - 1 bytes on a character's edge (a description for a menu). */
 void sp_first_line(const char *body, char *out, int cap);
+/* A thread saved as a prompt (roadmap 120), as the desktop saves one as a recipe: {{task}}, the line naming the earlier
+ * thread, and your messages in it numbered, one line each, eight at most (a new string; NULL with none). */
+char *sp_steps_body(const char *title, const char *const *msgs, int n);
+/* A name not taken among the prompts (want, or "want (2)", ...); "#" and line breaks made spaces. */
+void sp_unique_name(const SavedPrompt *p, int n, const char *want, char *out, int cap);
 
 #endif
