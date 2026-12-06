@@ -176,7 +176,8 @@ them stops compiling without Windows.
 | `work/loop_rules` | after an iteration: done, a limit, stuck, or the next iteration |
 | `work/triage_parse` | splitting pasted tickets, reading the agent's result lines, priority order |
 | `work/board_rules` | which board column a thread's card belongs in |
-| `work/insights_calc` | the cost and cache arithmetic: totals, the share read from the cache, expensive turns |
+| `work/insights_calc` | the cost and cache arithmetic: totals, the share read from the cache, expensive turns; the report c3code-server answers (`usage_report`, roadmap 110) |
+| `work/next_steps` | what to do next after a turn (roadmap 111): which steps are due, best first, the chip's words, whether a turn ran the tests, the likely test command |
 | `text/lexer` | the syntax lexers (languages, diff, HTML/XML): tokens to a callback; `text/highlight.c` lays them out in RichEdit |
 | `git/git_core` | running git, the repository's top folder, checkpoints and restores (the machinery behind Undo / Redo) |
 | `providers/acp_rpc` | the Agent Client Protocol (Grok, OpenCode, Cursor): initialize, sign-in, sessions, prompts, updates, permissions |

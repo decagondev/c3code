@@ -444,7 +444,9 @@ stages M and N.
 | 109 | v2.73 | *Done.* 108. A thread's spending limit on c3code-server, the remote page and c3 tui: set there, a warning at 80%, nothing more sent at the limit until it's raised, as the desktop does | 107 |
 | 110 | v2.74 | *Done.* 109. "Ask the agent to fix this" on c3code-server, the remote page and c3 tui: a step that failed handed back to the agent, its error quoted, as the desktop does | 108 |
 | 111 | v2.75 | *Done.* 110. Cost and cache for a thread on c3code-server, the remote page and c3 tui: every turn's tokens, cache use and cost, the turns that cost most, and why, as the desktop says them | 108 |
-| 112 | v2.76 | 111. What to do next after a turn on c3code-server, the remote page and c3 tui: failing CI, changes nobody tested, a risky change, a worktree ready to commit, the spec's next item, as the desktop suggests them | 105 |
+| 112 | v2.76 | *Done.* 111. What to do next after a turn on c3code-server, the remote page and c3 tui: failing CI, changes nobody tested, a risky change, a worktree ready to commit, the spec's next item, as the desktop suggests them | 105 |
+| 113 | v2.77 | 112. Sharpen what you typed on c3code-server, the remote page and c3 tui: a rough request rewritten by a helper as a clear brief (the goal, acceptance criteria, likely files), back in the message box to check, your own words a step away; and the plain-language tightening on the remote page too | 111 |
+| 114 | v2.78 | 113. A project's test command on c3code-server, the remote page and c3 tui: set there (a guess from the project's files to start), run after a turn that changed files where the repository has no definition of done, its result said in the thread, as the desktop does | 112 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -573,7 +575,9 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 108. A thread's spending limit, beyond the desktop | Done (v2.73): work/thread_budget (portable), c3code-server, so the remote page and c3 tui. |
 | 109. Ask the agent to fix this, beyond the desktop | Done (v2.74): c3code-server, so the remote page and c3 tui. |
 | 110. Cost and cache, beyond the desktop | Done (v2.75): the engine, work/insights_calc (portable) and c3code-server, so the remote page and c3 tui. |
-| 111. What to do next, beyond the desktop | Planned (v2.76): work/next_steps (portable) and c3code-server, so the remote page and c3 tui. |
+| 111. What to do next, beyond the desktop | Done (v2.76): work/next_steps (portable) and c3code-server, so the remote page and c3 tui. |
+| 112. Sharpen what you typed, beyond the desktop | Planned (v2.77): work/sharpen_brief (portable) and c3code-server, so the remote page and c3 tui. |
+| 113. A project's test command, beyond the desktop | Planned (v2.78): work/done_checks (portable) and c3code-server, so the remote page and c3 tui. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -2728,6 +2732,50 @@ one: the failing checks to the agent, the tests, the commit and pull request ask
 The remote page shows the chip under the conversation and lists them all from it (a risky change opens the review);
 c3 tui has "What to do next…" in Ctrl+K, the best first. Server checks, c3 tui's TUI check
 and the unit tests. It ships whole at v2.76.
+
+*111 done at v2.76.* After each turn c3code-server works out what to do next, away from its main loop (git's status, the risk rules on what changed, the spec, the last CI check, the turn's commands), with work/next_steps's rules and the desktop's words, and says it in the thread's JSON (`next`, `next_chip`) until your next message; `POST /api/next` {id, kind} hands the failing checks to the agent, asks for the tests, the commit and pull request or the spec's next item (a risky change is yours to review: said). The remote page's chip lists them all and a risky change opens the review; c3 tui's "What to do next…" in Ctrl+K. Unit tests, server checks, c3 tui's TUI check and the desktop suite.
+
+## Round 58: sharpen what you typed, beyond the desktop (written during v2.76's checks, before its work)
+
+Research on 5 December 2026. Neither agent has a release since round 52 (Claude Code 2.1.337 is still the latest; Codex
+0.174.0, with 0.176.0 in alpha only). Going on through what the desktop has and c3code-server doesn't: the desktop's
+prompt sharpener (features/sharpener, Ctrl+Shift+S) has a helper, read-only on the quick model, rewrite a rough request
+as a clear brief (one line of goal, acceptance criteria, the likely files it checked exist, at most three open
+questions), back in the message box for you to check, and "Restore my original prompt" undoes it. c3code-server already
+has the same helper for the plain-language mode's tightening (26b, `/api/plain/tighten`), and c3 tui uses it; the
+remote page has neither, and a request typed on a phone is where a rough one is likeliest. Considered, not in this
+round: the desktop's suggested project notes (a helper proposing AGENTS.md rules after real work: the server has no
+settings for it yet), saving a thread as a recipe (the server's saved prompts are the owner's file, edited there),
+bookmarks (the desktop's own transcript), and those still kept for later.
+
+**112. Sharpen what you typed, beyond the desktop (M).** work/sharpen_brief (portable) keeps the desktop's request to the
+helper, and the desktop uses it from there. c3code-server's helper that tightens takes a kind: `POST /api/sharpen`
+{id, text} has it write the brief (the same helper, one at a time a thread), `GET /api/sharpen?id=` answers its state and
+the brief, and the plain-language tightening goes on as it is. The remote page has a button beside Send for "Sharpen:
+a clear brief" and "Tighten to plain language"; what comes back goes into the message box, and "Restore my original"
+puts your words back. c3 tui has "Sharpen this prompt" and "Restore my original prompt" in Ctrl+K. Server checks, c3
+tui's TUI check and the unit tests. It ships whole at v2.77.
+
+## Round 59: a project's test command, beyond the desktop (written during v2.76's checks, before its work)
+
+Research on 5 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+what the desktop has and c3code-server doesn't: on the desktop a project has a test command (features/test_command,
+starting from a guess from the project's files), and after a turn that changed files it runs in the background where
+the repository has no definition of done (.c3code/done.json), the thread saying "Tests passed (npm test, 4.2s)" or
+"Tests failed (...)" with the last lines, which "Ask the agent to fix this" picks up (work/project_tests). c3code-server
+runs a repository's definition of done after a turn (4) and nothing where there is none: a project worked on from the
+page or c3 tui has no proof of testing unless its repository carries done.json, and "What to do next" (111) can only
+guess the command. Considered, not in this round: the desktop's suggested project notes, saving a thread as a recipe
+and bookmarks (round 58's reasons), and those still kept for later.
+
+**113. A project's test command, beyond the desktop (S-M).** work/done_checks (portable) gains the desktop's single check
+from a test command and its words ("Tests passed (cmd, 4.2s)", "Tests failed (cmd, exit n, 4.2s):" and the last lines),
+and the desktop uses them from there. c3code-server keeps a test command per repository (the owner's, in
+<data>/tests.json: by the repository's top folder), `GET /api/tests?id=` answers it (or the guess, said as one) and
+`POST /api/tests` {id, command} sets it ("" none); after a turn that changed files, with no done.json, it runs as the
+definition of done does, away from the main loop, and the thread says the result as the desktop does; "What to do next"
+asks for that command. The remote page has "Test command" beside the thread's other settings; c3 tui has "Set the test
+command…" in Ctrl+K. Server checks, c3 tui's TUI check and the unit tests. It ships whole at v2.78.
 
 ## Rules against drift
 

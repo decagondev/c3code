@@ -36,6 +36,7 @@ typedef struct { char behavior[8], source[24], rule[400], where[60]; } EngRule; 
 typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skill, on or off (roadmap 70b) */   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
 
 typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
+typedef struct { char kind[12], label[240]; } EngNext;   /* what to do next (roadmap 111): "ci", "tests", "risk", "commit", "spec", in the desktop's words */
 typedef struct { int number; char title[200], about[240]; } EngPr;   /* a pull request (roadmap 107): about: its author, branch, draft, review in words */   /* saved: one of your saved prompts, its text filled for the thread in prompt (roadmap 104) */   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
 
 typedef struct { char where[300], status[900]; int own, sent, pending, keys_refused; } EngTraceExport;
@@ -199,6 +200,8 @@ struct Engine {
     int (*repos)(Engine *e, int thread, const char *add, const char *remove, char *list, unsigned listcap, char *err, unsigned errcap);   /* a thread's other repositories (roadmap 101): one attached (add) or removed (remove), or neither; 1 if done, list: them now, one a line; what's said comes in the thread */
     int (*ci)(Engine *e, int thread, int fix, char *err, unsigned errcap);
     int (*fix)(Engine *e, int thread, char *err, unsigned errcap);
+    int (*next)(Engine *e, int thread, EngNext *out, int max, char *err, unsigned errcap);   /* what to do next after the last turn (roadmap 111): how many, best first, or -1 */
+    int (*next_do)(Engine *e, int thread, const char *kind, char *err, unsigned errcap);   /* ...do one: 1 if sent to the agent */
     char *(*insights)(Engine *e, int thread);   /* cost and cache for the thread (roadmap 110): its report, Markdown (a new string), or NULL */   /* "Ask the agent to fix this" (roadmap 109): the last failed step, quoted, sent; 1 if sent */
     int (*budget)(Engine *e, int thread, double set, double *limit, double *spent, char *err, unsigned errcap);   /* a thread's spending limit (roadmap 108): set (set >= 0; 0 none) or only read (set < 0); 1 if done, *limit and *spent as they now stand */
     int (*prs)(Engine *e, int thread, EngPr *out, int max, char *err, unsigned errcap);   /* other people's pull requests (roadmap 107): the thread's repository's open ones, how many, or -1 (err: why) */

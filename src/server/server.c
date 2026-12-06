@@ -27,6 +27,7 @@
 #include "work/extra_repos.h"
 #include "work/saved_prompts.h"
 #include "work/ci_checks.h"
+#include "work/next_steps.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
 #include "work/insights_calc.h"
@@ -129,6 +130,7 @@ typedef struct {
     char *side_last; int side_last_ok, side_n;   /* (the last answer, or why not, and how many: for the page to say it to a screen reader) */   /* a question on the side (roadmap 87b): the one being answered, the one waiting, the earlier ones (JSON) */
     char *prs_out; long long prs_at; int prs_asking; int prv_number, prv_asking; char *prv_view, *prv_lines;   /* other people's pull requests (work/pull_reqs, roadmap 107): gh's list, as last asked; one's view and line comments */
     int fix_entry;   /* "Ask the agent to fix this" (roadmap 109): the last failed step, its entry + 1, until the next message */
+    NsStep next[5]; int nnext, next_gen;   /* what to do next (work/next_steps, roadmap 111): worked out after a turn, until the next message */
     Budget budget;   /* its spending limit (work/thread_budget, roadmap 108) */
     char *ci_fix; int ci_asking;   /* CI checks (work/ci_checks, roadmap 105): the failure to hand to the agent, as last asked; a check under way */
     char repos[4200]; int repos_restart, repos_told;   /* its other repositories, one a line (work/extra_repos, roadmap 101); its session starts again with the next message to take them; another agent has been told them */
@@ -3106,6 +3108,7 @@ static int thread_send(HThread *t, const char *shown)
     if (tb_refuses(&t->budget, t->cost, bref, sizeof bref)) { add_entry(t, "error", bref, 1); t->ev_known = 0; return 0; }   /* its spending limit reached (roadmap 108): nothing more is sent until it's raised */
     t->declined = 0;
     t->fix_entry = 0;   /* (you moved on: roadmap 109) */
+    t->nnext = 0; t->next_gen++;   /* (and what to do next, roadmap 111) */
     add_entry(t, "user", shown, 1);
     char top[1024], commit[48];   /* the files as they were when this turn started: what a rewind goes back to */
     if (git_toplevel(t->folder, top, sizeof top) && git_checkpoint(t->folder, commit)) { add_entry(t, "checkpoint", commit, 1); snprintf(t->turn_ckpt, sizeof t->turn_ckpt, "%s", commit); }
@@ -5016,6 +5019,13 @@ static void api_main(void *arg)
         if (t->side_waiting) cJSON_AddBoolToObject(o, "side_waiting", 1);   /* a question on the side being answered (roadmap 87b) */
         cJSON_AddStringToObject(o, "folder", t->folder);
         if (t->ci_fix) cJSON_AddBoolToObject(o, "ci_fix", 1);   /* failing checks to hand to the agent (roadmap 105) */
+        if (t->nnext) {   /* what to do next (roadmap 111): best first, and the chip's words */
+            cJSON *nx = cJSON_AddArrayToObject(o, "next");
+            for (int k = 0; k < t->nnext; k++) { cJSON *it = cJSON_CreateObject(); cJSON_AddStringToObject(it, "kind", ns_kind_name(t->next[k].kind)); cJSON_AddStringToObject(it, "label", t->next[k].label); cJSON_AddItemToArray(nx, it); }
+            char chip[300];
+            ns_chip(t->next, t->nnext, chip, sizeof chip);
+            cJSON_AddStringToObject(o, "next_chip", chip);
+        }
         if (t->fix_entry > 0 && t->fix_entry <= t->ne) { char fo[220]; snprintf(fo, sizeof fo, "%.200s", t->e[t->fix_entry - 1].text); cJSON_AddStringToObject(o, "fix_offer", fo); }   /* a failed step to hand back (roadmap 109) */
         cJSON_AddNumberToObject(o, "spent", t->cost);   /* what it's spent, and its limit (roadmap 108) */
         if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }
@@ -5753,6 +5763,29 @@ static void api_main(void *arg)
         free(md);
         for (int k = 0; k < n; k++) { free(whens[k]); free(models[k]); }
         free(whens); free(models); free(tu);
+    }
+    else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/next")) {   /* what to do next (roadmap 111): {id, kind} does one of them */
+        int kind = ns_kind(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "kind"))), have = 0;
+        for (int k = 0; k < t->nnext; k++) if (t->next[k].kind == kind) have = 1;
+        char m[1400];
+        m[0] = 0;
+        if (kind < 0) j->resp = err_reply(400, "Which one: ci, tests, risk, commit or spec?", &j->resp_len);
+        else if (!have) j->resp = err_reply(409, "That isn't due now.", &j->resp_len);
+        else if (t->proc && t->tn.busy) j->resp = err_reply(409, "It's working: do this when the turn is over.", &j->resp_len);
+        else if (kind == NS_RISK) j->resp = err_reply(409, "Review the changes: that's yours to do.", &j->resp_len);
+        else {
+            char *owned = NULL;
+            if (kind == NS_CI) { if (t->ci_fix) { owned = t->ci_fix; t->ci_fix = NULL; } else snprintf(m, sizeof m, "Check this branch's CI and fix the failing checks."); }
+            else if (kind == NS_TESTS) { char top[1024]; ns_test_message(ns_test_guess(git_toplevel(t->folder, top, sizeof top) ? top : t->folder), m, sizeof m); }
+            else if (kind == NS_COMMIT) snprintf(m, sizeof m, "Commit these changes with a clear message, push the branch and open a pull request.");
+            else if (kind == NS_SPEC) { SpecInfo si; if (sspec_read(t, &si, NULL, 0) && si.next_line) spec_next_prompt(&si, m, sizeof m); }
+            if (!owned && !m[0]) j->resp = err_reply(409, "That isn't due now.", &j->resp_len);
+            else {
+                int ok = thread_send(t, owned ? owned : m);
+                if (owned && !ok) t->ci_fix = owned; else free(owned);
+                j->resp = ok ? ok_reply(&j->resp_len) : err_reply(500, "It couldn't be sent to the agent.", &j->resp_len);
+            }
+        }
     }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/fix")) {   /* "Ask the agent to fix this" (roadmap 109): the last failed step, quoted, as the next message */
         if (t->fix_entry <= 0 || t->fix_entry > t->ne) j->resp = err_reply(409, "Nothing failed since your last message.", &j->resp_len);
@@ -6544,6 +6577,77 @@ static void done_after_turn(HThread *t)
     pl_thread_start(done_worker, j);
 }
 
+/* ---- what to do next (work/next_steps, roadmap 111): after a turn, from what's known; git away from the main loop ---- */
+
+typedef struct { int tid, gen; char folder[1024]; NsFacts f; } SNext;
+
+static void snext_deliver(void *arg)   /* main loop */
+{
+    SNext *x = arg;
+    HThread *t = by_id(x->tid);
+    if (t && t->next_gen == x->gen && !t->tn.busy) {
+        t->nnext = ns_list(&x->f, t->next, 5);
+        if (t->nnext) t->ev_known = 0;
+    }
+    free(x);
+}
+
+static void snext_worker(void *arg)
+{
+    SNext *x = arg;
+    char top[1024];
+    int code;
+    if (git_toplevel(x->folder, top, sizeof top)) {
+        char *st = git_run(top, NULL, &code, "--no-optional-locks status --porcelain");
+        for (char *c = st; c && *c; c++) if (*c == '\n') x->f.changed++;
+        free(st);
+        if (x->f.changed) {   /* the risk rules on what changed: the first reason */
+            char *ns = git_run(top, NULL, &code, "diff --name-status HEAD"), *u = git_run(top, NULL, &code, "ls-files --others --exclude-standard");
+            for (char *line = ns; line && *line && !x->f.risk_why[0]; ) {
+                char *nl = strchr(line, '\n');
+                if (nl) *nl = 0;
+                char *tab = strchr(line, '\t');
+                if (tab && !strchr(tab + 1, '"')) {
+                    char *d = line[0] == 'D' ? NULL : git_run(top, NULL, &code, "diff HEAD -- \"%s\"", tab + 1);
+                    risk_flags(tab + 1, d, line[0] == 'D', x->f.risk_why, sizeof x->f.risk_why);
+                    free(d);
+                }
+                line = nl ? nl + 1 : NULL;
+            }
+            for (char *line = u; line && *line && !x->f.risk_why[0]; ) {
+                char *nl = strchr(line, '\n');
+                if (nl) *nl = 0;
+                if (*line) risk_flags(line, NULL, 0, x->f.risk_why, sizeof x->f.risk_why);
+                line = nl ? nl + 1 : NULL;
+            }
+            free(ns); free(u);
+        }
+        snprintf(x->f.test_cmd, sizeof x->f.test_cmd, "%s", ns_test_guess(top));
+    } else snprintf(x->f.test_cmd, sizeof x->f.test_cmd, "%s", ns_test_guess(x->folder));
+    if (!pl_post_main(snext_deliver, x)) free(x);
+}
+
+static void next_after_turn(HThread *t)
+{
+    t->nnext = 0;
+    t->next_gen++;
+    for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].tid == t->id && sloop_active(&g_loops[i])) return;   /* a loop decides what's next */
+    SNext *x = calloc(1, sizeof *x);
+    x->tid = t->id;
+    x->gen = t->next_gen;
+    snprintf(x->folder, sizeof x->folder, "%s", t->folder);
+    x->f.ci_failing = t->ci_fix != NULL;
+    x->f.worktree = t->wt_branch[0] != 0;
+    const char *cmds[64];
+    int nc = 0, from = 0;
+    for (int i = t->ne - 1; i >= 0; i--) if (!strcmp(t->e[i].role, "user")) { from = i + 1; break; }
+    for (int i = from; i < t->ne && nc < 64; i++) if (!strcmp(t->e[i].role, "tool")) cmds[nc++] = t->e[i].text;
+    x->f.untested = !ns_ran_tests(cmds, nc);
+    SpecInfo si;
+    if (sspec_read(t, &si, NULL, 0) && si.next_line) snprintf(x->f.spec_next, sizeof x->f.spec_next, "%.199s", si.next);
+    pl_thread_start(snext_worker, x);
+}
+
 static void record_turn(HThread *t, double cost)   /* one line per turn, in work/usage_line's format: the spending history; its tokens too, in the desktop's record's names (roadmap 110) */
 {
     char p[1300], line[600], mq[120] = "";
@@ -6565,7 +6669,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
         HThread *t = g_t[i];
         int waiting = t->tn.appr.id != NULL || t->tn.ask.id != NULL || t->gate_state == 2;   /* an approval, an MCP server's question, or the review gate's */
         const char *title = t->title[0] ? t->title : "New thread";
-        if (t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); }   /* a turn just ended (even when something said as it ended, as Fast is, has the thread republished) */
+        if (t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); next_after_turn(t); }   /* a turn just ended (even when something said as it ended, as Fast is, has the thread republished) */
         if (!t->ev_known) t->ev_cost = t->cost;
         char rw[300];
         running_words(t, rw, sizeof rw);   /* (what's running now changes it too, each second a step's time goes on: roadmap 66b) */

@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.76: What to do next, beyond the desktop (round 57, feature 111; plan of record step 112). Feature 111 is done.
+- After a turn, c3code-server works out what to do next, as the
+  desktop does, with no model call: the failing CI checks, changes
+  no command in the turn tested, a risky change, a worktree ready
+  to commit and open a pull request, the spec's next item. Best
+  first, until your next message.
+- The remote page shows the best one as a chip under the
+  conversation ("Next: Run the tests (npm test)  (+2)"); it lists
+  them all, and one chosen goes to the agent (a risky change opens
+  the review). c3 tui has "What to do next…" in Ctrl+K.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.75: Cost and cache, beyond the desktop (round 56, feature 110; plan of record step 111). Feature 110 is done.
 - The remote page ("Cost and cache") and c3 tui (Ctrl+K, "Cost and
   cache for this thread") now show a thread's report, as the

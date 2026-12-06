@@ -1540,6 +1540,26 @@ int main(void)
         if (!shown) { printf("    (110: shown %d)\n", shown); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("cost and cache in c3 tui's Ctrl+K: the thread's report, its turns' tokens", shown);
     }
+    {   /* what to do next (roadmap 111): after a turn, Ctrl+K lists them, best first; one chosen goes to the agent */
+        char cmd[1500];
+        snprintf(cmd, sizeof cmd, "printf '# Spec\\n\\n- [ ] Add the login page\\n' > %s/askp/SPEC.md; "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$(cat %s/askid),\\\"text\\\":\\\"look around\\\"}\" http://127.0.0.1:8783/api/send > /dev/null", dir, dir);
+        if (system(cmd)) {}
+        { struct timespec ts = { 1, 0 }; nanosleep(&ts, NULL); }
+        for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+        { struct timespec ts = { 2, 0 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "what to do next", 15); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("What to do next", 6000) && wait_for("Next in the spec: Add the login page", 4000);
+        pl_pty_write(p, "\r", 1);
+        int sent = listed && wait_for("Sent to the agent.", 5000) && wait_for("Work on the next item of the project spec", 8000);
+        if (!listed) pl_pty_write(p, "\x1b", 1);
+        pump();
+        if (!(listed && sent)) { printf("    (111: listed %d sent %d)\n", listed, sent); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("what to do next in c3 tui's Ctrl+K: listed after a turn, best first; one chosen, sent", listed && sent);
+        for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

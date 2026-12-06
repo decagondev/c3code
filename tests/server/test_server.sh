@@ -2309,5 +2309,30 @@ with sync_playwright() as p:
 PY
 python3 "$T/inspage.py" > "$T/inspage.txt" 2>&1
 ok "the remote page: Cost and cache, the report" "grep -q 'DOC .*Cost and cache.*2 turns.*from the cache' '$T/inspage.txt' && grep -q 'TABLE 3' '$T/inspage.txt'"
+# --- what to do next (roadmap 111): after a turn, from what's known; best first; one done; gone once you move on ---
+mkdir -p "$T/nxt" && (cd "$T/nxt" && git init -q && echo a > a.txt && printf 'fake_*\n' > .gitignore && git add a.txt .gitignore && git -c user.email=t@t -c user.name=t commit -qm one)
+NX=$(api /api/new "{\"folder\":\"$T/nxt\"}" | num id)
+nxj() { api "/api/thread?id=$NX" | python3 -c "import json,sys; j=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+api /api/send "{\"id\":$NX,\"text\":\"look around\"}" >/dev/null; sleep 1; wait_idle $NX >/dev/null; sleep 2
+ok "nothing changed: nothing to suggest" "[ \"\$(nxj 'j.get(\"next\")')\" = None ]"
+echo '{}' > "$T/nxt/package.json"; echo 'KEY=1' > "$T/nxt/.env"; printf '# Spec\n\n- [x] one\n- [ ] Add the login page\n' > "$T/nxt/SPEC.md"
+api /api/send "{\"id\":$NX,\"text\":\"look again\"}" >/dev/null; sleep 1; wait_idle $NX >/dev/null; sleep 2
+ok "after a turn: the tests, the risky change, the spec's next item, best first, in the desktop's words; the chip" "[ \"\$(nxj '[x[\"kind\"] + \":\" + x[\"label\"] for x in j[\"next\"]]')\" = \"['tests:Run the tests (npm test)', 'risk:Review the risky change: a secrets file (.env)', 'spec:Next in the spec: Add the login page']\" ] && [ \"\$(nxj 'j[\"next_chip\"]')\" = 'Next: Run the tests (npm test)  (+2)' ]"
+ok "what isn't due, or is yours to do, refused, said why" "api /api/next '{\"id\":$NX,\"kind\":\"commit\"}' | grep -q \"isn't due\" && api /api/next '{\"id\":$NX,\"kind\":\"risk\"}' | grep -q 'yours to do' && api /api/next '{\"id\":$NX,\"kind\":\"nope\"}' | grep -q 'Which one'"
+api /api/next "{\"id\":$NX,\"kind\":\"tests\"}" >/dev/null; sleep 0.3
+ok "the tests asked of the agent, as the desktop asks; the steps gone once sent" "said $NX 'Run the tests (npm test) and fix anything that fails.' && [ \"\$(nxj 'j.get(\"next\")')\" = None ]"
+wait_idle $NX >/dev/null; sleep 2
+cat > "$T/nxpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$NX']", timeout=8000); pg.click("[data-id='$NX']"); pg.wait_for_selector("#nextchip", timeout=8000)
+    print("CHIP", pg.inner_text("#nextchip")); pg.click("#nextchip"); pg.wait_for_selector("[data-next]", timeout=5000)
+    print("LIST", " | ".join(x.inner_text() for x in pg.query_selector_all("[data-next]")))
+    pg.click("[data-next='2']"); pg.wait_for_timeout(400)
+    print("GONE", pg.query_selector("#nextchip") is None); pg.wait_for_timeout(2000); b.close()
+PY
+python3 "$T/nxpage.py" > "$T/nxpage.txt" 2>&1
+ok "the remote page: the chip; its list; the spec's next item sent from it" "grep -q 'CHIP ▸ Next: Run the tests (npm test) *(+2)' '$T/nxpage.txt' && grep -q 'LIST Run the tests (npm test) | Review the risky change: a secrets file (.env) | Next in the spec: Add the login page' '$T/nxpage.txt' && grep -q 'GONE True' '$T/nxpage.txt' && said $NX 'Work on the next item of the project spec'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
