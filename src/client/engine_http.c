@@ -1424,11 +1424,13 @@ static int h_notify(Engine *e, const char *set, EngNotify *n, char *err, unsigne
     memset(n, 0, sizeof *n);
     const char *s;
 #define NS(k, f) if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k)))) snprintf(n->f, sizeof n->f, "%s", s)
-    NS("service", service); NS("ntfy", ntfy); NS("telegram_chat", chat);
+    NS("service", service); NS("ntfy", ntfy); NS("telegram_chat", chat); NS("quiet", quiet);
 #undef NS
     n->token_set = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "telegram_token_set"));
     n->needs = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "needs")); n->finished = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "finished"));
     n->failed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "failed")); n->autos = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "automations"));
+    n->quiet_urgent = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "quiet_urgent"));   /* (roadmap 117) */
+    { double h = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "held")); n->held = h == h && h > 0 ? (int)h : 0; }
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(o, "test");
     if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "state")))) snprintf(n->test_state, sizeof n->test_state, "%s", s);
     if ((s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(t, "said")))) snprintf(n->test_said, sizeof n->test_said, "%s", s);

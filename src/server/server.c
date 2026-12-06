@@ -34,6 +34,7 @@
 #include "work/automations_core.h"
 #include "work/push_req.h"
 #include "work/linear_api.h"
+#include "work/focus.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
 #include "work/insights_calc.h"
@@ -4034,7 +4035,9 @@ static char *sprompt_value(const char *name, void *ctx)   /* a placeholder's val
  * something to say, a push through ntfy or a Telegram bot, as the desktop sends them. The owner's settings in
  * <data>/notify.json, written for the owner alone (Telegram's token is kept there in the clear). Sent away from the main
  * loop. ---- */
-static struct { int service, needs, done, failed, autos; char ntfy[512], tg_token[200], tg_chat[64], tg_api[200]; } g_nf = { 0, 1, 1, 1, 1, "", "", "", "" };
+static struct { int service, needs, done, failed, autos, quiet_urgent; char ntfy[512], tg_token[200], tg_chat[64], tg_api[200], quiet[16]; } g_nf = { 0, 1, 1, 1, 1, 1, "", "", "", "", "" };
+static int g_nf_held_done, g_nf_held_fail, g_nf_held_needs;   /* (roadmap 117) held in quiet hours, for the digest after them */
+static time_t g_nf_checked;
 static struct { int state; char said[300]; } g_nf_test;   /* the last test: 0 none, 1 sending, 2 sent, 3 it couldn't (said says why) */
 
 static void snotify_load(void)
@@ -4050,8 +4053,9 @@ static void snotify_load(void)
     NS("ntfy", ntfy); NS("telegram_token", tg_token); NS("telegram_chat", tg_chat); NS("telegram_api", tg_api);
 #undef NS
 #define NB(k, f) { const cJSON *b = cJSON_GetObjectItemCaseSensitive(o, k); if (cJSON_IsBool(b)) g_nf.f = cJSON_IsTrue(b); }
-    NB("needs", needs); NB("finished", done); NB("failed", failed); NB("automations", autos);
+    NB("needs", needs); NB("finished", done); NB("failed", failed); NB("automations", autos); NB("quiet_urgent", quiet_urgent);
 #undef NB
+    if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "quiet"))) && quiet_hours_valid(v)) snprintf(g_nf.quiet, sizeof g_nf.quiet, "%s", v);
     cJSON_Delete(o);
 }
 
@@ -4079,6 +4083,7 @@ static void snotify_save(void)
     cJSON_AddStringToObject(o, "telegram_chat", g_nf.tg_chat);
     if (g_nf.tg_api[0]) cJSON_AddStringToObject(o, "telegram_api", g_nf.tg_api);
     cJSON_AddBoolToObject(o, "needs", g_nf.needs); cJSON_AddBoolToObject(o, "finished", g_nf.done); cJSON_AddBoolToObject(o, "failed", g_nf.failed); cJSON_AddBoolToObject(o, "automations", g_nf.autos);
+    cJSON_AddStringToObject(o, "quiet", g_nf.quiet); cJSON_AddBoolToObject(o, "quiet_urgent", g_nf.quiet_urgent);
     char *s = cJSON_Print(o);
     write_private(p, s);   /* (the owner's alone, from the start: the token) */
     free(s);
@@ -4111,9 +4116,16 @@ static void snotify_worker(void *arg)
     else free(j);
 }
 
+static int snotify_minute(void) { time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm); return tm.tm_hour * 60 + tm.tm_min; }
+
 static void snotify_send(const char *title, const char *msg, const char *tags, int test)
 {
     if (!g_nf.service) return;
+    int urgent = tags && !strcmp(tags, PUSH_TAG_NEEDS);
+    if (!test && g_nf.quiet[0] && quiet_hours_now(g_nf.quiet, snotify_minute()) && !(urgent && g_nf.quiet_urgent)) {   /* quiet hours (roadmap 117): held for the digest */
+        if (urgent) g_nf_held_needs++; else if (tags && !strcmp(tags, PUSH_TAG_FAILED)) g_nf_held_fail++; else g_nf_held_done++;
+        return;
+    }
     SPush *j = calloc(1, sizeof *j);
     j->service = g_nf.service;
     j->test = test;
@@ -4145,6 +4157,21 @@ static void snotify_turn(HThread *t)   /* a turn ended: finished, or failed (it 
     snotify_send(title, msg, failed ? PUSH_TAG_FAILED : PUSH_TAG_DONE, 0);
 }
 
+static void snotify_tick(void)   /* quiet hours over: what was held, in one (looked at every 15 seconds) */
+{
+    time_t now = time(NULL);
+    if (now - g_nf_checked < 15) return;
+    g_nf_checked = now;
+    if (!(g_nf_held_done + g_nf_held_fail + g_nf_held_needs)) return;
+    if (g_nf.service && g_nf.quiet[0] && quiet_hours_now(g_nf.quiet, snotify_minute())) return;
+    if (g_nf.service) {
+        char msg[200];
+        push_words_digest(g_nf_held_done, g_nf_held_fail, g_nf_held_needs, msg, sizeof msg);
+        snotify_send("c3code: a digest", msg, PUSH_TAG_DIGEST, 0);
+    }
+    g_nf_held_done = g_nf_held_fail = g_nf_held_needs = 0;
+}
+
 static cJSON *snotify_json(void)
 {
     cJSON *o = cJSON_CreateObject();
@@ -4153,6 +4180,10 @@ static cJSON *snotify_json(void)
     cJSON_AddBoolToObject(o, "telegram_token_set", g_nf.tg_token[0] != 0);   /* (never the token itself) */
     cJSON_AddStringToObject(o, "telegram_chat", g_nf.tg_chat);
     cJSON_AddBoolToObject(o, "needs", g_nf.needs); cJSON_AddBoolToObject(o, "finished", g_nf.done); cJSON_AddBoolToObject(o, "failed", g_nf.failed); cJSON_AddBoolToObject(o, "automations", g_nf.autos);
+    cJSON_AddStringToObject(o, "quiet", g_nf.quiet);   /* (roadmap 117) */
+    cJSON_AddBoolToObject(o, "quiet_urgent", g_nf.quiet_urgent);
+    if (g_nf.quiet[0]) cJSON_AddBoolToObject(o, "quiet_now", quiet_hours_now(g_nf.quiet, snotify_minute()));
+    { int h = g_nf_held_done + g_nf_held_fail + g_nf_held_needs; if (h) cJSON_AddNumberToObject(o, "held", h); }
     char p[1100];
     snprintf(p, sizeof p, "%s/notify.json", g_data);
     cJSON_AddStringToObject(o, "file", p);
@@ -5335,12 +5366,14 @@ static void api_main(void *arg)
             const char *sv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "service")), *v;
             if (sv && strcmp(sv, "off") && strcmp(sv, "ntfy") && strcmp(sv, "telegram")) { j->resp = err_reply(400, "The service: off, ntfy or telegram.", &j->resp_len); goto nf_done; }
             if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "ntfy"))) && *v && strncmp(v, "https://", 8) && strncmp(v, "http://", 7)) { j->resp = err_reply(400, "ntfy's address: https://ntfy.sh/your-topic, or your own server's.", &j->resp_len); goto nf_done; }
+            if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "quiet"))) && *v && !quiet_hours_valid(v)) { j->resp = err_reply(400, "Quiet hours: from-to in 24-hour time, as 22:00-08:00; \"\" for none.", &j->resp_len); goto nf_done; }
+            if (v) snprintf(g_nf.quiet, sizeof g_nf.quiet, "%s", v);
             if (sv) g_nf.service = !strcmp(sv, "ntfy") ? 1 : !strcmp(sv, "telegram") ? 2 : 0;
 #define NS(k, f) if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, k)))) snprintf(g_nf.f, sizeof g_nf.f, "%s", v)
             NS("ntfy", ntfy); NS("telegram_token", tg_token); NS("telegram_chat", tg_chat);
 #undef NS
 #define NB(k, f) { const cJSON *b = cJSON_GetObjectItemCaseSensitive(in, k); if (cJSON_IsBool(b)) g_nf.f = cJSON_IsTrue(b); }
-            NB("needs", needs); NB("finished", done); NB("failed", failed); NB("automations", autos);
+            NB("needs", needs); NB("finished", done); NB("failed", failed); NB("automations", autos); NB("quiet_urgent", quiet_urgent);
 #undef NB
             snotify_save();
         }
@@ -7497,7 +7530,7 @@ int main(int argc, char **argv)
     printf("Keep the link private. No encryption: across the internet, use a private network (Tailscale, WireGuard).\n");
     fflush(stdout);
     pl_thread_start(accept_loop, NULL);
-    while (g_run) { pl_run_posted(); ssi_tick(); sp_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); srewind_tick(); sautos_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
+    while (g_run) { pl_run_posted(); ssi_tick(); sp_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); srewind_tick(); sautos_tick(); snotify_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
     save_index();
     pl_sock_close(g_listener);

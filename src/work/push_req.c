@@ -62,3 +62,11 @@ void push_words_turn(const char *agent, int failed, char *out, size_t cap)
 {
     snprintf(out, cap, failed ? "%s's turn failed." : "%s finished its turn.", agent ? agent : "The agent");
 }
+
+void push_words_digest(int done, int failed, int needs, char *out, size_t cap)   /* quiet hours over: what happened in them, in one */
+{
+    int n = snprintf(out, cap, "While you were away:");
+    if (done > 0 && n > 0 && (size_t)n < cap) n += snprintf(out + n, cap - (size_t)n, " %d finished%s", done, failed > 0 || needs > 0 ? "," : "");
+    if (failed > 0 && n > 0 && (size_t)n < cap) n += snprintf(out + n, cap - (size_t)n, " %d failed%s", failed, needs > 0 ? "," : "");
+    if (needs > 0 && n > 0 && (size_t)n < cap) snprintf(out + n, cap - (size_t)n, " %d need%s you", needs, needs == 1 ? "s" : "");
+}

@@ -353,10 +353,17 @@ int pl_open(const char *target) { (void)target; return 0; }
 
 struct PlSock { int fd; };
 
+static void no_inherit(int fd)   /* a socket the processes we start don't get: one that outlived us would keep the port (c3code-server couldn't start again) */
+{
+    int f = fcntl(fd, F_GETFD);
+    if (f >= 0) fcntl(fd, F_SETFD, f | FD_CLOEXEC);
+}
+
 PlSock *pl_tcp_listen(int port, int any_address, char *err, size_t errcap)
 {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) { snprintf(err, errcap, "socket failed"); return NULL; }
+    no_inherit(s);
     int one = 1;
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     struct sockaddr_in a;
@@ -381,6 +388,7 @@ PlSock *pl_tcp_connect(const char *host, int port, char *err, size_t errcap)
     snprintf(ps, sizeof ps, "%d", port);
     if (getaddrinfo(host, ps, &hints, &res) || !res) { if (err) snprintf(err, errcap, "can't find %s", host); return NULL; }
     int s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (s >= 0) no_inherit(s);
     if (s < 0 || connect(s, res->ai_addr, res->ai_addrlen)) {
         if (err) snprintf(err, errcap, "can't connect to %s:%d", host, port);
         if (s >= 0) close(s);
@@ -397,6 +405,7 @@ PlSock *pl_tcp_accept(PlSock *l)
 {
     int c = accept(l->fd, NULL, NULL);
     if (c < 0) return NULL;
+    no_inherit(c);
     PlSock *p = calloc(1, sizeof *p);
     p->fd = c;
     return p;

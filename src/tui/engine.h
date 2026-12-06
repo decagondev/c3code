@@ -38,7 +38,7 @@ typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skil
 
 typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
 typedef struct { char ident[40], title[200], state[40]; } EngIssue;   /* a Linear issue (roadmap 116) */
-typedef struct { char service[12], ntfy[512], chat[64], test_state[12], test_said[300]; int token_set, needs, finished, failed, autos; } EngNotify;   /* phone notifications from the server (roadmap 115) */
+typedef struct { char service[12], ntfy[512], chat[64], test_state[12], test_said[300], quiet[16]; int token_set, needs, finished, failed, autos, quiet_urgent, held; } EngNotify;   /* phone notifications from the server (roadmap 115) */
 typedef struct { char name[96], schedule[48], agent[16], folder[300], last[160], next[40], wrong[300]; int enabled, thread; } EngAuto;   /* a scheduled automation on the server (roadmap 114) */
 typedef struct { char kind[12], label[240]; } EngNext;   /* what to do next (roadmap 111): "ci", "tests", "risk", "commit", "spec", in the desktop's words */
 typedef struct { int number; char title[200], about[240]; } EngPr;   /* a pull request (roadmap 107): about: its author, branch, draft, review in words */   /* saved: one of your saved prompts, its text filled for the thread in prompt (roadmap 104) */   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */

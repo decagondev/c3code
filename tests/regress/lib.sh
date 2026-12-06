@@ -31,6 +31,10 @@ fresh() {   # an empty data folder, then the index given on stdin
 }
 now() { date +%s; }
 
+own_xvfb() {   # $XPID is still the Xvfb we started: one that exited at once (its display taken) leaves a number that the
+    # system soon gives to another process (pid_max 32768), and a kill would stop that one (another check's server, say)
+    [ -n "${XPID:-}" ] && [ "$(cat /proc/$XPID/comm 2>/dev/null)" = Xvfb ]
+}
 launch() {   # launch [ENV=VAL ...]: start Xvfb and c3code in C:\proj
     Xvfb "$DISPLAY" -screen 0 1700x950x24 >/dev/null 2>&1 & XPID=$!
     sleep 1.5
@@ -41,7 +45,7 @@ launch() {   # launch [ENV=VAL ...]: start Xvfb and c3code in C:\proj
 finish() {   # close c3code properly (so it saves), then stop everything
     local wid; wid=$(xdotool search --name "c3code" 2>/dev/null | head -1)
     [ -n "$wid" ] && xdotool key --window "$wid" alt+F4 && sleep 2
-    wineserver -k >/dev/null 2>&1; kill $XPID 2>/dev/null; sleep 0.5
+    wineserver -k >/dev/null 2>&1; own_xvfb && kill $XPID 2>/dev/null; sleep 0.5
 }
 key() { xdotool key --clearmodifiers "$@" 2>/dev/null; sleep 0.4; }
 typ() { xdotool type --delay 15 "$1" 2>/dev/null; sleep 0.3; }

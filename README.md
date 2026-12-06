@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.82: Quiet hours, beyond the desktop (round 63, feature 117; plan of record step 118). Feature 117 is done.
+- c3code-server's phone notifications now have quiet hours, as
+  the desktop's do (as 22:00-08:00): what happens in them is held,
+  and when they end one push says it ("While you were away: 2
+  finished, 1 failed, 1 needs you"). A thread that needs you still
+  comes through, unless you say otherwise.
+- Set from the remote page's 📱 view or c3 tui's "Phone
+  notifications…" in Ctrl+K.
+- Fixed: c3code-server's sockets were inherited by every process
+  it started. An agent still finishing as the server stopped kept
+  the port, so the server couldn't start again ("port in use"),
+  and the server's own checks failed now and then. Its sockets are
+  its own now (close-on-exec), and the server says who stopped it.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.81: Linear, beyond the desktop (round 62, feature 116; plan of record step 117). Feature 116 is done.
 - c3code-server now works with Linear, as the desktop does:
   connect with a personal API key (checked with Linear first),

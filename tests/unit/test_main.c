@@ -435,6 +435,11 @@ static void test_push_words(void)   /* roadmap 115: the desktop's words for each
     push_words_needs("Claude", "automation finished: Triage", "Two issues need you.", w, sizeof w); CHECK(!strcmp(w, "Claude automation finished: Triage: Two issues need you."));
     push_words_turn("Claude", 0, w, sizeof w); CHECK(!strcmp(w, "Claude finished its turn."));
     push_words_turn("Codex", 1, w, sizeof w); CHECK(!strcmp(w, "Codex's turn failed."));
+    push_words_digest(2, 1, 1, w, sizeof w); CHECK(!strcmp(w, "While you were away: 2 finished, 1 failed, 1 needs you"));
+    push_words_digest(0, 0, 3, w, sizeof w); CHECK(!strcmp(w, "While you were away: 3 need you"));
+    push_words_digest(1, 0, 0, w, sizeof w); CHECK(!strcmp(w, "While you were away: 1 finished"));
+    push_words_digest(0, 2, 0, w, sizeof w); CHECK(!strcmp(w, "While you were away: 2 failed"));
+    char sm[30]; push_words_digest(12, 34, 56, sm, sizeof sm); CHECK(strlen(sm) == 29);   /* (cut, not overrun) */
     CHECK(!strcmp(PUSH_TAG_NEEDS, "raising_hand") && !strcmp(PUSH_TAG_DONE, "white_check_mark") && !strcmp(PUSH_TAG_FAILED, "x"));
 }
 

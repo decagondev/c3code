@@ -73,7 +73,7 @@ struct MainScreen {
     int tr_rec, tr_con; char tr_title[120];   /* traces: as they were when asked */
     EngCmd ac[96]; int nac; PalItem ac_items[96]; char ac_label[96][150];   /* the agent's own commands or skills, as last asked (roadmap 48b) */
     EngIssue lin[50]; int nlin; PalItem lin_items[50]; char lin_label[50][260], lin_body[400];   /* Linear's issues (roadmap 116), as last asked */
-    EngNotify nf; PalItem nf_items[8]; int nf_act[8], nf_testing, nf_tick; char nf_label[8][120], nf_body[500], nf_tok[200];   /* phone notifications (roadmap 115), as last asked */
+    EngNotify nf; PalItem nf_items[10]; int nf_act[10], nf_testing, nf_tick; char nf_label[10][120], nf_body[500], nf_tok[200];   /* phone notifications (roadmap 115), as last asked */
     EngAuto au[32]; int nau, au_at; PalItem au_items[32], auk_items[3]; char au_right[32][220], au_file[600];   /* the server's scheduled automations (roadmap 114), as last asked */
     EngNext nx[5]; int nnx; PalItem nx_items[5];   /* what to do next (roadmap 111), as last asked */
     EngPr pr[50]; int npr, pr_at, pr_ncom; PalItem pr_items[50]; char pr_label[50][220]; PalItem prk_items[3];   /* other people's pull requests (roadmap 107): the list; the one chosen, its review comments */
@@ -425,6 +425,8 @@ static void nf_open(MainScreen *m)   /* phone notifications (roadmap 115): how t
     snprintf(m->nf_label[k], sizeof m->nf_label[k], "When a turn finishes: %s", n->finished ? "on" : "off"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 5;
     snprintf(m->nf_label[k], sizeof m->nf_label[k], "When a turn fails: %s", n->failed ? "on" : "off"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 6;
     snprintf(m->nf_label[k], sizeof m->nf_label[k], "When an automation has something to say: %s", n->autos ? "on" : "off"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 7;
+    snprintf(m->nf_label[k], sizeof m->nf_label[k], "Quiet hours\xE2\x80\xA6"); m->nf_items[k] = (PalItem){ m->nf_label[k], n->quiet[0] ? n->quiet : "none: held, then one digest", k + 1 }; m->nf_act[k++] = 9;
+    snprintf(m->nf_label[k], sizeof m->nf_label[k], "In quiet hours, a thread that needs you: %s", n->quiet_urgent ? "still sent" : "held too"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 10;
     if (on) { snprintf(m->nf_label[k], sizeof m->nf_label[k], "Send a test push"); m->nf_items[k] = (PalItem){ m->nf_label[k], n->test_said[0] ? n->test_said : NULL, k + 1 }; m->nf_act[k++] = 8; }
     palette_open(&m->pal, m->nf_items, k);
     m->pal.title = !strcmp(n->service, "ntfy") ? "Phone notifications: through ntfy" : !strcmp(n->service, "telegram") ? "Phone notifications: through Telegram" : "Phone notifications: off";
@@ -1701,8 +1703,14 @@ int ms_key(MainScreen *m, const TermKey *k)
     }
     if (m->asking_note) {   /* a comment; a teammate's name */
         if (k->key == K_ESC) { m->asking_note = 0; memset(m->nf_tok, 0, sizeof m->nf_tok); return 1; }
-        if (input_key(&m->notein, k) == 2 && (m->asking_note == 4 || m->asking_note == 12 || (m->notein.buf && *m->notein.buf))) {
-            if (m->asking_note == 16) {   /* Linear's key (roadmap 116): checked with Linear, then kept */
+        if (input_key(&m->notein, k) == 2 && (m->asking_note == 4 || m->asking_note == 12 || m->asking_note == 17 || (m->notein.buf && *m->notein.buf))) {
+            if (m->asking_note == 17) {   /* quiet hours (roadmap 117) */
+                char js[200], v1[64];
+                json_esc(m->notein.buf ? m->notein.buf : "", v1, sizeof v1);
+                snprintf(js, sizeof js, "{\"quiet\":\"%s\"}", v1);
+                if (m->e->notify(m->e, js, &m->nf, err, sizeof err)) { char w[200]; m->asking_note = 0; if (m->nf.quiet[0]) snprintf(w, sizeof w, "Quiet hours: %s. What happens in them comes as one digest after.", m->nf.quiet); else snprintf(w, sizeof w, "No quiet hours now."); say(m, w); }
+                else say(m, err[0] ? err : "Couldn't ask the server.");
+            } else if (m->asking_note == 16) {   /* Linear's key (roadmap 116): checked with Linear, then kept */
                 char who[120] = "";
                 say(m, "Checking it with Linear\xE2\x80\xA6");
                 int con = m->e->linear(m->e, m->notein.buf ? m->notein.buf : "", who, sizeof who, err, sizeof err);
@@ -2094,18 +2102,20 @@ int ms_key(MainScreen *m, const TermKey *k)
             say(m, w);
             return 1;
         }
-        if (r >= 1 && m->pal_mode == 48 && r <= 8) {   /* phone notifications (roadmap 115): one chosen */
+        if (r >= 1 && m->pal_mode == 48 && r <= 10) {   /* phone notifications (roadmap 115): one chosen */
             int na = m->nf_act[r - 1];
             m->pal_mode = 0;
             if (na == 1) { snprintf(m->nf_body, sizeof m->nf_body, "ntfy: the topic's address (https://ntfy.sh/your-topic, or your own server's). Pushes go there from the server. Enter to use it, Esc to cancel"); input_set(&m->notein, !strcmp(m->nf.service, "ntfy") ? m->nf.ntfy : ""); m->asking_note = 13; return 1; }
             if (na == 2) { snprintf(m->nf_body, sizeof m->nf_body, "Telegram: the bot's token (from @BotFather). It's kept in the server's notify.json, for its owner alone, as it is. Enter, then the chat's id; Esc to cancel"); input_set(&m->notein, ""); m->asking_note = 14; return 1; }
+            if (na == 9) { snprintf(m->nf_body, sizeof m->nf_body, "Quiet hours: from-to in 24-hour time, as 22:00-08:00. What happens in them is held, then sent as one digest when they end. Empty: none. Enter to set them, Esc to cancel"); input_set(&m->notein, m->nf.quiet); m->asking_note = 17; return 1; }
             if (na == 8) {
                 if (!m->e->notify_test(m->e, err, sizeof err)) say(m, err[0] ? err : "Couldn't ask the server.");
                 else { m->nf_testing = 1; m->nf_tick = 0; say(m, "Sending a test\xE2\x80\xA6"); }
                 return 1;
             }
             const char *set = na == 3 ? "{\"service\":\"off\"}" : na == 4 ? (m->nf.needs ? "{\"needs\":false}" : "{\"needs\":true}") : na == 5 ? (m->nf.finished ? "{\"finished\":false}" : "{\"finished\":true}")
-                            : na == 6 ? (m->nf.failed ? "{\"failed\":false}" : "{\"failed\":true}") : (m->nf.autos ? "{\"automations\":false}" : "{\"automations\":true}");
+                            : na == 6 ? (m->nf.failed ? "{\"failed\":false}" : "{\"failed\":true}") : na == 10 ? (m->nf.quiet_urgent ? "{\"quiet_urgent\":false}" : "{\"quiet_urgent\":true}")
+                            : (m->nf.autos ? "{\"automations\":false}" : "{\"automations\":true}");
             if (!m->e->notify(m->e, set, &m->nf, err, sizeof err)) { say(m, err[0] ? err : "Couldn't ask the server."); return 1; }
             say(m, na == 3 ? "Phone notifications are off." : "Changed.");
             nf_open(m);
@@ -2865,8 +2875,8 @@ void ms_draw(MainScreen *m, Screen *s)
         input_draw(&m->flowin, s, fr, th, 1, NULL);
     }
     if (m->asking_note) {   /* a comment, a teammate's name */
-        Modal q = { m->asking_note == 16 ? "Connect to Linear" : m->asking_note == 13 ? "Phone notifications: ntfy" : m->asking_note == 14 || m->asking_note == 15 ? "Phone notifications: Telegram" : m->asking_note == 12 ? "Test command for this project" : m->asking_note == 11 ? "Spending limit for this thread" : m->asking_note == 9 ? "Work in another repository too" : m->asking_note == 10 ? "Remove one of this thread's other repositories" : m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : m->asking_note == 7 ? "Use another model" : m->asking_note == 8 ? "Sign in to an MCP server" : "Take over this thread here",
-                    m->asking_note == 16 ? m->lin_body : m->asking_note >= 13 && m->asking_note <= 15 ? m->nf_body : m->asking_note == 12 ? m->tests_body : m->asking_note == 11 ? m->budget_body
+        Modal q = { m->asking_note == 17 ? "Phone notifications: quiet hours" : m->asking_note == 16 ? "Connect to Linear" : m->asking_note == 13 ? "Phone notifications: ntfy" : m->asking_note == 14 || m->asking_note == 15 ? "Phone notifications: Telegram" : m->asking_note == 12 ? "Test command for this project" : m->asking_note == 11 ? "Spending limit for this thread" : m->asking_note == 9 ? "Work in another repository too" : m->asking_note == 10 ? "Remove one of this thread's other repositories" : m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : m->asking_note == 7 ? "Use another model" : m->asking_note == 8 ? "Sign in to an MCP server" : "Take over this thread here",
+                    m->asking_note == 16 ? m->lin_body : (m->asking_note >= 13 && m->asking_note <= 15) || m->asking_note == 17 ? m->nf_body : m->asking_note == 12 ? m->tests_body : m->asking_note == 11 ? m->budget_body
                     : m->asking_note == 9 || m->asking_note == 10 ? m->repos_body
                     : m->asking_note == 6 ? m->si_body
                     : m->asking_note == 8 ? m->mf_body

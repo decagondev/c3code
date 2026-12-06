@@ -2439,6 +2439,18 @@ ok "notify: a finished turn, not when that's turned off" "[ \$(wc -l < '$T/push.
 api /api/automations/run '{"name":"Report"}' >/dev/null
 for i in $(seq 1 30); do pushed 'any("automation finished: Report" in x["body"] for x in L)' && break; sleep 0.3; done
 ok "notify: an automation with something to say" "pushed 'any(x[\"body\"].startswith(\"Claude automation finished: Report: \") for x in L)'"
+# (quiet hours, roadmap 117: what happens in them held, a thread that needs you still sent, then one digest after)
+ok "quiet hours: what isn't a range, refused" "api /api/notify '{\"quiet\":\"25:00-08:00\"}' | grep -q 'Quiet hours: from-to'"
+api /api/notify '{"finished":true,"quiet":"00:00-23:59","quiet_urgent":true}' >/dev/null; N1=$(wc -l < "$T/push.log")
+NF3=$(api /api/new "{\"folder\":\"$T/nf\"}" | num id)
+api /api/send "{\"id\":$NF3,\"text\":\"in the quiet\"}" >/dev/null; sleep 1; wait_idle $NF3 >/dev/null; sleep 1
+NQ=$(api /api/new "{\"folder\":\"$T/nf2\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$NQ,\"text\":\"do the task\"}" >/dev/null; wait_appr $NQ; sleep 1
+ok "quiet hours: a finished turn held; a thread that needs you still sent" "pushed 'not any(x[\"title\"]==\"c3code: in the quiet\" for x in L) and any(x[\"body\"]==\"Codex needs your approval\" for x in L[$N1:])' && api /api/notify | grep -q '\"quiet\":\"00:00-23:59\",\"quiet_urgent\":true,\"quiet_now\":true,\"held\":1'"
+api /api/approve "{\"id\":$NQ,\"choice\":0}" >/dev/null; sleep 0.5; wait_appr $NQ && api /api/approve "{\"id\":$NQ,\"choice\":0}" >/dev/null; wait_idle $NQ >/dev/null; sleep 1
+api /api/notify '{"quiet":""}' >/dev/null
+for i in $(seq 1 40); do pushed 'L[-1]["title"]=="c3code: a digest"' && break; sleep 0.5; done
+ok "quiet hours over: one digest, in the desktop's words" "pushed 'L[-1][\"title\"]==\"c3code: a digest\" and L[-1][\"body\"].startswith(\"While you were away: \") and \"finished\" in L[-1][\"body\"] and L[-1][\"tags\"]==\"sunrise\"' && ! api /api/notify | grep -q '\"held\"'"
 TN=$(api /api/people/add '{"name":"Nia"}' | num token)   # (a teammate of its own: the data folder was started again above)
 api /api/notify '{"service":"telegram","telegram_token":"123:ABC","telegram_chat":"42"}' >/dev/null
 ok "notify: Telegram's token kept for the owner alone, never sent back" "api /api/notify | grep -q '\"telegram_token_set\":true' && ! api /api/notify | grep -q '123:ABC' && grep -q '123:ABC' '$T/data/notify.json' && [ \"\$(stat -c %a '$T/data/notify.json')\" = 600 ]"

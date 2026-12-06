@@ -1920,6 +1920,25 @@ int main(void)
         if (!(shown && asked && set && sent && got)) { printf("    (115: shown %d asked %d set %d sent %d got %d)\n", shown, asked, set, sent, got); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("phone notifications from c3 tui's Ctrl+K: through ntfy, its address asked; a test sent and said", shown && asked && set && sent && got);
     }
+    {   /* quiet hours (roadmap 117): Ctrl+K > Phone notifications > Quiet hours: a range asked; what isn't one, refused */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "phone notifications", 19); pump();
+        pl_pty_write(p, "\r", 1);
+        wait_for("Phone notifications: through ntfy", 4000);
+        pl_pty_write(p, "quiet hours", 11); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Phone notifications: quiet hours", 4000);
+        pl_pty_write(p, "25:00", 5); pump();
+        pl_pty_write(p, "\r", 1);
+        int refused = asked && wait_for("Quiet hours: from-to in 24-hour time", 4000);
+        for (int k = 0; k < 8; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "22:00-07:00", 11); pump();
+        pl_pty_write(p, "\r", 1);
+        int set = refused && wait_for("Quiet hours: 22:00-07:00. What happens in them comes as one digest after.", 4000);
+        if (!(asked && refused && set)) { printf("    (117: asked %d refused %d set %d)\n", asked, refused, set); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        if (!set) pl_pty_write(p, "\x1b", 1);
+        check("quiet hours from c3 tui's Ctrl+K: a range asked; what isn't one, refused, said why; set", asked && refused && set);
+    }
     {   /* Linear (roadmap 116): Ctrl+K asks for the key once (checked with Linear: a stand-in); then your issues; one started here */
         char lc[1200];
         if (system("pkill -f '[f]ake_linear.py 38895' 2>/dev/null")) {}

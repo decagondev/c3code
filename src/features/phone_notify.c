@@ -55,11 +55,8 @@ static void CALLBACK digest_tick(HWND h, UINT m, UINT_PTR id, DWORD t)   /* quie
     if (quiet_hours_now(g_push_quiet, minute_now())) return;
     if (g_held_done + g_held_fail + g_held_needs) {
         char msg[200];
-        int n = snprintf(msg, sizeof msg, "While you were away:");
-        if (g_held_done) n += snprintf(msg + n, sizeof msg - (size_t)n, " %d finished%s", g_held_done, g_held_fail || g_held_needs ? "," : "");
-        if (g_held_fail) n += snprintf(msg + n, sizeof msg - (size_t)n, " %d failed%s", g_held_fail, g_held_needs ? "," : "");
-        if (g_held_needs) snprintf(msg + n, sizeof msg - (size_t)n, " %d need%s you", g_held_needs, g_held_needs == 1 ? "s" : "");
-        push_now("c3code: a digest", msg, "sunrise");
+        push_words_digest(g_held_done, g_held_fail, g_held_needs, msg, sizeof msg);   /* (work/push_req: c3code-server says it the same) */
+        push_now("c3code: a digest", msg, PUSH_TAG_DIGEST);
     }
     g_held_done = g_held_fail = g_held_needs = 0;
     KillTimer(NULL, g_digest_timer);
