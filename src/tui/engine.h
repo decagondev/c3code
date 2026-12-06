@@ -37,7 +37,8 @@ typedef struct { char behavior[8], source[24], rule[400], where[60]; } EngRule; 
 typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skill, on or off (roadmap 70b) */   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
 
 typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
-typedef struct { char ident[40], title[200], state[40]; } EngIssue;   /* a Linear issue (roadmap 116) */
+typedef struct { char ident[40], title[200], state[40]; } EngIssue;
+typedef struct { int entry; char text[130]; } EngBookmark;   /* a bookmark in a thread (roadmap 121): its entry, its first line */   /* a Linear issue (roadmap 116) */
 typedef struct { char service[12], ntfy[512], chat[64], test_state[12], test_said[300], quiet[16]; int token_set, needs, finished, failed, autos, quiet_urgent, held; } EngNotify;   /* phone notifications from the server (roadmap 115) */
 typedef struct { char name[96], schedule[48], agent[16], folder[300], last[160], next[40], wrong[300]; int enabled, thread; } EngAuto;   /* a scheduled automation on the server (roadmap 114) */
 typedef struct { char kind[12], label[240]; } EngNext;   /* what to do next (roadmap 111): "ci", "tests", "risk", "commit", "spec", in the desktop's words */
@@ -253,6 +254,11 @@ struct Engine {
      * Linear's answer); your open issues (how many, -1 couldn't); a thread started from one (its id in *thread) */
     /* project notes (roadmap 118): a helper's rules from the thread's last exchange (how many, up to 3 of 400 bytes each; -1
      * couldn't: err says why; waits for the helper), and one kept under "## Notes" in the project's context file */
+    /* bookmarks (roadmap 121): one marked or unmarked (entry, or -1: the last reply; *marked says which), the thread's
+     * (how many, -1 couldn't), one whole (a new string, NULL couldn't) */
+    int (*bookmark)(Engine *e, int thread, int entry, int *marked, char *err, unsigned errcap);
+    int (*bookmarks)(Engine *e, int thread, EngBookmark *out, int max);
+    char *(*bookmark_text)(Engine *e, int thread, int entry);
     int (*prompts_save)(Engine *e, int thread, const char *name, char *saved, unsigned scap, char *err, unsigned errcap);   /* the thread as a saved prompt (roadmap 120): the name it got */
     int (*notes)(Engine *e, int thread, char rules[][400], int max, char *err, unsigned errcap);
     int (*notes_keep)(Engine *e, int thread, const char *rule, char *err, unsigned errcap);

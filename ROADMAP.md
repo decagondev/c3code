@@ -454,12 +454,14 @@ stages M and N.
 | 119 | v2.83 | *Done.* 118. Project notes on c3code-server, the remote page and c3 tui: a helper reads a thread's last exchange and the repository's AGENTS.md and proposes at most three new rules; one kept goes under "## Notes" in the project's main context file, as the desktop's "Suggest project notes" and "Remember this" | 117 |
 | 120 | v2.84 | *Done.* 119. Linear on c3code-server's board: your issues (or a team's) imported as backlog cards, each once; a card started is a thread on its issue (In Progress); a card moved to Done marks the issue Done with a summary, as the desktop's board does | 116 |
 | 121 | v2.85 | *Done.* 120. A thread saved as a prompt on c3code-server, the remote page and c3 tui: your messages in it as the steps, under {{task}}, as the desktop saves one as a recipe; then offered after "/" with the rest of your saved prompts | 104 |
-| 122 | v2.86 | 121. Bookmarks in a thread on c3code-server, the remote page and c3 tui: a message marked, the marks listed by their first line, one chosen shown, as the desktop's Ctrl+B | 120 |
+| 122 | v2.86 | *Done.* 121. Bookmarks in a thread on c3code-server, the remote page and c3 tui: a message marked, the marks listed by their first line, one chosen shown, as the desktop's Ctrl+B | 120 |
 | 123 | v2.87 | 122. Linear and the spec on c3code-server, the remote page and c3 tui: the spec's open items sent to a Linear team (each once), an issue's sub-issues added to the spec, and a thread's issue marked Done with a summary from the thread, as the desktop does | 119 |
 | 124 | v2.88 | 123. "While you were away" on c3code-server, the remote page and c3 tui: since you last looked, what needs you, what finished (turns, changes, spending) and what went wrong, by thread, as the desktop's digest | 122 |
 | 125 | v2.89 | 124. Search inside conversations on c3code-server, the remote page and c3 tui: every thread whose conversation says it, how often, a snippet around the first time, and the thread opened there, as the desktop's sidebar search | 123 |
 | 126 | v2.90 | 125. The changes across projects on c3code-server, the remote page and c3 tui: every project folder with work not committed, its latest thread, branch, files and lines, the spec and the last CI result, as the desktop's changes overview | 124 |
 | 127 | v2.91 | 126. A thread exported to Markdown from c3code-server, the remote page and c3 tui: the whole conversation, with its title, agent, folder and when, each message headed by who and when, as the desktop's export | 125 |
+| 128 | v2.92 | 127. A message that waits for another thread on c3code-server, the remote page and c3 tui: sent when that thread's turn ends well, kept waiting when it fails, given back when that thread goes, as the desktop's pipeline | 126 |
+| 129 | v2.93 | 128. Your last message sent again with another model, for that turn only, on c3code-server, the remote page and c3 tui, as the desktop's "Resend with" | 127 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -598,12 +600,14 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 118. Project notes, beyond the desktop | Done (v2.83): work/project_notes (portable) and c3code-server, so the remote page and c3 tui. |
 | 119. Linear's board, beyond the desktop | Done (v2.84): c3code-server, so the remote page and c3 tui. |
 | 120. A thread saved as a prompt, beyond the desktop | Done (v2.85): work/saved_prompts (portable) and c3code-server, so the remote page and c3 tui. |
-| 121. Bookmarks, beyond the desktop | Planned (v2.86): c3code-server, so the remote page and c3 tui. |
+| 121. Bookmarks, beyond the desktop | Done (v2.86): c3code-server, so the remote page and c3 tui. |
 | 122. Linear and the spec, beyond the desktop | Planned (v2.87): work/linear_api (portable) and c3code-server, so the remote page and c3 tui. |
 | 123. While you were away, beyond the desktop | Planned (v2.88): work/away_digest (portable) and c3code-server, so the remote page and c3 tui. |
 | 124. Search inside conversations, beyond the desktop | Planned (v2.89): work/convo_search (portable) and c3code-server, so the remote page and c3 tui. |
 | 125. The changes across projects, beyond the desktop | Planned (v2.90): git/git_core (portable) and c3code-server, so the remote page and c3 tui. |
 | 126. A thread exported to Markdown, beyond the desktop | Planned (v2.91): c3code-server, so the remote page and c3 tui. |
+| 127. A message that waits for another thread, beyond the desktop | Planned (v2.92): c3code-server (work/sched_core's rule), so the remote page and c3 tui. |
+| 128. Resend with another model, beyond the desktop | Planned (v2.93): c3code-server, so the remote page and c3 tui. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -2989,6 +2993,8 @@ beside the thread's other questions: one chosen shown whole, with its mark taken
 "Bookmark the last reply" and "Bookmarks…" in Ctrl+K: one chosen shown whole.
 Server checks, c3 tui's TUI check. It ships whole at v2.86.
 
+*121 done at v2.86.* c3code-server keeps a thread's bookmarks with the thread (entries, 64 at most, in index.json); `POST /api/bookmark` {id, entry} or {id, last: true} marks or unmarks one (no reply yet, or no such entry: said), the thread's JSON says them by their first line, `GET /api/bookmark?id=&entry=` gives one whole. The remote page's "Bookmark the last reply" and "Bookmarks" (one shown whole, its mark taken off there); c3 tui's "Bookmark the last reply" and "Bookmarks…" in Ctrl+K (one shown whole in the document view). Server checks, c3 tui's TUI check and the desktop suite (the desktop serves the same page). Fixed with it, found by the server deaths that remained after v2.82: tests/regress/lib.sh's finish() killed `$XPID` even when that Xvfb had exited at once, a number the system (pid_max 32768) soon gives another process, another check's server, say; it kills only its own Xvfb now (`own_xvfb`), in the staged v2.82 to v2.85 trees too. And the desktop suite's t37_remote_thread and t75_publish stopped every c3code-server on the machine (`pgrep -x`), so a server check running beside the suite lost its server ("SIGTERM from process N", which named it); each stops only its own server now, in the staged trees too. The server and TUI checks print how their servers stopped when one fails.
+
 ## Round 68: Linear and the spec, beyond the desktop (written during v2.86's checks, before its work)
 
 Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on from rounds
@@ -3094,6 +3100,49 @@ errors marked; the reasoning only when asked, `thoughts=1`), and a file name mad
 The remote page has "Download as Markdown" beside the thread's other questions; c3 tui has "Export this thread to
 Markdown…" in Ctrl+K (the file name asked, written where c3 tui runs, said). Server checks (with the page) and c3 tui's
 TUI check. It ships whole at v2.91.
+
+## Round 73: a message that waits for another thread, beyond the desktop (written during v2.91's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+what the desktop has and c3code-server doesn't: the desktop's "Send this after another thread's turn…"
+(features/pipeline): what's in the message box waits in this thread until another thread's turn ends well, then goes
+("write the docs once the API thread is done"), said in the thread; a turn that ends with an error keeps it waiting
+("Still waiting: … ended with an error"); the thread waited for deleted gives it back (in the log, and in the message
+box); it can be cancelled, its text back. Kept with the thread. The rule is work/sched_core's (`sched_after_verdict`),
+the one teams and batches run on, which c3code-server already has. On the server, a phone can start work in two
+threads but not chain them. Considered, not in this round: replaying a turn and the agent doctor (round 70's reasons),
+a terminal per thread on the server (a shell on the server's machine from a page is a different trust: not without
+its own round), and those still kept for later.
+
+**127. A message that waits for another thread, beyond the desktop (M).** c3code-server: a thread keeps one waiting
+message and the thread it waits for (by uid, in index.json: kept across a restart); `POST /api/after` {id, after,
+text} queues it (refused for the thread itself, one that isn't there, or with nothing to send), {id, cancel: true}
+takes it back (the text in the reply); when the other thread's turn ends, `sched_after_verdict` decides: it goes (said:
+"… finished its turn, so the queued message went"; if this thread is busy, it goes when this turn ends), or waits on
+(said, once per failed turn); the server deletes no threads, so the desktop's "given back when that thread goes" has
+nothing to do there. The thread's JSON says it
+(`after`: the thread, its title, the text). The remote page's message bar has "Send after another thread…" (the
+threads to pick from), and the waiting message is shown with Cancel; c3 tui has "Send this after another thread's
+turn…" in Ctrl+K (the message box's text, or asked; then the thread) and "Cancel the queued message". Server checks
+(with the page) and c3 tui's TUI check. It ships whole at v2.92.
+
+## Round 74: resend with another model, beyond the desktop (written during v2.92's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+what the desktop has and c3code-server doesn't: the desktop's "Resend with" (features/resend) sends one of your
+messages again with another model for that turn only, then goes back to the thread's model. c3code-server switches a
+thread's model for good (`/api/thread/model`, in place for Claude Code's running session, 55b), and a reply worth a
+second opinion from a bigger (or cheaper) model means switching, sending, and switching back by hand. Considered, not
+in this round: replaying a turn and the agent doctor (round 70's reasons), a terminal or background processes on the
+server (round 73's reasons), and those still kept for later.
+
+**128. Resend with another model, beyond the desktop (S).** c3code-server: `POST /api/resend` {id, model} sends your
+last message again with that model (one of the agent's, as `/api/models` lists them; refused while it works, or with no
+message of yours yet), the thread's model kept to come back to; when that turn ends it goes back (said: "Back to …
+for your next message"). The switch and the return go the way `/api/thread/model` does (in place for Claude Code's
+running session). The remote page has "Resend my last message with…" beside the thread's other questions (the models
+to pick from); c3 tui has "Resend my last message with another model…" in Ctrl+K. Server checks (with the page) and c3
+tui's TUI check. It ships whole at v2.93.
 
 ## Rules against drift
 

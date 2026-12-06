@@ -2,6 +2,27 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.86: Bookmarks, beyond the desktop (round 67, feature 121; plan of record step 122). Feature 121 is done.
+- A thread's bookmarks now live on c3code-server too, as the
+  desktop's Ctrl+B ones: a reply marked (64 at most), the marks
+  listed by their first line, and one chosen shown whole. They're
+  kept with the thread.
+- The remote page has "Bookmark the last reply" and "Bookmarks"
+  beside the thread's other questions (a mark can be taken off
+  there); c3 tui has "Bookmark the last reply" and "Bookmarks…" in
+  Ctrl+K.
+- c3code-server: `POST /api/bookmark` {id, entry} or {id, last},
+  `GET /api/bookmark?id=&entry=`; the thread's JSON says them.
+- Fixed (tests): the desktop suite stopped its Xvfb by a process
+  number that, if Xvfb had exited at once, could by then belong to
+  another process (another check's server, say). It stops only its
+  own now (also in the v2.82 to v2.85 trees). And two of its
+  checks (a thread on a c3code server, a shared thread) stopped
+  every c3code-server on the machine, another check's too; each
+  stops only its own now. The server and TUI checks now say how
+  their servers stopped when one fails.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v2.85: A thread saved as a prompt, beyond the desktop (round 66, feature 120; plan of record step 121). Feature 120 is done.
 - The remote page ("Save as a prompt…") and c3 tui ("Save this
   thread as a prompt…" in Ctrl+K) now save a thread as one of

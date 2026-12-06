@@ -2008,6 +2008,22 @@ int main(void)
         if (!(asked && saved && inf)) { printf("    (120: asked %d saved %d in the file %d)\n", asked, saved, inf); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("a thread saved as a prompt from c3 tui's Ctrl+K: named, saved in prompts.md, said", asked && saved && inf);
     }
+    {   /* bookmarks (roadmap 121): Ctrl+K marks the last reply; Bookmarks lists it by its first line; chosen, shown whole */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "bookmark the last reply", 23); pump();
+        pl_pty_write(p, "\r", 1);
+        int marked = wait_for("Bookmarked: Ctrl+K > Bookmarks", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "bookmarks", 9); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = marked && wait_for("The port is set in", 4000);
+        pl_pty_write(p, "\r", 1);
+        int whole = listed && wait_for("A bookmark in this thread", 4000) && screen_has("process.env.PORT");
+        pl_pty_write(p, "\x1b", 1); pump();
+        if (!(marked && listed && whole)) { printf("    (121: marked %d listed %d whole %d)\n", marked, listed, whole); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("bookmarks in c3 tui's Ctrl+K: the last reply marked; listed by its first line; one shown whole", marked && listed && whole);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
@@ -2019,6 +2035,7 @@ int main(void)
     for (int t = 0; t < 3000 && !g_done; t += 20) { struct timespec ts = { 0, 20 * 1000000 }; nanosleep(&ts, NULL); }
     check("Ctrl+C quits", g_done);
     pl_pty_finish(p, 2000);
+    if (g_fails) { snprintf(cmd, sizeof cmd, "echo '  (how its servers stopped; this test is process %d:)'; grep -h 'c3code-server: stopped' %s/server.txt | sort | uniq -c | sed 's/^/    /'", (int)getpid(), dir); if (system(cmd)) {} }
     snprintf(cmd, sizeof cmd, "kill $(cat %s/pid) 2>/dev/null; rm -rf %s", dir, dir);
     if (system(cmd)) {}
     printf("\nTUI: %d of %d checks passed.\n", g_run - g_fails, g_run);

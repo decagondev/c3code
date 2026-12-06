@@ -11,6 +11,7 @@ mkdir -p "$T/proj" "$T/cproj" "$T/gproj" "$T/uproj" "$T/data"
 FAILS=0
 ok() { if eval "$2"; then echo "  ok    $1"; else echo "  FAIL  $1"; FAILS=$((FAILS + 1)); fi; }
 start() { C3CODE_LINEAR_URL=http://127.0.0.1:38896/graphql FAKE_INPUT_LOG="$T/in.log" C3_TEST_LF_KEY=sk-lf-9 C3CODE_TRACE_EXPORT_MS=400 FAKE_STREAM_MS=${SLOW_MS:-10} FAKE_STEPS=${SLOW_STEPS:-2} ./$B/c3code-server --port $PORT --token $TOK --data "$T/data" --claude "$PWD/$B/fake_claude_native" --codex "$PWD/$B/fake_codex_native" --grok "$PWD/$B/fake_acp_native" --cursor "$PWD/$B/fake_acp_native" >> "$T/out.txt" 2>&1 & SPID=$!; sleep 0.8; }   # (appended: a server that stops early says who stopped it)
+stops() { grep -h 'c3code-server: stopped' "$T/out.txt" 2>/dev/null >> "$T.stops"; }   # (kept before the data folder starts again)
 api() { curl -s -H "Authorization: Bearer $TOK" ${2:+-d "$2"} "http://127.0.0.1:$PORT$1"; }
 wait_appr() { for i in $(seq 1 60); do api "/api/thread?id=$1" | grep -q '"approval"' && return 0; sleep 0.3; done; return 1; }
 wait_idle() { for i in $(seq 1 60); do api "/api/thread?id=$1" | grep -q '"busy":false' && return 0; sleep 0.3; done; return 1; }
@@ -1645,7 +1646,7 @@ api /api/send "{\"id\":$SX,\"text\":\"work slowly\"}" >/dev/null; sleep 2
 api /api/send "{\"id\":$SX,\"text\":\"and the tests\"}" >/dev/null; sleep 2; wait_idle $SX >/dev/null
 ok "its turn had just ended: said, and it goes as the next message" "said $SX 'That turn had just ended, so it goes as your next message.' && [ \$(grep -c '\"text\":\"and the tests\"' '$T/stx/fake_codex_log.txt') -ge 2 ]"
 kill -TERM $SPID; wait $SPID 2>/dev/null
-rm -rf "$T"
+stops; rm -rf "$T"
 # --- a message sent while it works, taken back while it waits (roadmap 88b): POST /api/thread/unsteer; in the thread's JSON while it waits; taken back, taken in, too late, said; Codex refused; the page's "Take it back" ---
 mkdir -p "$T/usc" "$T/usx"
 rm -f "$T/in.log"; SLOW_MS=2000 SLOW_STEPS=4 start
@@ -1684,7 +1685,7 @@ api /api/send "{\"id\":$UC,\"text\":\"and again\"}" >/dev/null; sleep 1
 api /api/send "{\"id\":$UC,\"text\":\"use port 6060\"}" >/dev/null; sleep 0.5
 ok "Claude Code had just taken it in: too late, said, and it was answered" "api /api/thread/unsteer '{\"id\":'$UC'}' | grep -q '\"ok\":true' && us_said 'Too late to take it back: Claude Code had just taken it in. use port 6060' && for i in \$(seq 1 80); do said $UC 'Taking that into account: use port 6060' && break; sleep 0.25; done && said $UC 'Taking that into account: use port 6060'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
-rm -rf "$T"
+stops; rm -rf "$T"
 # --- what's running now (roadmap 66b): a hook while it runs, then the step with its seconds so far, or a Codex command's last line of output; in the thread's JSON and its events; the page says it ---
 mkdir -p "$T/rnc" "$T/rnx"
 export FAKE_PROGRESS=1 FAKE_STEPS=1; start; unset FAKE_PROGRESS FAKE_STEPS
@@ -2561,6 +2562,32 @@ with sync_playwright() as p:
 PY
 python3 "$T/sppage.py" > "$T/sppage.txt" 2>&1
 ok "the remote page: Save as a prompt, named there" "grep -q 'NAME find the flaky test' '$T/sppage.txt' && grep -q 'SAID Saved as “From the page”.' '$T/sppage.txt' && grep -q '^## From the page$' '$T/data/prompts.md'"
-if [ $FAILS -ne 0 ]; then echo "  (how its servers stopped; this test is process $$:)"; grep 'c3code-server: stopped' "$T/out.txt" | sed 's/^/    /'; ps -o pid=,args= --ppid $$ 2>/dev/null | head -5 | sed 's/^/    /'; fi
+# --- bookmarks (roadmap 121): a reply marked, listed by its first line, shown whole, taken off; kept ---
+mkdir -p "$T/bm" && (cd "$T/bm" && git init -q)
+BM=$(api /api/new "{\"folder\":\"$T/bm\"}" | num id)
+ok "bookmarks: no reply yet, said" "api /api/bookmark '{\"id\":$BM,\"last\":true}' | grep -q 'No reply to bookmark yet'"
+api /api/send "{\"id\":$BM,\"text\":\"where is the port set\"}" >/dev/null; sleep 1; wait_idle $BM >/dev/null
+bmj() { api "/api/thread?id=$BM" | python3 -c "import json,sys; j=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+ok "bookmarks: the last reply marked; listed by its first line" "api /api/bookmark '{\"id\":$BM,\"last\":true}' | grep -q '\"marked\":true' && [ \"\$(bmj 'len(j[\"bookmarks\"])')\" = 1 ] && bmj 'j[\"bookmarks\"][0][\"text\"]' | grep -q 'The port is set in'"
+BE=$(bmj 'j["bookmarks"][0]["entry"]')
+ok "bookmarks: one shown whole; what isn't an entry, refused" "api \"/api/bookmark?id=$BM&entry=$BE\" | grep -q 'const port = process.env.PORT' && api \"/api/bookmark?id=$BM&entry=999\" | grep -q 'no such entry' && api /api/bookmark '{\"id\":$BM}' | grep -q 'Which message'"
+kill -TERM $SPID; wait $SPID 2>/dev/null; start
+BM=$(api /api/threads | python3 -c "import json,sys; print([x['id'] for x in json.load(sys.stdin) if x['folder']=='$T/bm'][0])")   # (ids aren't kept across a restart: found by its folder)
+ok "bookmarks: kept after a restart" "[ \"\$(bmj 'j[\"bookmarks\"][0][\"entry\"]')\" = $BE ]"
+ok "bookmarks: taken off" "api /api/bookmark '{\"id\":$BM,\"entry\":$BE}' | grep -q '\"marked\":false' && [ \"\$(bmj 'j.get(\"bookmarks\")')\" = None ]"
+cat > "$T/bmpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$BM']", timeout=8000); pg.click("[data-id='$BM']"); pg.wait_for_selector("#bmlast", timeout=8000)
+    pg.click("#bmlast"); pg.wait_for_selector("#bmx", timeout=5000); print("MARK", pg.inner_text("#ctxbox [role=status]"))
+    pg.click("#bmlist"); pg.wait_for_selector("[data-bm]", timeout=5000); print("LIST", pg.inner_text("[data-bm]"))
+    pg.click("[data-bm]"); pg.wait_for_selector("#bmoff", timeout=5000); print("WHOLE", "process.env.PORT" in pg.inner_text("#ctxbox"))
+    pg.click("#bmoff"); pg.wait_for_timeout(800); print("AFTER", pg.inner_text("#ctxbox").replace("\n", " | ")); b.close()
+PY
+python3 "$T/bmpage.py" > "$T/bmpage.txt" 2>&1
+ok "the remote page: the last reply bookmarked; Bookmarks; one shown whole; taken off" "grep -q 'MARK Bookmarked' '$T/bmpage.txt' && grep -q 'LIST The port is set in' '$T/bmpage.txt' && grep -q 'WHOLE True' '$T/bmpage.txt' && grep -q 'AFTER Bookmarks | .*None here yet' '$T/bmpage.txt'"
+if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
+rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

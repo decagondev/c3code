@@ -116,6 +116,7 @@ typedef struct {
     char tests_top[1024]; int tests_known;   /* (roadmap 113) its repository's top folder, as the test command's key: once (the guess from its files, each time: they change) */
     int done_legacy;
     char linear_id[40];          /* (roadmap 116) the Linear issue it was started from ("" none) */
+    int bm[64], nbm;             /* (roadmap 121) its bookmarks: entries */
     char auto_name[96];          /* (roadmap 114) the scheduled automation this turn runs, until it ends */
     int auto_look, aside;        /* an automation's result: worth a look (it needs you, until you open it); quiet (set aside, out of the list) */             /* the checks that ran were the test command's (roadmap 113), not a definition of done */
     int tighten_brief;           /* (that thread) what's asked of the helper: 0 plain language, 1 a clear brief (the sharpener, roadmap 112), 2 project notes (roadmap 118) */
@@ -300,6 +301,7 @@ static void save_index(void)
         if (t->repos_told) cJSON_AddBoolToObject(o, "repos_told", 1);
         if (t->auto_look) cJSON_AddBoolToObject(o, "auto_look", 1);   /* (roadmap 114) */
         if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* (roadmap 116) */
+        if (t->nbm) cJSON_AddItemToObject(o, "bookmarks", cJSON_CreateIntArray(t->bm, t->nbm));   /* (roadmap 121) */
         if (t->aside) cJSON_AddBoolToObject(o, "aside", 1);
         if (t->fast) cJSON_AddNumberToObject(o, "fast", t->fast);   /* (roadmap 89b) */
         if (t->git_did[0]) { cJSON_AddStringToObject(o, "git_did", t->git_did); cJSON_AddNumberToObject(o, "git_did_at", (double)t->git_did_at); }   /* (roadmap 91b) */
@@ -382,6 +384,7 @@ static void load_all(void)
         { const cJSON *bv = cJSON_GetObjectItemCaseSensitive(o, "budget"); if (cJSON_IsNumber(bv) && bv->valuedouble > 0) { t->budget.budget = bv->valuedouble; t->budget.warned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_warned")); t->budget.hit = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_hit")); } }   /* (roadmap 108) */
         GS("repos", t->repos); t->repos_told = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repos_told"));   /* (roadmap 101) */
         { const char *li = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "linear")); if (li) snprintf(t->linear_id, sizeof t->linear_id, "%s", li); }
+        { const cJSON *b, *bms = cJSON_GetObjectItemCaseSensitive(o, "bookmarks"); cJSON_ArrayForEach(b, bms) if (cJSON_IsNumber(b) && t->nbm < 64) t->bm[t->nbm++] = b->valueint; }   /* (roadmap 121) */
         t->auto_look = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "auto_look")); t->aside = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "aside"));   /* (roadmap 114) */
         { const cJSON *fv = cJSON_GetObjectItemCaseSensitive(o, "fast"); if (cJSON_IsNumber(fv) && fast_choice_valid(fv->valueint)) t->fast = fv->valueint; }   /* (roadmap 89b) */
         { const char *gd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "git_did")); const cJSON *ga = cJSON_GetObjectItemCaseSensitive(o, "git_did_at"); if (gd) { snprintf(t->git_did, sizeof t->git_did, "%s", gd); t->git_did_at = cJSON_IsNumber(ga) ? (long long)ga->valuedouble : 0; } }   /* (roadmap 91b) */
@@ -5743,6 +5746,22 @@ static void api_main(void *arg)
         if (t->fix_entry > 0 && t->fix_entry <= t->ne) { char fo[220]; snprintf(fo, sizeof fo, "%.200s", t->e[t->fix_entry - 1].text); cJSON_AddStringToObject(o, "fix_offer", fo); }   /* a failed step to hand back (roadmap 109) */
         { const char *tc = stests_get(t); if (tc) cJSON_AddStringToObject(o, "test_command", tc); else if (*stests_guess(t)) cJSON_AddStringToObject(o, "test_guess", stests_guess(t)); }   /* its project's test command (roadmap 113), or the guess */
         if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* the Linear issue it was started from (roadmap 116) */
+        if (t->nbm) {   /* its bookmarks, by their first line (roadmap 121) */
+            cJSON *ba = cJSON_AddArrayToObject(o, "bookmarks");
+            for (int k = 0; k < t->nbm; k++) {
+                if (t->bm[k] < 0 || t->bm[k] >= t->ne) continue;
+                char first[130];
+                const char *tx = t->e[t->bm[k]].text ? t->e[t->bm[k]].text : "";
+                while (*tx == '\n' || *tx == ' ' || *tx == '#') tx++;
+                size_t L = strcspn(tx, "\n");
+                if (L > 120) { L = 120; while (L && ((unsigned char)tx[L] & 0xC0) == 0x80) L--; }
+                snprintf(first, sizeof first, "%.*s", (int)L, tx);
+                cJSON *x = cJSON_CreateObject();
+                cJSON_AddNumberToObject(x, "entry", t->bm[k]);
+                cJSON_AddStringToObject(x, "text", first);
+                cJSON_AddItemToArray(ba, x);
+            }
+        }
         cJSON_AddNumberToObject(o, "spent", t->cost);   /* what it's spent, and its limit (roadmap 108) */
         if (t->budget.budget > 0) { cJSON_AddNumberToObject(o, "budget", t->budget.budget); if (t->budget.hit) cJSON_AddBoolToObject(o, "budget_hit", 1); }
         if (t->ci_asking) cJSON_AddBoolToObject(o, "ci_asking", 1);
@@ -6168,6 +6187,34 @@ static void api_main(void *arg)
             if (st == 2 && t->tightened) cJSON_AddStringToObject(o, "text", t->tightened);
             j->resp = reply(200, o, &j->resp_len);
         }
+    } else if (!strcmp(r->path, "/api/bookmark")) {   /* bookmarks (roadmap 121): POST {id, entry} or {id, last: true} marks or unmarks one; GET ?id=&entry= gives one whole */
+        if (!strcmp(r->method, "POST")) {
+            const cJSON *en = cJSON_GetObjectItemCaseSensitive(in, "entry");
+            int e = cJSON_IsNumber(en) ? en->valueint : -1;
+            if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "last"))) for (int k = t->ne - 1; k >= 0 && e < 0; k--) if (!strcmp(t->e[k].role, "assistant")) e = k;
+            if (e < 0 || e >= t->ne) j->resp = err_reply(400, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "last")) ? "No reply to bookmark yet." : "Which message: {\"entry\": n} (the thread's entries), or {\"last\": true}.", &j->resp_len);
+            else {
+                int at = -1;
+                for (int k = 0; k < t->nbm; k++) if (t->bm[k] == e) at = k;
+                int on = at < 0;
+                if (!on) { memmove(&t->bm[at], &t->bm[at + 1], (size_t)(t->nbm - at - 1) * sizeof(int)); t->nbm--; }
+                else if (t->nbm < 64) t->bm[t->nbm++] = e;
+                else { j->resp = err_reply(409, "64 bookmarks in this thread already: take one off first.", &j->resp_len); goto bm_done; }
+                save_index();
+                t->ev_known = 0;
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "entry", e);
+                cJSON_AddBoolToObject(o, "marked", on);
+                cJSON_AddNumberToObject(o, "count", t->nbm);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        } else {
+            char ev[16] = "";
+            int e = http_query_get(r->query, "entry", ev, sizeof ev) ? atoi(ev) : -1;
+            if (e < 0 || e >= t->ne) j->resp = err_reply(404, "no such entry", &j->resp_len);
+            else { cJSON *o = cJSON_CreateObject(); cJSON_AddNumberToObject(o, "entry", e); cJSON_AddStringToObject(o, "role", t->e[e].role); cJSON_AddStringToObject(o, "text", t->e[e].text ? t->e[e].text : ""); j->resp = reply(200, o, &j->resp_len); }
+        }
+        bm_done:;
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/prompts/save")) {   /* {id, name}: the thread as one of your saved prompts (roadmap 120), as the desktop saves one as a recipe */
         const char *msgs[8];
         int k = 0;
