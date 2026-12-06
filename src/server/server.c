@@ -29,6 +29,7 @@
 #include "work/ci_checks.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
+#include "work/insights_calc.h"
 #include "core/textutil.h"
 #include "core/placeholders.h"
 #include "work/agent_git.h"
@@ -5712,6 +5713,47 @@ static void api_main(void *arg)
         }
         free(tasks);
     }
+    else if (!strcmp(r->path, "/api/insights")) {   /* cost and cache for this thread (roadmap 110): every turn's tokens, from its record, in the desktop's words */
+        char p[1300];
+        snprintf(p, sizeof p, "%s/%s.turns.jsonl", g_data, t->uid);
+        char *all = pl_read_file(p, NULL);
+        int cap = 16, n = 0;
+        TurnUsage *tu = calloc((size_t)cap, sizeof *tu);
+        char **whens = calloc((size_t)cap, sizeof *whens), **models = calloc((size_t)cap, sizeof *models);
+        for (char *ln = all; ln && *ln; ) {
+            char *nl = strchr(ln, '\n');
+            if (nl) *nl = 0;
+            cJSON *x = cJSON_Parse(ln);
+            if (x && cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "c3"))) {
+                if (n == cap) { cap *= 2; tu = realloc(tu, (size_t)cap * sizeof *tu); whens = realloc(whens, (size_t)cap * sizeof *whens); models = realloc(models, (size_t)cap * sizeof *models); }
+                const cJSON *a = cJSON_GetObjectItemCaseSensitive(x, "in"), *b = cJSON_GetObjectItemCaseSensitive(x, "cached"), *c = cJSON_GetObjectItemCaseSensitive(x, "cache_write"),
+                            *d = cJSON_GetObjectItemCaseSensitive(x, "out"), *co = cJSON_GetObjectItemCaseSensitive(x, "cost"), *tk = cJSON_GetObjectItemCaseSensitive(x, "tokens"), *ts = cJSON_GetObjectItemCaseSensitive(x, "c3ts");
+                tu[n].in = cJSON_IsNumber(a) ? a->valuedouble : cJSON_IsNumber(tk) ? tk->valuedouble : 0;
+                tu[n].cached = cJSON_IsNumber(b) ? b->valuedouble : -1;   /* (-1: not recorded) */
+                tu[n].cache_write = cJSON_IsNumber(c) ? c->valuedouble : 0;
+                tu[n].out = cJSON_IsNumber(d) ? d->valuedouble : 0;
+                tu[n].cost = cJSON_IsNumber(co) ? co->valuedouble : 0;
+                char w[40] = "";
+                if (cJSON_IsNumber(ts)) { time_t tt = (time_t)ts->valuedouble; struct tm tmv; localtime_r(&tt, &tmv); strftime(w, sizeof w, "%Y-%m-%d %H:%M", &tmv); }
+                whens[n] = strdup(w);
+                const char *mv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "model"));
+                models[n] = strdup(mv ? mv : "");
+                n++;
+            }
+            cJSON_Delete(x);
+            if (!nl) break;
+            ln = nl + 1;
+        }
+        free(all);
+        double share = t->ctx_window > 0 ? t->ctx_used / t->ctx_window : 0;
+        char *md = usage_report(t->title[0] ? t->title : "New thread", tu, (const char *const *)whens, (const char *const *)models, n, share);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "markdown", md ? md : "");
+        j->resp = reply(200, o, &j->resp_len);
+        free(md);
+        for (int k = 0; k < n; k++) { free(whens[k]); free(models[k]); }
+        free(whens); free(models); free(tu);
+    }
     else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/fix")) {   /* "Ask the agent to fix this" (roadmap 109): the last failed step, quoted, as the next message */
         if (t->fix_entry <= 0 || t->fix_entry > t->ne) j->resp = err_reply(409, "Nothing failed since your last message.", &j->resp_len);
         else if (t->proc && t->tn.busy) j->resp = err_reply(409, "It's working: ask it to fix this when the turn is over.", &j->resp_len);
@@ -6502,11 +6544,17 @@ static void done_after_turn(HThread *t)
     pl_thread_start(done_worker, j);
 }
 
-static void record_turn(const HThread *t, double cost)   /* one line per turn, in work/usage_line's format: the spending history */
+static void record_turn(HThread *t, double cost)   /* one line per turn, in work/usage_line's format: the spending history; its tokens too, in the desktop's record's names (roadmap 110) */
 {
-    char p[1300], line[160];
+    char p[1300], line[600], mq[120] = "";
     snprintf(p, sizeof p, "%s/%s.turns.jsonl", g_data, t->uid);
-    snprintf(line, sizeof line, "{\"c3\":\"done\",\"cost\":%.6f,\"tokens\":0,\"c3ts\":%lld}\n", cost > 0 ? cost : 0, (long long)time(NULL));
+    const char *mdl = t->model[0] ? t->model : t->tn.tr_model;
+    for (size_t i = 0, k = 0; mdl && mdl[i] && k + 2 < sizeof mq; i++) if (mdl[i] != '"' && mdl[i] != '\\' && (unsigned char)mdl[i] >= 32) mq[k++] = mdl[i], mq[k] = 0;
+    if (t->tn.u_has)
+        snprintf(line, sizeof line, "{\"c3\":\"done\",\"cost\":%.6f,\"tokens\":%.0f,\"in\":%.0f,\"cached\":%.0f,\"cache_write\":%.0f,\"out\":%.0f,\"model\":\"%s\",\"c3ts\":%lld}\n",
+                 cost > 0 ? cost : 0, t->tn.u_in + t->tn.u_cached + t->tn.u_cw + t->tn.u_out, t->tn.u_in, t->tn.u_cached, t->tn.u_cw, t->tn.u_out, mq, (long long)time(NULL));
+    else snprintf(line, sizeof line, "{\"c3\":\"done\",\"cost\":%.6f,\"tokens\":0,\"model\":\"%s\",\"c3ts\":%lld}\n", cost > 0 ? cost : 0, mq, (long long)time(NULL));
+    t->tn.u_has = 0;
     FILE *f = fopen(p, "ab");
     if (f) { fputs(line, f); fclose(f); }
 }

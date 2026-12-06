@@ -14,7 +14,7 @@ typedef struct {
     char tool[64];                /* CS_TOOL: the tool's name */
     char id[96];                  /* CS_TEXT: its message's uuid (roadmap 72); CS_TOOL: its id; CS_TOOL_RESULT: the tool it answers (to pair them: traces); CS_CONTROL: an answer's request_id, the answer in input (roadmap 55) */
     char model[96];               /* CS_INIT: the model it runs */
-    long long in_tokens, out_tokens, cache_read_tokens;   /* CS_RESULT: what the turn used, if it said */
+    long long in_tokens, out_tokens, cache_read_tokens, cache_write_tokens;   /* CS_RESULT: what the turn used, if it said (cache writes: roadmap 110) */
     double cost, duration_ms;     /* CS_RESULT */
     int is_error;                 /* CS_RESULT / CS_TOOL_RESULT */
     int max_turns;                /* CS_RESULT: it stopped at the turn limit (offer to continue, not retry) */

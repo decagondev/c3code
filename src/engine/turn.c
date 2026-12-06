@@ -753,6 +753,7 @@ static void codex_line(Turn *t, const char *line)
             free(t->cx_plan); t->cx_plan = e->text; e->text = NULL;
             if (e->reason) { free(t->cx_plan_why); t->cx_plan_why = e->reason; e->reason = NULL; }
             break;
+        case CX_USAGE: t->ux_in += e->u_in; t->ux_cached += e->u_cached; t->ux_cw += e->u_cw; t->ux_out += e->u_out; break;   /* (roadmap 110) */
         case CX_TURN_DONE:
             if (t->turn_diff) {   /* its changes, where there's no git (roadmap 76): the turn's last diff, counted */
                 static TcSummary s;
@@ -769,6 +770,8 @@ static void codex_line(Turn *t, const char *line)
             if (e->body) signed_out_say(t, e->body);   /* (roadmap 51) */
             if (e->tokens > 0 && t->trace) trace_usage(t->trace, -1, -1, -1, (long long)e->tokens);
             if (e->tokens > 0 && t->sink.usage) t->sink.usage(t->sink.ctx, e->tokens);
+            if (t->ux_in > 0 || t->ux_out > 0) { t->u_in = t->ux_in; t->u_cached = t->ux_cached; t->u_cw = t->ux_cw; t->u_out = t->ux_out; t->u_has = 1; }   /* its calls, summed (roadmap 110) */
+            t->ux_in = t->ux_cached = t->ux_cw = t->ux_out = 0;
             end_turn(t, e->failed, e->failed ? (e->text && !strcmp(e->text, "interrupted") ? "interrupted" : "failed") : NULL, 0, 0);
             if (t->cx_proposed && !e->failed && t->sink.approval) {   /* its plan (roadmap 80): "Implement this plan?", as Claude's is to approve (40) */
                 clear_appr(t);
@@ -1620,6 +1623,10 @@ static void claude_line(Turn *t, const char *line)
                 }
             }
             if (t->trace) trace_usage(t->trace, ev[i].in_tokens, ev[i].out_tokens, ev[i].cache_read_tokens, -1);
+            if (ev[i].in_tokens >= 0 || ev[i].out_tokens >= 0) {   /* the turn's tokens, for cost and cache (roadmap 110) */
+                t->u_in = ev[i].in_tokens > 0 ? (double)ev[i].in_tokens : 0; t->u_cached = ev[i].cache_read_tokens > 0 ? (double)ev[i].cache_read_tokens : 0;
+                t->u_cw = ev[i].cache_write_tokens > 0 ? (double)ev[i].cache_write_tokens : 0; t->u_out = ev[i].out_tokens > 0 ? (double)ev[i].out_tokens : 0; t->u_has = 1;
+            }
             end_turn(t, ev[i].is_error, rf & AR_STARTUP ? "didn't start" : ev[i].is_error ? "stopped" : NULL, ev[i].cost, ev[i].duration_ms / 1000.0);
             if (t->o_agent_changes && t->cl_prompt[0] && t->sink.changes && t->sink.write) put(t, cs_turn_changes(t->cl_prompt));
             if (!(rf & AR_STARTUP) && t->sink.fill && t->sink.write) put(t, cs_context_fill());   /* how full now, by its own measure (roadmap 85) */   /* its changes, where there's no git (roadmap 76): asked now, said when it answers */

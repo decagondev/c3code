@@ -826,6 +826,16 @@ int cx_parse(CxConn *c, const char *line, CxEvent *ev, int max)
             if (!b && text && *text) b = dupstr(text);
             if (b) { CxEvent *e = NEW(CX_THOUGHT); e->text = b; n++; }
         }
+    } else if (method && !strcmp(method, "thread/tokenUsage/updated") && cJSON_IsObject(obj(obj(params, "tokenUsage"), "last")) && max > 0
+               && (!c->thread[0] || !str(params, "threadId") || !strcmp(str(params, "threadId"), c->thread))) {   /* what one model call used (roadmap 110): the turn's is their sum; another thread's (a subagent's, a question on the side) isn't this one's */
+        const cJSON *l = obj(obj(params, "tokenUsage"), "last");
+        CxEvent *e = NEW(CX_USAGE);
+        const cJSON *a = obj(l, "inputTokens"), *b = obj(l, "cachedInputTokens"), *cw = obj(l, "cacheWriteInputTokens"), *d = obj(l, "outputTokens");
+        e->u_in = cJSON_IsNumber(a) ? a->valuedouble : 0;
+        e->u_cached = cJSON_IsNumber(b) ? b->valuedouble : 0;
+        e->u_cw = cJSON_IsNumber(cw) ? cw->valuedouble : 0;
+        e->u_out = cJSON_IsNumber(d) ? d->valuedouble : 0;
+        n++;
     } else if (method && !strcmp(method, "account/rateLimits/updated") && cJSON_IsObject(obj(params, "rateLimits")) && max > 0) {   /* a limit (roadmap 42) */
         CxEvent *e = NEW(CX_LIMIT);
         e->body = cJSON_PrintUnformatted(obj(params, "rateLimits"));

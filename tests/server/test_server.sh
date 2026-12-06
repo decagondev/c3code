@@ -2291,5 +2291,23 @@ with sync_playwright() as p:
 PY
 python3 "$T/fixpage.py" > "$T/fixpage.txt" 2>&1
 ok "the remote page: Ask the agent to fix this, named by its error; sent; gone" "grep -q 'BTN Ask the agent to fix this npm ERR! build failed' '$T/fixpage.txt' && grep -q 'GONE True' '$T/fixpage.txt' && api '/api/thread?id=$FX' | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin)['markdown'].count('This error came up') == 2 else 1)\""
+# --- cost and cache (roadmap 110): every turn's tokens recorded; the report, as the desktop writes it ---
+mkdir -p "$T/ins" && (cd "$T/ins" && git init -q)
+IN=$(api /api/new "{\"folder\":\"$T/ins\"}" | num id)
+ok "no turns yet: said" "api '/api/insights?id=$IN' | grep -q 'No finished turns yet.'"
+for k in 1 2; do api /api/send "{\"id\":$IN,\"text\":\"turn $k\"}" >/dev/null; sleep 1; wait_idle $IN >/dev/null; done; sleep 2
+ins() { api "/api/insights?id=$IN" | python3 -c "import json,sys; print(json.load(sys.stdin)['markdown'])"; }
+ok "each turn's tokens and cost, the share from the cache, a row each" "ins | grep -q '^\*\*2 turns\*\*' && ins | grep -q 'from the cache' && [ \$(ins | grep -c '| 1.2k | 4.0k | 0.0k | 0.3k | \$0.012 |') = 2 ]"
+ok "...recorded with the spending history, in the desktop's record's names" "grep -q '\"in\":1200,\"cached\":4000,\"cache_write\":0,\"out\":300' '$T/data/'*.turns.jsonl"
+cat > "$T/inspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$IN']", timeout=8000); pg.click("[data-id='$IN']"); pg.wait_for_selector("#insbtn", timeout=8000)
+    pg.click("#insbtn"); pg.wait_for_selector("#instext", timeout=8000); pg.wait_for_timeout(800)
+    print("DOC", pg.inner_text("#instext").replace("\n", " | ")); print("TABLE", len(pg.query_selector_all("#instext table tr"))); b.close()
+PY
+python3 "$T/inspage.py" > "$T/inspage.txt" 2>&1
+ok "the remote page: Cost and cache, the report" "grep -q 'DOC .*Cost and cache.*2 turns.*from the cache' '$T/inspage.txt' && grep -q 'TABLE 3' '$T/inspage.txt'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

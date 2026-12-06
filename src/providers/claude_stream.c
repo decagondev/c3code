@@ -54,6 +54,7 @@ void cs_result_from(const cJSON *j, CsEvent *e)
     e->in_tokens = tokens_of(u, "input_tokens");
     e->out_tokens = tokens_of(u, "output_tokens");
     e->cache_read_tokens = tokens_of(u, "cache_read_input_tokens");
+    e->cache_write_tokens = tokens_of(u, "cache_creation_input_tokens");
 }
 
 static void no_ansi(const char *s, char *o, size_t cap)   /* a reason to show: ANSI escapes and line breaks out */

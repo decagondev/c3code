@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.75: Cost and cache, beyond the desktop (round 56, feature 110; plan of record step 111). Feature 110 is done.
+- The remote page ("Cost and cache") and c3 tui (Ctrl+K, "Cost and
+  cache for this thread") now show a thread's report, as the
+  desktop does: every turn's tokens (input, read from the cache,
+  written to it, output), its cost and model, how much came from
+  the cache, the turns that cost more than twice the usual, and
+  advice when the cache or a full context makes turns dearer.
+- c3code-server now records each turn's tokens (Claude Code's and
+  Codex's) with its cost.
+- The remote page now draws tables in Markdown as tables.
+- Tests: unit tests; server checks; a TUI check.
+
 v2.74: "Ask the agent to fix this", beyond the desktop (round 55, feature 109; plan of record step 110). Feature 109 is done.
 - When one of the agent's steps fails, the remote page now offers
   "Ask the agent to fix this", and c3 tui's Ctrl+K has "Ask the

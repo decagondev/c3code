@@ -1531,6 +1531,15 @@ int main(void)
         if (!(failed && sent)) { printf("    (109: failed %d sent %d)\n", failed, sent); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("ask the agent to fix the last error, from c3 tui's Ctrl+K: sent, its error quoted", failed && sent);
     }
+    {   /* cost and cache (roadmap 110): Ctrl+K shows the thread's report, a row a turn */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "cost and cache", 14); pump();
+        pl_pty_write(p, "\r", 1);
+        int shown = wait_for("Cost and cache", 6000) && wait_for("turns", 4000) && screen_has("From cache");
+        pl_pty_write(p, "\x1b", 1); pump();
+        if (!shown) { printf("    (110: shown %d)\n", shown); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("cost and cache in c3 tui's Ctrl+K: the thread's report, its turns' tokens", shown);
+    }
     {   /* what's running now (roadmap 66b): the message box's title says it while a step runs */
         char srv[2000];
         snprintf(srv, sizeof srv, "kill $(cat %s/pid); sleep 0.5; FAKE_PROGRESS=1 FAKE_STEPS=1 "

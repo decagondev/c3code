@@ -184,6 +184,7 @@ typedef struct {
     int o_agent_changes; char *turn_diff; char cl_prompt[40];   /* (roadmap 76) TurnOpts.agent_changes; Codex's last diff of the turn; Claude: the turn's own message's uuid */
     int held_noted;   /* Codex named a faster model whose replies aren't held for a safety check: said once (roadmap 74) */
     char text_uuid[16][40]; int ntext_uuid;   /* the replies' uuids, this session, newest last (Claude Code: a reply a fallback takes back, roadmap 72) */
+    double u_in, u_cached, u_cw, u_out; int u_has; double ux_in, ux_cached, ux_cw, ux_out;   /* the last finished turn's tokens (roadmap 110): u_has until the front end takes them; ux: Codex's, summed over the turn so far */
     char tr_agent[32], tr_model[96], tr_thread[64], tr_project[200], tr_version[24], tr_host[64]; int tr_capture;
     AlMemo al_memo;            /* the limits said (roadmap 42) */
     int retrying;              /* the working line says it retries: cleared by what the agent sends next */

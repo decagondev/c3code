@@ -16,4 +16,9 @@ typedef struct {
  * with at least three turns). hot (n entries, may be NULL) gets 1 for each expensive turn. */
 void usage_summarise(const TurnUsage *t, int n, UsageSummary *out, int *hot);
 
+/* The report (Markdown, malloc'd), in the desktop's words (features/insights, roadmap 110): the totals and the share read
+ * from the cache, a row per turn (whens[i] and models[i] may be NULL), the dear turns marked and why, and the cache and
+ * context advice (ctx_share: how full the context is, 0..1; 0 not known). */
+char *usage_report(const char *title, const TurnUsage *t, const char *const *whens, const char *const *models, int n, double ctx_share);
+
 #endif
