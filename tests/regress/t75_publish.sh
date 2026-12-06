@@ -23,7 +23,7 @@ sleep 7
 SA "$TCY" "/api/thread?id=1" > "$RD/cy2.json"
 shot t75_publish
 finish
-for p in $(pgrep -x c3code-server); do kill -TERM $p; done
+pkill -TERM -f -- "c3code-server --port 8798 --token pubtok" 2>/dev/null   # (its own server alone: another check's may be running)
 check "shared: the team follows the desktop's conversation on the server (Ana's, shared to comment)" '"hello team" in read("'"$RD"'/cy1.json") and "\"owner\":\"Ana\"" in read("'"$RD"'/cy1.json") and "\"share\":\"comment\"" in read("'"$RD"'/cy1.json")'
 check "a teammate's comment comes back into the desktop's conversation, and so into the copy" '"Cy commented on the team server: nice work, check the tokens" in read("'"$RD"'/cy2.json")'
 check "the desktop keeps it shared (the server, its copy)" 'any(t.get("published", {}).get("id") == 1 and t["published"].get("port") == 8798 for t in j["threads"])'

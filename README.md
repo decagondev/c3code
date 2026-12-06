@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.83: Project notes, beyond the desktop (round 64, feature 118; plan of record step 119). Feature 118 is done.
+- The remote page and c3 tui can now ask for project notes, as
+  the desktop's "Suggest project notes" does: a read-only helper
+  reads a thread's last exchange and the repository's AGENTS.md
+  and proposes at most three new, durable rules.
+- One you keep (edited first, if you like) goes under "## Notes"
+  in the project's AGENTS.md (or CLAUDE.md, where that's the one
+  there), and the thread says so.
+- The remote page has "Project notes" beside the thread's other
+  questions; c3 tui has "Suggest project notes from this thread"
+  in Ctrl+K.
+- c3code-server: `POST /api/notes` {id}, `GET /api/notes?id=`,
+  `POST /api/notes/keep` {id, rule}.
+- Fixed (tests): the stand-in Claude's answer for the server's
+  notes check took the place of the desktop suite's own answer;
+  a test's own answer comes first now.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.82: Quiet hours, beyond the desktop (round 63, feature 117; plan of record step 118). Feature 117 is done.
 - c3code-server's phone notifications now have quiet hours, as
   the desktop's do (as 22:00-08:00): what happens in them is held,

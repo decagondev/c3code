@@ -18,7 +18,7 @@ composer "hello from the desktop"; sleep 12
 shot t37_remote
 finish
 curl -s -H "Authorization: Bearer remtok" "http://127.0.0.1:8799/api/thread?id=1" > "$RD/thread.json"
-for p in $(pgrep -x c3code-server); do kill -TERM $p; done
+pkill -TERM -f -- "c3code-server --port 8799 --token remtok" 2>/dev/null   # (its own server alone: another check's may be running)
 check "the server has the thread, with the desktop's message and the agent's reply" '"hello from the desktop" in read("'"$RD"'/thread.json") and "The port is set" in read("'"$RD"'/thread.json")'
 check "the desktop keeps it as a remote thread" 'any(t.get("remote", {}).get("id") == 1 and t["remote"].get("port") == 8799 for t in j["threads"])'
 check "the server link is remembered for next time" 'j["settings"].get("remote_server_last") == "http://127.0.0.1:8799/?t=remtok"'

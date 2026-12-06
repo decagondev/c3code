@@ -179,6 +179,7 @@ them stops compiling without Windows.
 | `work/insights_calc` | the cost and cache arithmetic: totals, the share read from the cache, expensive turns; the report c3code-server answers (`usage_report`, roadmap 110) |
 | `work/next_steps` | what to do next after a turn (roadmap 111): which steps are due, best first, the chip's words, whether a turn ran the tests, the likely test command |
 | `work/sharpen_brief` | the prompt sharpener's request to its helper (roadmap 112), as the desktop and c3code-server ask it, and its reply made ready for the message box (a whole-reply fence taken off) |
+| `work/project_notes` | project notes (roadmap 118): the request to a helper for at most three new rules from a thread's last exchange and AGENTS.md, its answer read, one rule added under "## Notes" in the project's main context file (the desktop's and c3code-server's) |
 | `work/done_checks` | a definition of done (.c3code/done.json): load, run, summarise, the report for the agent; and a project's test command as the one check, with the words it has always been said in (roadmap 113: the desktop's and c3code-server's) |
 | `text/lexer` | the syntax lexers (languages, diff, HTML/XML): tokens to a callback; `text/highlight.c` lays them out in RichEdit |
 | `git/git_core` | running git, the repository's top folder, checkpoints and restores (the machinery behind Undo / Redo) |

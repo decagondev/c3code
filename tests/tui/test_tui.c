@@ -1968,6 +1968,23 @@ int main(void)
         if (!(asked && masked && con && listed && started)) { printf("    (116: asked %d masked %d con %d listed %d started %d)\n", asked, masked, con, listed, started); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Linear in c3 tui's Ctrl+K: its key asked (masked) and checked; your issues; one started, In Progress", asked && masked && con && listed && started);
     }
+    {   /* project notes (roadmap 118): Ctrl+K asks a helper about the last exchange; one rule chosen, edited, kept in AGENTS.md */
+        for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "suggest project notes", 21); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Project notes: one to keep in AGENTS.md", 20000) && screen_has("Run npm run lint before committing.");
+        pl_pty_write(p, "\r", 1);
+        int asked = listed && wait_for("Remember this for the project", 4000);
+        pl_pty_write(p, " (CI too)", 9); pump();
+        pl_pty_write(p, "\r", 1);
+        int kept = asked && wait_for("Remembered for this project.", 5000);
+        char nc[600];
+        snprintf(nc, sizeof nc, "grep -q -- '- Run npm run lint before committing. (CI too)' %s/askp/AGENTS.md", dir);
+        int inf = system(nc) == 0;
+        if (!(listed && asked && kept && inf)) { printf("    (118: listed %d asked %d kept %d in the file %d)\n", listed, asked, kept, inf); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("project notes from c3 tui's Ctrl+K: the helper's rules; one edited and kept in AGENTS.md", listed && asked && kept && inf);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

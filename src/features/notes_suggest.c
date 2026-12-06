@@ -1,5 +1,6 @@
 /* c3code: features/notes_suggest.c. Suggested project notes: after real work, a helper proposes rules for AGENTS.md. */
 #include "app/c3.h"
+#include "work/project_notes.h"
 
 /* ---------- suggested project notes ---------- */
 
@@ -35,16 +36,8 @@ void notes_suggest(Thread *t, BOOL quiet)   /* a hidden read-only helper reads t
     strcpy(sc->model_sel, t->model_sel);
     const char *q = route_model(sc->provider, ROLE_QUICK);
     if (q) snprintf(sc->model_sel, sizeof sc->model_sel, "%s", q);
-    size_t cap = 9000 + 4000;
-    char *pr = malloc(cap);
-    snprintf(pr, cap,
-        "You keep this repository's AGENTS.md: short, durable rules for coding agents working here (conventions, commands to run, gotchas, "
-        "where things live). From the exchange below, propose at most three NEW rules that would clearly help future work here. Only rules "
-        "the exchange supports, nothing already in AGENTS.md, nothing about this one task. Don't change any files.\n\n"
-        "Reply with one JSON object per line, like {\"rule\": \"Run npm run lint before committing.\"}, or reply NONE.\n\n"
-        "AGENTS.md now:\n%.3000s\n\nThe request:\n%.1500s\n\nThe agent's reply:\n%.5000s\n",
-        agents && *agents ? agents : "(none yet)", asked ? asked : "", reply);
-    send_text(sc, pr, NULL, NULL);
+    char *pr = notes_prompt(agents, asked, reply);   /* (work/project_notes: c3code-server asks the same) */
+    if (pr) send_text(sc, pr, NULL, NULL);
     free(pr); free(reply); free(asked); free(agents);
     t->notes_turns = 0;
     if (!quiet) { wcscpy(g_flash, L"Looking for project notes worth keeping\x2026"); g_flash_tick = GetTickCount(); InvalidateRect(g_hwnd, &g_rc_status, FALSE); }
@@ -98,21 +91,13 @@ void notes_done(Thread *sc)   /* the helper's answer: rules become a chip on the
     char *reply = n ? reply_text(v, from, n) : NULL;
     free(v);
     free(storage);
-    char *rules = NULL;
+    char *rules = NULL, list[NOTES_MAX][NOTES_RULE];
     size_t len = 0, cap = 0;
-    int count = 0;
-    for (char *p = reply ? strtok(reply, "\n") : NULL; p && count < 3; p = strtok(NULL, "\n")) {
-        while (*p == ' ' || *p == '`') p++;
-        if (*p != '{') continue;
-        cJSON *j = cJSON_Parse(p);
-        const char *r = j ? jstr(j, "rule") : NULL;
-        if (r && *r && !strchr(r, '\n')) {
-            size_t need = len + strlen(r) + 2;
-            if (need > cap) { cap = need * 2; rules = realloc(rules, cap); }
-            len += (size_t)snprintf(rules + len, cap - len, "%s%s", len ? "\n" : "", r);
-            count++;
-        }
-        cJSON_Delete(j);
+    int count = notes_parse(reply, list, NOTES_MAX);   /* (work/project_notes) */
+    for (int i = 0; i < count; i++) {
+        size_t need = len + strlen(list[i]) + 2;
+        if (need > cap) { cap = need * 2; rules = realloc(rules, cap); }
+        len += (size_t)snprintf(rules + len, cap - len, "%s%s", len ? "\n" : "", list[i]);
     }
     if (t && count) {
         wchar_t lab[120], *w = NULL;

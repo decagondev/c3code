@@ -251,6 +251,10 @@ struct Engine {
     int (*notify_test)(Engine *e, char *err, unsigned errcap);
     /* Linear (roadmap 116): connected, as whom (key: one to check and keep, "" to forget, NULL just to ask; waits for
      * Linear's answer); your open issues (how many, -1 couldn't); a thread started from one (its id in *thread) */
+    /* project notes (roadmap 118): a helper's rules from the thread's last exchange (how many, up to 3 of 400 bytes each; -1
+     * couldn't: err says why; waits for the helper), and one kept under "## Notes" in the project's context file */
+    int (*notes)(Engine *e, int thread, char rules[][400], int max, char *err, unsigned errcap);
+    int (*notes_keep)(Engine *e, int thread, const char *rule, char *err, unsigned errcap);
     int (*linear)(Engine *e, const char *key, char *name, unsigned ncap, char *err, unsigned errcap);
     int (*linear_issues)(Engine *e, EngIssue *out, int max, char *err, unsigned errcap);
     int (*linear_start)(Engine *e, const char *issue, const char *folder, const char *agent, int *thread, char *err, unsigned errcap);

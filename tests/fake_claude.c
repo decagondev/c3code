@@ -435,6 +435,17 @@ static DWORD WINAPI reader(LPVOID p) {
     ExitProcess(0);
     return 0;
 }
+static int reply_file_has(const char *what)   /* whether FAKE_REPLY_FILE says it (a canned answer then yields to it) */
+{
+    const char *f = getenv("FAKE_REPLY_FILE");
+    FILE *rf = f ? fopen(f, "rb") : NULL;
+    if (!rf) return 0;
+    char buf[4096];
+    size_t n = fread(buf, 1, sizeof buf - 1, rf);
+    fclose(rf);
+    buf[n] = 0;
+    return strstr(buf, what) != NULL;
+}
 int main(void) {
 #ifndef _WIN32
     {   /* what it was started with: /proc/self/cmdline, NULs between the arguments */
@@ -609,6 +620,11 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
             if (strstr(g_last_text, "/usage")) {   /* a command it answers itself (roadmap 48): its answer, then the turn's end, no reply */
                 wr("{\"type\":\"system\",\"subtype\":\"local_command_output\",\"content\":\"\\u001b[1mPlan usage\\u001b[0m\\n5-hour limit: 42% used\\nWeekly limit: 10% used\\n\",\"uuid\":\"u\",\"session_id\":\"s\"}");
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"s\"}");
+                continue;
+            }
+            if (strstr(g_last_text, "You keep this repository's AGENTS.md") && !reply_file_has("\"rule\"")) {   /* the project notes helper (roadmap 118): two rules, one a line (a reply file with rules answers instead: the desktop suite's) */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"rule\\\": \\\"Run npm run lint before committing.\\\"}\\n{\\\"rule\\\": \\\"The port is set in src/app.js.\\\"}\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"{\\\"rule\\\": \\\"Run npm run lint before committing.\\\"}\\n{\\\"rule\\\": \\\"The port is set in src/app.js.\\\"}\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
                 continue;
             }
             if (strstr(g_last_text, "say nothing to report")) {   /* a scheduled automation with nothing worth a look (roadmap 114): narrated, then the marker */

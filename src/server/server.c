@@ -31,6 +31,7 @@
 #include "work/ci_checks.h"
 #include "work/next_steps.h"
 #include "work/sharpen_brief.h"
+#include "work/project_notes.h"
 #include "work/automations_core.h"
 #include "work/push_req.h"
 #include "work/linear_api.h"
@@ -117,7 +118,7 @@ typedef struct {
     char linear_id[40];          /* (roadmap 116) the Linear issue it was started from ("" none) */
     char auto_name[96];          /* (roadmap 114) the scheduled automation this turn runs, until it ends */
     int auto_look, aside;        /* an automation's result: worth a look (it needs you, until you open it); quiet (set aside, out of the list) */             /* the checks that ran were the test command's (roadmap 113), not a definition of done */
-    int tighten_brief;           /* (that thread) what's asked of the helper: 1 a clear brief (the sharpener, roadmap 112), 0 plain language */
+    int tighten_brief;           /* (that thread) what's asked of the helper: 0 plain language, 1 a clear brief (the sharpener, roadmap 112), 2 project notes (roadmap 118) */
     int ste_handbacks, ste_handback_sent, ste_score, ste_total, ste_marked;
     int plain_trial;             /* a side of a plain-language trial (roadmap 27b): its number */   /* the checker (work/ste_check): handed back for this request; its last reply's score */
     char handoff_for[40], handoff_by[40];
@@ -3348,9 +3349,9 @@ static void stighten_done(HThread *sc)   /* its answer: the request tightened or
     t->ev_known = 0;
 }
 
-static int stighten_start(HThread *t, const char *text, int brief, char *err, size_t cap)   /* brief: the sharpener's brief (roadmap 112), not plain language */
+static int stighten_start(HThread *t, const char *text, int brief, char *err, size_t cap)   /* brief: 1 the sharpener's brief (roadmap 112), 2 project notes (text: the whole request, roadmap 118), 0 plain language */
 {
-    if (t->tighten_state == 1) { snprintf(err, cap, t->tighten_brief ? "It's sharpening a request already" : "It's tightening a request already"); return 0; }
+    if (t->tighten_state == 1) { snprintf(err, cap, t->tighten_brief == 2 ? "It's looking for project notes already" : t->tighten_brief ? "It's sharpening a request already" : "It's tightening a request already"); return 0; }
     if (!text || strlen(text) < 8) { snprintf(err, cap, "Type a request first (text)"); return 0; }
     PrivacyPolicy pp;
     int local_only = privacy_load(t->folder, &pp) == 1 && pp.local_only;
@@ -3360,9 +3361,9 @@ static int stighten_start(HThread *t, const char *text, int brief, char *err, si
     sc->judge_of = -1;   /* a helper: not listed, not saved */
     sc->tighten_of = t->id;
     if (!strcmp(ag, t->agent)) { snprintf(sc->model, sizeof sc->model, "%s", t->model); snprintf(sc->local_ep, sizeof sc->local_ep, "%s", t->local_ep); }   /* (on its thread's model) */
-    snprintf(sc->title, sizeof sc->title, brief ? "Sharpening for thread %d" : "Tightening for thread %d", t->id);
+    snprintf(sc->title, sizeof sc->title, brief == 2 ? "Project notes for thread %d" : brief ? "Sharpening for thread %d" : "Tightening for thread %d", t->id);
     int l = splain_level(t);
-    char *pr = brief ? sharpen_brief_prompt(text) : plain_tighten_prompt(l > PL_OFF ? l : PL_STANDARD, text);
+    char *pr = brief == 2 ? strdup(text) : brief ? sharpen_brief_prompt(text) : plain_tighten_prompt(l > PL_OFF ? l : PL_STANDARD, text);
     int ok = pr && thread_send(sc, pr);
     free(pr);
     if (!ok) { sc->tighten_of = 0; snprintf(err, cap, "couldn't reach the agent"); return 0; }
@@ -6094,6 +6095,61 @@ static void api_main(void *arg)
             cJSON_AddStringToObject(o, "state", st == 1 ? "working" : st == 2 ? "done" : st == 3 ? "failed" : "none");
             if (st == 2 && t->tightened) cJSON_AddStringToObject(o, "text", t->tightened);
             j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/notes")) {   /* project notes (roadmap 118): POST {id} asks a helper about the thread's last exchange; GET its state and the rules */
+        if (!strcmp(r->method, "POST")) {
+            char *rep2 = last_reply(t), m[200];
+            const char *asked = NULL;
+            for (int k = t->ne - 1; k >= 0 && !asked; k--) if (!strcmp(t->e[k].role, "user")) asked = t->e[k].text;
+            if (t->tn.busy) j->resp = err_reply(409, "It's working: ask when the turn is over.", &j->resp_len);
+            else if (!rep2 || !*rep2) j->resp = err_reply(409, "Nothing to learn from yet: no finished reply in this thread.", &j->resp_len);
+            else {
+                char top[1024], p[1100];
+                if (!git_toplevel(t->folder, top, sizeof top)) snprintf(top, sizeof top, "%s", t->folder);
+                snprintf(p, sizeof p, "%s/AGENTS.md", top);
+                char *agents = pl_read_file(p, NULL), *pr = notes_prompt(agents, asked, rep2);
+                if (!pr || !stighten_start(t, pr, 2, m, sizeof m)) j->resp = err_reply(409, pr ? m : "no memory", &j->resp_len);
+                else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "state", "working"); j->resp = reply(202, o, &j->resp_len); }
+                free(agents); free(pr);
+            }
+            free(rep2);
+        } else {
+            cJSON *o = cJSON_CreateObject();
+            int st = t->tighten_brief == 2 ? t->tighten_state : 0;
+            cJSON_AddStringToObject(o, "state", st == 1 ? "working" : st == 2 ? "done" : st == 3 ? "failed" : "none");
+            if (st == 2) {
+                char rules[NOTES_MAX][NOTES_RULE];
+                int n = notes_parse(t->tightened, rules, NOTES_MAX);
+                cJSON *a = cJSON_AddArrayToObject(o, "rules");
+                for (int k = 0; k < n; k++) cJSON_AddItemToArray(a, cJSON_CreateString(rules[k]));
+            }
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/notes/keep")) {   /* {id, rule}: one rule under "## Notes" in the project's main context file (roadmap 118) */
+        const char *ru = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "rule"));
+        char rule[NOTES_RULE] = "";
+        if (ru) { size_t a = 0, b = strlen(ru); while (ru[a] == ' ' || ru[a] == '-') a++; while (b > a && (ru[b - 1] == ' ' || ru[b - 1] == '\n')) b--; if (b - a < sizeof rule) snprintf(rule, sizeof rule, "%.*s", (int)(b - a), ru + a); }
+        if (!rule[0] || strpbrk(rule, "\r\n")) j->resp = err_reply(400, "The rule: one line, at most 400 characters: {\"rule\": \"Run npm run lint before committing.\"}.", &j->resp_len);
+        else {
+            char top[1024], pa[1100], pc[1100];
+            struct stat st;
+            if (!git_toplevel(t->folder, top, sizeof top)) snprintf(top, sizeof top, "%s", t->folder);
+            snprintf(pa, sizeof pa, "%s/AGENTS.md", top);
+            snprintf(pc, sizeof pc, "%s/CLAUDE.md", top);
+            int cm = notes_claude_main(stat(pa, &st) == 0, stat(pc, &st) == 0);
+            const char *path = cm ? pc : pa;
+            char *cur = pl_read_file(path, NULL), *out = notes_add(cur, rule);
+            if (!out || !pl_write_file(path, out, strlen(out))) j->resp = err_reply(500, "Couldn't write the project's context file.", &j->resp_len);
+            else {
+                char m[600];
+                snprintf(m, sizeof m, "Remembered for this project (%s): %s", cm ? "CLAUDE.md" : "AGENTS.md", rule);
+                add_entry(t, "info", m, 1);
+                t->ev_known = 0;
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "file", path);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+            free(cur); free(out);
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/handoff")) {   /* write a handoff of this thread (work/handoff_core) */
         const char *rc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "for"));

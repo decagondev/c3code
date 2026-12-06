@@ -1,4 +1,5 @@
 #include "app/c3.h"
+#include "work/project_notes.h"
 
 /* this file's own functions */
 static void ctx_paths(const Thread *t, wchar_t *agents, wchar_t *claude);
@@ -53,16 +54,12 @@ void remember_rule(Thread *t, const char *seed)
     BOOL ok = prompt_text(L"Remember this for the project", L"A short rule for every agent working here (it goes into AGENTS.md):", rule, 600);
     g_prompt_ok_label = NULL;
     if (!ok || !rule[0]) return;
-    BOOL claude_main = GetFileAttributesW(agents) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(claude) != INVALID_FILE_ATTRIBUTES;
+    BOOL claude_main = notes_claude_main(GetFileAttributesW(agents) != INVALID_FILE_ATTRIBUTES, GetFileAttributesW(claude) != INVALID_FILE_ATTRIBUTES);   /* (work/project_notes) */
     const wchar_t *path = claude_main ? claude : agents;   /* the file that holds the content */
     char *cur = read_file(path, NULL);
     char *ur = wide_to_utf8(rule);
-    size_t cap = (cur ? strlen(cur) : 0) + strlen(ur) + 64;
-    char *out = malloc(cap);
-    if (!cur || !*cur) snprintf(out, cap, "# Notes for coding agents\n\n## Notes\n\n- %s\n", ur);
-    else if (strstr(cur, "\n## Notes")) snprintf(out, cap, "%s%s- %s\n", cur, cur[strlen(cur) - 1] == '\n' ? "" : "\n", ur);
-    else snprintf(out, cap, "%s%s\n## Notes\n\n- %s\n", cur, cur[strlen(cur) - 1] == '\n' ? "" : "\n", ur);
-    write_text_file(path, out);
+    char *out = notes_add(cur, ur);   /* under "## Notes" (work/project_notes: c3code-server adds it the same) */
+    if (out) write_text_file(path, out);
     char line[700];
     snprintf(line, sizeof line, "Remembered for this project (%s): %s", claude_main ? "CLAUDE.md" : "AGENTS.md", ur);
     log_c3(t, "info", line);

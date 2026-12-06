@@ -2497,6 +2497,34 @@ python3 "$T/linpage.py" > "$T/linpage.txt" 2>&1
 ok "the remote page: Linear: as whom, your issues; one started in a folder, its thread opened" "grep -q 'WHO Connected as Test User' '$T/linpage.txt' && grep -q 'ISSUES ENG-42 / Validate the PORT setting / .*In Review / Start a thread | ENG-43' '$T/linpage.txt' && grep -q 'OPENED ENG-43' '$T/linpage.txt'"
 ok "Linear: forgotten" "api /api/linear '{\"key\":\"\"}' | grep -q '\"connected\":false' && [ ! -e '$T/data/linear.json' ]"
 kill $LINPID 2>/dev/null
+# --- project notes (roadmap 118): a helper proposes rules from the last exchange; one kept under "## Notes" ---
+mkdir -p "$T/pn" && (cd "$T/pn" && git init -q && printf '# Rules\n\nUse tabs.\n' > AGENTS.md)
+PN=$(api /api/new "{\"folder\":\"$T/pn\"}" | num id)
+ok "project notes: nothing to learn from yet, said" "api /api/notes '{\"id\":$PN}' | grep -q 'Nothing to learn from yet'"
+api /api/send "{\"id\":$PN,\"text\":\"fix the port check please\"}" >/dev/null; sleep 1; wait_idle $PN >/dev/null
+api /api/notes "{\"id\":$PN}" > "$T/pn.json"
+for i in $(seq 1 40); do api "/api/notes?id=$PN" | grep -q '"state":"done"' && break; sleep 0.3; done
+ok "project notes: the helper asked as the desktop asks: AGENTS.md as it is, the request, the reply" "grep -q working '$T/pn.json' && INL 'propose at most three NEW rules' '\"Use tabs.\" in L[-1] and \"fix the port check please\" in L[-1] and \"The agent\x27s reply:\" in L[-1]'"
+ok "project notes: the rules it proposed" "api '/api/notes?id=$PN' | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin)['rules']==['Run npm run lint before committing.','The port is set in src/app.js.'] else 1)\""
+ok "project notes: what isn't one rule, refused" "api /api/notes/keep '{\"id\":$PN,\"rule\":\"\"}' | grep -q 'one line' && api /api/notes/keep '{\"id\":$PN,\"rule\":\"a\\nb\"}' | grep -q 'one line'"
+api /api/notes/keep "{\"id\":$PN,\"rule\":\" - Run npm run lint before committing. \"}" >/dev/null
+ok "project notes: one kept under Notes in AGENTS.md, said" "[ \"\$(cat '$T/pn/AGENTS.md')\" = \"\$(printf '# Rules\n\nUse tabs.\n\n## Notes\n\n- Run npm run lint before committing.')\" ] && said $PN 'Remembered for this project (AGENTS.md): Run npm run lint before committing.'"
+mkdir -p "$T/pn2" && (cd "$T/pn2" && git init -q && printf '# Claude\n' > CLAUDE.md)
+PN2=$(api /api/new "{\"folder\":\"$T/pn2\"}" | num id)
+api /api/notes/keep "{\"id\":$PN2,\"rule\":\"Use pnpm.\"}" >/dev/null
+ok "project notes: where CLAUDE.md is the one there, into it" "grep -q -- '- Use pnpm.' '$T/pn2/CLAUDE.md' && [ ! -e '$T/pn2/AGENTS.md' ]"
+cat > "$T/pnpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PN']", timeout=8000); pg.click("[data-id='$PN']"); pg.wait_for_selector("#notesbtn", timeout=8000)
+    pg.click("#notesbtn"); pg.wait_for_selector("[data-notekeep]", timeout=15000)
+    print("RULES", " | ".join(pg.input_value("#note%d" % i) for i in range(len(pg.query_selector_all("[data-notekeep]")))))
+    pg.fill("#note1", "The port is set in src/app.js, and checked in src/port.js."); pg.click("[data-notekeep='1']"); pg.wait_for_timeout(1000)
+    print("KEPT", pg.inner_text("[data-notekeep='1']")); b.close()
+PY
+python3 "$T/pnpage.py" > "$T/pnpage.txt" 2>&1
+ok "the remote page: Project notes: the rules, one edited and kept" "grep -q 'RULES Run npm run lint before committing. | The port is set in src/app.js.' '$T/pnpage.txt' && grep -q 'KEPT Kept' '$T/pnpage.txt' && grep -q -- '- The port is set in src/app.js, and checked in src/port.js.' '$T/pn/AGENTS.md'"
 if [ $FAILS -ne 0 ]; then echo "  (how its servers stopped; this test is process $$:)"; grep 'c3code-server: stopped' "$T/out.txt" | sed 's/^/    /'; ps -o pid=,args= --ppid $$ 2>/dev/null | head -5 | sed 's/^/    /'; fi
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }
