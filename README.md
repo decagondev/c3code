@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.80: Phone notifications, beyond the desktop (round 61, feature 115; plan of record step 116). Feature 115 is done.
+- c3code-server now sends a push to your phone, through ntfy or a
+  Telegram bot, as the desktop does: when a thread needs you,
+  when a turn finishes or fails, and when an automation has
+  something to say. It works with the remote page closed.
+- The remote page has a 📱 button for them (which service, which
+  events, a test); c3 tui has "Phone notifications…" in Ctrl+K.
+- The settings are the server owner's, in <data>/notify.json,
+  readable by the owner alone. Telegram's token is kept there as
+  it is (the server has no store for secrets); the page and c3
+  tui never get it back.
+- c3code-server: `GET /api/notify`, `POST /api/notify`,
+  `POST /api/notify/test`.
+- Tests: unit tests; server checks (a stand-in ntfy and
+  Telegram); a TUI check; the desktop suite.
+
 v2.79: Scheduled automations, beyond the desktop (round 60, feature 114; plan of record step 115). Feature 114 is done.
 - c3code-server now runs scheduled automations, on the machine
   that stays on. They live in its own automations.md, in the

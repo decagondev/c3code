@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <time.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 #include "cJSON.h"
 #include "platform/platform.h"
 #include "core/sse_hub.h"
@@ -30,6 +31,7 @@
 #include "work/next_steps.h"
 #include "work/sharpen_brief.h"
 #include "work/automations_core.h"
+#include "work/push_req.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
 #include "work/insights_calc.h"
@@ -4020,6 +4022,125 @@ static char *sprompt_value(const char *name, void *ctx)   /* a placeholder's val
     return NULL;   /* {{clipboard}} is the person's own: as written */
 }
 
+/* ---- phone notifications (work/push_req, roadmap 115): when a thread needs you, finishes or fails, or an automation has
+ * something to say, a push through ntfy or a Telegram bot, as the desktop sends them. The owner's settings in
+ * <data>/notify.json, written for the owner alone (Telegram's token is kept there in the clear). Sent away from the main
+ * loop. ---- */
+static struct { int service, needs, done, failed, autos; char ntfy[512], tg_token[200], tg_chat[64], tg_api[200]; } g_nf = { 0, 1, 1, 1, 1, "", "", "", "" };
+static struct { int state; char said[300]; } g_nf_test;   /* the last test: 0 none, 1 sending, 2 sent, 3 it couldn't (said says why) */
+
+static void snotify_load(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/notify.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    cJSON *o = s ? cJSON_Parse(s) : NULL;
+    free(s);
+    const char *sv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "service")), *v;
+    g_nf.service = sv && !strcmp(sv, "ntfy") ? 1 : sv && !strcmp(sv, "telegram") ? 2 : 0;
+#define NS(k, f) if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k)))) snprintf(g_nf.f, sizeof g_nf.f, "%s", v)
+    NS("ntfy", ntfy); NS("telegram_token", tg_token); NS("telegram_chat", tg_chat); NS("telegram_api", tg_api);
+#undef NS
+#define NB(k, f) { const cJSON *b = cJSON_GetObjectItemCaseSensitive(o, k); if (cJSON_IsBool(b)) g_nf.f = cJSON_IsTrue(b); }
+    NB("needs", needs); NB("finished", done); NB("failed", failed); NB("automations", autos);
+#undef NB
+    cJSON_Delete(o);
+}
+
+static void snotify_save(void)
+{
+    char p[1100], tmp[1110];
+    snprintf(p, sizeof p, "%s/notify.json", g_data);
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "service", g_nf.service == 1 ? "ntfy" : g_nf.service == 2 ? "telegram" : "off");
+    cJSON_AddStringToObject(o, "ntfy", g_nf.ntfy);
+    if (g_nf.tg_token[0]) cJSON_AddStringToObject(o, "telegram_token", g_nf.tg_token);
+    cJSON_AddStringToObject(o, "telegram_chat", g_nf.tg_chat);
+    if (g_nf.tg_api[0]) cJSON_AddStringToObject(o, "telegram_api", g_nf.tg_api);
+    cJSON_AddBoolToObject(o, "needs", g_nf.needs); cJSON_AddBoolToObject(o, "finished", g_nf.done); cJSON_AddBoolToObject(o, "failed", g_nf.failed); cJSON_AddBoolToObject(o, "automations", g_nf.autos);
+    char *s = cJSON_Print(o);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);   /* (the owner's alone, from the start: the token) */
+    if (fd >= 0) { size_t n = s ? strlen(s) : 0; int ok = s && write(fd, s, n) == (ssize_t)n; close(fd); if (ok) { chmod(tmp, 0600); rename(tmp, p); } else unlink(tmp); }
+    free(s);
+    cJSON_Delete(o);
+}
+
+typedef struct { int service, test; char ntfy[512], tg_token[200], tg_chat[64], tg_api[200]; char *title, *msg, *tags; char said[300]; } SPush;
+
+static void snotify_test_said(void *arg) { SPush *j = arg; g_nf_test.state = strncmp(j->said, "Sent", 4) ? 3 : 2; snprintf(g_nf_test.said, sizeof g_nf_test.said, "%s", j->said); free(j); }
+
+static void snotify_worker(void *arg)
+{
+    SPush *j = arg;
+    PushReq r;
+    int ok = j->service == 1 ? push_ntfy(j->ntfy, j->title, j->msg, j->tags, &r) : j->service == 2 ? push_telegram(j->tg_api, j->tg_token, j->tg_chat, j->title, j->msg, &r) : 0;
+    if (!ok) snprintf(j->said, sizeof j->said, "%s", j->service == 1 ? "ntfy's address isn't one (https://ntfy.sh/your-topic)." : j->service == 2 ? "Telegram needs the bot's token and the chat's id." : "Phone notifications are off.");
+    else {
+        int st = 0;
+        char err[200] = "";
+        char *resp = pl_https_request("POST", r.url, r.headers, r.body, &st, err, sizeof err);
+        if (resp && st >= 200 && st < 300) snprintf(j->said, sizeof j->said, "Sent.");
+        else if (resp) snprintf(j->said, sizeof j->said, "%s answered %d.", j->service == 1 ? "ntfy" : "Telegram", st);
+        else snprintf(j->said, sizeof j->said, "Couldn't reach %s: %.200s", j->service == 1 ? "ntfy" : "Telegram", err[0] ? err : "no answer");
+        free(resp);
+        push_req_free(&r);
+    }
+    memset(j->tg_token, 0, sizeof j->tg_token);
+    free(j->title); free(j->msg); free(j->tags);
+    if (j->test) { if (!pl_post_main(snotify_test_said, j)) free(j); }
+    else free(j);
+}
+
+static void snotify_send(const char *title, const char *msg, const char *tags, int test)
+{
+    if (!g_nf.service) return;
+    SPush *j = calloc(1, sizeof *j);
+    j->service = g_nf.service;
+    j->test = test;
+    snprintf(j->ntfy, sizeof j->ntfy, "%s", g_nf.ntfy);
+    snprintf(j->tg_token, sizeof j->tg_token, "%s", g_nf.tg_token);
+    snprintf(j->tg_chat, sizeof j->tg_chat, "%s", g_nf.tg_chat);
+    snprintf(j->tg_api, sizeof j->tg_api, "%s", g_nf.tg_api);
+    j->title = strdup(title); j->msg = strdup(msg); j->tags = strdup(tags ? tags : "");
+    pl_thread_start(snotify_worker, j);
+}
+
+static void snotify_needs(HThread *t, const char *what, const char *detail)   /* it needs you (or an automation has something to say) */
+{
+    if (t->judge_of || !g_nf.needs) return;
+    char title[300], msg[700];
+    push_words_title(t->title, title, sizeof title);
+    push_words_needs(agent_name(t), what, detail, msg, sizeof msg);
+    snotify_send(title, msg, PUSH_TAG_NEEDS, 0);
+}
+
+static void snotify_turn(HThread *t)   /* a turn ended: finished, or failed (it ended on an error) */
+{
+    if (t->judge_of) return;
+    int failed = t->ne > 0 && !strcmp(t->e[t->ne - 1].role, "error");
+    if ((failed && !g_nf.failed) || (!failed && !g_nf.done)) return;
+    char title[300], msg[300];
+    push_words_title(t->title, title, sizeof title);
+    push_words_turn(agent_name(t), failed, msg, sizeof msg);
+    snotify_send(title, msg, failed ? PUSH_TAG_FAILED : PUSH_TAG_DONE, 0);
+}
+
+static cJSON *snotify_json(void)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "service", g_nf.service == 1 ? "ntfy" : g_nf.service == 2 ? "telegram" : "off");
+    cJSON_AddStringToObject(o, "ntfy", g_nf.ntfy);
+    cJSON_AddBoolToObject(o, "telegram_token_set", g_nf.tg_token[0] != 0);   /* (never the token itself) */
+    cJSON_AddStringToObject(o, "telegram_chat", g_nf.tg_chat);
+    cJSON_AddBoolToObject(o, "needs", g_nf.needs); cJSON_AddBoolToObject(o, "finished", g_nf.done); cJSON_AddBoolToObject(o, "failed", g_nf.failed); cJSON_AddBoolToObject(o, "automations", g_nf.autos);
+    char p[1100];
+    snprintf(p, sizeof p, "%s/notify.json", g_data);
+    cJSON_AddStringToObject(o, "file", p);
+    if (g_nf_test.state) { cJSON *x = cJSON_AddObjectToObject(o, "test"); cJSON_AddStringToObject(x, "state", g_nf_test.state == 1 ? "sending" : g_nf_test.state == 2 ? "sent" : "failed"); if (g_nf_test.state > 1) cJSON_AddStringToObject(x, "said", g_nf_test.said); }
+    return o;
+}
+
 /* ---- scheduled automations (work/automations_core, roadmap 114): <data>/automations.md, in the desktop's format, run
  * on their schedule here, the machine that stays on; the last runs in <data>/automations.json. A quiet result is set
  * aside; the rest need you. ---- */
@@ -4157,7 +4278,11 @@ static void sauto_turn_done(HThread *t)   /* its turn ended: a quiet result is s
     free(rep);
     sautos_set(name, "result", quiet ? "nothing to report" : failed ? "failed" : "reported", 0);
     if (quiet) { add_entry(t, "info", "Nothing to report: set aside.", 1); t->aside = 1; }
-    else { add_entry(t, "info", failed ? "The automation didn't finish: worth a look." : "Automation finished: worth a look.", 1); t->auto_look = 1; }
+    else {
+        add_entry(t, "info", failed ? "The automation didn't finish: worth a look." : "Automation finished: worth a look.", 1);
+        t->auto_look = 1;
+        if (g_nf.autos) { char what[200], *r2 = last_reply(t); snprintf(what, sizeof what, "automation finished: %.120s", name); snotify_needs(t, what, r2 && *r2 ? r2 : NULL); free(r2); }   /* (roadmap 115) */
+    }
     t->ev_known = 0;
     save_index();
 }
@@ -4288,7 +4413,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -4998,6 +5123,30 @@ static void api_main(void *arg)
         if (st == 2) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "error", m); cJSON_AddBoolToObject(o, "needs_trust", 1); j->resp = reply(409, o, &j->resp_len); }
         else if (!st) j->resp = err_reply(400, in ? m : "which plugin, which command?", &j->resp_len);
         else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "message", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/notify")) {   /* phone notifications (roadmap 115): GET them (never the token); POST sets them */
+        if (!strcmp(r->method, "POST")) {
+            const char *sv = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "service")), *v;
+            if (sv && strcmp(sv, "off") && strcmp(sv, "ntfy") && strcmp(sv, "telegram")) { j->resp = err_reply(400, "The service: off, ntfy or telegram.", &j->resp_len); goto nf_done; }
+            if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "ntfy"))) && *v && strncmp(v, "https://", 8) && strncmp(v, "http://", 7)) { j->resp = err_reply(400, "ntfy's address: https://ntfy.sh/your-topic, or your own server's.", &j->resp_len); goto nf_done; }
+            if (sv) g_nf.service = !strcmp(sv, "ntfy") ? 1 : !strcmp(sv, "telegram") ? 2 : 0;
+#define NS(k, f) if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, k)))) snprintf(g_nf.f, sizeof g_nf.f, "%s", v)
+            NS("ntfy", ntfy); NS("telegram_token", tg_token); NS("telegram_chat", tg_chat);
+#undef NS
+#define NB(k, f) { const cJSON *b = cJSON_GetObjectItemCaseSensitive(in, k); if (cJSON_IsBool(b)) g_nf.f = cJSON_IsTrue(b); }
+            NB("needs", needs); NB("finished", done); NB("failed", failed); NB("automations", autos);
+#undef NB
+            snotify_save();
+        }
+        j->resp = reply(200, snotify_json(), &j->resp_len);
+        nf_done:;
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/notify/test")) {   /* one sent now; GET /api/notify says how it went */
+        if (!g_nf.service) j->resp = err_reply(409, "Phone notifications are off: choose ntfy or Telegram first.", &j->resp_len);
+        else {
+            g_nf_test.state = 1;
+            g_nf_test.said[0] = 0;
+            snotify_send("c3code: a test", "Phone notifications from c3code-server work.", PUSH_TAG_DONE, 1);
+            j->resp = reply(202, snotify_json(), &j->resp_len);
+        }
     } else if (!strcmp(r->path, "/api/automations") && strcmp(r->method, "POST")) {   /* the scheduled automations (roadmap 114): each, how it last went, when next */
         j->resp = reply(200, sautos_json(), &j->resp_len);
     } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/automations/run") || !strcmp(r->path, "/api/automations/enable"))) {   /* {name}: run it now; {name, on}: turned off or on, in the file */
@@ -6976,7 +7125,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
         HThread *t = g_t[i];
         int waiting = t->tn.appr.id != NULL || t->tn.ask.id != NULL || t->gate_state == 2;   /* an approval, an MCP server's question, or the review gate's */
         const char *title = t->title[0] ? t->title : "New thread";
-        if (t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); next_after_turn(t); if (t->auto_name[0]) sauto_turn_done(t); }   /* a turn just ended (even when something said as it ended, as Fast is, has the thread republished) */
+        if (t->ev_busy && !t->tn.busy) { record_turn(t, t->cost - t->ev_cost); t->ev_cost = t->cost; done_after_turn(t); next_after_turn(t); if (t->auto_name[0]) sauto_turn_done(t); else snotify_turn(t); }   /* a turn just ended (even when something said as it ended, as Fast is, has the thread republished) */
         if (!t->ev_known) t->ev_cost = t->cost;
         char rw[300];
         running_words(t, rw, sizeof rw);   /* (what's running now changes it too, each second a step's time goes on: roadmap 66b) */
@@ -7017,6 +7166,7 @@ static void publish_changes(void)   /* compare each thread with what the stream 
             if (!t->ev_started || t->ev_ne > t->ne) { t->ev_ne = t->ne; t->ev_started = 1; }   /* a new thread, or entries taken back: its entries from here on (not each time it's said again: an entry that came with it would be lost) */
             t->ev_known = 1;
             t->ev_busy = t->tn.busy;
+            if (waiting && !t->ev_wait) snotify_needs(t, t->tn.appr.id ? "needs your approval" : t->tn.ask.id ? "has a question for you" : "needs you", t->gate_state == 2 ? "the review gate" : NULL);   /* (roadmap 115) */
             t->ev_wait = waiting;
             snprintf(t->ev_title, sizeof t->ev_title, "%s", title);
         }
@@ -7113,6 +7263,7 @@ int main(int argc, char **argv)
     claude_models_load();   /* <data>/claude_models.json (roadmap 68b) */
     strace_load();   /* <data>/traces.json */
     stests_load();   /* <data>/tests.json */
+    snotify_load();   /* <data>/notify.json */
     sgate_load();   /* <data>/review_gate.json */
     stx_load();      /* <data>/trace_export.json */
     ste_settings_load();   /* <data>/plain.json */

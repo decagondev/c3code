@@ -2412,5 +2412,44 @@ with sync_playwright() as p:
 PY
 python3 "$T/aupage.py" > "$T/aupage.txt" 2>&1
 ok "the remote page: Automations, each with what's wrong or when next; one turned off; one run, its thread opened" "grep -q 'NAMES Quiet check | Report | Broken' '$T/aupage.txt' && grep -q \"BROKEN Broken.*schedule isn't one\" '$T/aupage.txt' && grep -q 'OFF Report / daily 09:00 · claude · au · off / Last: .*, reported' '$T/aupage.txt' && grep -q 'OPENED ⏰ Report (' '$T/aupage.txt'"
+# --- phone notifications (roadmap 115): through ntfy or Telegram (a stand-in for both), in the desktop's words ---
+pkill -f "fake_push.py 38897" 2>/dev/null; sleep 0.3
+python3 tests/fake_push.py 38897 "$T/push.log" >/dev/null 2>&1 & PUSHPID=$!; sleep 0.5
+pushed() { python3 -c "import json,sys; L=[json.loads(l) for l in open('$T/push.log')] if __import__('os').path.exists('$T/push.log') else []; sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "notify: off to begin with; a test refused while off" "api /api/notify | grep -q '\"service\":\"off\"' && api /api/notify/test '{}' | grep -q 'Phone notifications are off'"
+ok "notify: what isn't a service, or an address, refused" "api /api/notify '{\"service\":\"pigeon\"}' | grep -q 'off, ntfy or telegram' && api /api/notify '{\"service\":\"ntfy\",\"ntfy\":\"ntfy.sh/x\"}' | grep -q \"ntfy's address\""
+api /api/notify '{"service":"ntfy","ntfy":"http://127.0.0.1:38897/c3topic"}' >/dev/null
+api /api/notify/test '{}' >/dev/null
+for i in $(seq 1 30); do api /api/notify | grep -q '"state":"sent"' && break; sleep 0.3; done
+ok "notify: a test through ntfy, sent, and said" "api /api/notify | grep -q '\"said\":\"Sent.\"' && pushed 'any(x[\"path\"]==\"/c3topic\" and x[\"title\"]==\"c3code: a test\" for x in L)' && [ \"\$(stat -c %a '$T/data/notify.json')\" = 600 ]"
+mkdir -p "$T/nf" && (cd "$T/nf" && git init -q)
+NF=$(api /api/new "{\"folder\":\"$T/nf\"}" | num id)
+api /api/send "{\"id\":$NF,\"text\":\"hello from the phone test\"}" >/dev/null; sleep 1; wait_idle $NF >/dev/null
+for i in $(seq 1 20); do pushed 'any("finished its turn" in x["body"] for x in L)' && break; sleep 0.3; done
+ok "notify: a finished turn, pushed in the desktop's words" "pushed 'any(x[\"title\"]==\"c3code: hello from the phone test\" and x[\"body\"]==\"Claude finished its turn.\" and x[\"tags\"]==\"white_check_mark\" for x in L)'"
+mkdir -p "$T/nf2" && (cd "$T/nf2" && git init -q)
+NX2=$(api /api/new "{\"folder\":\"$T/nf2\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$NX2,\"text\":\"do the task\"}" >/dev/null
+wait_appr $NX2; sleep 1
+ok "notify: a thread that needs you" "pushed 'any(x[\"body\"]==\"Codex needs your approval\" and x[\"tags\"]==\"raising_hand\" for x in L)'"
+api /api/approve "{\"id\":$NX2,\"choice\":0}" >/dev/null; sleep 0.5; wait_appr $NX2 && api /api/approve "{\"id\":$NX2,\"choice\":0}" >/dev/null; wait_idle $NX2 >/dev/null
+api /api/notify '{"finished":false}' >/dev/null; N0=$(wc -l < "$T/push.log")
+api /api/send "{\"id\":$NF,\"text\":\"and again\"}" >/dev/null; sleep 1; wait_idle $NF >/dev/null; sleep 1
+ok "notify: a finished turn, not when that's turned off" "[ \$(wc -l < '$T/push.log') = $N0 ]"
+api /api/automations/run '{"name":"Report"}' >/dev/null
+for i in $(seq 1 30); do pushed 'any("automation finished: Report" in x["body"] for x in L)' && break; sleep 0.3; done
+ok "notify: an automation with something to say" "pushed 'any(x[\"body\"].startswith(\"Claude automation finished: Report: \") for x in L)'"
+TN=$(api /api/people/add '{"name":"Nia"}' | num token)   # (a teammate of its own: the data folder was started again above)
+api /api/notify '{"service":"telegram","telegram_token":"123:ABC","telegram_chat":"42"}' >/dev/null
+ok "notify: Telegram's token kept for the owner alone, never sent back" "api /api/notify | grep -q '\"telegram_token_set\":true' && ! api /api/notify | grep -q '123:ABC' && grep -q '123:ABC' '$T/data/notify.json' && [ \"\$(stat -c %a '$T/data/notify.json')\" = 600 ]"
+kill -TERM $SPID; wait $SPID 2>/dev/null
+python3 -c "import json; p='$T/data/notify.json'; j=json.load(open(p)); j['telegram_api']='http://127.0.0.1:38897'; json.dump(j,open(p,'w'))"
+start
+api /api/notify/test '{}' >/dev/null
+for i in $(seq 1 30); do api /api/notify | grep -q '"state":"sent"' && break; sleep 0.3; done
+ok "notify: through Telegram (after a restart: kept)" "pushed 'any(x[\"path\"]==\"/bot123:ABC/sendMessage\" and json.loads(x[\"body\"])[\"chat_id\"]==\"42\" and json.loads(x[\"body\"])[\"text\"].startswith(\"c3code: a test\") for x in L)'"
+ok "notify and automations: the server's owner's alone" "as $TN /api/notify | grep -q 'Only the server.s owner' && as $TN /api/notify/test '{}' | grep -q 'Only the server.s owner' && as $TN /api/automations | grep -q 'Only the server.s owner'"
+kill $PUSHPID 2>/dev/null
+if [ $FAILS -ne 0 ] && ! kill -0 $SPID 2>/dev/null; then echo "  (the server had stopped before the end: its last words)"; tail -5 "$T/out.txt" | sed 's/^/    /'; fi
 kill -TERM $SPID; wait $SPID 2>/dev/null
 echo; [ $FAILS -eq 0 ] && echo "Server: all checks passed." || { echo "Server: $FAILS checks failed."; exit 1; }

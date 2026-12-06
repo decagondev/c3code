@@ -69,9 +69,9 @@ static void CALLBACK digest_tick(HWND h, UINT m, UINT_PTR id, DWORD t)   /* quie
 static void push_send(const char *title, const char *message, const char *tags, BOOL test)
 {
     if (!g_push_service || (!test && g_push_away_only && c3code_in_front())) return;
-    int urgent = tags && !strcmp(tags, "raising_hand");
+    int urgent = tags && !strcmp(tags, PUSH_TAG_NEEDS);
     if (!test && quiet_hours_now(g_push_quiet, minute_now()) && !(urgent && g_push_quiet_urgent)) {   /* quiet hours: held for the digest */
-        if (urgent) g_held_needs++; else if (tags && !strcmp(tags, "x")) g_held_fail++; else g_held_done++;
+        if (urgent) g_held_needs++; else if (tags && !strcmp(tags, PUSH_TAG_FAILED)) g_held_fail++; else g_held_done++;
         if (!g_digest_timer) g_digest_timer = SetTimer(NULL, 0, 60000, digest_tick);
         return;
     }
@@ -93,9 +93,9 @@ static void on_attention(const Event *e, void *ctx)   /* a thread needs you */
     Thread *t = thread_by_id(e->thread);
     if (!t || !g_push_needs || t->scratch_for) return;
     char title[300], msg[600];
-    snprintf(title, sizeof title, "c3code: %.200s", t->title);
-    snprintf(msg, sizeof msg, "%s %s%s%.400s", k_prov_names_a[t->provider], e->text ? e->text : "needs you", e->data ? ": " : "", e->data ? (const char *)e->data : "");
-    push_send(title, msg, "raising_hand", FALSE);
+    push_words_title(t->title, title, sizeof title);   /* (work/push_req: c3code-server says it the same) */
+    push_words_needs(k_prov_names_a[t->provider], e->text, e->data ? (const char *)e->data : NULL, msg, sizeof msg);
+    push_send(title, msg, PUSH_TAG_NEEDS, FALSE);
 }
 
 static void on_turn_done(const Event *e, void *ctx)   /* a turn finished, or failed */
@@ -106,9 +106,9 @@ static void on_turn_done(const Event *e, void *ctx)   /* a turn finished, or fai
     BOOL failed = t->offer == 1;   /* Retry is on offer: it went wrong */
     if ((failed && !g_push_fail) || (!failed && !g_push_done)) return;
     char title[300], msg[300];
-    snprintf(title, sizeof title, "c3code: %.200s", t->title);
-    snprintf(msg, sizeof msg, failed ? "%s's turn failed." : "%s finished its turn.", k_prov_names_a[t->provider]);
-    push_send(title, msg, failed ? "x" : "white_check_mark", FALSE);
+    push_words_title(t->title, title, sizeof title);
+    push_words_turn(k_prov_names_a[t->provider], failed, msg, sizeof msg);
+    push_send(title, msg, failed ? PUSH_TAG_FAILED : PUSH_TAG_DONE, FALSE);
 }
 
 __attribute__((constructor)) static void push_listen(void)

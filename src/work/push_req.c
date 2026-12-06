@@ -48,3 +48,17 @@ int push_telegram(const char *api, const char *token, const char *chat_id, const
 }
 
 void push_req_free(PushReq *r) { free(r->body); r->body = NULL; }
+
+/* ---- the desktop's words for each push (roadmap 115: the desktop's and c3code-server's) ---- */
+
+void push_words_title(const char *thread_title, char *out, size_t cap) { snprintf(out, cap, "c3code: %.200s", thread_title && *thread_title ? thread_title : "New thread"); }
+
+void push_words_needs(const char *agent, const char *what, const char *detail, char *out, size_t cap)
+{
+    snprintf(out, cap, "%s %s%s%.400s", agent ? agent : "The agent", what && *what ? what : "needs you", detail && *detail ? ": " : "", detail && *detail ? detail : "");
+}
+
+void push_words_turn(const char *agent, int failed, char *out, size_t cap)
+{
+    snprintf(out, cap, failed ? "%s's turn failed." : "%s finished its turn.", agent ? agent : "The agent");
+}

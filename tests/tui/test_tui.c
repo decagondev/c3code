@@ -1886,6 +1886,40 @@ int main(void)
         if (!(listed && asked && ran)) { printf("    (114: listed %d asked %d ran %d)\n", listed, asked, ran); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("scheduled automations in c3 tui's Ctrl+K: listed with when next; one run now, its thread opened, its result said", listed && asked && ran);
     }
+    {   /* phone notifications (roadmap 115): Ctrl+K: through ntfy (a stand-in), its address asked; a test sent, how it went said */
+        char pc[600];
+        if (system("pkill -f '[f]ake_push.py 38898' 2>/dev/null")) {}   /* (one left by an interrupted run; on its own line: a line that also starts it would match itself) */
+        snprintf(pc, sizeof pc, "python3 tests/fake_push.py 38898 %s/push.log >/dev/null 2>&1 & echo $! > %s/push.pid; sleep 0.5", dir, dir);
+        if (system(pc)) {}
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "phone notifications", 19); pump();
+        pl_pty_write(p, "\r", 1);
+        int shown = wait_for("Phone notifications: off", 4000) && screen_has("Send through ntfy");
+        pl_pty_write(p, "\r", 1);
+        int asked = shown && wait_for("the topic's address", 3000);
+        pl_pty_write(p, "http://127.0.0.1:38898/tuitopic", 31); pump();
+        pl_pty_write(p, "\r", 1);
+        int set = asked && wait_for("Pushes go through ntfy now.", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "phone notifications", 19); pump();
+        pl_pty_write(p, "\r", 1);
+        int again = wait_for("Phone notifications: through ntfy", 4000);
+        pl_pty_write(p, "test push", 9); pump();
+        int picked = wait_for("Send a test push", 2000);
+        if (!(again && picked)) { printf("    (115: again %d picked %d)\n", again, picked); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "\r", 1);
+        int sent = set && wait_for("Sent: it should be on your phone now.", 8000);
+        snprintf(pc, sizeof pc, "grep -q '\"path\": \"/tuitopic\"' %s/push.log", dir);
+        int got = system(pc) == 0;
+        if (!(sent && got)) {   /* (what the server says of it, and whether the stand-in is there) */
+            snprintf(pc, sizeof pc, "echo \"    server: $(curl -s -H 'Authorization: Bearer tk' http://127.0.0.1:8783/api/notify)\"; echo \"    stand-in: $(ps -o pid=,args= -p $(cat %s/push.pid) 2>&1)\"; echo \"    log: $(cat %s/push.log 2>&1 | head -c 300)\"", dir, dir);
+            if (system(pc)) {}
+        }
+        snprintf(pc, sizeof pc, "kill $(cat %s/push.pid) 2>/dev/null", dir);
+        if (system(pc)) {}
+        if (!(shown && asked && set && sent && got)) { printf("    (115: shown %d asked %d set %d sent %d got %d)\n", shown, asked, set, sent, got); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("phone notifications from c3 tui's Ctrl+K: through ntfy, its address asked; a test sent and said", shown && asked && set && sent && got);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

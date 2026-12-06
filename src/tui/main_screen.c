@@ -14,14 +14,14 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
     { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Another model when Claude's fails\xE2\x80\xA6", C_FALLBACK, -1 }, { "Send to background (what Claude Code runs now)", C_TO_BG, -1 }, { "Claude Code's status", C_CL_STATUS, -1 }, { "Move this thread to another folder\xE2\x80\xA6", C_CD, -1 }, { "Trust the folder Claude Code asked about", C_CD_TRUST, -1 }, { "Work in another repository too\xE2\x80\xA6", C_REPO_ADD, -1 }, { "Remove one of this thread's other repositories\xE2\x80\xA6", C_REPO_REMOVE, -1 }, { "Show or hide the agent's reasoning", C_REASONING, -1 }, { "Check CI for this branch", C_CI, -1 }, { "Ask the agent to fix the failing checks", C_CI_FIX, -1 }, { "Pull requests\xE2\x80\xA6", C_PRS, -1 }, { "Limit this thread's spending\xE2\x80\xA6", C_BUDGET, -1 }, { "Ask the agent to fix the last error", C_FIX, -1 }, { "Cost and cache for this thread", C_INSIGHTS, -1 }, { "What to do next\xE2\x80\xA6", C_NEXT, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
-    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 },
+    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 }, { "Phone notifications\xE2\x80\xA6", C_NOTIFY, -1 },
     { "Plain language: check the last reply", C_PL_CHECK, -1 }, { "Plain language: hand back the worst sentences (or not)", C_PL_HANDBACK, -1 },
     { "Plain language: does it help? Try what you typed both ways", C_PL_TRIAL, -1 }, { "Plain language: the trial's report", C_PL_TRIAL_REPORT, -1 },
     { "Review gate: on or off for this project", C_GATE, -1 }, { "Review gate: answer it (commit anyway, send the findings, or neither)\xE2\x80\xA6", C_GATE_ANSWER, -1 },
@@ -72,6 +72,7 @@ struct MainScreen {
     PalItem lm_items[64]; char lm_labels[64][160], lm_ep[64][40], lm_model[64][96]; int nlm;   /* local models to pick from */
     int tr_rec, tr_con; char tr_title[120];   /* traces: as they were when asked */
     EngCmd ac[96]; int nac; PalItem ac_items[96]; char ac_label[96][150];   /* the agent's own commands or skills, as last asked (roadmap 48b) */
+    EngNotify nf; PalItem nf_items[8]; int nf_act[8], nf_testing, nf_tick; char nf_label[8][120], nf_body[500], nf_tok[200];   /* phone notifications (roadmap 115), as last asked */
     EngAuto au[32]; int nau, au_at; PalItem au_items[32], auk_items[3]; char au_right[32][220], au_file[600];   /* the server's scheduled automations (roadmap 114), as last asked */
     EngNext nx[5]; int nnx; PalItem nx_items[5];   /* what to do next (roadmap 111), as last asked */
     EngPr pr[50]; int npr, pr_at, pr_ncom; PalItem pr_items[50]; char pr_label[50][220]; PalItem prk_items[3];   /* other people's pull requests (roadmap 107): the list; the one chosen, its review comments */
@@ -400,6 +401,35 @@ static void open_commands(MainScreen *m)   /* the palette, with today's keys bes
     m->pal_mode = 0;
 }
 
+static void json_esc(const char *in, char *out, size_t cap)   /* a string's inside, for a JSON string: quotes, backslashes and control characters escaped */
+{
+    size_t k = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p && k + 7 < cap; p++) {
+        if (*p == '"' || *p == '\\') { out[k++] = '\\'; out[k++] = (char)*p; }
+        else if (*p < 0x20) k += (size_t)snprintf(out + k, cap - k, "\\u%04x", *p);
+        else out[k++] = (char)*p;
+    }
+    out[k] = 0;
+}
+
+static void nf_open(MainScreen *m)   /* phone notifications (roadmap 115): how they're sent, when, a test */
+{
+    const EngNotify *n = &m->nf;
+    int k = 0;
+    int on = strcmp(n->service, "off") != 0;
+    snprintf(m->nf_label[k], sizeof m->nf_label[k], "Send through ntfy\xE2\x80\xA6"); m->nf_items[k] = (PalItem){ m->nf_label[k], !strcmp(n->service, "ntfy") ? n->ntfy : "a topic's address", k + 1 }; m->nf_act[k++] = 1;
+    snprintf(m->nf_label[k], sizeof m->nf_label[k], "Send through Telegram\xE2\x80\xA6"); m->nf_items[k] = (PalItem){ m->nf_label[k], !strcmp(n->service, "telegram") ? "now" : "a bot's token and a chat's id", k + 1 }; m->nf_act[k++] = 2;
+    if (on) { snprintf(m->nf_label[k], sizeof m->nf_label[k], "Turn them off"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 3; }
+    snprintf(m->nf_label[k], sizeof m->nf_label[k], "When a thread needs you: %s", n->needs ? "on" : "off"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 4;
+    snprintf(m->nf_label[k], sizeof m->nf_label[k], "When a turn finishes: %s", n->finished ? "on" : "off"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 5;
+    snprintf(m->nf_label[k], sizeof m->nf_label[k], "When a turn fails: %s", n->failed ? "on" : "off"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 6;
+    snprintf(m->nf_label[k], sizeof m->nf_label[k], "When an automation has something to say: %s", n->autos ? "on" : "off"); m->nf_items[k] = (PalItem){ m->nf_label[k], NULL, k + 1 }; m->nf_act[k++] = 7;
+    if (on) { snprintf(m->nf_label[k], sizeof m->nf_label[k], "Send a test push"); m->nf_items[k] = (PalItem){ m->nf_label[k], n->test_said[0] ? n->test_said : NULL, k + 1 }; m->nf_act[k++] = 8; }
+    palette_open(&m->pal, m->nf_items, k);
+    m->pal.title = !strcmp(n->service, "ntfy") ? "Phone notifications: through ntfy" : !strcmp(n->service, "telegram") ? "Phone notifications: through Telegram" : "Phone notifications: off";
+    m->pal_mode = 48;
+}
+
 static const char *k_agents_lc[] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot" };
 
 static void palette_intent(MainScreen *m)   /* the query as a request: pinned first, if it's one c3 tui can do exactly */
@@ -518,6 +548,20 @@ int ms_tick(MainScreen *m)
         m->nlp = m->e->loops(m->e, &m->lp);
         if (m->lsel >= m->nlp) m->lsel = m->nlp ? m->nlp - 1 : 0;
         return 1;
+    }
+    if (m->nf_testing && ++m->nf_tick % 4 == 0) {   /* a test push (roadmap 115): how it went? */
+        char e2[200] = "";
+        EngNotify n;
+        if (!m->e->notify(m->e, NULL, &n, e2, sizeof e2)) { m->nf_testing = 0; say(m, e2[0] ? e2 : "Couldn't ask the server."); return 1; }
+        if (strcmp(n.test_state, "sending")) {
+            char w[400];
+            m->nf_testing = 0;
+            m->nf = n;
+            if (!strcmp(n.test_state, "sent")) snprintf(w, sizeof w, "Sent: it should be on your phone now.");
+            else snprintf(w, sizeof w, "It didn't go: %.300s", n.test_said);
+            say(m, w);
+            return 1;
+        }
     }
     if (m->pl_tightening && ++m->pl_tick % 4 == 0) {   /* the request being tightened: back yet? */
         char *tx = NULL;
@@ -1180,6 +1224,12 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->asking_note = 12;
         break;
     }
+    case C_NOTIFY: {   /* phone notifications from the server (roadmap 115) */
+        if (!m->e->notify) { say(m, "That needs c3code-server."); break; }
+        if (!m->e->notify(m->e, NULL, &m->nf, err, sizeof err)) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        nf_open(m);
+        break;
+    }
     case C_AUTOS: {   /* the server's scheduled automations (roadmap 114): listed; one chosen, what to do with it */
         if (!m->e->autos) { say(m, "That needs c3code-server."); break; }
         int n = m->e->autos(m->e, m->au, 32, m->au_file, sizeof m->au_file, err, sizeof err);
@@ -1626,9 +1676,25 @@ int ms_key(MainScreen *m, const TermKey *k)
         return 1;
     }
     if (m->asking_note) {   /* a comment; a teammate's name */
-        if (k->key == K_ESC) { m->asking_note = 0; return 1; }
+        if (k->key == K_ESC) { m->asking_note = 0; memset(m->nf_tok, 0, sizeof m->nf_tok); return 1; }
         if (input_key(&m->notein, k) == 2 && (m->asking_note == 4 || m->asking_note == 12 || (m->notein.buf && *m->notein.buf))) {
-            if (m->asking_note == 12) {   /* its project's test command (roadmap 113) */
+            if (m->asking_note == 13 || m->asking_note == 15) {   /* ntfy's address; Telegram's chat, after its token (roadmap 115) */
+                char js[1600], v1[1100], v2[420];
+                json_esc(m->notein.buf ? m->notein.buf : "", v1, sizeof v1);
+                json_esc(m->nf_tok, v2, sizeof v2);
+                if (m->asking_note == 13) snprintf(js, sizeof js, "{\"service\":\"ntfy\",\"ntfy\":\"%s\"}", v1);
+                else snprintf(js, sizeof js, "{\"service\":\"telegram\",\"telegram_chat\":\"%s\"%s%s%s}", v1, m->nf_tok[0] ? ",\"telegram_token\":\"" : "", m->nf_tok[0] ? v2 : "", m->nf_tok[0] ? "\"" : "");
+                memset(m->nf_tok, 0, sizeof m->nf_tok);   /* (the token: gone from here) */
+                memset(v2, 0, sizeof v2);
+                if (m->e->notify(m->e, js, &m->nf, err, sizeof err)) { m->asking_note = 0; say(m, !strcmp(m->nf.service, "ntfy") ? "Pushes go through ntfy now. Ctrl+K > Phone notifications > Send a test." : "Pushes go through Telegram now. Ctrl+K > Phone notifications > Send a test."); }
+                else say(m, err[0] ? err : "Couldn't ask the server.");
+                memset(js, 0, sizeof js);
+            } else if (m->asking_note == 14) {   /* Telegram's token: kept until its chat is asked */
+                snprintf(m->nf_tok, sizeof m->nf_tok, "%s", m->notein.buf ? m->notein.buf : "");
+                snprintf(m->nf_body, sizeof m->nf_body, "Telegram: the chat's id (a number; your own chat with the bot: ask @userinfobot). Enter to use it, Esc to cancel");
+                input_set(&m->notein, m->nf.chat);
+                m->asking_note = 15;
+            } else if (m->asking_note == 12) {   /* its project's test command (roadmap 113) */
                 char cmd[512] = "";
                 if (m->e->tests(m->e, m->cur, m->notein.buf ? m->notein.buf : "", cmd, sizeof cmd, NULL, 0, err, sizeof err)) { char sm[600]; if (cmd[0]) snprintf(sm, sizeof sm, "Test command: %.500s. It runs after a turn that changes files.", cmd); else snprintf(sm, sizeof sm, "No test command now."); say(m, sm); m->asking_note = 0; }
                 else say(m, err[0] ? err : "Couldn't ask the server.");
@@ -1982,6 +2048,23 @@ int ms_key(MainScreen *m, const TermKey *k)
             m->pal_mode = 0;
             if (!m->e->set_fallback(m->e, r == 1 ? "" : m->fb[r - 2].value, said, sizeof said, fe, sizeof fe)) say(m, fe[0] ? fe : "Couldn't ask the server.");
             else say(m, said[0] ? said : "Chosen.");
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 48 && r <= 8) {   /* phone notifications (roadmap 115): one chosen */
+            int na = m->nf_act[r - 1];
+            m->pal_mode = 0;
+            if (na == 1) { snprintf(m->nf_body, sizeof m->nf_body, "ntfy: the topic's address (https://ntfy.sh/your-topic, or your own server's). Pushes go there from the server. Enter to use it, Esc to cancel"); input_set(&m->notein, !strcmp(m->nf.service, "ntfy") ? m->nf.ntfy : ""); m->asking_note = 13; return 1; }
+            if (na == 2) { snprintf(m->nf_body, sizeof m->nf_body, "Telegram: the bot's token (from @BotFather). It's kept in the server's notify.json, for its owner alone, as it is. Enter, then the chat's id; Esc to cancel"); input_set(&m->notein, ""); m->asking_note = 14; return 1; }
+            if (na == 8) {
+                if (!m->e->notify_test(m->e, err, sizeof err)) say(m, err[0] ? err : "Couldn't ask the server.");
+                else { m->nf_testing = 1; m->nf_tick = 0; say(m, "Sending a test\xE2\x80\xA6"); }
+                return 1;
+            }
+            const char *set = na == 3 ? "{\"service\":\"off\"}" : na == 4 ? (m->nf.needs ? "{\"needs\":false}" : "{\"needs\":true}") : na == 5 ? (m->nf.finished ? "{\"finished\":false}" : "{\"finished\":true}")
+                            : na == 6 ? (m->nf.failed ? "{\"failed\":false}" : "{\"failed\":true}") : (m->nf.autos ? "{\"automations\":false}" : "{\"automations\":true}");
+            if (!m->e->notify(m->e, set, &m->nf, err, sizeof err)) { say(m, err[0] ? err : "Couldn't ask the server."); return 1; }
+            say(m, na == 3 ? "Phone notifications are off." : "Changed.");
+            nf_open(m);
             return 1;
         }
         if (r >= 1 && m->pal_mode == 46 && r - 1 < m->nau) {   /* an automation chosen (roadmap 114): run it now, turn it off or on, its last run */
@@ -2738,8 +2821,8 @@ void ms_draw(MainScreen *m, Screen *s)
         input_draw(&m->flowin, s, fr, th, 1, NULL);
     }
     if (m->asking_note) {   /* a comment, a teammate's name */
-        Modal q = { m->asking_note == 12 ? "Test command for this project" : m->asking_note == 11 ? "Spending limit for this thread" : m->asking_note == 9 ? "Work in another repository too" : m->asking_note == 10 ? "Remove one of this thread's other repositories" : m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : m->asking_note == 7 ? "Use another model" : m->asking_note == 8 ? "Sign in to an MCP server" : "Take over this thread here",
-                    m->asking_note == 12 ? m->tests_body : m->asking_note == 11 ? m->budget_body
+        Modal q = { m->asking_note == 13 ? "Phone notifications: ntfy" : m->asking_note == 14 || m->asking_note == 15 ? "Phone notifications: Telegram" : m->asking_note == 12 ? "Test command for this project" : m->asking_note == 11 ? "Spending limit for this thread" : m->asking_note == 9 ? "Work in another repository too" : m->asking_note == 10 ? "Remove one of this thread's other repositories" : m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : m->asking_note == 7 ? "Use another model" : m->asking_note == 8 ? "Sign in to an MCP server" : "Take over this thread here",
+                    m->asking_note >= 13 && m->asking_note <= 15 ? m->nf_body : m->asking_note == 12 ? m->tests_body : m->asking_note == 11 ? m->budget_body
                     : m->asking_note == 9 || m->asking_note == 10 ? m->repos_body
                     : m->asking_note == 6 ? m->si_body
                     : m->asking_note == 8 ? m->mf_body
@@ -2752,14 +2835,20 @@ void ms_draw(MainScreen *m, Screen *s)
         modal_draw(&q, s, th);
         int w = W > 70 ? 60 : W - 4;
         Rect fr = { (W - w) / 2 + 3, H / 2, w - 6, 1 };
-        if (m->asking_note == 6 || m->asking_note == 8 || m->asking_note == 9 || m->asking_note == 10 || m->asking_note == 11 || m->asking_note == 12) {   /* a long text (the sign-in's link): the box's last free row, as modal_draw sizes it */
+        if (m->asking_note == 6 || m->asking_note == 8 || m->asking_note == 9 || m->asking_note == 10 || m->asking_note >= 11) {   /* a long text (the sign-in's link): the box's last free row, as modal_draw sizes it */
             int lines = 1 + (w > 6 ? (int)utf8_columns(q.body) / (w - 6) : 0);
             for (const char *b = q.body; (b = strchr(b, '\n')); b++) lines++;
             int h = lines + 5;
             fr.y = (H - h) / 2 + h - 3;
         }
         screen_fill(s, fr.x, fr.y, fr.w, 1, ' ', th->sel_dim);
-        input_draw(&m->notein, s, fr, th, 1, NULL);
+        if (m->asking_note == 14) {   /* Telegram's token: masked */
+            char dots[80];
+            size_t n = m->notein.len < sizeof dots - 1 ? m->notein.len : sizeof dots - 1;
+            memset(dots, '*', n);
+            dots[n] = 0;
+            screen_text(s, fr.x, fr.y, dots, th->text, fr.w);
+        } else input_draw(&m->notein, s, fr, th, 1, NULL);
     }
     if (m->person_shown) modal_draw(&m->person_modal, s, th);
     if (m->si_shown) modal_draw(&m->si_modal, s, th);

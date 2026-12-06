@@ -37,6 +37,7 @@ typedef struct { char behavior[8], source[24], rule[400], where[60]; } EngRule; 
 typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skill, on or off (roadmap 70b) */   /* what Codex found of Claude Code's setup (roadmap 69b) */   /* a model to pick (roadmap 68b) */
 
 typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
+typedef struct { char service[12], ntfy[512], chat[64], test_state[12], test_said[300]; int token_set, needs, finished, failed, autos; } EngNotify;   /* phone notifications from the server (roadmap 115) */
 typedef struct { char name[96], schedule[48], agent[16], folder[300], last[160], next[40], wrong[300]; int enabled, thread; } EngAuto;   /* a scheduled automation on the server (roadmap 114) */
 typedef struct { char kind[12], label[240]; } EngNext;   /* what to do next (roadmap 111): "ci", "tests", "risk", "commit", "spec", in the desktop's words */
 typedef struct { int number; char title[200], about[240]; } EngPr;   /* a pull request (roadmap 107): about: its author, branch, draft, review in words */   /* saved: one of your saved prompts, its text filled for the thread in prompt (roadmap 104) */   /* one of the agent's own commands ("/") or skills ("$") (roadmap 48b) */
@@ -244,6 +245,9 @@ struct Engine {
      * *thread), or turned off or on ("run", "on", "off") */
     int (*autos)(Engine *e, EngAuto *out, int max, char *file, unsigned fcap, char *err, unsigned errcap);
     int (*auto_do)(Engine *e, const char *name, const char *act, int *thread, char *err, unsigned errcap);
+    /* phone notifications (roadmap 115): as they are (set: a JSON object of what changes, or NULL just to ask); a test sent */
+    int (*notify)(Engine *e, const char *set, EngNotify *out, char *err, unsigned errcap);
+    int (*notify_test)(Engine *e, char *err, unsigned errcap);
     /* a project's test command (roadmap 113): set (NULL: just ask; "": none); what it is now, and the guess from its files */
     int (*tests)(Engine *e, int thread, const char *set, char *cmd, unsigned cmdcap, char *guess, unsigned gcap, char *err, unsigned errcap);
     /* the checker (roadmap 26b): the last reply's marks, markdown (a new string); hand the worst sentences back or not (the
