@@ -2853,6 +2853,37 @@ with sync_playwright() as p:
 PY
 python3 "$T/hspage.py" > "$T/hspage.txt" 2>&1
 ok "the remote page: past messages searched, one picked into the box; New thread like this one opened" "grep -q \"BOX 'second okapi question'\" '$T/hspage.txt' && grep -q 'CLOSED True' '$T/hspage.txt' && grep -q 'LIKE opened' '$T/hspage.txt'"
+# --- model routing (roadmap 134): a quick and a deep model per agent; a review on the deep one; a UPER loop's stages; kept ---
+ok "routing: an agent it doesn't know, refused; none set at first" "api /api/routing '{\"agent\":\"nope\",\"quick\":\"x\"}' | grep -q 'quick' && api /api/routing | grep -q '\"routing\":{}'"
+api /api/routing '{"agent":"claude","quick":"haiku","deep":"opus"}' >/dev/null
+ok "routing: set and kept in routing.json" "api /api/routing | python3 -c \"import json,sys; r=json.load(sys.stdin)['routing']; sys.exit(0 if r=={'claude':{'quick':'haiku','deep':'opus'}} else 1)\" && grep -q '\"deep\":\\s*\"opus\"' '$T/data/routing.json'"
+mkdir -p "$T/rt" && (cd "$T/rt" && git init -q -b main && echo a > a.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm one)
+RT=$(api /api/new "{\"folder\":\"$T/rt\",\"agent\":\"codex\"}" | num id)
+api /api/send "{\"id\":$RT,\"text\":\"tidy a.txt\"}" >/dev/null; sleep 1
+for i in $(seq 1 60); do api "/api/thread?id=$RT" | grep -q '"approval"' && api /api/approve "{\"id\":$RT,\"choice\":0}" >/dev/null; api "/api/thread?id=$RT" | grep -q '"busy":false' && break; sleep 0.3; done
+RV2=$(api /api/crossreview "{\"id\":$RT,\"agent\":\"claude\"}" | python3 -c "import json,sys; print(json.load(sys.stdin).get('thread',0))")
+sleep 1; wait_idle $RV2 >/dev/null
+ok "routing: a review on the reviewer's deep model, said" "[ $RV2 -gt 0 ] && said $RV2 'Model routing: opus for the review.' && api \"/api/thread?id=$RV2\" | grep -q '\"model\":\"opus\"'"
+mkdir -p "$T/rtl" && (cd "$T/rtl" && git init -q)
+RL=$(api /api/new "{\"folder\":\"$T/rtl\"}" | num id)
+RLL=$(api /api/loops "{\"id\":$RL,\"kind\":\"uper\",\"goal\":\"make the port configurable\"}" | python3 -c "import json,sys; j=json.load(sys.stdin); print(j.get('loop', j.get('id', 0)))")
+for i in $(seq 1 40); do said $RL 'Model routing: opus for this stage.' && break; sleep 0.3; done
+ok "routing: a UPER loop's understanding on the deep model, said" "said $RL 'Model routing: opus for this stage.'"
+api /api/loops/stop "{\"loop\":$RLL}" >/dev/null; wait_idle $RL >/dev/null
+cat > "$T/rtpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#rt:not(.hide)", timeout=8000)
+    if pg.query_selector("#awx"): pg.click("#awx")
+    pg.click("#rt"); pg.wait_for_selector("[data-rt='codex']", timeout=8000)
+    print("CLAUDE", pg.input_value("[data-rt='claude'] .rtd"))
+    pg.fill("[data-rt='codex'] .rtq", "gpt-mini"); pg.fill("[data-rt='codex'] .rtd", "gpt-big"); pg.click("[data-rt='codex'] .rts")
+    pg.wait_for_function("document.querySelector(\"[data-rt='codex'] .rtsaid\").textContent==='Saved.'", timeout=5000); print("SAVED"); b.close()
+PY
+python3 "$T/rtpage.py" > "$T/rtpage.txt" 2>&1
+ok "the remote page: Model routing: each agent's two models, as set; one saved" "grep -q 'CLAUDE opus' '$T/rtpage.txt' && grep -q SAVED '$T/rtpage.txt' && api /api/routing | grep -q '\"codex\":{\"quick\":\"gpt-mini\",\"deep\":\"gpt-big\"}'"
+api /api/routing '{"agent":"claude","quick":"","deep":""}' >/dev/null; api /api/routing '{"agent":"codex","quick":"","deep":""}' >/dev/null   # (routing off again for what comes after)
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

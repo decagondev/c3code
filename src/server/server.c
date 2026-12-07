@@ -1319,6 +1319,7 @@ static void sloop_check_deliver(void *arg)   /* main thread: the core decides; t
     sloop_start_iter(L);
 }
 
+static void sroute_apply(HThread *t, int deep, const char *why);   /* (below: model routing, roadmap 134) */
 static void sloop_start_iter(SLoop *L)
 {
     HThread *t = by_id(L->tid);
@@ -1336,6 +1337,7 @@ static void sloop_start_iter(SLoop *L)
         if (done_load(t->folder, &dd) == 1) for (int k = 0; k < dd.n; k++) names[nn++] = dd.c[k].name;
         pr = goal_prompt(L->gc, L->core.iter, names, nn, L->core.last_check, 1);
     } else pr = loop_core_prompt(&L->core, L->goal ? L->goal : "", NULL);
+    if (L->core.kind == LCK_UPER) sroute_apply(t, L->core.stage != 3, L->core.stage == 3 ? "executing plan steps" : "this stage");   /* (model routing, roadmap 134: the desktop's) */
     L->awaiting = 1;
     if (!thread_send(t, pr)) { L->awaiting = 0; sloop_finish(L, LCS_FAILED, "couldn't reach the agent"); }
     free(pr);
@@ -2753,6 +2755,28 @@ static void sset_model(HThread *t, const char *mo)   /* the agent's own model, a
     }
     t->ev_known = 0;
 }
+static cJSON *g_routing;   /* the owner's model routing (roadmap 134): {agent: {quick, deep}}, <data>/routing.json */
+static cJSON *srouting(void)
+{
+    if (g_routing) return g_routing;
+    char p[1100];
+    snprintf(p, sizeof p, "%s/routing.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    g_routing = s ? cJSON_Parse(s) : NULL;
+    free(s);
+    if (!cJSON_IsObject(g_routing)) { cJSON_Delete(g_routing); g_routing = cJSON_CreateObject(); }
+    return g_routing;
+}
+static void sroute_apply(HThread *t, int deep, const char *why)   /* the routed model for the work, said (a no-op when none is set for its agent, or on a local model) */
+{
+    const char *m = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(srouting(), t->agent), deep ? "deep" : "quick"));
+    if (!m || !*m || t->local_ep[0] || !strcmp(t->model, m)) return;
+    sset_model(t, m);
+    char line[240];
+    snprintf(line, sizeof line, "Model routing: %.96s for %.120s.", m, why);
+    add_entry(t, "info", line, 1);
+}
+
 static void sresend_back(void *arg)   /* (main loop, after the turn's end is through) the thread's own model again */
 {
     HThread *t = by_id((int)(intptr_t)arg);
@@ -5006,7 +5030,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", "/api/doctor", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", "/api/doctor", "/api/routing", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -5237,6 +5261,27 @@ static void api_main(void *arg)
             free(md);
             j->resp = reply(200, o, &j->resp_len);
         }
+    } else if (!strcmp(r->path, "/api/routing")) {   /* model routing (roadmap 134, the owner's): GET it; POST {agent, quick, deep} ("" its own default) */
+        if (!strcmp(r->method, "POST")) {
+            const char *ag = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent")), *qk = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "quick")), *dp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "deep"));
+            static const char *const k_ag[] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot", NULL };
+            int known = 0;
+            for (int k = 0; ag && k_ag[k]; k++) if (!strcmp(ag, k_ag[k])) known = 1;
+            if (!known || (qk && strlen(qk) > 95) || (dp && strlen(dp) > 95)) { j->resp = err_reply(400, "{\"agent\": \"claude\", \"codex\"..., \"quick\", \"deep\": model names (\"\" its own default)}", &j->resp_len); goto routing_done; }
+            cJSON *e = cJSON_CreateObject();
+            if (qk && *qk) cJSON_AddStringToObject(e, "quick", qk);
+            if (dp && *dp) cJSON_AddStringToObject(e, "deep", dp);
+            cJSON_DeleteItemFromObjectCaseSensitive(srouting(), ag);
+            if (e->child) cJSON_AddItemToObject(srouting(), ag, e); else cJSON_Delete(e);
+            char p[1100], *js = cJSON_Print(srouting());
+            snprintf(p, sizeof p, "%s/routing.json", g_data);
+            if (js) pl_write_file(p, js, strlen(js));
+            free(js);
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddItemToObject(o, "routing", cJSON_Duplicate(srouting(), 1));
+        j->resp = reply(200, o, &j->resp_len);
+        routing_done:;
     } else if (!strcmp(r->path, "/api/doctor")) {   /* the agent doctor (roadmap 129, the owner's): POST runs it; GET says it, `running` until it's done */
         if (!strcmp(r->method, "POST") && !g_doc.running) { g_doc.running = 1; pl_thread_start(sdoc_worker, NULL); }
         cJSON *o = cJSON_CreateObject();
@@ -7067,6 +7112,7 @@ static void api_main(void *arg)
                 if (!n) { free(prompt); j->resp = err_reply(500, "couldn't open the review thread", &j->resp_len); }
                 else {
                     snprintf(n->review_of, sizeof n->review_of, "%s", t->uid);
+                    sroute_apply(n, 1, "the review");   /* (model routing, roadmap 134) */
                     int sent = thread_send(n, prompt);
                     free(prompt);
                     snprintf(n->title, sizeof n->title, "Review: %.180s", t->title);   /* (after the first message names it, as the desktop) */

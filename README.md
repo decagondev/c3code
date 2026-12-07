@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.99: Model routing, beyond the desktop (round 80, feature 134; plan of record step 135). Feature 134 is done.
+- c3code-server now has the desktop's model routing: a quick
+  and a deep model for each agent. A cross-agent review runs on
+  the reviewer's deep model, and a UPER loop understands, plans
+  and reflects on the deep one and executes on the quick one;
+  each switch is said in the thread, and a thread on a local
+  model stays on it.
+- The remote page has 🔀 (the owner's) to set them; c3 tui has
+  "Model routing…" in Ctrl+K.
+- c3code-server: `GET /api/routing`, `POST /api/routing`
+  {agent, quick, deep}; kept in routing.json.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v2.98: Past messages, a thread like this one, a walk-through, beyond the desktop (round 79, feature 133; plan of record step 134). Feature 133 is done.
 - Your past messages, in every thread, newest first and each
   once, as the desktop's Ctrl+R: the remote page's ↺ by the

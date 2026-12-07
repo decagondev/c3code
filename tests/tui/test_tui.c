@@ -2233,6 +2233,29 @@ int main(void)
         check("your past messages, the walk-through and a thread like this one, in c3 tui's Ctrl+K", listed && filled && walked && liked);
         wait_for("Message", 3000);
     }
+    {   /* model routing (roadmap 134): Ctrl+K, an agent, its two models; then off again */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "model routing", 13); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Model routing: which agent?", 4000);
+        pl_pty_write(p, "\r", 1);   /* (Claude Code) */
+        int modal = asked && wait_for("its quick model, then its deep one", 4000);
+        for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "haiku, opus\r", 12);
+        int set = modal && wait_for("Model routing for Claude Code: quick haiku, deep opus.", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "model routing", 13); pump();
+        pl_pty_write(p, "\r", 1);
+        wait_for("Model routing: which agent?", 4000);
+        pl_pty_write(p, "\r", 1);
+        int shown = wait_for("haiku, opus", 4000);
+        for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "\r", 1);
+        int off = shown && wait_for("quick its own default, deep its own default", 4000);
+        if (!(asked && modal && set && shown && off)) { printf("    (134: asked %d modal %d set %d shown %d off %d)\n", asked, modal, set, shown, off); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("model routing, in c3 tui's Ctrl+K: an agent's quick and deep models set, shown as they are, cleared", asked && modal && set && shown && off);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

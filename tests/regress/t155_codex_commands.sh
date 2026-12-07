@@ -10,7 +10,7 @@ probe() { (cd "$W/proj" && wine 'C:\c3\acc_probe.exe' "$@" </dev/null >/dev/null
 launch FAKE_STEPS=1
 sleep 3
 composer "start a quick server"
-for i in 1 2 3 4 5 6 7 8; do   # until it's listed (Codex's start can take a moment)
+for i in $(seq 1 30); do   # until it's listed (Codex's start can take a moment, more on a busy machine)
     probe 'C:\proj\acc_u1.json'; grep -q "npm run serve" "$W/proj/acc_u1.json" 2>/dev/null && break; sleep 0.5
 done
 sleep 5

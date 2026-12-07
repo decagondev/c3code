@@ -262,6 +262,7 @@ struct Engine {
     int (*bookmark)(Engine *e, int thread, int entry, int *marked, char *err, unsigned errcap);
     int (*bookmarks)(Engine *e, int thread, EngBookmark *out, int max);
     char *(*bookmark_text)(Engine *e, int thread, int entry);
+    int (*routing)(Engine *e, const char *agent, int set, char *quick, unsigned qcap, char *deep, unsigned dcap, char *err, unsigned errcap);   /* model routing (roadmap 134): an agent's quick and deep models, read (set 0) or set (1) */
     int (*history)(Engine *e, EngPast *out, int max, char *err, unsigned errcap);   /* your past messages, newest first, each once (roadmap 133); -1 if it couldn't ask */
     int (*thread_act)(Engine *e, int thread, int what, int *other, char *err, unsigned errcap);   /* roadmap 133: 0 a thread like this one (*other), 1 the walk-through */
     char *(*context_md)(Engine *e, int thread, int draft, int *other, char *err, unsigned errcap);   /* roadmap 132: the project's AGENTS.md as a document (draft 0), or drafted by the agent in a thread of its own (draft 1: *other, NULL returned) */
