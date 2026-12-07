@@ -2210,6 +2210,29 @@ int main(void)
         check("project context, in c3 tui's Ctrl+K: the repository's AGENTS.md shown, its length said; drafted by the agent in a thread of its own", shown && drafted);
         wait_for("Message", 3000);
     }
+    {   /* your past messages; a thread like this one; the walk-through (roadmap 133) */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "search your past messages", 25); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Your past messages", 4000);
+        pl_pty_write(p, "tidy the xrv", 12); pump();
+        pl_pty_write(p, "\r", 1);
+        int filled = listed && wait_for("Your past message is in the message box", 4000) && screen_has("tidy the xrv file please");
+        for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+        for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }   /* (the draft's turn over: a walk-through waits for that) */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "ask the agent to walk me", 24); pump();
+        pl_pty_write(p, "\r", 1);
+        int walked = wait_for("Asked the agent to walk you through its changes", 4000) && wait_for("Walk me through the changes you made", 6000);
+        for (int k = 0; walked && k < 100 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "new thread like this one", 24); pump();
+        pl_pty_write(p, "\r", 1);
+        int liked = wait_for("A new thread like that one", 4000);
+        if (!(listed && filled && walked && liked)) { printf("    (133: listed %d filled %d walked %d liked %d)\n", listed, filled, walked, liked); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("your past messages, the walk-through and a thread like this one, in c3 tui's Ctrl+K", listed && filled && walked && liked);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

@@ -2829,6 +2829,30 @@ with sync_playwright() as p:
 PY
 python3 "$T/pcpage.py" > "$T/pcpage.txt" 2>&1
 ok "the remote page: Project context: AGENTS.md in an editor, its length said as you type; saved" "grep -q \"TEXT '# Notes\\\\\\\\n\\\\\\\\nRun make test.\\\\\\\\n'\" '$T/pcpage.txt' && grep -q 'INFO 4 lines — short and focused: good.' '$T/pcpage.txt' && grep -q SAVED '$T/pcpage.txt' && grep -qx 'Use make lint too.' '$T/pc/AGENTS.md'"
+# --- your past messages, a thread like this one, a walk-through (roadmap 133) ---
+mkdir -p "$T/hs" "$T/hs2" && (cd "$T/hs" && git init -q) && (cd "$T/hs2" && git init -q)
+HS=$(api /api/new "{\"folder\":\"$T/hs\",\"mode\":\"plan\"}" | num id); HS2=$(api /api/new "{\"folder\":\"$T/hs2\"}" | num id)
+api /api/send "{\"id\":$HS,\"text\":\"first okapi question\"}" >/dev/null; sleep 1; wait_idle $HS >/dev/null; sleep 1
+api /api/send "{\"id\":$HS2,\"text\":\"second okapi question\"}" >/dev/null; sleep 1; wait_idle $HS2 >/dev/null; sleep 1
+api /api/send "{\"id\":$HS2,\"text\":\"first okapi question\"}" >/dev/null; sleep 1; wait_idle $HS2 >/dev/null
+hsj() { python3 -c "import json,sys; M=json.load(sys.stdin)['messages']; sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "past messages: yours in every thread, newest first, each once; found by words (case folded), with the thread" "api '/api/history?q=OKAPI' | hsj '[m[\"text\"] for m in M]==[\"first okapi question\",\"second okapi question\"] and M[0][\"thread\"]==$HS2 and M[1][\"title\"]==\"second okapi question\"' && api '/api/history' | hsj 'len(M)>=2 and len(M)<=250'"
+api /api/thread/model "{\"id\":$HS,\"model\":\"sonnet\"}" >/dev/null; sleep 1
+LK=$(api /api/new_like "{\"id\":$HS}" | python3 -c "import json,sys; print(json.load(sys.stdin).get('thread',0))")
+ok "a thread like this one: its folder, agent, model and mode" "api \"/api/thread?id=$LK\" | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if t['folder']=='$T/hs' and t['agent']=='claude' and t.get('model')=='sonnet' and t.get('mode')=='plan' and $LK!=$HS else 1)\""
+api /api/walk "{\"id\":$HS}" >/dev/null; sleep 1; wait_idle $HS >/dev/null
+ok "the walk-through: the desktop's request, sent to the agent" "INL 'Walk me through the changes you made in your last turn, file by file and hunk by hunk' 'len(L)==1'"
+cat > "$T/hspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$HS2']", timeout=8000); pg.click("[data-id='$HS2']"); pg.wait_for_selector("#hsbtn", timeout=8000)
+    pg.click("#hsbtn"); pg.wait_for_selector("#hsq", timeout=5000); pg.fill("#hsq", "okapi"); pg.wait_for_function("document.querySelectorAll('#hslist [data-hs]').length==2", timeout=5000)
+    pg.click("#hslist [data-hs='1']"); print("BOX", repr(pg.input_value("#box"))); print("CLOSED", pg.is_hidden("#hsbox"))
+    pg.fill("#box", ""); pg.click("#likebtn"); pg.wait_for_function("document.getElementById('title').textContent==='New thread'", timeout=8000); print("LIKE opened"); b.close()
+PY
+python3 "$T/hspage.py" > "$T/hspage.txt" 2>&1
+ok "the remote page: past messages searched, one picked into the box; New thread like this one opened" "grep -q \"BOX 'second okapi question'\" '$T/hspage.txt' && grep -q 'CLOSED True' '$T/hspage.txt' && grep -q 'LIKE opened' '$T/hspage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

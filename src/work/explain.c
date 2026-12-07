@@ -115,3 +115,9 @@ char *explain_markdown(const Explanation *e)
 }
 
 void explain_free(Explanation *e) { for (int i = 0; i < e->n; i++) free(e->f[i].words); free(e->f); free(e->summary); memset(e, 0, sizeof *e); }
+
+const char *explain_walk_prompt(void)   /* (roadmap 133: the desktop's, and c3code-server's) */
+{
+    return "Walk me through the changes you made in your last turn, file by file and hunk by hunk: what each change does and "
+           "why. Point out anything you're unsure about, anything you couldn't test, and anything I should check by hand.";
+}

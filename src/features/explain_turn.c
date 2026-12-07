@@ -76,8 +76,7 @@ static void explain_last_turn(Thread *t)
 
 static void walk_me_through(Thread *t)
 {
-    const char *m = "Walk me through the changes you made in your last turn, file by file and hunk by hunk: what each change does and "
-                    "why. Point out anything you're unsure about, anything you couldn't test, and anything I should check by hand.";
+    const char *m = explain_walk_prompt();   /* (work/explain, roadmap 133) */
     if (t->session.busy) composer_set(m); else send_text(t, m, NULL, NULL);
 }
 

@@ -39,6 +39,7 @@ typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skil
 typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
 typedef struct { char ident[40], title[200], state[40]; } EngIssue;
 typedef struct { int id, hits; char title[200], snippet[600]; } EngHit;
+typedef struct { int thread; char text[1200], title[200]; } EngPast;   /* one of your past messages (roadmap 133) */
 typedef struct { int thread, busy, files, add, del, spec_done, spec_total; char title[200], folder[400], branch[120], ci[200]; } EngOvRow;   /* a folder with work not committed (roadmap 125) */   /* a conversation that says it (roadmap 124) */
 typedef struct { int entry; char text[130]; } EngBookmark;   /* a bookmark in a thread (roadmap 121): its entry, its first line */   /* a Linear issue (roadmap 116) */
 typedef struct { char service[12], ntfy[512], chat[64], test_state[12], test_said[300], quiet[16]; int token_set, needs, finished, failed, autos, quiet_urgent, held; } EngNotify;   /* phone notifications from the server (roadmap 115) */
@@ -261,6 +262,8 @@ struct Engine {
     int (*bookmark)(Engine *e, int thread, int entry, int *marked, char *err, unsigned errcap);
     int (*bookmarks)(Engine *e, int thread, EngBookmark *out, int max);
     char *(*bookmark_text)(Engine *e, int thread, int entry);
+    int (*history)(Engine *e, EngPast *out, int max, char *err, unsigned errcap);   /* your past messages, newest first, each once (roadmap 133); -1 if it couldn't ask */
+    int (*thread_act)(Engine *e, int thread, int what, int *other, char *err, unsigned errcap);   /* roadmap 133: 0 a thread like this one (*other), 1 the walk-through */
     char *(*context_md)(Engine *e, int thread, int draft, int *other, char *err, unsigned errcap);   /* roadmap 132: the project's AGENTS.md as a document (draft 0), or drafted by the agent in a thread of its own (draft 1: *other, NULL returned) */
     int (*crossreview)(Engine *e, int thread, const char *agent, int back, int *other, char *err, unsigned errcap);   /* roadmap 131: back 0, another agent reviews the last turn (*other: the review); back 1, the review's feedback sent back (*other: that thread) */
     char *(*spending_csv)(Engine *e, char *err, unsigned errcap);   /* the last 30 days as the desktop's CSV (roadmap 130); NULL if it couldn't ask */

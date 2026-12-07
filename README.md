@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.98: Past messages, a thread like this one, a walk-through, beyond the desktop (round 79, feature 133; plan of record step 134). Feature 133 is done.
+- Your past messages, in every thread, newest first and each
+  once, as the desktop's Ctrl+R: the remote page's ↺ by the
+  message box (a search; one picked goes into the box), and c3
+  tui's "Search your past messages…" in Ctrl+K.
+- "New thread like this one" (same folder, agent, model and
+  mode) and "Ask the agent to walk me through its changes" (the
+  desktop's request), on the remote page and in c3 tui.
+- c3code-server: `GET /api/history?q=`, `POST /api/new_like`
+  {id}, `POST /api/walk` {id}.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.97: Project context (AGENTS.md), beyond the desktop (round 78, feature 132; plan of record step 133). Feature 132 is done.
 - The remote page can now open the repository's AGENTS.md, the
   instructions every agent reads, as the desktop's "Project

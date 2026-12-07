@@ -14,4 +14,7 @@ int explain_build(const ExplainChange *changes, int n, const char *const *edited
 char *explain_markdown(const Explanation *e);   /* a new string */
 void explain_free(Explanation *e);
 
+/* The request that has the agent walk you through its last turn's changes (roadmap 133; the desktop's). */
+const char *explain_walk_prompt(void);
+
 #endif

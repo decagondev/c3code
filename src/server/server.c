@@ -5274,6 +5274,42 @@ static void api_main(void *arg)
             cJSON_AddItemToArray(a, row);
         }
         j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/history")) {   /* your past messages, in every thread you can see (roadmap 133; the desktop's Ctrl+R): newest first, each once */
+        char hq[200] = "";
+        http_query_get(r->query, "q", hq, sizeof hq);
+        typedef struct { const char *text; long long at; int tid; } HHit;
+        int nh = 0, ch = 256;
+        HHit *h = malloc(sizeof *h * (size_t)ch);
+        for (int i = 0; h && i < g_nt; i++) {
+            HThread *x = g_t[i];
+            if (x->judge_of || x->aside || x->tighten_of || x->team_planner || x->team_judge) continue;
+            if (!share_visible(x->share, is_owner(x), g_admin)) continue;
+            for (int e = 0; e < x->ne; e++) {
+                const Entry *en = &x->e[e];
+                if (strcmp(en->role, "user") || !en->text[0] || (en->who[0] && strcmp(en->who, g_actor))) continue;   /* (yours: what you sent) */
+                if (hq[0] && !convo_find(en->text, hq, NULL)) continue;
+                if (nh == ch) { ch *= 2; HHit *nb = realloc(h, sizeof *h * (size_t)ch); if (!nb) break; h = nb; }
+                h[nh++] = (HHit){ en->text, en->at ? en->at : x->updated - (x->ne - e), x->id };
+            }
+        }
+        for (int a1 = 1; a1 < nh; a1++) { HHit v = h[a1]; int b1 = a1; while (b1 > 0 && h[b1 - 1].at < v.at) { h[b1] = h[b1 - 1]; b1--; } h[b1] = v; }   /* newest first */
+        cJSON *o = cJSON_CreateObject(), *arr = cJSON_AddArrayToObject(o, "messages");
+        int out = 0;
+        for (int k = 0; k < nh && out < 250; k++) {
+            int dup = 0;
+            for (int q2 = 0; q2 < k && !dup; q2++) dup = !strcmp(h[q2].text, h[k].text);
+            if (dup) continue;
+            HThread *x = by_id(h[k].tid);
+            cJSON *m = cJSON_CreateObject();
+            cJSON_AddStringToObject(m, "text", h[k].text);
+            cJSON_AddNumberToObject(m, "thread", h[k].tid);
+            cJSON_AddStringToObject(m, "title", x && x->title[0] ? x->title : "New thread");
+            cJSON_AddNumberToObject(m, "at", (double)h[k].at);
+            cJSON_AddItemToArray(arr, m);
+            out++;
+        }
+        free(h);
+        j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/search")) {   /* search inside conversations (work/convo_search, roadmap 124): the threads you can see that say it */
         char sq_[200] = "";
         http_query_get(r->query, "q", sq_, sizeof sq_);
@@ -6931,6 +6967,21 @@ static void api_main(void *arg)
                 cJSON_AddNumberToObject(o, "id", n->id);
                 j->resp = reply(200, o, &j->resp_len);
             }
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/walk")) {   /* the agent walks you through its last turn's changes (roadmap 133: the desktop's request) */
+        char bwhy[300];
+        if (t->tn.busy) j->resp = err_reply(409, "It's working: ask when the turn is over.", &j->resp_len);
+        else if (tb_refuses(&t->budget, t->cost, bwhy, sizeof bwhy)) j->resp = err_reply(409, bwhy, &j->resp_len);
+        else { t->done_rounds = 0; t->task_failed = 0; j->resp = thread_send(t, explain_walk_prompt()) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len); }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/new_like")) {   /* a thread like this one (roadmap 133): its folder, agent, model and mode */
+        HThread *n = thread_new(t->folder, t->mode, t->agent);
+        if (!n) j->resp = err_reply(500, "couldn't open a thread", &j->resp_len);
+        else {
+            snprintf(n->model, sizeof n->model, "%s", t->model);
+            save_index();
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "thread", n->id);
+            j->resp = reply(200, o, &j->resp_len);
         }
     } else if (!strcmp(r->path, "/api/project_context")) {   /* the project's AGENTS.md (roadmap 132): read; saved (CLAUDE.md importing it), CLAUDE.md's moved in, or drafted by an agent */
         char top[1024], ap[1100], cp[1100];
