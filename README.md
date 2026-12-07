@@ -2,6 +2,25 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.00: Project settings, beyond the desktop, part 1 (round 81, feature 135; plan of record step 136). Feature 135 is done; part 2 (the webhook, the daily budget) is next.
+- c3code-server now keeps the desktop's project settings for
+  each project: a new worktree it makes gets the files git
+  doesn't carry copied in (as .env) and its setup commands run
+  before the agent's first message goes (that message waits; if
+  setup fails, it comes back to you in the thread, unsent).
+- After each turn, the project's after-turn commands run, one at
+  a time, stopping at the first failure; how they went is said
+  (only failures, when you ask for quiet).
+- A commit from the page that names no check runs the project's
+  before-commit command, and isn't made while it fails.
+- The remote page has "Project settings…" in a thread; c3 tui
+  has "Project settings…" in Ctrl+K (each shown as it is, one
+  set at a time, " ;; " between commands).
+- c3code-server: `GET /api/project_settings?id=`, `POST
+  /api/project_settings` {id, setup, copy, after_turn,
+  before_commit, quiet}; kept in projects.json.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v2.99: Model routing, beyond the desktop (round 80, feature 134; plan of record step 135). Feature 134 is done.
 - c3code-server now has the desktop's model routing: a quick
   and a deep model for each agent. A cross-agent review runs on

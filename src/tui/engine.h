@@ -39,7 +39,8 @@ typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skil
 typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
 typedef struct { char ident[40], title[200], state[40]; } EngIssue;
 typedef struct { int id, hits; char title[200], snippet[600]; } EngHit;
-typedef struct { int thread; char text[1200], title[200]; } EngPast;   /* one of your past messages (roadmap 133) */
+typedef struct { int thread; char text[1200], title[200]; } EngPast;
+typedef struct { char project[1024]; char f[4][1600]; int quiet; } EngProj;   /* a project's settings (roadmap 135): setup, copy, after_turn, before_commit (lines), quiet */   /* one of your past messages (roadmap 133) */
 typedef struct { int thread, busy, files, add, del, spec_done, spec_total; char title[200], folder[400], branch[120], ci[200]; } EngOvRow;   /* a folder with work not committed (roadmap 125) */   /* a conversation that says it (roadmap 124) */
 typedef struct { int entry; char text[130]; } EngBookmark;   /* a bookmark in a thread (roadmap 121): its entry, its first line */   /* a Linear issue (roadmap 116) */
 typedef struct { char service[12], ntfy[512], chat[64], test_state[12], test_said[300], quiet[16]; int token_set, needs, finished, failed, autos, quiet_urgent, held; } EngNotify;   /* phone notifications from the server (roadmap 115) */
@@ -263,6 +264,7 @@ struct Engine {
     int (*bookmarks)(Engine *e, int thread, EngBookmark *out, int max);
     char *(*bookmark_text)(Engine *e, int thread, int entry);
     int (*routing)(Engine *e, const char *agent, int set, char *quick, unsigned qcap, char *deep, unsigned dcap, char *err, unsigned errcap);   /* model routing (roadmap 134): an agent's quick and deep models, read (set 0) or set (1) */
+    int (*proj_settings)(Engine *e, int thread, int field, const char *value, EngProj *out, char *err, unsigned errcap);   /* a project's settings (roadmap 135): read (field -1), or one set (0-3 the lines, 4 quiet: value "1" or "") */
     int (*history)(Engine *e, EngPast *out, int max, char *err, unsigned errcap);   /* your past messages, newest first, each once (roadmap 133); -1 if it couldn't ask */
     int (*thread_act)(Engine *e, int thread, int what, int *other, char *err, unsigned errcap);   /* roadmap 133: 0 a thread like this one (*other), 1 the walk-through */
     char *(*context_md)(Engine *e, int thread, int draft, int *other, char *err, unsigned errcap);   /* roadmap 132: the project's AGENTS.md as a document (draft 0), or drafted by the agent in a thread of its own (draft 1: *other, NULL returned) */

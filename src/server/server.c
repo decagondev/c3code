@@ -169,6 +169,7 @@ typedef struct {
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char review_of[24];          /* a cross-agent review (roadmap 131): the thread it reviews ("" none) */
+    int setup_running; char *setup_msg[4]; int nsetup_msg;   /* a new worktree being set up (roadmap 135): what was sent meanwhile waits for it */
     char model_back[96]; int model_back_set;   /* "Resend with" (roadmap 128): the thread's own model, to go back to when this turn ends */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
     char owner[40];              /* whose it is (work/share_core); the server's owner for older threads */
@@ -1561,6 +1562,134 @@ static int g_race_seq;
 
 static SRace *srace_by_id(int id) { for (int i = 0; i < MAX_SRACES; i++) if (g_races[i].used && g_races[i].id == id) return &g_races[i]; return NULL; }
 
+/* ---- project settings (roadmap 135, part 1): a new worktree's setup, commands after each turn, the before-commit command ---- */
+
+static cJSON *g_projects;   /* {main working copy: {setup, copy, after_turn, quiet, before_commit}}, <data>/projects.json */
+static cJSON *sprojects(void)
+{
+    if (g_projects) return g_projects;
+    char p[1100];
+    snprintf(p, sizeof p, "%s/projects.json", g_data);
+    char *s = pl_read_file(p, NULL);
+    g_projects = s ? cJSON_Parse(s) : NULL;
+    free(s);
+    if (!cJSON_IsObject(g_projects)) { cJSON_Delete(g_projects); g_projects = cJSON_CreateObject(); }
+    return g_projects;
+}
+static void sproj_key(const char *folder, const char *wt_main, char *key, size_t cap)   /* the project: its main working copy */
+{
+    if (wt_main && *wt_main) { snprintf(key, cap, "%s", wt_main); return; }
+    if (!git_toplevel(folder, key, cap)) snprintf(key, cap, "%s", folder);
+}
+static const char *sproj_get(const char *key, const char *name)
+{
+    const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(sprojects(), key), name));
+    return v && *v ? v : NULL;
+}
+
+typedef struct { int tid, kind; char folder[1100], from[1100]; char *cmds, *copy, *out; int code; long long ms; char failed[300]; } SCmdJob;   /* kind 0: a worktree's setup; 1: after a turn */
+
+static void scmd_deliver(void *arg)   /* main loop: what ran, said as the desktop says it */
+{
+    SCmdJob *j = arg;
+    HThread *t = by_id(j->tid);
+    if (t && j->kind == 0) {
+        t->setup_running = 0;
+        char m[400];
+        if (j->code == 0) {
+            snprintf(m, sizeof m, "Worktree ready (setup took %.1fs).", j->ms / 1000.0);
+            add_entry(t, "info", m, 1);
+            int n = t->nsetup_msg;
+            t->nsetup_msg = 0;
+            for (int k = 0; k < n; k++) { thread_send(t, t->setup_msg[k]); free(t->setup_msg[k]); }
+        } else {
+            if (j->out && *j->out) add_entry(t, "cmd_output", j->out, 1);
+            snprintf(m, sizeof m, "`%.200s` failed (exit %d).", j->failed, j->code);
+            add_entry(t, "error", m, 1);
+            for (int k = 0; k < t->nsetup_msg; k++) {   /* back to you, not to an agent in a broken worktree */
+                char *gb = malloc(strlen(t->setup_msg[k]) + 200);
+                if (gb) { sprintf(gb, "Worktree setup failed, so this wasn't sent to the agent (fix it, or change the project settings, and send it again):\n%s", t->setup_msg[k]); add_entry(t, "error", gb, 1); free(gb); }
+                free(t->setup_msg[k]);
+            }
+            t->nsetup_msg = 0;
+        }
+        t->ev_known = 0;
+    } else if (t && j->kind == 1) {
+        if (j->code == 0) { char k2[1100]; sproj_key(t->folder, t->wt_main, k2, sizeof k2); if (!sproj_get(k2, "quiet")) add_entry(t, "info", "\xE2\x9C\x93 After-turn checks passed.", 1); }
+        else {
+            char m[400];
+            if (j->out && *j->out) add_entry(t, "cmd_output", j->out, 1);
+            snprintf(m, sizeof m, "After the turn: `%.200s` failed (exit %d).", j->failed, j->code);
+            add_entry(t, "error", m, 1);
+        }
+        t->ev_known = 0;
+    }
+    free(j->cmds); free(j->copy); free(j->out); free(j);
+}
+
+static void scmd_worker(void *arg)   /* the files copied, then each command in turn, stopping at the first failure */
+{
+    SCmdJob *j = arg;
+    long long t0 = (long long)pl_now_ms();
+    for (char *q = j->copy; q && *q; ) {   /* files git doesn't carry (.env ...): from the main copy */
+        char *nl = strchr(q, '\n');
+        if (nl) *nl = 0;
+        while (*q == ' ') q++;
+        if (*q && !strstr(q, "..")) {
+            char src[2300], dst[2300];
+            snprintf(src, sizeof src, "%s/%s", j->from, q);
+            snprintf(dst, sizeof dst, "%s/%s", j->folder, q);
+            size_t n = 0;
+            char *data = pl_read_file(src, &n);
+            if (data) {
+                char dir[2300];
+                snprintf(dir, sizeof dir, "%s", dst);
+                for (char *c = dir + strlen(j->folder) + 1; *c; c++) if (*c == '/') { *c = 0; mkdir(dir, 0755); *c = '/'; }
+                pl_write_file(dst, data, n);
+                free(data);
+            }
+        }
+        q = nl ? nl + 1 : q + strlen(q);
+    }
+    j->code = 0;
+    for (char *q = j->cmds; q && *q; ) {
+        char *nl = strchr(q, '\n');
+        if (nl) *nl = 0;
+        while (*q == ' ') q++;
+        if (*q) {
+            int code = 0;
+            free(j->out);
+            j->out = pl_run_shell(q, j->folder, NULL, 1u << 20, 600000, &code);
+            if (code != 0) { j->code = code ? code : 1; snprintf(j->failed, sizeof j->failed, "%.290s", q); break; }
+        }
+        q = nl ? nl + 1 : q + strlen(q);
+    }
+    if (j->out) {   /* (its last 60 lines) */
+        int lines = 0;
+        for (char *c = j->out + strlen(j->out); c > j->out; c--) if (c[-1] == '\n' && ++lines > 60) { memmove(j->out, c, strlen(c) + 1); break; }
+    }
+    j->ms = (long long)pl_now_ms() - t0;
+    if (!pl_post_main(scmd_deliver, j)) { free(j->cmds); free(j->copy); free(j->out); free(j); }
+}
+
+static void sproj_run(HThread *t, int kind, const char *from)   /* a worktree's setup (0), or the after-turn commands (1), when the project has them */
+{
+    char key[1100];
+    sproj_key(t->folder, t->wt_main, key, sizeof key);
+    const char *cmds = sproj_get(key, kind ? "after_turn" : "setup"), *copy = kind ? NULL : sproj_get(key, "copy");
+    if (!cmds && !copy) return;
+    SCmdJob *j = calloc(1, sizeof *j);
+    if (!j) return;
+    j->tid = t->id;
+    j->kind = kind;
+    snprintf(j->folder, sizeof j->folder, "%s", t->folder);
+    snprintf(j->from, sizeof j->from, "%s", from ? from : "");
+    j->cmds = cmds ? strdup(cmds) : NULL;
+    j->copy = copy ? strdup(copy) : NULL;
+    if (!kind) { t->setup_running = 1; add_entry(t, "info", "Setting up the new worktree (the project's settings)\xE2\x80\xA6", 1); }
+    pl_thread_start(scmd_worker, j);
+}
+
 /* a thread in a new worktree of the repository at folder (its main working copy): as /api/new's "worktree" makes it */
 static HThread *worktree_thread_new(const char *folder, const char *name, const char *agent, const char *mode, char *err, size_t cap)
 {
@@ -1576,6 +1705,7 @@ static HThread *worktree_thread_new(const char *folder, const char *name, const 
     snprintf(n->wt_branch, sizeof n->wt_branch, "%s", wbr);
     snprintf(n->wt_base, sizeof n->wt_base, "%s", wbase);
     save_index();
+    sproj_run(n, 0, wmain);   /* the project's setup, before the agent's first message (roadmap 135) */
     return n;
 }
 
@@ -2852,6 +2982,7 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
     if (g_sbatch.active) sbatch_pump();   /* a batch task may have finished (its result's in): the next one starts */
     if (g_steam.active) steam_pump();   /* an agent team's task may have finished: it lands, the next ones start */
     if (t->model_back_set) pl_post_main(sresend_back, (void *)(intptr_t)t->id);   /* "Resend with": that turn only (roadmap 128) */
+    if (!failed && !t->judge_of && !t->team_planner && !t->team_judge && !t->tighten_of && !t->gate_of && !t->handoff_of) sproj_run(t, 1, NULL);   /* the project's after-turn commands (roadmap 135) */
     safter_turn_done(t, failed);   /* messages waiting for this turn (roadmap 127) */
     save_index();
 }
@@ -3269,6 +3400,10 @@ static int splain_level(const HThread *t)   /* the level it's at: its own, else 
 
 static int thread_send(HThread *t, const char *shown)
 {
+    if (t->setup_running) {   /* its worktree's setup first (roadmap 135): the message waits for it */
+        if (t->nsetup_msg < 4) t->setup_msg[t->nsetup_msg++] = strdup(shown);
+        return 1;
+    }
     char bref[300];
     if (tb_refuses(&t->budget, t->cost, bref, sizeof bref)) { add_entry(t, "error", bref, 1); t->ev_known = 0; return 0; }   /* its spending limit reached (roadmap 108): nothing more is sent until it's raised */
     t->declined = 0;
@@ -5038,7 +5173,7 @@ static void api_main(void *arg)
     if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
     else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
         int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
-                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") || !strcmp(r->path, "/api/tests") || !strcmp(r->path, "/api/project_context") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") || !strcmp(r->path, "/api/tests") || !strcmp(r->path, "/api/project_context") || !strcmp(r->path, "/api/project_settings") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
         static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
         int fits = !t->mirror;
         for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
@@ -7028,6 +7163,34 @@ static void api_main(void *arg)
             cJSON_AddNumberToObject(o, "thread", n->id);
             j->resp = reply(200, o, &j->resp_len);
         }
+    } else if (!strcmp(r->path, "/api/project_settings")) {   /* the project's settings (roadmap 135, part 1): GET; POST {id, setup, copy, after_turn, quiet, before_commit} (those given) */
+        char key[1100];
+        sproj_key(t->folder, t->wt_main, key, sizeof key);
+        if (!strcmp(r->method, "POST")) {
+            static const char *const k_f[] = { "setup", "copy", "after_turn", "before_commit", NULL };
+            cJSON *o2 = cJSON_GetObjectItemCaseSensitive(sprojects(), key);
+            if (!cJSON_IsObject(o2)) { cJSON_DeleteItemFromObjectCaseSensitive(sprojects(), key); o2 = cJSON_AddObjectToObject(sprojects(), key); }
+            for (int k = 0; k_f[k]; k++) {
+                const cJSON *v = cJSON_GetObjectItemCaseSensitive(in, k_f[k]);
+                if (!cJSON_IsString(v)) continue;
+                cJSON_DeleteItemFromObjectCaseSensitive(o2, k_f[k]);
+                if (*v->valuestring && strlen(v->valuestring) < 8000) cJSON_AddStringToObject(o2, k_f[k], v->valuestring);
+            }
+            const cJSON *qv = cJSON_GetObjectItemCaseSensitive(in, "quiet");
+            if (cJSON_IsBool(qv)) { cJSON_DeleteItemFromObjectCaseSensitive(o2, "quiet"); if (cJSON_IsTrue(qv)) cJSON_AddStringToObject(o2, "quiet", "1"); }
+            char p[1100], *js = cJSON_Print(sprojects());
+            snprintf(p, sizeof p, "%s/projects.json", g_data);
+            if (js) pl_write_file(p, js, strlen(js));
+            free(js);
+            add_entry(t, "info", "Saved the project's settings.", 1);
+            t->ev_known = 0;
+        }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "project", key);
+        static const char *const k_f2[] = { "setup", "copy", "after_turn", "before_commit", NULL };
+        for (int k = 0; k_f2[k]; k++) { const char *v = sproj_get(key, k_f2[k]); cJSON_AddStringToObject(o, k_f2[k], v ? v : ""); }
+        cJSON_AddBoolToObject(o, "quiet", sproj_get(key, "quiet") != NULL);
+        j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/project_context")) {   /* the project's AGENTS.md (roadmap 132): read; saved (CLAUDE.md importing it), CLAUDE.md's moved in, or drafted by an agent */
         char top[1024], ap[1100], cp[1100];
         const char *base = t->wt_main[0] ? t->wt_main : t->folder;
@@ -8094,6 +8257,9 @@ static void api_main(void *arg)
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/commit") && in && cJSON_GetObjectItemCaseSensitive(in, "action")) {   /* commit, + push, + pull request */
         const char *act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "action")), *msg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "message"));
         const char *before = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "before_commit"));
+        char pk[1100];
+        sproj_key(t->folder, t->wt_main, pk, sizeof pk);
+        if (!before || !*before) before = sproj_get(pk, "before_commit");   /* the project's (roadmap 135), when the request names none */
         int a = act && !strcmp(act, "commit") ? GF_COMMIT : act && !strcmp(act, "push") ? GF_PUSH : act && !strcmp(act, "pr") ? GF_PR : 0;
         char top[1024];
         if (!a) j->resp = err_reply(400, "action: commit, push or pr", &j->resp_len);

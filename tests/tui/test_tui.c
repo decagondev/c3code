@@ -2256,6 +2256,43 @@ int main(void)
         check("model routing, in c3 tui's Ctrl+K: an agent's quick and deep models set, shown as they are, cleared", asked && modal && set && shown && off);
         wait_for("Message", 3000);
     }
+    {   /* project settings (roadmap 135): Ctrl+K, a setting picked and set (two lines), all shown, cleared again */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "project settings", 16); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Project settings: which one?", 4000);
+        pl_pty_write(p, "after each", 10); pump();
+        pl_pty_write(p, "\r", 1);
+        int modal = asked && wait_for("Commands run after each turn", 4000);
+        for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "echo one ;; echo two\r", 21);
+        int set = modal && wait_for("Saved the project's after-turn commands.", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "project settings", 16); pump();
+        pl_pty_write(p, "\r", 1);
+        wait_for("Project settings: which one?", 4000);
+        int listed = screen_has("echo one ;; echo two");
+        pl_pty_write(p, "show them all", 13); pump();
+        pl_pty_write(p, "\r", 1);
+        int shown = wait_for("After a turn, say", 4000) && screen_has("echo two") && screen_has("Before a commit");   /* (the document's own words: the palette has the others) */
+        pl_pty_write(p, "\x1b", 1); pump();
+        int closed = 0;
+        for (int q = 0; q < 30 && !(closed = (pump(), !screen_has("After a turn, say"))); q++) { struct timespec ts = { 0, 100 * 1000000 }; nanosleep(&ts, NULL); }
+        wait_for("Message", 3000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "project settings", 16); pump();
+        pl_pty_write(p, "\r", 1);
+        wait_for("Project settings: which one?", 4000);
+        pl_pty_write(p, "after each", 10); pump();
+        pl_pty_write(p, "\r", 1);
+        wait_for("Commands run after each turn", 4000);
+        for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "\r", 1);
+        int off = wait_for("Saved the project's after-turn commands: none.", 4000);
+        if (!(asked && modal && set && listed && shown && closed && off)) { printf("    (135: asked %d modal %d set %d listed %d shown %d closed %d off %d)\n", asked, modal, set, listed, shown, closed, off); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("project settings, in c3 tui's Ctrl+K: one set (two commands), listed and shown as they are, cleared", asked && modal && set && listed && shown && closed && off);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

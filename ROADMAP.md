@@ -468,7 +468,7 @@ stages M and N.
 | 133 | v2.97 | *Done.* 132. The project's AGENTS.md on c3code-server, the remote page and c3 tui: read and edited, with how long it is, CLAUDE.md importing it, CLAUDE.md's content moved into it, or drafted by an agent, as the desktop's project context | 131 |
 | 134 | v2.98 | *Done.* 133. Your past messages, a new thread like this one, and "walk me through your changes" on c3code-server, the remote page and c3 tui, as the desktop's Ctrl+R, Ctrl+Shift+N and walk-through | 132 |
 | 135 | v2.99 | *Done.* 134. Model routing on c3code-server, the remote page and c3 tui: a quick and a deep model per agent, used where the desktop uses them (a cross-agent review, the UPER loop's stages), said in the thread | 133 |
-| 136 | v3.00 | 135. Project settings on c3code-server, the remote page and c3 tui, part 1: what a new worktree needs (setup commands, files to copy), commands after each turn, and the command a commit must pass, as the desktop's project settings | 134 |
+| 136 | v3.00 | *Done.* 135. Project settings on c3code-server, the remote page and c3 tui, part 1: what a new worktree needs (setup commands, files to copy), commands after each turn, and the command a commit must pass, as the desktop's project settings | 134 |
 | 137 | v3.01 | 136. Project settings on c3code-server, the remote page and c3 tui, part 2: a webhook told when a turn ends, and a daily budget for the project's agents (a heads-up, nothing stopped), as the desktop's project settings | 135 |
 | 138 | v3.02 | 137. A thread as a web page on c3code-server, the remote page and c3 tui: the desktop's one self-contained HTML file (code coloured, no scripts, light and dark, only the folder's name) | 136 |
 | 139 | v3.03 | 138. Replay the last turn on c3code-server, the remote page and c3 tui: its steps one at a time (what the agent read, edited, wrote and ran, with the diff or the output), played through, and "Undo this turn" | 137 |
@@ -484,6 +484,9 @@ stages M and N.
 | 149 | v3.13 | 148. Handoffs on the remote page: one written from a thread (for whom; the agent writes its four parts, read-only), the handoffs you may read, each read as Markdown, its thread opened, one taken out by its author or the owner | 148 |
 | 150 | v3.14 | 149. Rewind, undo and redo on the remote page: back to before one of your requests (what happens to the files said first, Claude Code's own checkpoints offered), a new thread from there with that request back in the message box; the last turn's files undone, and the undo undone | 149 |
 | 151 | v3.15 | 150. The spec, project memory and worktrees on the remote page: SPEC.md's progress, made, its next item sent; the project's past threads searched, what one found given to the agent; a worktree merged or discarded | 150 |
+| 152 | v3.16 | 151. Plugins on the remote page: the server's plugins and their commands, a broken one with why; a command run in a thread, its trust asked first (what it runs, where), its output in the thread; the plugins loaded again | 151 |
+| 153 | v3.17 | 152. Agent teams on the remote page: a goal planned by the planner (or your own plan), the plan read and changed, the team started; its tasks with their agents, states and threads, the graph; stopped, resumed, finished, discarded | 152 |
+| 154 | v3.18 | 153. Trace settings on the remote page: turns recorded or not, with their prompts and replies or not; where traces go (Langfuse, LangSmith, a collector; for everything or one project; the key sealed or from the environment), a test trace; a tracing tool on the server's machine checked and used | 153 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -636,7 +639,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 132. Project context (AGENTS.md), beyond the desktop | Done (v2.97): work/project_notes (portable) and c3code-server, so the remote page and c3 tui. |
 | 133. Past messages, a thread like this one, a walk-through, beyond the desktop | Done (v2.98): work/explain (portable) and c3code-server, so the remote page and c3 tui. |
 | 134. Model routing, beyond the desktop | Done (v2.99): c3code-server, so the remote page and c3 tui. |
-| 135. Project settings, beyond the desktop (part 1) | Planned (v3.00): c3code-server, so the remote page and c3 tui. Part 2 (the webhook, the daily budget) next. |
+| 135. Project settings, beyond the desktop (part 1) | Done (v3.00): c3code-server, so the remote page and c3 tui. Part 2 (the webhook, the daily budget) next. |
 | 136. Project settings, beyond the desktop (part 2) | Planned (v3.01): c3code-server, so the remote page and c3 tui. |
 | 137. A thread as a web page, beyond the desktop | Planned (v3.02): work/share_page (portable) and c3code-server, so the remote page and c3 tui. |
 | 138. Replay the last turn, beyond the desktop | Planned (v3.03): c3code-server, so the remote page and c3 tui. |
@@ -652,6 +655,9 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 148. Handoffs on the remote page | Planned (v3.13): the remote page; c3code-server and c3 tui have them. |
 | 149. Rewind, undo and redo on the remote page | Planned (v3.14): the remote page; c3code-server and c3 tui have them. |
 | 150. The spec, project memory and worktrees on the remote page | Planned (v3.15): the remote page; c3code-server and c3 tui have them. |
+| 151. Plugins on the remote page | Planned (v3.16): the remote page; c3code-server and c3 tui have them. |
+| 152. Agent teams on the remote page | Planned (v3.17): the remote page; c3code-server and c3 tui have them. |
+| 153. Trace settings on the remote page | Planned (v3.18): the remote page; c3code-server and c3 tui have them. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -3367,6 +3373,8 @@ commit from `/api/commit` that names no before-commit command runs the project's
 settings…" beside the thread's other questions (the fields, saved); c3 tui has "Project settings…" in Ctrl+K (shown,
 and one field set at a time). Server checks (with the page) and c3 tui's TUI check. It ships whole at v3.00.
 
+*135 done at v3.00.* c3code-server: <data>/projects.json by the project's main working copy (`sprojects`, `sproj_key`, `sproj_get`); a new worktree from `/api/new` {folder, worktree} gets its files copied and setup commands run on a worker (`scmd_worker`, until the first failure, the last 60 lines kept), messages held meanwhile and sent after "Worktree ready (setup took …s).", or given back unsent on a failure; after-turn commands after each turn of a thread that isn't a helper's and didn't fail ("✓ After-turn checks passed." unless quiet; "After the turn: `…` failed (exit N)." with its output); `/api/commit` falls back to the project's before-commit command ("Not committed: the pre-commit check … failed"). `GET`/`POST /api/project_settings` (the thread's manager's). The remote page's "Project settings…" (four fields and quiet, saved); c3 tui's "Project settings…" (each with its value; one set at a time, " ;; " between lines; all shown). Server checks (with the page) and c3 tui's TUI check, and the desktop suite.
+
 ## Round 82: project settings, beyond the desktop, part 2 (written during v3.00's checks, before its work)
 
 Research on 6 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). The rest of
@@ -3644,6 +3652,58 @@ threads…": the matches, best first, each opened, and "Give the agent what it f
 copy…" and "Discard this worktree…" (each asked twice; the server's words when it can't). On the server, the thread says
 its worktree's `branch` (nothing else new). Server checks with the page (SPEC.md made, its next item sent; an earlier
 thread found and given; a worktree thread merged, another discarded). It ships whole at v3.15.
+
+## Round 97: plugins on the remote page (written during v3.00's desktop suite, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Going on with
+round 90's list: plugins next. c3code-server loads plugins from its data folder (work/plugins_core, roadmap 3j): `GET
+/api/plugins` (each plugin, its version, whether it loaded and why not, whether it's trusted, its commands and when they
+apply), `POST /api/plugins/reload` (owner only), `POST /api/plugins/run` {id, plugin, command, trust}: a plugin is code,
+so its first run asks the owner for trust (409 with `needs_trust` and the question: what it runs, where), once per
+version of its manifest; the output goes into the thread, or to the agent. c3 tui lists and runs them in Ctrl+K; the
+remote page can't.
+
+**151. Plugins on the remote page (S).** The page: "Plugin commands…" in a thread: each plugin with its version, its
+commands (title and what it does), a broken one with why; Run; when trust is needed, its question in full with "Trust it
+and run" for the server's owner (others are told the owner must trust it first); the output in the thread as before;
+"Load the plugins again" for the owner. Nothing new on the server. Server checks with the page (the trust asked and
+given, the output in the thread, the next command run without asking, the broken plugin's reason). It ships whole at
+v3.16.
+
+## Round 98: agent teams on the remote page (written during v3.00's desktop suite, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Going on with
+round 90's list: agent teams next (work/team_core, roadmap 18b). c3code-server has them, owner only: `POST
+/api/team/plan` {goal, folder or id, agent, or your own plan} (a read-only planner writes the plan); `GET /api/team`
+(the plan, or the team: each task's key, title, agent or racing agents, what it waits for, its state and thread, the
+graph, a note); `POST /api/team/start` {plan, parallel}, `/stop`, `/resume`, `/finish` (merge what landed),
+`/discard`. c3 tui has the team in Ctrl+K; the remote page has nothing, so a team started from c3 tui can't be watched
+or stopped from a phone.
+
+**152. Agent teams on the remote page (M).** The page: "Team" at the top (the server's owner): with none, the goal and
+the repository (a thread's project picked, or a folder), "Plan it" (the planner said at work) or your own plan; a plan
+read and changed in place, how many at a time, "Start the team", "Discard"; a team: its goal, status and note, the
+graph, each task (key, title, agent, what it waits for, state; its thread opened), Stop, Resume, Finish (merge what
+landed), Discard (asked twice), refreshed while it runs. Nothing new on the server. Server checks with the page (a goal
+planned by the planner, the plan started, both tasks done and merged, the team discarded). It ships whole at v3.17.
+
+## Round 99: trace settings on the remote page (written during v3.00's desktop suite, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). The last of
+round 90's list: traces. The remote page shows the recorded turns (round 30's Traces) but none of the settings, which
+c3code-server has, owner only: `GET/POST /api/traces` {record, content}; `GET/POST /api/trace_export` {folder, kind
+(off, langfuse, langsmith, collector), region, url, public_key, project, headers, key (sealed with the machine's
+keyring) or key_env, or inherit}, its status (sent, pending, the last error), `POST /api/trace_export/test`; `GET
+/api/trace_local` (Langfuse, Jaeger, Phoenix on the server's machine: each one's guide), `POST /api/trace_local/check`
+and `/use`. c3 tui has them all (Ctrl+K: Traces, Trace export, local tools); from a phone you could see that traces
+weren't arriving but not change where they go.
+
+**153. Trace settings on the remote page (S).** The page: "Trace settings…" in Traces: record turns, with their prompts
+and replies; where they go, for everything or one project (its own, or as for everything), each kind with its fields
+and the key (kept sealed, or an environment variable's name; never shown back), what's set now and how sending goes,
+"Send a test trace"; each tracing tool on the server's machine with its guide, "Is it running?" and "Send traces there".
+Nothing new on the server. Server checks with the page (content turned on; a collector set and its test said; a
+project's own setting and back to everything's; Jaeger checked; everything as it was). It ships whole at v3.18.
 
 ## Rules against drift
 

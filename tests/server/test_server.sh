@@ -2884,6 +2884,40 @@ PY
 python3 "$T/rtpage.py" > "$T/rtpage.txt" 2>&1
 ok "the remote page: Model routing: each agent's two models, as set; one saved" "grep -q 'CLAUDE opus' '$T/rtpage.txt' && grep -q SAVED '$T/rtpage.txt' && api /api/routing | grep -q '\"codex\":{\"quick\":\"gpt-mini\",\"deep\":\"gpt-big\"}'"
 api /api/routing '{"agent":"claude","quick":"","deep":""}' >/dev/null; api /api/routing '{"agent":"codex","quick":"","deep":""}' >/dev/null   # (routing off again for what comes after)
+# --- project settings, part 1 (roadmap 135): a new worktree's setup and files; after-turn commands; the before-commit command ---
+mkdir -p "$T/ps/conf" && (cd "$T/ps" && git init -q -b main && echo a > a.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm one && echo SECRET=1 > .env && echo '{}' > conf/local.json)
+PS=$(api /api/new "{\"folder\":\"$T/ps\"}" | num id)
+psj() { python3 -c "import json,sys; j=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "project settings: none at first, for the project's main copy" "api '/api/project_settings?id=$PS' | psj 'j[\"project\"]==\"$T/ps\" and j[\"setup\"]==\"\" and not j[\"quiet\"]'"
+api /api/project_settings "{\"id\":$PS,\"setup\":\"echo set up > setup_ran.txt\",\"copy\":\".env\\nconf/local.json\",\"after_turn\":\"echo checked > after_ran.txt\",\"before_commit\":\"test -f ok-to-commit\"}" >/dev/null
+ok "project settings: saved, kept in projects.json, said" "api '/api/project_settings?id=$PS' | psj 'j[\"setup\"].startswith(\"echo set up\") and j[\"copy\"]==\".env\\nconf/local.json\" and j[\"before_commit\"]==\"test -f ok-to-commit\"' && grep -q 'ok-to-commit' '$T/data/projects.json' && said $PS 'Saved the project.s settings.'"
+PW=$(api /api/new "{\"folder\":\"$T/ps\",\"worktree\":\"ps-wt\"}" | num id); PWF=$(api "/api/thread?id=$PW" | num folder)
+api /api/send "{\"id\":$PW,\"text\":\"look at the env\"}" >/dev/null
+for i in $(seq 1 60); do said $PW 'Worktree ready' && break; sleep 0.3; done; sleep 1; wait_idle $PW >/dev/null
+ok "project settings: a new worktree set up first (its files copied, its commands run), then the message that waited went" "said $PW 'Setting up the new worktree' && said $PW 'Worktree ready (setup took' && [ -f '$PWF/setup_ran.txt' ] && grep -q SECRET '$PWF/.env' && [ -f '$PWF/conf/local.json' ] && INL 'look at the env' 'len(L)==1' && said $PW 'After-turn checks passed'"
+ok "project settings: after a turn, the project's after-turn commands ran, said" "[ -f '$PWF/after_ran.txt' ]"
+api /api/project_settings "{\"id\":$PS,\"after_turn\":\"echo fine\\nexit 4\\necho never > never.txt\",\"quiet\":true}" >/dev/null
+api /api/send "{\"id\":$PW,\"text\":\"and again\"}" >/dev/null; sleep 1; wait_idle $PW >/dev/null
+for i in $(seq 1 30); do said $PW 'After the turn: ' && break; sleep 0.3; done
+ok "project settings: an after-turn command that fails stops the rest, said with its output" "said $PW 'After the turn: .exit 4. failed (exit 4).' && [ ! -f '$PWF/never.txt' ]"
+ok "project settings: a commit that names no check runs the project's: refused while it fails" "api /api/commit '{\"id\":$PS,\"action\":\"commit\",\"message\":\"try\"}' >/dev/null; for i in \$(seq 1 30); do said $PS 'pre-commit check' && break; sleep 0.3; done; said $PS 'Not committed: the pre-commit check .test -f ok-to-commit. failed'"
+api /api/project_settings "{\"id\":$PS,\"setup\":\"sleep 1.5\\nexit 3\",\"copy\":\"\"}" >/dev/null
+PB=$(api /api/new "{\"folder\":\"$T/ps\",\"worktree\":\"ps-bad\"}" | num id)
+api /api/send "{\"id\":$PB,\"text\":\"this waits\"}" >/dev/null
+for i in $(seq 1 60); do said $PB 'so this wasn.t sent' && break; sleep 0.3; done
+ok "project settings: a setup that fails: said, and the message that waited isn't sent, its text given back" "said $PB '.exit 3. failed (exit 3).' && said $PB 'Worktree setup failed, so this wasn.t sent' && ! INL 'this waits' 'len(L)>=1'"
+api /api/project_settings "{\"id\":$PS,\"setup\":\"\",\"after_turn\":\"\",\"before_commit\":\"\",\"quiet\":false}" >/dev/null
+cat > "$T/pspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PS']", timeout=8000); pg.click("[data-id='$PS']"); pg.wait_for_selector("#psbtn", timeout=8000)
+    pg.click("#psbtn"); pg.wait_for_selector("#ps_after_turn", timeout=5000); print("PROJ", pg.inner_text("#psproj"))
+    pg.fill("#ps_after_turn", "npm test"); pg.check("#ps_quiet"); pg.click("#pssave"); pg.wait_for_function("document.getElementById('pssaid').textContent==='Saved.'", timeout=5000); print("SAVED"); b.close()
+PY
+python3 "$T/pspage.py" > "$T/pspage.txt" 2>&1
+ok "the remote page: Project settings: the fields for the project; saved" "grep -q 'PROJ $T/ps' '$T/pspage.txt' && grep -q SAVED '$T/pspage.txt' && api '/api/project_settings?id=$PS' | psj 'j[\"after_turn\"]==\"npm test\" and j[\"quiet\"]'"
+api /api/project_settings "{\"id\":$PS,\"after_turn\":\"\",\"quiet\":false}" >/dev/null
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
