@@ -1,4 +1,5 @@
 #include "app/c3.h"
+#include "work/cross_review.h"
 
 /* this file's own functions */
 static char *review_turn_request(Thread *t, const char *ckpt);
@@ -41,19 +42,8 @@ void start_review(Thread *t, int provider, const char *ckpt)
         InvalidateRect(g_hwnd, &g_rc_status, FALSE);
         return;
     }
-    size_t dl = strlen(diff);
-    BOOL cut = dl > 60000;
-    if (cut) diff[60000] = 0;
     char *req = review_turn_request(t, ckpt);
-    size_t cap = strlen(diff) + (req ? strlen(req) : 0) + 1200;
-    char *prompt = malloc(cap);
-    snprintf(prompt, cap,
-             "Please review changes that another coding agent (%s) just made in this project.\n\n"
-             "The task it was given:\n%s\n\n"
-             "What it changed%s:\n```diff\n%s\n```\n\n"
-             "Look for bugs, requirements it missed, risky or unnecessary edits, and anything unfinished. Be specific "
-             "(file and line), most important first, and say briefly what looks fine. Don't modify any files: only report.",
-             k_prov_names_a[t->provider], req ? req : "(not recorded)", cut ? " (truncated to the first 60 kB)" : "", diff);
+    char *prompt = xr_request(k_prov_names_a[t->provider], req, diff);   /* (work/cross_review, roadmap 131) */
     free(req);
     free(diff);
     /* the reviewer: same folder, read-only where the agent has such a mode */
@@ -108,10 +98,7 @@ void send_review_back(Thread *rv)
     free(v);
     free(storage);
     if (!fb || !*fb) { free(fb); return; }
-    size_t cap = strlen(fb) + 400;
-    char *msg = malloc(cap);
-    snprintf(msg, cap, "%s reviewed your last changes. Their feedback:\n\n%s\n\n"
-             "Please fix the points you agree with, and tell me about any you disagree with.", k_prov_names_a[rv->provider], fb);
+    char *msg = xr_feedback(k_prov_names_a[rv->provider], fb);   /* (work/cross_review, roadmap 131) */
     free(fb);
     thread_select(orig);
     send_text(orig, msg, NULL, NULL);

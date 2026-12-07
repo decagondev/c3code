@@ -2785,6 +2785,29 @@ with sync_playwright() as p:
 PY
 python3 "$T/sppage.py" > "$T/sppage.txt" 2>&1
 ok "the remote page: Spending: 30 days of bars (each said: its day and amounts), each agent's total, by project; the desktop's CSV" "grep -q 'BARS 30' '$T/sppage.txt' && grep -q 'LAST [0-9-]*: Claude \\\$' '$T/sppage.txt' && grep -q 'LEGEND Claude: \\\$' '$T/sppage.txt' && grep -q 'PROJ True' '$T/sppage.txt' && grep -q 'TIP [0-9-]*: Claude' '$T/sppage.txt' && grep -q 'CSV date,agent,project,cost_usd,tokens' '$T/sppage.txt' && grep -q 'ROW True' '$T/sppage.txt'"
+# --- cross-agent review (roadmap 131): another agent reviews the last turn, read-only, with the task and the diff; its feedback sent back ---
+mkdir -p "$T/xr" && (cd "$T/xr" && git init -q -b main && echo a > a.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm one)
+XR=$(api /api/new "{\"folder\":\"$T/xr\"}" | num id); XR2=$(api /api/new "{\"folder\":\"$T/xr\"}" | num id)
+api /api/send "{\"id\":$XR,\"text\":\"make the port configurable\"}" >/dev/null; sleep 1; wait_idle $XR >/dev/null
+ok "cross review: refused for an agent it doesn't know, a thread with no turn yet, or one that isn't a review" "api /api/crossreview '{\"id\":$XR,\"agent\":\"nope\"}' | grep -q 'Which agent reviews it' && api /api/crossreview '{\"id\":$XR2,\"agent\":\"codex\"}' | grep -q 'no turn of its to review' && api /api/crossreview/back '{\"id\":$XR}' | grep -q \"isn't a review\""
+RV=$(api /api/crossreview "{\"id\":$XR,\"agent\":\"codex\"}" | python3 -c "import json,sys; print(json.load(sys.stdin).get('thread',0))")
+sleep 1
+for i in $(seq 1 60); do api "/api/thread?id=$RV" | grep -q '"approval"' && api /api/approve "{\"id\":$RV,\"choice\":2}" >/dev/null; api "/api/thread?id=$RV" | grep -q '"busy":false' && break; sleep 0.3; done   # (the stand-in Codex asks to run the tests, then to edit: declined)
+ok "cross review: a read-only Codex thread, named for it, on whose it is; sent the task and the turn's diff in the desktop's words; said in the thread" "api \"/api/thread?id=$RV\" | python3 -c \"import json,sys; t=json.load(sys.stdin); m=t['markdown']; sys.exit(0 if t['title']=='Review: make the port configurable' and t['review_of']['thread']==$XR and t.get('mode')=='read-only' and 'another coding agent (Claude) just made' in m and 'make the port configurable' in m and 'diff --git' in m else 1)\" && said $XR 'Codex reviews this turn.s changes, read-only'"
+api /api/crossreview/back "{\"id\":$RV}" >/dev/null; sleep 1; wait_idle $XR >/dev/null
+ok "cross review: sent back: the thread it reviewed gets the feedback, to fix" "INL 'Codex reviewed your last changes. Their feedback:' 'len(L)==1'"
+cat > "$T/xrpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$XR']", timeout=8000); pg.click("[data-id='$XR']"); pg.wait_for_selector("#xrbtn", timeout=8000)
+    pg.click("#xrbtn"); pg.wait_for_selector("[data-xra='claude']", timeout=5000); pg.click("[data-xra='claude']")
+    pg.wait_for_function("document.getElementById('title').textContent.startsWith('Review:')", timeout=15000); print("OPENED", pg.inner_text("#title"))
+    pg.wait_for_selector("#xrback", timeout=20000); print("BACK", pg.inner_text("#xrback")); b.close()
+PY
+python3 "$T/xrpage.py" > "$T/xrpage.txt" 2>&1
+grep -q 'BACK' "$T/xrpage.txt" || tail -3 "$T/xrpage.txt" | sed 's/^/    | /'
+ok "the remote page: Ask another agent to review the last turn: the agent picked; the review opened, with Send the review back" "grep -q 'OPENED Review: ' '$T/xrpage.txt' && grep -q 'BACK Send the review back' '$T/xrpage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

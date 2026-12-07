@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.96: Cross-agent review, beyond the desktop (round 77, feature 131; plan of record step 132). Feature 131 is done.
+- On c3code-server, another agent can now review a thread's
+  last turn, as the desktop's "Ask for a review from" does: a
+  "Review: …" thread in the same folder, read-only (Claude Code's
+  plan mode, Codex's read-only), sent the task and the turn's
+  diff; when it's done, "Send the review back" gives its feedback
+  to the thread that made the changes, to fix.
+- The remote page has "Ask another agent to review the last
+  turn…" and, in a review, "Send the review back"; c3 tui has
+  both in Ctrl+K.
+- The desktop's review now asks in the same portable words.
+- Fixed on the page: opening a thread right after another could
+  show the earlier one's title and questions for a moment.
+- c3code-server: `POST /api/crossreview` {id, agent},
+  `POST /api/crossreview/back` {id}.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.95: Spending on the remote page (round 76, feature 130; plan of record step 131). Feature 130 is done.
 - The remote page has "$" (the owner's): the last 30 days as
   stacked bars, one colour per agent (each bar says its day and

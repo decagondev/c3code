@@ -464,7 +464,7 @@ stages M and N.
 | 129 | v2.93 | *Done.* 128. Your last message sent again with another model, for that turn only, on c3code-server, the remote page and c3 tui, as the desktop's "Resend with" | 127 |
 | 130 | v2.94 | *Done.* 129. The agent doctor on c3code-server, the remote page and c3 tui: each agent installed or not, its version, whether it answers (a real handshake, no tokens) and whether you're signed in; git, gh and the data folder, as the desktop's doctor | 128 |
 | 131 | v2.95 | *Done.* 130. Spending on the remote page: the last 30 days as stacked bars by agent, each agent's total, by project, and the desktop's CSV from c3code-server; c3 tui saves the same CSV | 129 |
-| 132 | v2.96 | 131. Another agent reviews a thread's last turn on c3code-server, the remote page and c3 tui: a review thread beside it, read-only, with the task and the diff; its feedback sent back to fix, as the desktop's cross-agent review | 130 |
+| 132 | v2.96 | *Done.* 131. Another agent reviews a thread's last turn on c3code-server, the remote page and c3 tui: a review thread beside it, read-only, with the task and the diff; its feedback sent back to fix, as the desktop's cross-agent review | 130 |
 | 133 | v2.97 | 132. The project's AGENTS.md on c3code-server, the remote page and c3 tui: read and edited, with how long it is, CLAUDE.md importing it, CLAUDE.md's content moved into it, or drafted by an agent, as the desktop's project context | 131 |
 | 134 | v2.98 | 133. Your past messages, a new thread like this one, and "walk me through your changes" on c3code-server, the remote page and c3 tui, as the desktop's Ctrl+R, Ctrl+Shift+N and walk-through | 132 |
 | 135 | v2.99 | 134. Model routing on c3code-server, the remote page and c3 tui: a quick and a deep model per agent, used where the desktop uses them (a cross-agent review, the UPER loop's stages), said in the thread | 133 |
@@ -626,7 +626,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 128. Resend with another model, beyond the desktop | Done (v2.93): c3code-server, so the remote page and c3 tui. |
 | 129. The agent doctor, beyond the desktop | Done (v2.94): work/agent_doctor (portable) and c3code-server, so the remote page and c3 tui. |
 | 130. Spending on the remote page | Done (v2.95): c3code-server's `/api/spending` (its rows), the remote page and c3 tui. |
-| 131. Cross-agent review, beyond the desktop | Planned (v2.96): work/cross_review (portable) and c3code-server, so the remote page and c3 tui. |
+| 131. Cross-agent review, beyond the desktop | Done (v2.96): work/cross_review (portable) and c3code-server, so the remote page and c3 tui. |
 | 132. Project context (AGENTS.md), beyond the desktop | Planned (v2.97): work/project_notes (portable) and c3code-server, so the remote page and c3 tui. |
 | 133. Past messages, a thread like this one, a walk-through, beyond the desktop | Planned (v2.98): work/explain (portable) and c3code-server, so the remote page and c3 tui. |
 | 134. Model routing, beyond the desktop | Planned (v2.99): c3code-server, so the remote page and c3 tui. |
@@ -3256,6 +3256,8 @@ modes before it starts), and sends the request; the review thread says whose it 
 reply to the thread it reviewed (refused while that one works). The remote page has "Ask another agent to review the
 last turn…" (the agents) and, in a review, "Send the review back"; c3 tui has both in Ctrl+K. Unit tests, server checks
 (with the page), c3 tui's TUI check and the desktop suite. It ships whole at v2.96.
+
+*131 done at v2.96.* work/cross_review: `xr_request` (the diff cut at 60 kB, no character cut) and `xr_feedback`; features/cross_review uses them. c3code-server: `POST /api/crossreview` {id, agent} (refused for an agent it doesn't know, while it works, with no turn or no checkpoint, or nothing changed) diffs the turn's checkpoint against a new one, takes the task from the user message before the turn's checkpoint, opens the review (`thread_new`, Claude Code in plan mode, Codex read-only), keeps `review_of` (index.json; the thread's JSON says the thread and its title), sends the request, names it "Review: …" and says so in the reviewed thread; `POST /api/crossreview/back` {id} sends the review's replies since its last message (refused while either works, with nothing said yet, or past the spending limit). The remote page's two buttons; c3 tui's two commands. Found and fixed with it: the page's `thread()` let a refresh of the thread left behind land after another opened (its title and questions, for a moment); an answer for a thread no longer shown is dropped now. Unit tests, server checks (with the page), c3 tui's TUI check and the desktop suite.
 
 ## Round 78: project context (AGENTS.md), beyond the desktop (written during v2.96's checks, before its work)
 

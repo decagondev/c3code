@@ -38,6 +38,7 @@
 #include "work/away_digest.h"
 #include "work/convo_search.h"
 #include "work/agent_doctor.h"
+#include "work/cross_review.h"
 #include "work/focus.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
@@ -167,6 +168,7 @@ typedef struct {
     char mcp_link_srv[80], mcp_link[1200];               /* a sign-in's page, shown (its callback is on this computer: paste back where the browser ended) */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
+    char review_of[24];          /* a cross-agent review (roadmap 131): the thread it reviews ("" none) */
     char model_back[96]; int model_back_set;   /* "Resend with" (roadmap 128): the thread's own model, to go back to when this turn ends */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
     char owner[40];              /* whose it is (work/share_core); the server's owner for older threads */
@@ -308,6 +310,7 @@ static void save_index(void)
         if (t->auto_look) cJSON_AddBoolToObject(o, "auto_look", 1);   /* (roadmap 114) */
         if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* (roadmap 116) */
         if (t->model_back_set) cJSON_AddStringToObject(o, "model_back", t->model_back);   /* (roadmap 128) */
+        if (t->review_of[0]) cJSON_AddStringToObject(o, "review_of", t->review_of);   /* (roadmap 131) */
         if (t->after_msg) { cJSON *af = cJSON_AddObjectToObject(o, "after"); cJSON_AddStringToObject(af, "uid", t->after_uid); cJSON_AddStringToObject(af, "text", t->after_msg); if (t->after_go) cJSON_AddBoolToObject(af, "go", 1); }   /* (roadmap 127) */
         if (t->nbm) cJSON_AddItemToObject(o, "bookmarks", cJSON_CreateIntArray(t->bm, t->nbm));   /* (roadmap 121) */
         if (t->aside) cJSON_AddBoolToObject(o, "aside", 1);
@@ -394,6 +397,7 @@ static void load_all(void)
         { const cJSON *bv = cJSON_GetObjectItemCaseSensitive(o, "budget"); if (cJSON_IsNumber(bv) && bv->valuedouble > 0) { t->budget.budget = bv->valuedouble; t->budget.warned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_warned")); t->budget.hit = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_hit")); } }   /* (roadmap 108) */
         GS("repos", t->repos); t->repos_told = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repos_told"));   /* (roadmap 101) */
         { const char *li = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "linear")); if (li) snprintf(t->linear_id, sizeof t->linear_id, "%s", li); }
+        { const char *ro = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "review_of")); if (ro) snprintf(t->review_of, sizeof t->review_of, "%s", ro); }   /* (roadmap 131) */
         { const char *mb = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "model_back")); if (mb) { snprintf(t->model_back, sizeof t->model_back, "%s", mb); t->model_back_set = 1; } }   /* (roadmap 128: back at the next turn's end) */
         { const cJSON *af = cJSON_GetObjectItemCaseSensitive(o, "after"); const char *au = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(af, "uid")), *ax = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(af, "text"));
           if (au && ax) { snprintf(t->after_uid, sizeof t->after_uid, "%s", au); t->after_msg = strdup(ax); t->after_go = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(af, "go")); } }   /* (roadmap 127) */
@@ -6304,6 +6308,7 @@ static void api_main(void *arg)
         if (t->fix_entry > 0 && t->fix_entry <= t->ne) { char fo[220]; snprintf(fo, sizeof fo, "%.200s", t->e[t->fix_entry - 1].text); cJSON_AddStringToObject(o, "fix_offer", fo); }   /* a failed step to hand back (roadmap 109) */
         { const char *tc = stests_get(t); if (tc) cJSON_AddStringToObject(o, "test_command", tc); else if (*stests_guess(t)) cJSON_AddStringToObject(o, "test_guess", stests_guess(t)); }   /* its project's test command (roadmap 113), or the guess */
         if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* the Linear issue it was started from (roadmap 116) */
+        if (t->review_of[0]) for (int k = 0; k < g_nt; k++) if (!strcmp(g_t[k]->uid, t->review_of)) { cJSON *rv = cJSON_AddObjectToObject(o, "review_of"); cJSON_AddNumberToObject(rv, "thread", g_t[k]->id); cJSON_AddStringToObject(rv, "title", g_t[k]->title); break; }   /* (roadmap 131) */
         if (t->after_msg) {   /* a message waiting for another thread's turn (roadmap 127) */
             cJSON *af = cJSON_AddObjectToObject(o, "after");
             cJSON_AddStringToObject(af, "text", t->after_msg);
@@ -6926,6 +6931,71 @@ static void api_main(void *arg)
                 cJSON_AddNumberToObject(o, "id", n->id);
                 j->resp = reply(200, o, &j->resp_len);
             }
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/crossreview")) {   /* another agent reviews this thread's last turn (roadmap 131): a read-only thread beside it */
+        const char *ag = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));
+        static const char *const k_ag[] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot", NULL };
+        int known = 0;
+        for (int k = 0; ag && k_ag[k]; k++) if (!strcmp(ag, k_ag[k])) known = 1;
+        int ck = -1;
+        for (int k = t->ne - 1; k >= 0; k--) if (!strcmp(t->e[k].role, "checkpoint")) { ck = k; break; }
+        if (!known) j->resp = err_reply(400, "Which agent reviews it: {\"agent\": \"claude\", \"codex\"...}.", &j->resp_len);
+        else if (t->tn.busy) j->resp = err_reply(409, "It's working: ask for a review when the turn is over.", &j->resp_len);
+        else if (!t->turn_ckpt[0] || ck < 0) j->resp = err_reply(409, "There's no turn of its to review yet (or its folder isn't a git repository).", &j->resp_len);
+        else {
+            char now[48] = "", *diff = NULL;
+            int code = 1;
+            if (git_checkpoint(t->folder, now)) diff = git_run(t->folder, NULL, &code, "diff --no-color %s %s", t->turn_ckpt, now);   /* before the turn against now, new files included */
+            if (!diff || code != 0 || !*diff) { free(diff); j->resp = err_reply(409, "Nothing to review: the files are as they were before that turn.", &j->resp_len); }
+            else {
+                const char *task = NULL;
+                for (int k = ck; k >= 0; k--) if (!strcmp(t->e[k].role, "user")) { task = t->e[k].text; break; }
+                char *prompt = xr_request(agent_name(t), task, diff);
+                free(diff);
+                HThread *n = prompt ? thread_new(t->folder, !strcmp(ag, "claude") ? "plan" : !strcmp(ag, "codex") ? "read-only" : NULL, ag) : NULL;
+                if (!n) { free(prompt); j->resp = err_reply(500, "couldn't open the review thread", &j->resp_len); }
+                else {
+                    snprintf(n->review_of, sizeof n->review_of, "%s", t->uid);
+                    int sent = thread_send(n, prompt);
+                    free(prompt);
+                    snprintf(n->title, sizeof n->title, "Review: %.180s", t->title);   /* (after the first message names it, as the desktop) */
+                    char m[300];
+                    snprintf(m, sizeof m, "%s reviews this turn's changes, read-only: \"%.180s\".", agent_name(n), n->title);
+                    add_entry(t, "info", m, 1);
+                    t->ev_known = 0;
+                    save_index();
+                    cJSON *o = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(o, "thread", n->id);
+                    j->resp = sent ? reply(200, o, &j->resp_len) : (cJSON_Delete(o), err_reply(500, "couldn't reach the reviewing agent", &j->resp_len));
+                }
+            }
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/crossreview/back")) {   /* the review's feedback to the thread it reviewed (roadmap 131) */
+        HThread *orig = NULL;
+        for (int k = 0; t->review_of[0] && k < g_nt; k++) if (!strcmp(g_t[k]->uid, t->review_of)) orig = g_t[k];
+        int lu = -1;
+        for (int k = t->ne - 1; k >= 0; k--) if (!strcmp(t->e[k].role, "user")) { lu = k; break; }
+        size_t fl = 0;
+        for (int k = lu + 1; k < t->ne; k++) if (!strcmp(t->e[k].role, "assistant")) fl += strlen(t->e[k].text) + 2;
+        char bwhy[300];
+        if (!orig) j->resp = err_reply(409, t->review_of[0] ? "The thread it reviewed is gone." : "This thread isn't a review.", &j->resp_len);
+        else if (t->tn.busy) j->resp = err_reply(409, "The review is still going: send it back when it's done.", &j->resp_len);
+        else if (!fl) j->resp = err_reply(409, "The review hasn't said anything yet.", &j->resp_len);
+        else if (orig->tn.busy) j->resp = err_reply(409, "That thread is working: send the feedback when it's done.", &j->resp_len);
+        else if (tb_refuses(&orig->budget, orig->cost, bwhy, sizeof bwhy)) j->resp = err_reply(409, bwhy, &j->resp_len);
+        else {
+            char *fb = malloc(fl + 1);
+            size_t o2 = 0;
+            for (int k = lu + 1; fb && k < t->ne; k++) if (!strcmp(t->e[k].role, "assistant")) { size_t n2 = strlen(t->e[k].text); if (o2) { memcpy(fb + o2, "\n\n", 2); o2 += 2; } memcpy(fb + o2, t->e[k].text, n2); o2 += n2; }
+            if (fb) fb[o2] = 0;
+            char *msg = fb ? xr_feedback(agent_name(t), fb) : NULL;
+            free(fb);
+            orig->done_rounds = 0; orig->task_failed = 0;
+            int sent = msg && thread_send(orig, msg);
+            free(msg);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "thread", orig->id);
+            j->resp = sent ? reply(200, o, &j->resp_len) : (cJSON_Delete(o), err_reply(500, "couldn't reach the agent", &j->resp_len));
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/resend")) {   /* your last message again, with another model for that turn only (roadmap 128) */
         const char *mo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "model"));

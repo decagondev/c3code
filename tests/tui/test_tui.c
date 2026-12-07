@@ -2164,6 +2164,36 @@ int main(void)
         check("spending as CSV, in c3 tui's Ctrl+K: its file's name asked; the desktop's columns, the turns' rows; said where", asked && said && written);
         wait_for("Message", 3000);
     }
+    {   /* cross-agent review (roadmap 131): a thread with a turn; Ctrl+K, another agent reviews it (its thread opened); then sent back */
+        char xc[1200];
+        snprintf(xc, sizeof xc, "mkdir -p %s/xrv && cd %s/xrv && git init -q && echo a > a.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm one; cd - >/dev/null; ID=$(./build/c3 new %s/xrv) && ./build/c3 send $ID 'tidy the xrv file please' < /dev/null > /dev/null; true", dir, dir, dir);
+        if (system(xc)) {}
+        for (int k = 0; k < 60; k++) { pump(); struct timespec ts = { 0, 100 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "search inside conversations", 27); pump();
+        pl_pty_write(p, "\r", 1);
+        wait_for("Search inside conversations", 4000);
+        for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "tidy the xrv file\r", 18);
+        wait_for("Said in these conversations", 5000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("here, first:", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "ask another agent to review", 27); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Which agent reviews the last turn?", 4000);
+        pl_pty_write(p, "\r", 1);   /* (Claude Code) */
+        int opened = asked && wait_for("The review started, read-only", 6000) && wait_for("Review: tidy the xrv file please", 6000);
+        for (int k = 0; opened && k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+        for (int k = 0; k < 20; k++) { pump(); struct timespec ts = { 0, 100 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "send the review back", 20); pump();
+        pl_pty_write(p, "\r", 1);
+        int back = opened && wait_for("The review went back to the thread it reviewed", 6000);
+        if (!(asked && opened && back)) { printf("    (131: asked %d opened %d back %d)\n", asked, opened, back); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("cross-agent review, in c3 tui's Ctrl+K: the agent picked; the review thread opened; its feedback sent back", asked && opened && back);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
