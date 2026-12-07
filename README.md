@@ -2,6 +2,25 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.95: Spending on the remote page (round 76, feature 130; plan of record step 131). Feature 130 is done.
+- The remote page has "$" (the owner's): the last 30 days as
+  stacked bars, one colour per agent (each bar says its day and
+  amounts, on hover, on focus and to a screen reader), each
+  agent's total, where the money went by project, and "Download
+  CSV" with the desktop's columns.
+- c3 tui has "Export the spending as CSV…" in Ctrl+K.
+- c3code-server: `/api/spending` also gives each day's rows by
+  agent and project, with tokens.
+- Fixed on the page: the Linear, Changes, doctor and spending
+  views no longer show the thread list under them, and "Show
+  reasoning" shows only in a thread.
+- Fixed on c3code-server: spending past the 16th project was
+  counted under that project's name; now 64 are named, and the
+  rest are "(other projects)".
+- Fixed in c3 tui: a status message could stay up when the
+  moment it was due to go came during a slow call.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v2.94: The agent doctor, beyond the desktop (round 75, feature 129; plan of record step 130). Feature 129 is done.
 - c3code-server can now check its agents as the desktop's agent
   doctor does, without spending tokens: each one installed or

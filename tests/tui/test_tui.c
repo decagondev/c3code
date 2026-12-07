@@ -390,7 +390,7 @@ int main(void)
     wait_for("Watch: the team can watch", 2000);
     pl_pty_write(p, "watch", 5);
     pl_pty_write(p, "\r", 1);
-    check("sharing from c3 tui: a level chosen; the status bar says how it's shared", wait_for("Shared with the team.", 3000) && wait_for("shared: watch", 5000));
+    check("sharing from c3 tui: a level chosen; the status bar says how it's shared", wait_for("Shared with the team.", 3000) && wait_for("shared: watch", 9000));   /* (once the message, 5 to 6 seconds, has gone) */
     pl_pty_write(p, "\x0b", 1);
     wait_for("Commands", 2000);
     pl_pty_write(p, "comment on", 10);
@@ -2147,6 +2147,21 @@ int main(void)
         pl_pty_write(p, "\x1b", 1); pump();
         if (!shown) { printf("    (129: shown %d)\n", shown); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("the agent doctor, in c3 tui's Ctrl+K: run on the server; its report shown", shown);
+        wait_for("Message", 3000);
+    }
+    {   /* spending as CSV (roadmap 130): Ctrl+K asks the file's name; the desktop's columns, the turns' rows */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "export the spending as csv", 26); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Export the spending as CSV", 4000);
+        for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "c3-spend-check.csv\r", 19);
+        int said = asked && wait_for("Exported to ", 4000);
+        char sc[1200];
+        snprintf(sc, sizeof sc, "F=$(find %s -name c3-spend-check.csv | head -1); [ -n \"$F\" ] && head -1 \"$F\" | grep -qx 'date,agent,project,cost_usd,tokens' && grep -q ',Claude,\"' \"$F\" && rm -f \"$F\"", dir);
+        int written = said && !system(sc);
+        if (!(asked && said && written)) { printf("    (130: asked %d said %d written %d)\n", asked, said, written); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("spending as CSV, in c3 tui's Ctrl+K: its file's name asked; the desktop's columns, the turns' rows; said where", asked && said && written);
         wait_for("Message", 3000);
     }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */

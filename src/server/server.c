@@ -5645,12 +5645,14 @@ static void api_main(void *arg)
                                                                                                   : "that folder doesn't exist on this computer", &j->resp_len);
         else { cJSON *o = cJSON_CreateObject(); cJSON_AddNumberToObject(o, "id", n->id); if (n->wt_branch[0]) { cJSON_AddStringToObject(o, "branch", n->wt_branch); cJSON_AddStringToObject(o, "folder", n->folder); } j->resp = reply(200, o, &j->resp_len); }
     } else if (!strcmp(r->path, "/api/spending")) {   /* the last 30 days, by day, agent and project (work/usage_line) */
-        enum { DAYS = 30, AG = 12, PJ = 16 };
-        static double day[DAYS][AG];
+        enum { DAYS = 30, AG = 12, PJ = 64 };
+        static double day[DAYS][AG], cell[DAYS][AG][PJ], ctok[DAYS][AG][PJ];   /* (cell, ctok: the CSV's rows, roadmap 130) */
         double agent_tot[AG] = { 0 }, proj_tot[PJ] = { 0 }, total = 0;
         char agents[AG][24], projs[PJ][64];
         int na = 0, np = 0;
         memset(day, 0, sizeof day);
+        memset(cell, 0, sizeof cell);
+        memset(ctok, 0, sizeof ctok);
         long long now = (long long)time(NULL);
         for (int i = 0; i < g_nt; i++) {
             HThread *x = g_t[i];
@@ -5659,7 +5661,11 @@ static void api_main(void *arg)
             while (a < na && strcmp(agents[a], an)) a++;
             if (a == na) { if (na == AG) continue; snprintf(agents[na++], sizeof agents[0], "%s", an); }
             while (pj < np && strcmp(projs[pj], base)) pj++;
-            if (pj == np) { if (np == PJ) pj = PJ - 1; else snprintf(projs[np++], sizeof projs[0], "%.63s", base); }   /* long names: cut */
+            if (pj == np) {   /* long names: cut; past the last but one, "(other projects)" (it was the last one's name: roadmap 130) */
+                if (np == PJ - 1) snprintf(projs[np++], sizeof projs[0], "(other projects)");
+                else if (np < PJ - 1) snprintf(projs[np++], sizeof projs[0], "%.63s", base);
+                if (pj >= PJ - 1) pj = PJ - 1;
+            }
             char p[1300];
             snprintf(p, sizeof p, "%s/%s.turns.jsonl", g_data, x->uid);
             char *all = pl_read_file(p, NULL);
@@ -5670,7 +5676,7 @@ static void api_main(void *arg)
                 long long ts;
                 if (usage_line(ln, &c, &tk, &ts) && ts >= 0) {
                     int ago = usage_days_between(ts, now);
-                    if (ago >= 0 && ago < DAYS) { day[ago][a] += c; agent_tot[a] += c; proj_tot[pj] += c; total += c; }
+                    if (ago >= 0 && ago < DAYS) { day[ago][a] += c; agent_tot[a] += c; proj_tot[pj] += c; total += c; cell[ago][a][pj] += c; ctok[ago][a][pj] += tk; }
                 }
                 if (!nl) break;
                 ln = nl + 1;
@@ -5691,6 +5697,24 @@ static void api_main(void *arg)
         for (int a = 0; a < na; a++) cJSON_AddNumberToObject(ag, agents[a], agent_tot[a]);
         for (int pj = 0; pj < np; pj++) if (proj_tot[pj] > 0) cJSON_AddNumberToObject(pr, projs[pj], proj_tot[pj]);
         cJSON_AddNumberToObject(o, "total", total);
+        cJSON *rows = cJSON_AddArrayToObject(o, "rows");   /* each day, agent and project: the desktop's CSV's rows (roadmap 130), oldest first */
+        for (int k = 0; k < DAYS; k++) {
+            int ago = DAYS - 1 - k;
+            time_t when = (time_t)(now - (long long)ago * 86400);
+            char date[16];
+            strftime(date, sizeof date, "%Y-%m-%d", localtime(&when));
+            for (int a = 0; a < na; a++)
+                for (int pj = 0; pj < np; pj++) {
+                    if (cell[ago][a][pj] <= 0 && ctok[ago][a][pj] <= 0) continue;
+                    cJSON *rw = cJSON_CreateObject();
+                    cJSON_AddStringToObject(rw, "date", date);
+                    cJSON_AddStringToObject(rw, "agent", agents[a]);
+                    cJSON_AddStringToObject(rw, "project", projs[pj]);
+                    cJSON_AddNumberToObject(rw, "cost", cell[ago][a][pj]);
+                    cJSON_AddNumberToObject(rw, "tokens", ctok[ago][a][pj]);
+                    cJSON_AddItemToArray(rows, rw);
+                }
+        }
         j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/loops") && strcmp(r->method, "POST")) {   /* every loop (work/loop_core) */
         cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "loops");

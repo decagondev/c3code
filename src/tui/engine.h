@@ -261,6 +261,7 @@ struct Engine {
     int (*bookmark)(Engine *e, int thread, int entry, int *marked, char *err, unsigned errcap);
     int (*bookmarks)(Engine *e, int thread, EngBookmark *out, int max);
     char *(*bookmark_text)(Engine *e, int thread, int entry);
+    char *(*spending_csv)(Engine *e, char *err, unsigned errcap);   /* the last 30 days as the desktop's CSV (roadmap 130); NULL if it couldn't ask */
     char *(*doctor)(Engine *e, char *err, unsigned errcap);   /* the agent doctor (roadmap 129): run, waited for; its report (Markdown), NULL if it couldn't ask */
     int (*resend)(Engine *e, int thread, const char *model, char *err, unsigned errcap);   /* your last message again with another model, that turn only (roadmap 128) */
     int (*after)(Engine *e, int thread, int after, const char *text, char *back, unsigned bcap, char *err, unsigned errcap);   /* a message that waits for another thread's turn (roadmap 127); after < 0: cancelled, its text in back */

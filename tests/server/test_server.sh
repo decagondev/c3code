@@ -2767,6 +2767,24 @@ with sync_playwright() as p:
 PY
 python3 "$T/drpage.py" > "$T/drpage.txt" 2>&1
 ok "the remote page: Agent doctor: run, the report shown as it comes back, where it's kept" "grep -q 'SAID Done: kept as doctor.md' '$T/drpage.txt' && grep -q 'HAS True' '$T/drpage.txt'"
+# --- spending on the remote page (roadmap 130): the rows of the desktop's CSV; bars by day and agent, totals, by project, the CSV ---
+mkdir -p "$T/spx" && (cd "$T/spx" && git init -q)
+SPX=$(api /api/new "{\"folder\":\"$T/spx\"}" | num id)
+api /api/send "{\"id\":$SPX,\"text\":\"what does it cost\"}" >/dev/null; sleep 1; wait_idle $SPX >/dev/null
+ok "spending: each day, agent and project with its cost and tokens (the CSV's rows), adding up to the total" "api /api/spending | python3 -c \"import json,sys; j=json.load(sys.stdin); R=j['rows']; sys.exit(0 if R and any(x['project'] in ('spx', '(other projects)') and x['agent']=='Claude' and x['cost']>0 and x['tokens']>0 for x in R) and abs(sum(x['cost'] for x in R)-j['total'])<1e-6 and len(j['projects'])<=64 else 1)\""
+cat > "$T/sppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900}, accept_downloads=True)
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#sp:not(.hide)", timeout=8000); pg.click("#sp"); pg.wait_for_selector("#spchart", timeout=8000)
+    print("BARS", len(pg.query_selector_all("#spchart .spd"))); print("LAST", pg.query_selector_all("#spchart .spd")[-1].get_attribute("aria-label"))
+    print("LEGEND", pg.inner_text("#splegend").replace("\n", " | ")); print("PROJ", len(pg.query_selector_all("#spproj tr")) > 0)
+    pg.query_selector_all("#spchart .spd")[-1].focus(); print("TIP", pg.inner_text("#sptip"))
+    with pg.expect_download(timeout=8000) as d: pg.click("#spcsv")
+    t = open(d.value.path(), encoding="utf-8").read().split("\n"); print("CSV", t[0]); print("ROW", any(",Claude,\"" in x for x in t[1:])); b.close()
+PY
+python3 "$T/sppage.py" > "$T/sppage.txt" 2>&1
+ok "the remote page: Spending: 30 days of bars (each said: its day and amounts), each agent's total, by project; the desktop's CSV" "grep -q 'BARS 30' '$T/sppage.txt' && grep -q 'LAST [0-9-]*: Claude \\\$' '$T/sppage.txt' && grep -q 'LEGEND Claude: \\\$' '$T/sppage.txt' && grep -q 'PROJ True' '$T/sppage.txt' && grep -q 'TIP [0-9-]*: Claude' '$T/sppage.txt' && grep -q 'CSV date,agent,project,cost_usd,tokens' '$T/sppage.txt' && grep -q 'ROW True' '$T/sppage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

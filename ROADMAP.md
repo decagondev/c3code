@@ -463,7 +463,7 @@ stages M and N.
 | 128 | v2.92 | *Done.* 127. A message that waits for another thread on c3code-server, the remote page and c3 tui: sent when that thread's turn ends well, kept waiting when it fails, given back when that thread goes, as the desktop's pipeline | 126 |
 | 129 | v2.93 | *Done.* 128. Your last message sent again with another model, for that turn only, on c3code-server, the remote page and c3 tui, as the desktop's "Resend with" | 127 |
 | 130 | v2.94 | *Done.* 129. The agent doctor on c3code-server, the remote page and c3 tui: each agent installed or not, its version, whether it answers (a real handshake, no tokens) and whether you're signed in; git, gh and the data folder, as the desktop's doctor | 128 |
-| 131 | v2.95 | 130. Spending on the remote page: the last 30 days as stacked bars by agent, each agent's total, by project, and the desktop's CSV from c3code-server; c3 tui saves the same CSV | 129 |
+| 131 | v2.95 | *Done.* 130. Spending on the remote page: the last 30 days as stacked bars by agent, each agent's total, by project, and the desktop's CSV from c3code-server; c3 tui saves the same CSV | 129 |
 | 132 | v2.96 | 131. Another agent reviews a thread's last turn on c3code-server, the remote page and c3 tui: a review thread beside it, read-only, with the task and the diff; its feedback sent back to fix, as the desktop's cross-agent review | 130 |
 | 133 | v2.97 | 132. The project's AGENTS.md on c3code-server, the remote page and c3 tui: read and edited, with how long it is, CLAUDE.md importing it, CLAUDE.md's content moved into it, or drafted by an agent, as the desktop's project context | 131 |
 | 134 | v2.98 | 133. Your past messages, a new thread like this one, and "walk me through your changes" on c3code-server, the remote page and c3 tui, as the desktop's Ctrl+R, Ctrl+Shift+N and walk-through | 132 |
@@ -625,7 +625,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 127. A message that waits for another thread, beyond the desktop | Done (v2.92): c3code-server (work/sched_core's rule), so the remote page and c3 tui. |
 | 128. Resend with another model, beyond the desktop | Done (v2.93): c3code-server, so the remote page and c3 tui. |
 | 129. The agent doctor, beyond the desktop | Done (v2.94): work/agent_doctor (portable) and c3code-server, so the remote page and c3 tui. |
-| 130. Spending on the remote page | Planned (v2.95): c3code-server's `/api/spending` (its rows), the remote page and c3 tui. |
+| 130. Spending on the remote page | Done (v2.95): c3code-server's `/api/spending` (its rows), the remote page and c3 tui. |
 | 131. Cross-agent review, beyond the desktop | Planned (v2.96): work/cross_review (portable) and c3code-server, so the remote page and c3 tui. |
 | 132. Project context (AGENTS.md), beyond the desktop | Planned (v2.97): work/project_notes (portable) and c3code-server, so the remote page and c3 tui. |
 | 133. Past messages, a thread like this one, a walk-through, beyond the desktop | Planned (v2.98): work/explain (portable) and c3code-server, so the remote page and c3 tui. |
@@ -3231,6 +3231,8 @@ days as stacked bars, one colour per agent (each bar says its day and amounts to
 focus), each agent's total, by project, and "Download CSV" (the desktop's columns and file name); c3 tui has "Export
 the spending as CSV…" in Ctrl+K (the file's name asked, written where it runs). Server checks (with the page) and c3
 tui's TUI check. It ships whole at v2.95.
+
+*130 done at v2.95.* c3code-server's `/api/spending` adds `rows` (day, agent, project, cost, tokens; oldest first; they add up to the total). The remote page's "$" (owner's): 30 bars, a 2px gap between an agent's segments, the reference categorical palette by agent (fixed order: the colour follows the agent; its dark steps in dark mode), each bar focusable with its day and amounts as its label and in a status line, a legend with each agent's total, the projects as a table, and the CSV built from the rows (`c3code-spending.csv`). c3 tui's "Export the spending as CSV…" (the same columns, written where it runs). Fixed with it: the views built like Linear's left the thread list under them, and "Show reasoning" showed outside a thread (`.tvf` won over `.hide`); and the server's spending counted every project past the 16th under the 16th's name: 64 are named now, the rest "(other projects)". And c3 tui's status message went only if a tick came in its fifth second exactly (a slow call could leave it up); it goes at the first tick past it now, found by the sharing check failing twice (it waited 5 seconds for the line under it). Server checks (with the page), c3 tui's TUI check and the desktop suite.
 
 ## Round 77: cross-agent review, beyond the desktop (written during v2.95's checks, before its work)
 
