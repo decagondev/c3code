@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.94: The agent doctor, beyond the desktop (round 75, feature 129; plan of record step 130). Feature 129 is done.
+- c3code-server can now check its agents as the desktop's agent
+  doctor does, without spending tokens: each one installed or
+  not (and where to give its path), its version, whether it
+  answers (Codex's app-server and the ACP agents, with a real
+  handshake) and whether you're signed in; and git, gh and its
+  data folder. The report is kept as doctor.md there.
+- The remote page has 🩺 (the owner's) with the report as it
+  comes back; c3 tui has "Agent doctor" in Ctrl+K.
+- The desktop's doctor now asks through the same portable code.
+- c3code-server: `POST /api/doctor` runs it, `GET /api/doctor`
+  says it (the owner's).
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.93: Resend with another model, beyond the desktop (round 74, feature 128; plan of record step 129). Feature 128 is done.
 - The remote page and c3 tui can now send your last message
   again with another model, for that turn only, as the desktop's

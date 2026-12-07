@@ -2749,6 +2749,24 @@ with sync_playwright() as p:
 PY
 python3 "$T/rspage.py" > "$T/rspage.txt" 2>&1
 ok "the remote page: Resend my last message with…: the model picked; sent; back after" "grep -q 'ASKED Send your last message again with which model? This turn only' '$T/rspage.txt' && grep -q 'BACK twice' '$T/rspage.txt'"
+# --- the agent doctor (roadmap 129): each agent it's set up with (the stand-ins), the ones it can't find, git, gh, its data folder ---
+api /api/doctor '{}' >/dev/null
+for i in $(seq 1 150); do api /api/doctor | grep -q '"running":false' && break; sleep 0.4; done
+api /api/doctor > "$T/doctor.json"
+dcj() { python3 -c "import json,sys; m=json.load(open(sys.argv[2])).get('markdown',''); sys.exit(0 if eval(sys.argv[1]) else 1)" "$1" "$2"; }
+ok "agent doctor: Claude Code found, its version; no handshake (it costs tokens)" "dcj '\"### Claude Code\" in m and \"fake_claude_native\" in m.split(\"### Codex\")[0] and \"Handshake: not tried\" in m' '$T/doctor.json'"
+ok "agent doctor: Codex's app-server answers, and the sign-in said; an ACP agent's session opened" "dcj '\"the app-server answers\" in m.split(\"### Grok\")[0] and \"- Sign-in:\" in m.split(\"### Grok\")[0] and \"**ready**: it answers and you\\x27re signed in\" in m.split(\"### Grok\")[1].split(\"### OpenCode\")[0]' '$T/doctor.json'"
+ok "agent doctor: one it can't find said, and where to give it; git, gh and the data folder; kept as doctor.md" "dcj '\"**Not found.** c3code-server looks for\" in m and \"### Tools\" in m and \"- git:\" in m and \"Data folder:\" in m and \"(writable)\" in m' '$T/doctor.json' && grep -q '^# Agent doctor' '$T/data/doctor.md'"
+cat > "$T/drpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#dr:not(.hide)", timeout=8000); pg.click("#dr")
+    pg.wait_for_function("(document.getElementById('drsaid')||{}).textContent&&document.getElementById('drsaid').textContent.startsWith('Done')", timeout=60000)
+    t = pg.inner_text("#conv"); print("SAID", pg.inner_text("#drsaid")); print("HAS", all(x in t for x in ("Claude Code", "Codex", "the app-server answers", "Tools"))); b.close()
+PY
+python3 "$T/drpage.py" > "$T/drpage.txt" 2>&1
+ok "the remote page: Agent doctor: run, the report shown as it comes back, where it's kept" "grep -q 'SAID Done: kept as doctor.md' '$T/drpage.txt' && grep -q 'HAS True' '$T/drpage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

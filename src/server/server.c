@@ -37,6 +37,7 @@
 #include "work/linear_api.h"
 #include "work/away_digest.h"
 #include "work/convo_search.h"
+#include "work/agent_doctor.h"
 #include "work/focus.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
@@ -3966,6 +3967,82 @@ static int shandoff_start(HThread *t, const char *recipient, const char *host, c
     return 1;
 }
 
+/* ---- the agent doctor (work/agent_doctor, roadmap 129): each agent it's set up with, git, gh, its data folder; on a worker ---- */
+
+static struct { int running; long long at; char *md; } g_doc;
+
+static void sdoc_put(char **b, size_t *l, size_t *c, const char *s)
+{
+    size_t n = strlen(s);
+    if (*l + n + 1 > *c) { size_t nc = *c ? *c * 2 : 4096; while (nc < *l + n + 1) nc *= 2; char *nb = realloc(*b, nc); if (!nb) return; *b = nb; *c = nc; }
+    memcpy(*b + *l, s, n + 1);
+    *l += n;
+}
+
+static void sdoc_agent(char **b, size_t *l, size_t *c, const char *name, const char *flag, const char *path, int kind, const char *args, const char *auth)
+{
+    char line[1600], full[1024], ver[200] = "";
+    snprintf(line, sizeof line, "### %s\n\n", name);
+    sdoc_put(b, l, c, line);
+    int found = strchr(path, '/') ? (access(path, X_OK) == 0 && snprintf(full, sizeof full, "%s", path) > 0) : pl_find_program(path, full, sizeof full);
+    if (!found) { snprintf(line, sizeof line, "- **Not found.** c3code-server looks for `%s` on the PATH (or where %s says).\n\n", path, flag); sdoc_put(b, l, c, line); return; }
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "\"%s\" --version", full);
+    ad_version(cmd, ver, sizeof ver);
+    snprintf(line, sizeof line, "- Found: `%s`\n- Version: %s\n", full, ver[0] ? ver : "(it didn't say)");
+    sdoc_put(b, l, c, line);
+    if (!kind) { sdoc_put(b, l, c, "- Handshake: not tried (Claude Code can only be checked with a real turn, which costs tokens)\n\n"); return; }
+    AdProbe r;
+    snprintf(cmd, sizeof cmd, "\"%s\" %s", full, args);
+    ad_probe(kind, cmd, auth, g_data, 0, &r);
+    char hs[1400];
+    ad_lines(kind, &r, hs, sizeof hs);
+    sdoc_put(b, l, c, hs);
+    ad_probe_free(&r);
+}
+
+static void sdoc_deliver(void *arg) { free(g_doc.md); g_doc.md = arg; g_doc.running = 0; g_doc.at = (long long)time(NULL); }
+
+static void sdoc_worker(void *arg)
+{
+    (void)arg;
+    char *b = NULL, line[1400];
+    size_t l = 0, c = 0;
+    sdoc_put(&b, &l, &c, "# Agent doctor\n\nWhat c3code-server finds on this computer. Nothing here costs tokens.\n\n");
+    sdoc_agent(&b, &l, &c, "Claude Code", "--claude", g_claude, 0, "", "");
+    sdoc_agent(&b, &l, &c, "Codex", "--codex", g_codex, AD_CODEX, "app-server", "");
+    sdoc_agent(&b, &l, &c, "Grok", "--grok", g_grok, AD_ACP, "--no-auto-update agent stdio", "");
+    sdoc_agent(&b, &l, &c, "OpenCode", "--opencode", g_opencode, AD_ACP, "acp", "");
+    sdoc_agent(&b, &l, &c, "Cursor", "--cursor", g_cursor, AD_ACP, "acp", "cursor_login");
+    sdoc_agent(&b, &l, &c, "Gemini", "--gemini", g_gemini, AD_ACP, "--acp", "");
+    sdoc_agent(&b, &l, &c, "Qwen Code", "--qwen", g_qwen, AD_ACP, "--acp", "");
+    sdoc_agent(&b, &l, &c, "Goose", "--goose", g_goose, AD_ACP, "acp", "");
+    sdoc_agent(&b, &l, &c, "Copilot", "--copilot", g_copilot, AD_ACP, "--acp", "");
+    sdoc_put(&b, &l, &c, "### Tools\n\n");
+    char path[1024];
+    int code;
+    if (pl_find_program("git", path, sizeof path)) {
+        char cmd[1100], v[200];
+        snprintf(cmd, sizeof cmd, "\"%s\" --version", path);
+        ad_version(cmd, v, sizeof v);
+        snprintf(line, sizeof line, "- git: %s (`%s`)\n", v, path);
+    } else snprintf(line, sizeof line, "- git: **not found**: checkpoints, undo, worktrees and review need it\n");
+    sdoc_put(&b, &l, &c, line);
+    char *o = pl_run("gh auth status", NULL, NULL, 8192, 15000, &code);
+    if (!o) sdoc_put(&b, &l, &c, "- GitHub CLI (gh): **not found**: pull requests, CI checks and issues need it\n");
+    else sdoc_put(&b, &l, &c, code == 0 ? "- GitHub CLI (gh): signed in\n" : "- GitHub CLI (gh): found, but **not signed in** (run `gh auth login`)\n");
+    free(o);
+    char probe[1200];
+    snprintf(probe, sizeof probe, "%s/doctor-write-test.tmp", g_data);
+    int wr = pl_write_file(probe, "ok", 2);
+    pl_delete_file(probe);
+    snprintf(line, sizeof line, "- Data folder: `%.1000s` (%s)\n", g_data, wr ? "writable" : "**not writable**: threads and settings can't be saved");
+    sdoc_put(&b, &l, &c, line);
+    snprintf(probe, sizeof probe, "%s/doctor.md", g_data);
+    if (b) pl_write_file(probe, b, strlen(b));   /* (for bug reports, and the checks) */
+    if (!pl_post_main(sdoc_deliver, b)) free(b);
+}
+
 /* ---- the changes across projects (roadmap 125): each folder once, by its latest thread; git away from the main loop ---- */
 
 typedef struct { int tid; char folder[1024], branch[120]; int files, add, del, spec_done, spec_total; } SOvRow;
@@ -4925,7 +5002,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", "/api/doctor", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -5156,6 +5233,12 @@ static void api_main(void *arg)
             free(md);
             j->resp = reply(200, o, &j->resp_len);
         }
+    } else if (!strcmp(r->path, "/api/doctor")) {   /* the agent doctor (roadmap 129, the owner's): POST runs it; GET says it, `running` until it's done */
+        if (!strcmp(r->method, "POST") && !g_doc.running) { g_doc.running = 1; pl_thread_start(sdoc_worker, NULL); }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddBoolToObject(o, "running", g_doc.running);
+        if (g_doc.md) { cJSON_AddStringToObject(o, "markdown", g_doc.md); cJSON_AddNumberToObject(o, "at", (double)g_doc.at); }
+        j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/overview")) {   /* the changes across projects (roadmap 125): looked at on a worker; again after a minute, or refresh=1 */
         char rq[8] = "";
         int again = http_query_get(r->query, "refresh", rq, sizeof rq) && rq[0] == '1';

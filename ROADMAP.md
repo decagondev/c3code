@@ -462,7 +462,7 @@ stages M and N.
 | 127 | v2.91 | *Done.* 126. A thread exported to Markdown from c3code-server, the remote page and c3 tui: the whole conversation, with its title, agent, folder and when, each message headed by who and when, as the desktop's export | 125 |
 | 128 | v2.92 | *Done.* 127. A message that waits for another thread on c3code-server, the remote page and c3 tui: sent when that thread's turn ends well, kept waiting when it fails, given back when that thread goes, as the desktop's pipeline | 126 |
 | 129 | v2.93 | *Done.* 128. Your last message sent again with another model, for that turn only, on c3code-server, the remote page and c3 tui, as the desktop's "Resend with" | 127 |
-| 130 | v2.94 | 129. The agent doctor on c3code-server, the remote page and c3 tui: each agent installed or not, its version, whether it answers (a real handshake, no tokens) and whether you're signed in; git, gh and the data folder, as the desktop's doctor | 128 |
+| 130 | v2.94 | *Done.* 129. The agent doctor on c3code-server, the remote page and c3 tui: each agent installed or not, its version, whether it answers (a real handshake, no tokens) and whether you're signed in; git, gh and the data folder, as the desktop's doctor | 128 |
 | 131 | v2.95 | 130. Spending on the remote page: the last 30 days as stacked bars by agent, each agent's total, by project, and the desktop's CSV from c3code-server; c3 tui saves the same CSV | 129 |
 | 132 | v2.96 | 131. Another agent reviews a thread's last turn on c3code-server, the remote page and c3 tui: a review thread beside it, read-only, with the task and the diff; its feedback sent back to fix, as the desktop's cross-agent review | 130 |
 | 133 | v2.97 | 132. The project's AGENTS.md on c3code-server, the remote page and c3 tui: read and edited, with how long it is, CLAUDE.md importing it, CLAUDE.md's content moved into it, or drafted by an agent, as the desktop's project context | 131 |
@@ -624,7 +624,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 126. A thread exported to Markdown, beyond the desktop | Done (v2.91): c3code-server, so the remote page and c3 tui. |
 | 127. A message that waits for another thread, beyond the desktop | Done (v2.92): c3code-server (work/sched_core's rule), so the remote page and c3 tui. |
 | 128. Resend with another model, beyond the desktop | Done (v2.93): c3code-server, so the remote page and c3 tui. |
-| 129. The agent doctor, beyond the desktop | Planned (v2.94): work/agent_doctor (portable) and c3code-server, so the remote page and c3 tui. |
+| 129. The agent doctor, beyond the desktop | Done (v2.94): work/agent_doctor (portable) and c3code-server, so the remote page and c3 tui. |
 | 130. Spending on the remote page | Planned (v2.95): c3code-server's `/api/spending` (its rows), the remote page and c3 tui. |
 | 131. Cross-agent review, beyond the desktop | Planned (v2.96): work/cross_review (portable) and c3code-server, so the remote page and c3 tui. |
 | 132. Project context (AGENTS.md), beyond the desktop | Planned (v2.97): work/project_notes (portable) and c3code-server, so the remote page and c3 tui. |
@@ -3212,6 +3212,8 @@ the report (`running` until it's done) and keeps it as <data>/doctor.md. The rem
 owner's: the report as it comes); c3 tui has "Agent doctor" in Ctrl+K (the document view). Unit tests (the report's
 lines from given answers), server checks (the stand-in agents, one missing), c3 tui's TUI check and the desktop suite.
 It ships whole at v2.94.
+
+*129 done at v2.94.* work/agent_doctor: `ad_probe` (the agent started in its agent mode; Codex's `initialize`, `account/read` and, when asked, `windowsSandbox/readiness`; ACP's `initialize`, sign-in if it asks, a session), `ad_version`, `ad_codex_account` and `ad_lines` (the desktop's words); features/doctor uses them (its executable's path, the sandbox's line and the plan stay its own). c3code-server: `POST /api/doctor` (the owner's) runs it on a worker for every agent it knows (its path as given, or found on the PATH; "Not found" names the flag to give it), then git, gh and the data folder, kept as <data>/doctor.md; `GET /api/doctor` says it (`running` until done). The remote page's 🩺 (owner's) shows the report; c3 tui's "Agent doctor" in the document view. Unit tests (the lines from given answers), server checks (the stand-in agents; those missing) with the page, c3 tui's TUI check and the desktop suite.
 
 ## Round 76: spending on the remote page (written during v2.94's checks, before its work)
 

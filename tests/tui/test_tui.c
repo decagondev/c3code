@@ -2139,6 +2139,16 @@ int main(void)
         check("resend with another model, in c3 tui's Ctrl+K: the model; your last message sent again; back to the thread's own after", sent && back);
         wait_for("Message", 3000);
     }
+    {   /* the agent doctor (roadmap 129): Ctrl+K runs it on the server; the report in the document view */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "agent doctor", 12); pump();
+        pl_pty_write(p, "\r", 1);
+        int shown = wait_for("What c3code-server finds on this computer", 60000) && screen_has("Agent doctor") && screen_has("Handshake: the app-server answers");
+        pl_pty_write(p, "\x1b", 1); pump();
+        if (!shown) { printf("    (129: shown %d)\n", shown); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("the agent doctor, in c3 tui's Ctrl+K: run on the server; its report shown", shown);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
