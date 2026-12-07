@@ -28,7 +28,7 @@ static void ctx_paths(const Thread *t, wchar_t *agents, wchar_t *claude)
     agents[MAX_PATH - 1] = claude[MAX_PATH - 1] = 0;
 }
 
-static int count_text_lines(const char *s) { int n = s && *s ? 1 : 0; for (; s && *s; s++) if (*s == '\n' && s[1]) n++; return n; }
+static int count_text_lines(const char *s) { return notes_lines(s); }   /* (work/project_notes, roadmap 132) */
 
 static wchar_t *to_crlf(const char *u)   /* for edit controls */
 {
@@ -73,10 +73,10 @@ static void ctx_update_info(void)
     char *u = edit_text_utf8(g_ctx_edit);
     int n = count_text_lines(u);
     free(u);
+    char w8[300];
+    notes_length_words(n, w8, sizeof w8);   /* (work/project_notes, roadmap 132) */
     wchar_t info[300];
-    _snwprintf(info, 299, n <= 60 ? L"%d lines \x2014 short and focused: good." : n <= 300 ? L"%d lines \x2014 fine; shorter usually works better (agents follow fewer instructions more reliably)."
-               : L"%d lines \x2014 long: agents follow long instruction files less reliably. Move detail into separate docs and point to them.", n);
-    info[299] = 0;
+    utf8_to_wbuf(w8, info, 300);
     SetWindowTextW(g_ctx_info, info);
 }
 
@@ -107,14 +107,9 @@ static LRESULT CALLBACK ctxw_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             write_text_file(agents, u);
             free(u);
             if (SendMessageW(g_ctx_sync, BM_GETCHECK, 0, 0) == BST_CHECKED) {
-                char *cl = read_file(claude, NULL);
-                if (!cl || !strstr(cl, "@AGENTS.md")) {   /* anything already in CLAUDE.md stays, after the import */
-                    size_t cap = (cl ? strlen(cl) : 0) + 64;
-                    char *o = malloc(cap);
-                    snprintf(o, cap, "@AGENTS.md\n%s%s", cl && *cl ? "\n" : "", cl ? cl : "");
-                    write_text_file(claude, o);
-                    free(o);
-                }
+                char *cl = read_file(claude, NULL), *o = notes_claude_import(cl);   /* anything already in CLAUDE.md stays, after the import (work/project_notes) */
+                if (o) write_text_file(claude, o);
+                free(o);
                 free(cl);
             }
             log_c3(t, "info", "Saved the project's AGENTS.md (CLAUDE.md imports it, so every agent reads the same instructions).");
@@ -125,10 +120,7 @@ static LRESULT CALLBACK ctxw_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 folder_defaults_apply(n);
                 tab_open(n);
                 thread_select(n);
-                send_text(n, "Write (or improve) AGENTS.md at the root of this repository: the onboarding notes every coding agent reads before working here. "
-                             "Study the project first. Include only what an agent can't easily infer: the exact commands to build, test, lint and run; "
-                             "how the code is organised; conventions that differ from the defaults; gotchas and things never to do. Keep it under 60 lines; "
-                             "point to existing docs instead of copying them. Don't change any other file.", NULL, NULL);
+                send_text(n, notes_draft_prompt(), NULL, NULL);   /* (work/project_notes, roadmap 132) */
                 u8_set(n->title, sizeof n->title, "Draft AGENTS.md");
                 invalidate_chrome();
             }

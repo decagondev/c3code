@@ -18,4 +18,13 @@ char *notes_add(const char *cur, const char *rule);
 /* Which file holds the project's context: CLAUDE.md where it's there and AGENTS.md isn't (1), else AGENTS.md (0). */
 int notes_claude_main(int agents_there, int claude_there);
 
+/* Project context (roadmap 132; the desktop's editor's): how many lines the file has, and what that means for agents
+ * ("%d lines — short and focused: good."...). */
+int notes_lines(const char *s);
+void notes_length_words(int lines, char *out, size_t cap);
+/* CLAUDE.md importing AGENTS.md: "@AGENTS.md" first, what it held after (a new string), or NULL when it imports it already. */
+char *notes_claude_import(const char *claude_md);
+/* The request that has an agent draft (or tighten) AGENTS.md. */
+const char *notes_draft_prompt(void);
+
 #endif

@@ -261,6 +261,7 @@ struct Engine {
     int (*bookmark)(Engine *e, int thread, int entry, int *marked, char *err, unsigned errcap);
     int (*bookmarks)(Engine *e, int thread, EngBookmark *out, int max);
     char *(*bookmark_text)(Engine *e, int thread, int entry);
+    char *(*context_md)(Engine *e, int thread, int draft, int *other, char *err, unsigned errcap);   /* roadmap 132: the project's AGENTS.md as a document (draft 0), or drafted by the agent in a thread of its own (draft 1: *other, NULL returned) */
     int (*crossreview)(Engine *e, int thread, const char *agent, int back, int *other, char *err, unsigned errcap);   /* roadmap 131: back 0, another agent reviews the last turn (*other: the review); back 1, the review's feedback sent back (*other: that thread) */
     char *(*spending_csv)(Engine *e, char *err, unsigned errcap);   /* the last 30 days as the desktop's CSV (roadmap 130); NULL if it couldn't ask */
     char *(*doctor)(Engine *e, char *err, unsigned errcap);   /* the agent doctor (roadmap 129): run, waited for; its report (Markdown), NULL if it couldn't ask */

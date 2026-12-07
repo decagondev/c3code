@@ -5014,7 +5014,7 @@ static void api_main(void *arg)
     if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
     else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
         int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
-                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") || !strcmp(r->path, "/api/tests") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") || !strcmp(r->path, "/api/tests") || !strcmp(r->path, "/api/project_context") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
         static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
         int fits = !t->mirror;
         for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
@@ -6932,6 +6932,66 @@ static void api_main(void *arg)
                 j->resp = reply(200, o, &j->resp_len);
             }
         }
+    } else if (!strcmp(r->path, "/api/project_context")) {   /* the project's AGENTS.md (roadmap 132): read; saved (CLAUDE.md importing it), CLAUDE.md's moved in, or drafted by an agent */
+        char top[1024], ap[1100], cp[1100];
+        const char *base = t->wt_main[0] ? t->wt_main : t->folder;
+        if (!git_toplevel(base, top, sizeof top)) snprintf(top, sizeof top, "%s", base);
+        snprintf(ap, sizeof ap, "%s/AGENTS.md", top);
+        snprintf(cp, sizeof cp, "%s/CLAUDE.md", top);
+        const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text"));
+        if (!strcmp(r->method, "POST") && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "draft"))) {   /* a thread of its own, with this thread's agent */
+            HThread *n = thread_new(top, NULL, t->agent);
+            if (!n) j->resp = err_reply(500, "couldn't open a thread", &j->resp_len);
+            else {
+                int sent = thread_send(n, notes_draft_prompt());
+                snprintf(n->title, sizeof n->title, "Draft AGENTS.md");
+                save_index();
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "thread", n->id);
+                j->resp = sent ? reply(200, o, &j->resp_len) : (cJSON_Delete(o), err_reply(500, "couldn't reach the agent", &j->resp_len));
+            }
+            goto ctx_done;
+        }
+        if (!strcmp(r->method, "POST") && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "move"))) {   /* CLAUDE.md held the content: into AGENTS.md (after what's there), CLAUDE.md importing it */
+            char *cl = pl_read_file(cp, NULL), *ag = pl_read_file(ap, NULL);
+            if (!cl || !*cl || strstr(cl, "@AGENTS.md")) j->resp = err_reply(409, "CLAUDE.md has nothing of its own to move (it isn't there, or imports AGENTS.md already).", &j->resp_len);
+            else {
+                size_t cap = strlen(cl) + (ag ? strlen(ag) : 0) + 8;
+                char *both = malloc(cap);
+                if (both) snprintf(both, cap, "%s%s%s", ag && *ag ? ag : "", ag && *ag ? (ag[strlen(ag) - 1] == '\n' ? "\n" : "\n\n") : "", cl);
+                if (both && pl_write_file(ap, both, strlen(both)) && pl_write_file(cp, "@AGENTS.md\n", 11)) {
+                    add_entry(t, "info", "Moved CLAUDE.md's content into AGENTS.md; CLAUDE.md now imports it, so every agent reads the same instructions.", 1);
+                    t->ev_known = 0;
+                    j->resp = ok_reply(&j->resp_len);
+                } else j->resp = err_reply(500, "couldn't write AGENTS.md or CLAUDE.md", &j->resp_len);
+                free(both);
+            }
+            free(cl); free(ag);
+            goto ctx_done;
+        }
+        if (!strcmp(r->method, "POST")) {
+            if (!text || strlen(text) > 200000) { j->resp = err_reply(400, "{\"text\": the file, 200 kB at most}", &j->resp_len); goto ctx_done; }
+            int imp = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "import"));
+            if (!pl_write_file(ap, text, strlen(text))) { j->resp = err_reply(500, "couldn't write AGENTS.md", &j->resp_len); goto ctx_done; }
+            if (imp) { char *cl = pl_read_file(cp, NULL), *o = notes_claude_import(cl); if (o) pl_write_file(cp, o, strlen(o)); free(o); free(cl); }
+            add_entry(t, "info", imp ? "Saved the project's AGENTS.md (CLAUDE.md imports it, so every agent reads the same instructions)." : "Saved the project's AGENTS.md.", 1);
+            t->ev_known = 0;
+        }
+        {   /* what it is now */
+            char *ag = pl_read_file(ap, NULL), *cl = pl_read_file(cp, NULL), w[300];
+            int n = notes_lines(ag ? ag : "");
+            notes_length_words(n, w, sizeof w);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "path", ap);
+            cJSON_AddBoolToObject(o, "exists", ag != NULL);
+            cJSON_AddStringToObject(o, "text", ag ? ag : "");
+            cJSON_AddNumberToObject(o, "lines", n);
+            cJSON_AddStringToObject(o, "length", w);
+            cJSON_AddStringToObject(o, "claude", !cl ? "none" : strstr(cl, "@AGENTS.md") ? "imports" : *cl ? "own" : "none");
+            free(ag); free(cl);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+        ctx_done:;
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/crossreview")) {   /* another agent reviews this thread's last turn (roadmap 131): a read-only thread beside it */
         const char *ag = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "agent"));
         static const char *const k_ag[] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot", NULL };

@@ -56,3 +56,28 @@ char *notes_add(const char *cur, const char *rule)
 }
 
 int notes_claude_main(int agents_there, int claude_there) { return !agents_there && claude_there; }
+
+int notes_lines(const char *s) { int n = s && *s ? 1 : 0; for (; s && *s; s++) if (*s == '\n' && s[1]) n++; return n; }   /* (roadmap 132) */
+
+void notes_length_words(int n, char *out, size_t cap)
+{
+    snprintf(out, cap, n <= 60 ? "%d lines \xE2\x80\x94 short and focused: good." : n <= 300 ? "%d lines \xE2\x80\x94 fine; shorter usually works better (agents follow fewer instructions more reliably)."
+             : "%d lines \xE2\x80\x94 long: agents follow long instruction files less reliably. Move detail into separate docs and point to them.", n);
+}
+
+char *notes_claude_import(const char *cl)
+{
+    if (cl && strstr(cl, "@AGENTS.md")) return NULL;
+    size_t cap = (cl ? strlen(cl) : 0) + 64;
+    char *o = malloc(cap);
+    if (o) snprintf(o, cap, "@AGENTS.md\n%s%s", cl && *cl ? "\n" : "", cl ? cl : "");
+    return o;
+}
+
+const char *notes_draft_prompt(void)
+{
+    return "Write (or improve) AGENTS.md at the root of this repository: the onboarding notes every coding agent reads before working here. "
+           "Study the project first. Include only what an agent can't easily infer: the exact commands to build, test, lint and run; "
+           "how the code is organised; conventions that differ from the defaults; gotchas and things never to do. Keep it under 60 lines; "
+           "point to existing docs instead of copying them. Don't change any other file.";
+}

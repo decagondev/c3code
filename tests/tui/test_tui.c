@@ -2194,6 +2194,22 @@ int main(void)
         check("cross-agent review, in c3 tui's Ctrl+K: the agent picked; the review thread opened; its feedback sent back", asked && opened && back);
         wait_for("Message", 3000);
     }
+    {   /* project context (roadmap 132): Ctrl+K shows the repository's AGENTS.md; the agent drafts it in a thread of its own */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "project context (agents", 23); pump();
+        pl_pty_write(p, "\r", 1);
+        int shown = wait_for("# Project context", 3000) || wait_for("Project context", 3000);
+        shown = shown && wait_for("AGENTS.md", 2000) && screen_has(" lines");
+        pl_pty_write(p, "\x1b", 1); pump();
+        wait_for("Message", 3000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "have the agent draft agents", 27); pump();
+        pl_pty_write(p, "\r", 1);
+        int drafted = wait_for("drafts AGENTS.md in a thread of its own", 5000) && wait_for("Draft AGENTS.md", 5000);
+        if (!(shown && drafted)) { printf("    (132: shown %d drafted %d)\n", shown, drafted); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("project context, in c3 tui's Ctrl+K: the repository's AGENTS.md shown, its length said; drafted by the agent in a thread of its own", shown && drafted);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

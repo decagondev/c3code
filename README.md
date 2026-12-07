@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.97: Project context (AGENTS.md), beyond the desktop (round 78, feature 132; plan of record step 133). Feature 132 is done.
+- The remote page can now open the repository's AGENTS.md, the
+  instructions every agent reads, as the desktop's "Project
+  context" does: edit it (its length and what that means for
+  agents said as you type), save it with CLAUDE.md importing it,
+  move CLAUDE.md's own content into it, or have the agent draft
+  it in a thread of its own.
+- c3 tui has "Project context (AGENTS.md)" (shown in the document
+  view) and "Have the agent draft AGENTS.md" in Ctrl+K.
+- The desktop's editor now uses the same portable pieces.
+- c3code-server: `GET /api/project_context?id=`; `POST /api/project_context`
+  {id, text, import}, {id, move}, {id, draft}.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.96: Cross-agent review, beyond the desktop (round 77, feature 131; plan of record step 132). Feature 131 is done.
 - On c3code-server, another agent can now review a thread's
   last turn, as the desktop's "Ask for a review from" does: a

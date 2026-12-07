@@ -2808,6 +2808,27 @@ PY
 python3 "$T/xrpage.py" > "$T/xrpage.txt" 2>&1
 grep -q 'BACK' "$T/xrpage.txt" || tail -3 "$T/xrpage.txt" | sed 's/^/    | /'
 ok "the remote page: Ask another agent to review the last turn: the agent picked; the review opened, with Send the review back" "grep -q 'OPENED Review: ' '$T/xrpage.txt' && grep -q 'BACK Send the review back' '$T/xrpage.txt'"
+# --- project context (roadmap 132): AGENTS.md read, saved with CLAUDE.md importing it, CLAUDE.md's content moved in, drafted by an agent ---
+mkdir -p "$T/pc/sub" "$T/pc2" && (cd "$T/pc" && git init -q) && (cd "$T/pc2" && git init -q && printf 'Use tabs.\n' > CLAUDE.md)
+PC=$(api /api/new "{\"folder\":\"$T/pc/sub\"}" | num id); PC2=$(api /api/new "{\"folder\":\"$T/pc2\"}" | num id)
+pcj() { python3 -c "import json,sys; j=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "project context: the repository's AGENTS.md (not there yet), and CLAUDE.md's state" "api '/api/project_context?id=$PC' | pcj 'j[\"path\"]==\"$T/pc/AGENTS.md\" and not j[\"exists\"] and j[\"text\"]==\"\" and j[\"claude\"]==\"none\" and j[\"lines\"]==0'"
+ok "project context: saved, CLAUDE.md importing it, its length said; said in the thread" "api /api/project_context '{\"id\":$PC,\"text\":\"# Notes\\n\\nRun make test.\\n\",\"import\":true}' | pcj 'j[\"exists\"] and j[\"lines\"]==3 and j[\"length\"].startswith(\"3 lines\") and j[\"claude\"]==\"imports\"' && [ \"\$(cat '$T/pc/CLAUDE.md')\" = '@AGENTS.md' ] && grep -q 'Run make test.' '$T/pc/AGENTS.md' && said $PC 'Saved the project.s AGENTS.md (CLAUDE.md imports it'"
+ok "project context: CLAUDE.md's own content moved into AGENTS.md; CLAUDE.md imports it; refused once there's none" "api '/api/project_context?id=$PC2' | pcj 'j[\"claude\"]==\"own\"' && api /api/project_context '{\"id\":$PC2,\"move\":true}' | grep -q '\"ok\":true' && grep -qx 'Use tabs.' '$T/pc2/AGENTS.md' && [ \"\$(cat '$T/pc2/CLAUDE.md')\" = '@AGENTS.md' ] && api /api/project_context '{\"id\":$PC2,\"move\":true}' | grep -q 'nothing of its own to move'"
+PCD=$(api /api/project_context "{\"id\":$PC,\"draft\":true}" | python3 -c "import json,sys; print(json.load(sys.stdin).get('thread',0))")
+sleep 1; wait_idle $PCD >/dev/null
+ok "project context: drafted by the thread's agent, in a thread of its own at the repository's top, asked in the desktop's words" "api \"/api/thread?id=$PCD\" | pcj 'j[\"title\"]==\"Draft AGENTS.md\" and j[\"folder\"]==\"$T/pc\"' && INL 'Write (or improve) AGENTS.md at the root of this repository' 'len(L)>=1'"
+cat > "$T/pcpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PC']", timeout=8000); pg.click("[data-id='$PC']"); pg.wait_for_selector("#pcbtn", timeout=8000)
+    pg.click("#pcbtn"); pg.wait_for_selector("#pctext", timeout=5000); print("TEXT", repr(pg.input_value("#pctext")))
+    pg.fill("#pctext", "# Notes\n\nRun make test.\nUse make lint too.\n"); print("INFO", pg.inner_text("#pcinfo"))
+    pg.click("#pcsave"); pg.wait_for_function("document.getElementById('pcsaid').textContent==='Saved.'", timeout=5000); print("SAVED"); b.close()
+PY
+python3 "$T/pcpage.py" > "$T/pcpage.txt" 2>&1
+ok "the remote page: Project context: AGENTS.md in an editor, its length said as you type; saved" "grep -q \"TEXT '# Notes\\\\\\\\n\\\\\\\\nRun make test.\\\\\\\\n'\" '$T/pcpage.txt' && grep -q 'INFO 4 lines — short and focused: good.' '$T/pcpage.txt' && grep -q SAVED '$T/pcpage.txt' && grep -qx 'Use make lint too.' '$T/pc/AGENTS.md'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
