@@ -51,4 +51,7 @@ typedef struct {
 typedef struct { int ok, pushed; char out[700], pr_url[300]; } GitFlowRes;   /* out: what happened, as said to you */
 void git_flow_run(const char *folder, const GitFlowReq *rq, GitFlowRes *res);   /* blocks: run it in the background */
 
+/* git's `diff --shortstat` read (roadmap 125): files changed, lines added and removed (0 for what it doesn't say). */
+void git_shortstat_parse(const char *out, int *files, int *add, int *del);
+
 #endif

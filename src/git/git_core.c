@@ -419,3 +419,19 @@ push:
         }
     }
 }
+
+static int gs_num_before(const char *out, const char *word)   /* the number just before " file", " insertion"... */
+{
+    const char *p = out ? strstr(out, word) : NULL;
+    if (!p) return 0;
+    const char *q = p;
+    while (q > out && q[-1] >= '0' && q[-1] <= '9') q--;
+    return q < p ? atoi(q) : 0;
+}
+
+void git_shortstat_parse(const char *out, int *files, int *add, int *del)   /* (roadmap 125: the desktop's overview and c3code-server's) */
+{
+    if (files) *files = gs_num_before(out, " file");
+    if (add) *add = gs_num_before(out, " insertion");
+    if (del) *del = gs_num_before(out, " deletion");
+}

@@ -2616,6 +2616,139 @@ with sync_playwright() as p:
 PY
 python3 "$T/bmpage.py" > "$T/bmpage.txt" 2>&1
 ok "the remote page: the last reply bookmarked; Bookmarks; one shown whole; taken off" "grep -q 'MARK Bookmarked' '$T/bmpage.txt' && grep -q 'LIST The port is set in' '$T/bmpage.txt' && grep -q 'WHOLE True' '$T/bmpage.txt' && grep -q 'AFTER Bookmarks | .*None here yet' '$T/bmpage.txt'"
+# --- while you were away (roadmap 123): what finished since a time, as the desktop says it; since you last looked; kept after a restart ---
+sleep 1; AW0=$(date +%s); sleep 1
+mkdir -p "$T/aw" && (cd "$T/aw" && git init -q)
+AW=$(api /api/new "{\"folder\":\"$T/aw\"}" | num id)
+api /api/send "{\"id\":$AW,\"text\":\"check the port\"}" >/dev/null; sleep 1; wait_idle $AW >/dev/null
+for i in $(seq 1 30); do said $AW 'files changed' && break; sleep 0.3; done; sleep 1   # (what it changed is said just after the turn; and a second later: what happens in the second you look is shown again, not lost)
+AWT=$(api "/api/thread?id=$AW" | num title)
+awj() { python3 -c "import json,sys; j=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+cat > "$T/awpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#awcard", timeout=8000); print("CARD", pg.inner_text("#awcard").replace("\n", " | "))
+    pg.click("#awx"); pg.wait_for_timeout(800); print("GONE", pg.query_selector("#awcard") is None)
+    pg.reload(); pg.wait_for_selector(".t", timeout=8000); pg.wait_for_timeout(1500); print("AGAIN", pg.query_selector("#awcard") is None)
+    pg.click("#aw"); pg.wait_for_selector("#awcard", timeout=5000); print("ASKED", pg.inner_text("#awcard").replace("\n", " | ")); b.close()
+PY
+python3 "$T/awpage.py" > "$T/awpage.txt" 2>&1
+ok "the remote page: while you were away, a card as it opens (the last eight hours, the first time); Got it; not again; Away shows it again" "grep -q 'CARD While you were away (480 min) | .*Done (' '$T/awpage.txt' && grep -q 'GONE True' '$T/awpage.txt' && grep -q 'AGAIN True' '$T/awpage.txt' && grep -q 'ASKED While you were away (480 min).*$AWT (Claude): 1 turn' '$T/awpage.txt'"
+ok "away: since a time: what finished, by thread, as the desktop says it" "api \"/api/away?since=$AW0\" | awj 'j[\"finished\"]==1 and \"## Done (1)\" in j[\"markdown\"] and \"- **$AWT** (Claude): 1 turn\" in j[\"markdown\"] and not j[\"nothing\"]'"
+ok "away: since you last looked (the card's Got it), so nothing; said so" "api '/api/away?peek=1' | awj 'j[\"nothing\"] and j[\"minutes\"]<5 and j[\"markdown\"]==\"Nothing happened while you were away.\"'"
+kill -TERM $SPID; wait $SPID 2>/dev/null; start
+AW=$(api /api/threads | python3 -c "import json,sys; print([x['id'] for x in json.load(sys.stdin) if x['folder']=='$T/aw'][0])")
+ok "away: after a restart, what happened keeps its time; never looked since the restart: the last eight hours" "api \"/api/away?since=$AW0\" | awj '\"- **$AWT** (Claude): 1 turn\" in j[\"markdown\"]' && api '/api/away?peek=1' | awj 'j[\"minutes\"]==480 and \"$AWT\" in j[\"markdown\"]' && api \"/api/away?since=\$(date +%s)\" | awj 'j[\"nothing\"]'"
+# --- search inside conversations (roadmap 124): the threads that say it, how often, a snippet; the page opens one there ---
+mkdir -p "$T/sr" && (cd "$T/sr" && git init -q)
+SR=$(api /api/new "{\"folder\":\"$T/sr\"}" | num id)
+api /api/send "{\"id\":$SR,\"text\":\"where is the zebra-quokka setting read? the Zebra-Quokka one\"}" >/dev/null; sleep 1; wait_idle $SR >/dev/null
+srj() { python3 -c "import json,sys; j=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "search: the threads that say it, case folded; how often; a snippet around the first; its entry" "api '/api/search?q=ZEBRA-QUOKKA' | srj '[x[\"id\"] for x in j[\"threads\"]]==[$SR] and j[\"threads\"][0][\"hits\"]==2 and j[\"threads\"][0][\"snippet\"].startswith(\"where is the zebra-quokka setting\") and j[\"threads\"][0][\"entry\"]==0'"
+ok "search: newest first; none: an empty list; under three characters: refused" "api '/api/search?q=the%20port%20is%20set' | srj 'len(j[\"threads\"])>=1 and j[\"threads\"][0][\"id\"]==$SR' && api '/api/search?q=no-such-words-anywhere' | srj 'j[\"threads\"]==[]' && api '/api/search?q=ze' | grep -q 'Three or more characters'"
+cat > "$T/srpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#srch", timeout=8000)
+    if pg.query_selector("#awx"): pg.click("#awx")
+    pg.fill("#srch", "zebra-q"); pg.wait_for_selector("[data-sid]", timeout=8000)
+    print("FOUND", pg.inner_text("#srchres").replace("\n", " | ")); print("LISTED", len([d for d in pg.query_selector_all("#list .t") if d.is_visible()]))
+    pg.click("[data-sid='$SR']"); pg.wait_for_selector("#srchmark", timeout=8000); print("MARKED", pg.inner_text("#srchmark")); b.close()
+PY
+python3 "$T/srpage.py" > "$T/srpage.txt" 2>&1
+ok "the remote page: searched; said in which conversation, how often, the snippet; the list kept to the titles that say it; opened there, the words marked" "grep -q 'FOUND Said in 1 conversation: | .* | Claude · 2 times | where is the zebra-quokka setting read' '$T/srpage.txt' && grep -q 'LISTED 1' '$T/srpage.txt' && grep -q 'MARKED zebra-q' '$T/srpage.txt'"
+# --- the changes across projects (roadmap 125): each folder with work not committed, by its latest thread; the page opens one ---
+mkdir -p "$T/ova" "$T/ovb"
+(cd "$T/ova" && git init -q -b main && printf 'a\nb\n' > app.js && printf '# Spec\n\n- [x] One\n- [ ] Two\n' > SPEC.md && git add . && git -c user.email=t@t -c user.name=t commit -qm one && printf 'a\nB\nc\n' > app.js && echo new > new.txt)
+(cd "$T/ovb" && git init -q -b main && echo x > x.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm one)
+OVA=$(api /api/new "{\"folder\":\"$T/ova\"}" | num id); OVB=$(api /api/new "{\"folder\":\"$T/ovb\"}" | num id)
+api /api/send "{\"id\":$OVA,\"text\":\"tidy app.js\"}" >/dev/null; sleep 1; wait_idle $OVA >/dev/null
+for i in $(seq 1 40); do api '/api/overview?refresh=1' >/dev/null; break; done
+for i in $(seq 1 40); do api /api/overview | grep -q '"scanning":false' && break; sleep 0.3; done
+ovj() { api /api/overview | python3 -c "import json,sys; j=json.load(sys.stdin); R=[x for x in j['rows'] if x['folder']==sys.argv[2]]; sys.exit(0 if eval(sys.argv[1]) else 1)" "$1" "$2"; }
+ok "changes across projects: a folder with work not committed: its thread, branch, files (one not tracked yet), lines, the spec" "ovj 'len(R)==1 and R[0][\"thread\"]==$OVA and R[0][\"branch\"]==\"main\" and R[0][\"files\"]>=2 and R[0][\"added\"]>=1 and R[0][\"removed\"]>=1 and R[0][\"spec_done\"]==1 and R[0][\"spec_total\"]==2 and not R[0][\"busy\"]' '$T/ova'"
+ok "changes across projects: a folder with everything committed: not listed" "ovj 'R==[]' '$T/ovb'"
+cat > "$T/ovpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#ov:not(.hide)", timeout=8000)
+    if pg.query_selector("#awx"): pg.click("#awx")
+    pg.click("#ov"); pg.wait_for_selector("[data-ovt='$OVA']", timeout=15000)
+    print("ROW", pg.inner_text("[data-ovt='$OVA']").replace("\n", " | ")); print("SAID", pg.inner_text("#ovsaid"))
+    pg.click("[data-ovt='$OVA']"); pg.wait_for_selector("#box", state="visible", timeout=8000); pg.wait_for_timeout(1500); print("OPENED", pg.inner_text("#title")); b.close()
+PY
+python3 "$T/ovpage.py" > "$T/ovpage.txt" 2>&1
+ok "the remote page: Changes: each folder's row (branch, files and lines, the spec); one opens its thread" "grep -q 'ROW tidy app.js | main · [0-9]* files, +[0-9]* −[0-9]* · spec 1 of 2 | $T/ova' '$T/ovpage.txt' && grep -q 'SAID [0-9]* folders\\? with changes not committed yet' '$T/ovpage.txt' && grep -q 'OPENED tidy app.js' '$T/ovpage.txt'"
+# --- a thread exported to Markdown (roadmap 126): the whole conversation, in the desktop's shape; the page downloads it ---
+mkdir -p "$T/ex" && (cd "$T/ex" && git init -q)
+EX=$(api /api/new "{\"folder\":\"$T/ex\"}" | num id)
+api /api/send "{\"id\":$EX,\"text\":\"explain: the port/host?\"}" >/dev/null; sleep 1; wait_idle $EX >/dev/null
+api "/api/export?id=$EX" > "$T/ex.json"
+exj() { python3 -c "import json,sys; j=json.load(open(sys.argv[2])); m=j['markdown']; sys.exit(0 if eval(sys.argv[1]) else 1)" "$1" "$2"; }
+ok "export: the file named from the title (what a file name can't hold, replaced); the header as the desktop's" "exj 'j[\"file\"]==\"explain_ the port_host_.md\" and m.startswith(\"# explain: the port/host?\\n\\n*Claude · $T/ex · exported 20\")' '$T/ex.json'"
+ok "export: your message under You and when; the agent's reply under its name; its steps; what c3code said" "exj '\"### You · 20\" in m and \"\\nexplain: the port/host?\\n\" in m and \"### Claude\\n\\n\" in m and \"The port is set\" in m and \"- **\" in m and \"*Done in \" in m and m.index(\"### You\")<m.index(\"### Claude\")' '$T/ex.json'"
+ok "export: no such thread: refused" "api '/api/export?id=99999' | grep -q 'no such thread'"
+cat > "$T/expage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900}, accept_downloads=True)
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$EX']", timeout=8000); pg.click("[data-id='$EX']"); pg.wait_for_selector("#exportbtn", timeout=8000)
+    with pg.expect_download(timeout=8000) as d: pg.click("#exportbtn")
+    dl = d.value; path = dl.path(); print("NAME", dl.suggested_filename); print("FIRST", open(path, encoding="utf-8").read().split("\n")[0]); b.close()
+PY
+python3 "$T/expage.py" > "$T/expage.txt" 2>&1
+ok "the remote page: Download as Markdown: the file, named from the title, the conversation in it" "grep -q 'NAME explain_ the port_host_.md' '$T/expage.txt' && grep -q 'FIRST # explain: the port/host?' '$T/expage.txt'"
+# --- a message that waits for another thread (roadmap 127): queued; sent when that turn ends well; cancelled, its text back; kept across a restart ---
+mkdir -p "$T/af1" "$T/af2" && (cd "$T/af1" && git init -q) && (cd "$T/af2" && git init -q)
+AFA=$(api /api/new "{\"folder\":\"$T/af1\"}" | num id); AFB=$(api /api/new "{\"folder\":\"$T/af2\"}" | num id)
+api /api/send "{\"id\":$AFA,\"text\":\"build the api\"}" >/dev/null; sleep 1; wait_idle $AFA >/dev/null
+afj() { api "/api/thread?id=$1" | python3 -c "import json,sys; j=json.load(sys.stdin); a=j.get('after'); sys.exit(0 if eval(sys.argv[1]) else 1)" "$2"; }
+ok "after: refused for the thread itself, with nothing to send, or no such thread" "api /api/after '{\"id\":$AFB,\"after\":$AFB,\"text\":\"x\"}' | grep -q 'Which thread to wait for' && api /api/after '{\"id\":$AFB,\"after\":$AFA,\"text\":\"\"}' | grep -q 'Nothing to send' && api /api/after '{\"id\":$AFB,\"after\":99999,\"text\":\"x\"}' | grep -q 'Which thread to wait for'"
+api /api/after "{\"id\":$AFB,\"after\":$AFA,\"text\":\"write the docs for it\"}" >/dev/null
+ok "after: queued, said; the thread says what waits and for which thread; a second refused" "said $AFB 'Queued: it goes when' && afj $AFB 'a and a[\"thread\"]==$AFA and a[\"title\"]==\"build the api\" and a[\"text\"]==\"write the docs for it\" and not a.get(\"go\")' && api /api/after '{\"id\":$AFB,\"after\":$AFA,\"text\":\"y\"}' | grep -q 'waiting here already'"
+api /api/send "{\"id\":$AFA,\"text\":\"and its tests\"}" >/dev/null; sleep 1; wait_idle $AFA >/dev/null
+for i in $(seq 1 40); do said $AFB 'so the queued message went' && break; sleep 0.3; done; sleep 1; wait_idle $AFB >/dev/null
+ok "after: that thread's turn ended well: it went, said; this thread's turn ran on it" "said $AFB 'build the api\\\\\" finished its turn, so the queued message went.' && api \"/api/thread?id=$AFB\" | python3 -c \"import json,sys; t=json.load(sys.stdin); sys.exit(0 if 'after' not in t and 'write the docs for it' in t['markdown'] and 'The port is set' in t['markdown'] else 1)\""
+api /api/after "{\"id\":$AFB,\"after\":$AFA,\"text\":\"and the changelog\"}" >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null; start
+AFA=$(api /api/threads | python3 -c "import json,sys; print([x['id'] for x in json.load(sys.stdin) if x['folder']=='$T/af1'][0])"); AFB=$(api /api/threads | python3 -c "import json,sys; print([x['id'] for x in json.load(sys.stdin) if x['folder']=='$T/af2'][0])")
+ok "after: kept across a restart, still waiting for the same thread" "afj $AFB 'a and a[\"thread\"]==$AFA and a[\"text\"]==\"and the changelog\"'"
+ok "after: cancelled: its text back; nothing waits; said" "api /api/after '{\"id\":$AFB,\"cancel\":true}' | grep -q '\"text\":\"and the changelog\"' && afj $AFB 'a is None' && said $AFB 'The queued message was cancelled.' && api /api/after '{\"id\":$AFB,\"cancel\":true}' | grep -q 'Nothing is waiting here'"
+cat > "$T/afpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$AFB']", timeout=8000); pg.click("[data-id='$AFB']"); pg.wait_for_selector("#afterbtn", timeout=8000)
+    pg.fill("#box", "update the readme"); pg.click("#afterbtn"); pg.wait_for_selector("[data-aft='$AFA']", timeout=5000); pg.click("[data-aft='$AFA']")
+    pg.wait_for_selector("#afcancel", timeout=8000); print("WAIT", pg.inner_text("#afwait").replace("\n", " | ")); print("BOX", repr(pg.input_value("#box")))
+    pg.click("#afcancel"); pg.wait_for_timeout(2500); print("BACK", repr(pg.input_value("#box"))); print("GONE", pg.query_selector("#afcancel") is None); b.close()
+PY
+python3 "$T/afpage.py" > "$T/afpage.txt" 2>&1
+grep -q 'GONE True' "$T/afpage.txt" || tail -4 "$T/afpage.txt" | sed 's/^/    | /'   # (what the page said, if it went wrong)
+ok "the remote page: sent after another thread: picked, the box emptied, what waits shown; cancelled: its text back" "grep -q 'WAIT Waiting for “build the api” to finish its turn: update the readme' '$T/afpage.txt' && grep -q \"BOX ''\" '$T/afpage.txt' && grep -q \"BACK 'update the readme'\" '$T/afpage.txt' && grep -q 'GONE True' '$T/afpage.txt'"
+# --- resend with another model (roadmap 128): your last message again, that model for that turn only, then back ---
+mkdir -p "$T/rs" "$T/rs2" && (cd "$T/rs" && git init -q) && (cd "$T/rs2" && git init -q)
+RS=$(api /api/new "{\"folder\":\"$T/rs\"}" | num id); RS2=$(api /api/new "{\"folder\":\"$T/rs2\"}" | num id)
+api /api/send "{\"id\":$RS,\"text\":\"which port does it use\"}" >/dev/null; sleep 1; wait_idle $RS >/dev/null
+ok "resend: refused without a model, or with no message of yours yet" "api /api/resend '{\"id\":$RS}' | grep -q 'Which model' && api /api/resend '{\"id\":$RS2,\"model\":\"sonnet\"}' | grep -q 'no message of yours'"
+api /api/resend "{\"id\":$RS,\"model\":\"sonnet\"}" >/dev/null
+for i in $(seq 1 60); do said $RS 'for your next message' && break; sleep 0.3; done
+ok "resend: said; that model asked for; your last message again; then back to the thread's own, said" "said $RS 'Your last message again, with sonnet for this turn only.' && grep -q '\"subtype\":\"set_model\",\"model\":\"sonnet\"' '$T/in.log' && INL 'which port does it use' 'len(L)>=2' && said $RS 'Back to the agent.s own default model for your next message.' && api \"/api/thread?id=$RS\" | python3 -c \"import json,sys; sys.exit(0 if json.load(sys.stdin).get('model','')=='' else 1)\""
+cat > "$T/rspage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$RS']", timeout=8000); pg.click("[data-id='$RS']"); pg.wait_for_selector("#resendbtn", timeout=8000)
+    pg.click("#resendbtn"); pg.wait_for_selector("#rsx", timeout=5000); print("ASKED", pg.inner_text("#ctxbox").split("\n")[0])
+    if pg.query_selector("[data-rsm]"): pg.click("[data-rsm]")
+    else: pg.fill("#rsmodel", "haiku"); pg.click("#rsgo")
+    pg.wait_for_function("(document.getElementById('conv').innerText.match(/for your next message/g)||[]).length>=2", timeout=20000); print("BACK twice"); b.close()
+PY
+python3 "$T/rspage.py" > "$T/rspage.txt" 2>&1
+ok "the remote page: Resend my last message with…: the model picked; sent; back after" "grep -q 'ASKED Send your last message again with which model? This turn only' '$T/rspage.txt' && grep -q 'BACK twice' '$T/rspage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

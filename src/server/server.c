@@ -35,6 +35,8 @@
 #include "work/automations_core.h"
 #include "work/push_req.h"
 #include "work/linear_api.h"
+#include "work/away_digest.h"
+#include "work/convo_search.h"
 #include "work/focus.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
@@ -88,7 +90,7 @@
 
 int pl_run_posted(void);   /* platform/posix: run what was posted to the main loop */
 
-typedef struct { char role[12]; char *text; char who[40]; } Entry;   /* who: the person who sent it, commented, answered ("" the agent, c3code) */
+typedef struct { char role[12]; char *text; char who[40]; long long at; } Entry;   /* (at: when, for "while you were away", roadmap 123; 0 before v2.88) */   /* who: the person who sent it, commented, answered ("" the agent, c3code) */
 typedef struct {
     int id, gen;
     char uid[24], title[200], folder[1024], session[128], mode[24], agent[16];   /* session: saved, to resume */
@@ -116,6 +118,7 @@ typedef struct {
     char tests_top[1024]; int tests_known;   /* (roadmap 113) its repository's top folder, as the test command's key: once (the guess from its files, each time: they change) */
     int done_legacy;
     char linear_id[40];          /* (roadmap 116) the Linear issue it was started from ("" none) */
+    char after_uid[24]; char *after_msg; int after_go;   /* a message waiting for another thread's turn (roadmap 127): that thread; the text; 1: it went ahead, sent when this turn ends */
     int bm[64], nbm;             /* (roadmap 121) its bookmarks: entries */
     char auto_name[96];          /* (roadmap 114) the scheduled automation this turn runs, until it ends */
     int auto_look, aside;        /* an automation's result: worth a look (it needs you, until you open it); quiet (set aside, out of the list) */             /* the checks that ran were the test command's (roadmap 113), not a definition of done */
@@ -147,6 +150,7 @@ typedef struct {
     int fix_entry;   /* "Ask the agent to fix this" (roadmap 109): the last failed step, its entry + 1, until the next message */
     NsStep next[5]; int nnext, next_gen;   /* what to do next (work/next_steps, roadmap 111): worked out after a turn, until the next message */
     Budget budget;   /* its spending limit (work/thread_budget, roadmap 108) */
+    char ci_last[300];           /* the last CI result it said (roadmap 125: the changes across projects) */
     char *ci_fix; int ci_asking;   /* CI checks (work/ci_checks, roadmap 105): the failure to hand to the agent, as last asked; a check under way */
     char repos[4200]; int repos_restart, repos_told;   /* its other repositories, one a line (work/extra_repos, roadmap 101); its session starts again with the next message to take them; another agent has been told them */
     char compact[12];            /* where Claude Code compacts, chosen for it (roadmap 86b): "" its own setting, a window, "auto", "off" */
@@ -162,6 +166,7 @@ typedef struct {
     char mcp_link_srv[80], mcp_link[1200];               /* a sign-in's page, shown (its callback is on this computer: paste back where the browser ended) */
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
+    char model_back[96]; int model_back_set;   /* "Resend with" (roadmap 128): the thread's own model, to go back to when this turn ends */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
     char owner[40];              /* whose it is (work/share_core); the server's owner for older threads */
     int share;                   /* SH_*: what the team may do with it */
@@ -301,6 +306,8 @@ static void save_index(void)
         if (t->repos_told) cJSON_AddBoolToObject(o, "repos_told", 1);
         if (t->auto_look) cJSON_AddBoolToObject(o, "auto_look", 1);   /* (roadmap 114) */
         if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* (roadmap 116) */
+        if (t->model_back_set) cJSON_AddStringToObject(o, "model_back", t->model_back);   /* (roadmap 128) */
+        if (t->after_msg) { cJSON *af = cJSON_AddObjectToObject(o, "after"); cJSON_AddStringToObject(af, "uid", t->after_uid); cJSON_AddStringToObject(af, "text", t->after_msg); if (t->after_go) cJSON_AddBoolToObject(af, "go", 1); }   /* (roadmap 127) */
         if (t->nbm) cJSON_AddItemToObject(o, "bookmarks", cJSON_CreateIntArray(t->bm, t->nbm));   /* (roadmap 121) */
         if (t->aside) cJSON_AddBoolToObject(o, "aside", 1);
         if (t->fast) cJSON_AddNumberToObject(o, "fast", t->fast);   /* (roadmap 89b) */
@@ -346,6 +353,7 @@ static void add_entry(HThread *t, const char *role, const char *text, int persis
     snprintf(t->e[t->ne].role, sizeof t->e[t->ne].role, "%s", role);
     snprintf(t->e[t->ne].who, sizeof t->e[t->ne].who, "%s", g_actor);   /* who's asking (a request), or "" (the agent, c3code) */
     t->e[t->ne].text = strdup(text ? text : "");
+    t->e[t->ne].at = (long long)time(NULL);
     t->ne++;
     t->updated = (long long)time(NULL);
     if (!persist) return;
@@ -353,6 +361,7 @@ static void add_entry(HThread *t, const char *role, const char *text, int persis
     cJSON_AddStringToObject(o, "role", role);
     cJSON_AddStringToObject(o, "text", text ? text : "");
     if (g_actor[0]) cJSON_AddStringToObject(o, "who", g_actor);
+    cJSON_AddNumberToObject(o, "c3ts", (double)t->e[t->ne - 1].at);
     char *s = cJSON_PrintUnformatted(o), p[1100];
     cJSON_Delete(o);
     path_of(p, sizeof p, t, ".jsonl");
@@ -384,6 +393,9 @@ static void load_all(void)
         { const cJSON *bv = cJSON_GetObjectItemCaseSensitive(o, "budget"); if (cJSON_IsNumber(bv) && bv->valuedouble > 0) { t->budget.budget = bv->valuedouble; t->budget.warned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_warned")); t->budget.hit = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "budget_hit")); } }   /* (roadmap 108) */
         GS("repos", t->repos); t->repos_told = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repos_told"));   /* (roadmap 101) */
         { const char *li = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "linear")); if (li) snprintf(t->linear_id, sizeof t->linear_id, "%s", li); }
+        { const char *mb = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "model_back")); if (mb) { snprintf(t->model_back, sizeof t->model_back, "%s", mb); t->model_back_set = 1; } }   /* (roadmap 128: back at the next turn's end) */
+        { const cJSON *af = cJSON_GetObjectItemCaseSensitive(o, "after"); const char *au = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(af, "uid")), *ax = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(af, "text"));
+          if (au && ax) { snprintf(t->after_uid, sizeof t->after_uid, "%s", au); t->after_msg = strdup(ax); t->after_go = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(af, "go")); } }   /* (roadmap 127) */
         { const cJSON *b, *bms = cJSON_GetObjectItemCaseSensitive(o, "bookmarks"); cJSON_ArrayForEach(b, bms) if (cJSON_IsNumber(b) && t->nbm < 64) t->bm[t->nbm++] = b->valueint; }   /* (roadmap 121) */
         t->auto_look = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "auto_look")); t->aside = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "aside"));   /* (roadmap 114) */
         { const cJSON *fv = cJSON_GetObjectItemCaseSensitive(o, "fast"); if (cJSON_IsNumber(fv) && fast_choice_valid(fv->valueint)) t->fast = fv->valueint; }   /* (roadmap 89b) */
@@ -416,7 +428,7 @@ static void load_all(void)
             const cJSON *r = cJSON_GetObjectItemCaseSensitive(e, "role"), *x = cJSON_GetObjectItemCaseSensitive(e, "text");
             const char *wh = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "who"));
             snprintf(g_actor, sizeof g_actor, "%s", wh ? wh : "");   /* who it was */
-            if (cJSON_IsString(r) && cJSON_IsString(x)) { long long u = t->updated; add_entry(t, r->valuestring, x->valuestring, 0); t->updated = u; }
+            if (cJSON_IsString(r) && cJSON_IsString(x)) { long long u = t->updated; add_entry(t, r->valuestring, x->valuestring, 0); t->updated = u; const cJSON *ts = cJSON_GetObjectItemCaseSensitive(e, "c3ts"); t->e[t->ne - 1].at = cJSON_IsNumber(ts) ? (long long)ts->valuedouble : 0; }
             g_actor[0] = 0;
             cJSON_Delete(e);
         }
@@ -2727,6 +2739,55 @@ static void turn_changes(HThread *t)   /* what the turn changed, as the desktop 
     if (t->turn_ckpt[0] && git_turn_summary(t->folder, t->turn_ckpt, after, line, sizeof line) > 0) add_entry(t, "changes", line, 1);
 }
 
+static void sset_model(HThread *t, const char *mo)   /* the agent's own model, as /api/thread/model sets it: in place for Claude Code's running session, else from the next message */
+{
+    if (t->proc && !t->local_ep[0] && t->tn.kind == TK_CLAUDE && turn_set_model(&t->tn, mo, t->tn.live_effort)) snprintf(t->model, sizeof t->model, "%s", mo);
+    else {
+        snprintf(t->model, sizeof t->model, "%s", mo);
+        if (t->proc && !t->tn.busy) { pl_proc_kill(t->proc); pl_proc_finish(t->proc, 2000); t->proc = NULL; turn_closed(&t->tn); }   /* the next message starts it on that model */
+    }
+    t->ev_known = 0;
+}
+static void sresend_back(void *arg)   /* (main loop, after the turn's end is through) the thread's own model again */
+{
+    HThread *t = by_id((int)(intptr_t)arg);
+    if (!t || !t->model_back_set || t->tn.busy) return;
+    t->model_back_set = 0;
+    sset_model(t, t->model_back);
+    char m[300];
+    snprintf(m, sizeof m, "Back to %.120s for your next message.", t->model[0] ? t->model : "the agent's own default model");
+    add_entry(t, "info", m, 1);
+    save_index();
+}
+
+static void safter_turn_done(HThread *a, int failed)   /* a turn ended (roadmap 127): what waited for it goes, or waits on (work/sched_core's rule, the desktop's) */
+{
+    char m[400];
+    for (int i = 0; i < g_nt; i++) {
+        HThread *b = g_t[i];
+        if (b == a || !b->after_msg || b->after_go || strcmp(b->after_uid, a->uid)) continue;
+        if (sched_after_verdict(0, failed) == SA_WAIT) {
+            snprintf(m, sizeof m, "Still waiting: \"%.120s\" ended with an error. This goes when its next turn ends well (or send it yourself).", a->title);
+            add_entry(b, "info", m, 1);
+            b->ev_known = 0;
+            continue;
+        }
+        snprintf(m, sizeof m, "\"%.120s\" finished its turn, so the queued message went.", a->title);
+        add_entry(b, "info", m, 1);
+        b->after_uid[0] = 0;
+        if (b->tn.busy) b->after_go = 1;   /* sent when this one's turn ends */
+        else { char *msg = b->after_msg; b->after_msg = NULL; b->done_rounds = 0; b->task_failed = 0; if (!thread_send(b, msg)) add_entry(b, "error", "Couldn't reach the agent to send the queued message.", 1); free(msg); }
+        b->ev_known = 0;
+    }
+    if (a->after_go && a->after_msg && !a->tn.busy) {   /* this one's own, held for its turn to end */
+        char *msg = a->after_msg;
+        a->after_msg = NULL;
+        a->after_go = 0;
+        if (!thread_send(a, msg)) add_entry(a, "error", "Couldn't reach the agent to send the queued message.", 1);
+        free(msg);
+    }
+}
+
 static void sk_done(void *c, int failed, const char *why, double cost, double secs)
 {
     HThread *t = c;
@@ -2761,6 +2822,8 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
     if (!failed) smem_first_turn(t);   /* its first turn: a related earlier thread? */
     if (g_sbatch.active) sbatch_pump();   /* a batch task may have finished (its result's in): the next one starts */
     if (g_steam.active) steam_pump();   /* an agent team's task may have finished: it lands, the next ones start */
+    if (t->model_back_set) pl_post_main(sresend_back, (void *)(intptr_t)t->id);   /* "Resend with": that turn only (roadmap 128) */
+    safter_turn_done(t, failed);   /* messages waiting for this turn (roadmap 127) */
     save_index();
 }
 static void sk_step(void *c, const TurnToolStep *st)   /* an edit's diff, under its step (the TUI and the page render it) */
@@ -3903,6 +3966,72 @@ static int shandoff_start(HThread *t, const char *recipient, const char *host, c
     return 1;
 }
 
+/* ---- the changes across projects (roadmap 125): each folder once, by its latest thread; git away from the main loop ---- */
+
+typedef struct { int tid; char folder[1024], branch[120]; int files, add, del, spec_done, spec_total; } SOvRow;
+typedef struct { int n; SOvRow *r; } SOvScan;
+static struct { int scanning, n; long long at; SOvRow *r; } g_ov;
+
+static void sov_count(SOvRow *r)   /* (worker) the desktop's counting: diff against HEAD, files not tracked yet, the branch, the spec */
+{
+    int code = 1;
+    char *chk = git_run(r->folder, NULL, &code, "rev-parse --is-inside-work-tree");
+    int repo = chk && code == 0 && !strncmp(chk, "true", 4);
+    free(chk);
+    if (!repo) return;
+    char *o = git_run(r->folder, NULL, &code, "diff HEAD --shortstat");
+    if (o && code == 0) git_shortstat_parse(o, &r->files, &r->add, &r->del);
+    free(o);
+    char *u = git_run(r->folder, NULL, &code, "ls-files --others --exclude-standard");
+    for (char *c = u; c && code == 0 && *c; c++) if (*c == '\n') r->files++;
+    free(u);
+    char *b = git_run(r->folder, NULL, &code, "rev-parse --abbrev-ref HEAD");
+    if (b && code == 0) { char *nl = strpbrk(b, "\r\n"); if (nl) *nl = 0; snprintf(r->branch, sizeof r->branch, "%s", b); }
+    free(b);
+    char top[1024], sp[1100];
+    if (!git_toplevel(r->folder, top, sizeof top)) snprintf(top, sizeof top, "%s", r->folder);
+    snprintf(sp, sizeof sp, "%s/SPEC.md", top);
+    char *md = pl_read_file(sp, NULL);
+    if (md) { SpecInfo si; spec_parse(md, &si); r->spec_done = si.done; r->spec_total = si.total; free(md); }
+}
+
+static void sov_deliver(void *arg)   /* main loop: the folders with something to commit */
+{
+    SOvScan *sc = arg;
+    free(g_ov.r);
+    g_ov.r = malloc(sizeof(SOvRow) * (size_t)(sc->n ? sc->n : 1));
+    g_ov.n = 0;
+    for (int i = 0; g_ov.r && i < sc->n; i++) if (sc->r[i].files) g_ov.r[g_ov.n++] = sc->r[i];
+    g_ov.scanning = 0;
+    g_ov.at = (long long)time(NULL);
+    free(sc->r);
+    free(sc);
+}
+
+static void sov_worker(void *arg)
+{
+    SOvScan *sc = arg;
+    for (int i = 0; i < sc->n; i++) sov_count(&sc->r[i]);
+    if (!pl_post_main(sov_deliver, sc)) { free(sc->r); free(sc); }
+}
+
+static void sov_scan(void)   /* each folder once, by its latest thread (helpers left out) */
+{
+    if (g_ov.scanning) return;
+    SOvScan *sc = calloc(1, sizeof *sc);
+    sc->r = calloc((size_t)g_nt + 1, sizeof *sc->r);
+    for (int i = 0; sc->r && i < g_nt; i++) {
+        HThread *x = g_t[i];
+        if (x->judge_of || x->aside || x->tighten_of || x->team_planner || x->team_judge || !x->folder[0]) continue;
+        int k;
+        for (k = 0; k < sc->n; k++) if (!strcmp(sc->r[k].folder, x->folder)) break;
+        if (k == sc->n) { sc->r[sc->n].tid = x->id; snprintf(sc->r[sc->n].folder, sizeof sc->r[sc->n].folder, "%s", x->folder); sc->n++; }
+        else { HThread *o = by_id(sc->r[k].tid); if (o && x->updated >= o->updated) sc->r[k].tid = x->id; }
+    }
+    g_ov.scanning = 1;
+    pl_thread_start(sov_worker, sc);
+}
+
 /* ---- a branch's CI checks (work/ci_checks, roadmap 105): gh, away from the main loop; said in the thread ---- */
 
 typedef struct { int tid; char folder[1024], gh[1024], summary[800]; char *fix; } SCi;
@@ -3916,6 +4045,7 @@ static void sci_deliver(void *arg)   /* main loop */
         free(t->ci_fix);
         t->ci_fix = c->fix;   /* (NULL: nothing failing to hand over) */
         c->fix = NULL;
+        snprintf(t->ci_last, sizeof t->ci_last, "%.290s", c->summary);
         add_entry(t, "info", c->summary, 1);
         if (t->ci_fix) add_entry(t, "info", "The failing checks can go to the agent: \"Ask the agent to fix the failing checks\".", 1);
         t->ev_known = 0;
@@ -4633,6 +4763,72 @@ static cJSON *sautos_json(void)   /* the list, for /api/automations */
 }
 
 static int g_md_thoughts;   /* the agent's reasoning in the markdown: asked for (roadmap 103) */
+typedef struct { char *b; size_t len, cap; } SMd;
+static void smd_add(SMd *m, const char *s)
+{
+    size_t n = strlen(s);
+    if (m->len + n + 1 > m->cap) { size_t nc = m->cap ? m->cap * 2 : 8192; while (nc < m->len + n + 1) nc *= 2; char *nb = realloc(m->b, nc); if (!nb) return; m->b = nb; m->cap = nc; }
+    memcpy(m->b + m->len, s, n + 1);
+    m->len += n;
+}
+static void smd_when(long long at, char *out, size_t cap)
+{
+    time_t tt = (time_t)at;
+    struct tm tmv;
+    if (!at || !localtime_r(&tt, &tmv)) { out[0] = 0; return; }
+    strftime(out, cap, "%Y-%m-%d %H:%M", &tmv);
+}
+static char *thread_export_md(const HThread *t, int thoughts)   /* the whole conversation, in the desktop's export's shape (roadmap 126) */
+{
+    SMd m = { 0 };
+    char line[1400], when[40];
+    smd_when((long long)time(NULL), when, sizeof when);
+    snprintf(line, sizeof line, "# %s\n\n*%s \xC2\xB7 %s \xC2\xB7 exported %s*\n\n", t->title[0] ? t->title : "Thread", agent_name(t), t->folder, when);
+    smd_add(&m, line);
+    int agent_open = 0;   /* the agent's heading is written: its next replies and steps go under it */
+    for (int i = 0; i < t->ne; i++) {
+        const Entry *e = &t->e[i];
+        if (!strcmp(e->role, "checkpoint") || !strcmp(e->role, "turn_ids")) continue;   /* (bookkeeping) */
+        int mine = !e->who[0] || !strcmp(e->who, g_actor);
+        if (!strcmp(e->role, "user")) {
+            smd_when(e->at, when, sizeof when);
+            snprintf(line, sizeof line, "### %.40s%s%s\n\n", mine ? "You" : e->who, when[0] ? " \xC2\xB7 " : "", when);
+            smd_add(&m, line); smd_add(&m, e->text); smd_add(&m, "\n\n");
+            agent_open = 0;
+            continue;
+        }
+        if (!strcmp(e->role, "comment")) {
+            snprintf(line, sizeof line, "**\xF0\x9F\x92\xAC %.40s** (comment): ", mine ? "You" : e->who);
+            smd_add(&m, line); smd_add(&m, e->text); smd_add(&m, "\n\n");
+            continue;
+        }
+        if (!strcmp(e->role, "assistant") || !strcmp(e->role, "tool") || !strcmp(e->role, "thought") || !strcmp(e->role, "cmd_output")) {
+            if (!strcmp(e->role, "thought") && !thoughts) continue;
+            if (!agent_open) { snprintf(line, sizeof line, "### %s\n\n", agent_name(t)); smd_add(&m, line); agent_open = 1; }
+            if (!strcmp(e->role, "assistant")) { smd_add(&m, e->text); smd_add(&m, "\n\n"); }
+            else if (!strcmp(e->role, "tool")) { smd_add(&m, "- **"); smd_add(&m, e->text); smd_add(&m, "**\n\n"); }
+            else if (!strcmp(e->role, "cmd_output")) { smd_add(&m, "**What the command said:**\n\n```\n"); smd_add(&m, e->text); smd_add(&m, "\n```\n\n"); }
+            else {   /* its reasoning: a quote */
+                smd_add(&m, "> **Thinking:** ");
+                for (const char *l = e->text; *l; ) {
+                    const char *nl = strchr(l, '\n');
+                    size_t L = nl ? (size_t)(nl - l) : strlen(l);
+                    snprintf(line, sizeof line, "%.*s%s", (int)(L < 1300 ? L : 1300), l, nl ? "\n> " : "");
+                    smd_add(&m, line);
+                    l = nl ? nl + 1 : l + L;
+                }
+                smd_add(&m, "\n\n");
+            }
+            continue;
+        }
+        if (!strcmp(e->role, "error")) { smd_add(&m, "**Error:** "); smd_add(&m, e->text); smd_add(&m, "\n\n"); continue; }
+        smd_add(&m, "*"); smd_add(&m, e->text);   /* what c3code said: the turn's end, what changed, a note */
+        if (!mine) { snprintf(line, sizeof line, " (%.40s)", e->who); smd_add(&m, line); }
+        smd_add(&m, "*\n\n");
+    }
+    return m.b ? m.b : strdup("");
+}
+
 static char *thread_markdown(const HThread *t)   /* the last 40 entries, in the shape the page renders */
 {
     size_t cap = 4096, len = 0;
@@ -4939,6 +5135,155 @@ static void api_main(void *arg)
         } else { code = 404; snprintf(m, sizeof m, "no such endpoint"); }
         if (code != 200) j->resp = err_reply(code, m, &j->resp_len);
         else { cJSON *o = spacks_json(); if (m[0]) cJSON_AddStringToObject(o, "said", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/export")) {   /* the whole conversation as Markdown (roadmap 126): its file name and the text */
+        char th[8] = "";
+        if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else {
+            char *md = thread_export_md(t, http_query_get(r->query, "thoughts", th, sizeof th) && th[0] == '1');
+            char file[100];
+            size_t k = 0;
+            for (const char *c = t->title; *c && k < 80; c++) file[k++] = strchr("\\/:*?\"<>|\r\n\t", *c) ? '_' : *c;   /* (as the desktop names it) */
+            if (t->title[k] && ((unsigned char)t->title[k] & 0xC0) == 0x80) {   /* cut inside a character: back to its start */
+                while (k && ((unsigned char)file[k - 1] & 0xC0) == 0x80) k--;
+                if (k) k--;
+            }
+            file[k] = 0;
+            if (!k) snprintf(file, sizeof file, "thread");
+            strcat(file, ".md");
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "file", file);
+            cJSON_AddStringToObject(o, "markdown", md);
+            free(md);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/overview")) {   /* the changes across projects (roadmap 125): looked at on a worker; again after a minute, or refresh=1 */
+        char rq[8] = "";
+        int again = http_query_get(r->query, "refresh", rq, sizeof rq) && rq[0] == '1';
+        if (again || (!g_ov.scanning && (!g_ov.at || (long long)time(NULL) - g_ov.at > 60))) sov_scan();
+        cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "rows");
+        cJSON_AddBoolToObject(o, "scanning", g_ov.scanning);
+        int order[512], n = 0;
+        for (int i = 0; i < g_ov.n && n < 512; i++) {   /* the ones the person can see, most recent first */
+            HThread *x = by_id(g_ov.r[i].tid);
+            if (!x || !share_visible(x->share, is_owner(x), g_admin)) continue;
+            int k = n++;
+            while (k > 0 && by_id(g_ov.r[order[k - 1]].tid)->updated < x->updated) { order[k] = order[k - 1]; k--; }
+            order[k] = i;
+        }
+        for (int oi = 0; oi < n; oi++) {
+            const SOvRow *rw = &g_ov.r[order[oi]];
+            HThread *x = by_id(rw->tid);
+            cJSON *row = cJSON_CreateObject();
+            cJSON_AddStringToObject(row, "folder", rw->folder);
+            cJSON_AddNumberToObject(row, "thread", x->id);
+            cJSON_AddStringToObject(row, "title", x->title[0] ? x->title : "New thread");
+            cJSON_AddBoolToObject(row, "busy", x->tn.busy);
+            cJSON_AddStringToObject(row, "branch", rw->branch);
+            cJSON_AddNumberToObject(row, "files", rw->files);
+            cJSON_AddNumberToObject(row, "added", rw->add);
+            cJSON_AddNumberToObject(row, "removed", rw->del);
+            if (rw->spec_total) { cJSON_AddNumberToObject(row, "spec_done", rw->spec_done); cJSON_AddNumberToObject(row, "spec_total", rw->spec_total); }
+            if (x->ci_last[0]) cJSON_AddStringToObject(row, "ci", x->ci_last);
+            cJSON_AddItemToArray(a, row);
+        }
+        j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/search")) {   /* search inside conversations (work/convo_search, roadmap 124): the threads you can see that say it */
+        char sq_[200] = "";
+        http_query_get(r->query, "q", sq_, sizeof sq_);
+        size_t qc = 0;
+        for (const char *c = sq_; *c; c++) if (((unsigned char)*c & 0xC0) != 0x80) qc++;
+        if (qc < 3) j->resp = err_reply(400, "Three or more characters to search for: ?q=", &j->resp_len);
+        else {
+            cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "threads");
+            for (int i = g_nt - 1; i >= 0; i--) {
+                HThread *x = g_t[i];
+                if (x->judge_of || x->aside || x->tighten_of || x->team_planner || x->team_judge) continue;   /* (helpers, and what's set aside) */
+                if (!share_visible(x->share, is_owner(x), g_admin)) continue;
+                int hits = 0, first = -1;
+                char sn[600] = "";
+                for (int e = 0; e < x->ne; e++) {
+                    if (!strcmp(x->e[e].role, "turn_ids")) continue;   /* (c3code's own) */
+                    size_t at = 0;
+                    int h = convo_find(x->e[e].text, sq_, &at);
+                    if (!h) continue;
+                    if (first < 0) { first = e; convo_snippet(x->e[e].text, at, sn, sizeof sn); }
+                    hits += h;
+                }
+                if (!hits) continue;
+                cJSON *hit = cJSON_CreateObject();
+                cJSON_AddNumberToObject(hit, "id", x->id);
+                cJSON_AddStringToObject(hit, "title", x->title[0] ? x->title : "New thread");
+                cJSON_AddStringToObject(hit, "agent", agent_name(x));
+                cJSON_AddNumberToObject(hit, "hits", hits);
+                cJSON_AddStringToObject(hit, "snippet", sn);
+                cJSON_AddNumberToObject(hit, "entry", first);
+                cJSON_AddItemToArray(a, hit);
+            }
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/away")) {   /* while you were away (work/away_digest, roadmap 123): since you last looked (peek=1: without counting this as looking), the last one's span again (again=1, as the desktop's command), or ?since= */
+        static struct { char who[40]; long long at, prev; } seen[64];   /* per person: when they last looked; the span that look began at */
+        static int nseen;
+        long long now = (long long)time(NULL), since;
+        int k = 0;
+        while (k < nseen && strcmp(seen[k].who, g_actor)) k++;
+        char sq[32] = "", pk[8] = "", ag[8] = "";
+        int peek = http_query_get(r->query, "peek", pk, sizeof pk) && pk[0] == '1', again = http_query_get(r->query, "again", ag, sizeof ag) && ag[0] == '1';
+        if (http_query_get(r->query, "since", sq, sizeof sq) && sq[0]) since = atoll(sq);
+        else if (k < nseen && (again ? seen[k].prev : seen[k].at)) since = again ? seen[k].prev : seen[k].at;
+        else since = now - 8 * 3600;   /* (never looked: the last eight hours, as the desktop) */
+        if (since > now) since = now;
+        if (!peek && !again && !sq[0]) {   /* looked: the next time is since now */
+            if (k == nseen && nseen < 64) { snprintf(seen[nseen].who, sizeof seen[nseen].who, "%s", g_actor); nseen++; }
+            if (k < nseen) { seen[k].prev = since; seen[k].at = now; }
+        }
+        AwayThread *at = calloc((size_t)g_nt + 1, sizeof *at);
+        char ***lines = calloc((size_t)g_nt + 1, sizeof *lines);
+        int na = 0;
+        for (int i = 0; at && lines && i < g_nt; i++) {
+            HThread *x = g_t[i];
+            if (x->judge_of || x->aside || x->tighten_of || x->team_planner || x->team_judge) continue;   /* (helpers, and what's set aside) */
+            if (!share_visible(x->share, is_owner(x), g_admin)) continue;
+            AwayThread *a = &at[na];
+            a->title = x->title[0] ? x->title : "New thread";
+            a->agent = agent_name(x);
+            if (x->tn.ask.id) { a->waits = AWAY_QUESTION; a->what = x->tn.ask.message ? x->tn.ask.message : ""; }
+            else if (x->tn.appr.id) { a->waits = x->tn.appr.file ? AWAY_EDIT : AWAY_RUN; a->what = x->tn.appr.text ? x->tn.appr.text : ""; }
+            int nl = 0;
+            for (int e = 0; e < x->ne; e++) if (x->e[e].at >= since) nl++;
+            if (!a->waits && !nl) continue;
+            lines[na] = calloc((size_t)nl + 1, sizeof(char *));
+            nl = 0;
+            for (int e = 0; lines[na] && e < x->ne; e++) {   /* its entries since then, as the desktop's log says them */
+                const Entry *en = &x->e[e];
+                if (en->at < since) continue;
+                const char *c3 = !strcmp(en->role, "result") ? "done" : !strcmp(en->role, "changes") ? "changes" : !strcmp(en->role, "error") ? "error" : NULL;
+                if (!c3) continue;
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "c3", c3);
+                if (strcmp(c3, "done")) cJSON_AddStringToObject(o, "text", en->text);
+                cJSON_AddNumberToObject(o, "c3ts", (double)en->at);
+                lines[na][nl++] = cJSON_PrintUnformatted(o);
+                cJSON_Delete(o);
+            }
+            a->lines = (const char *const *)lines[na];
+            a->nlines = nl;
+            na++;
+        }
+        AwayCounts c;
+        char *md = away_digest(at, na, since, now, NULL, &c);
+        for (int i = 0; i < na; i++) { for (int e = 0; lines[i] && e < at[i].nlines; e++) free(lines[i][e]); free(lines[i]); }
+        free(at); free(lines);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "since", (double)since);
+        cJSON_AddNumberToObject(o, "minutes", (double)((now - since) / 60));
+        cJSON_AddNumberToObject(o, "needs", c.needs);
+        cJSON_AddNumberToObject(o, "finished", c.finished);
+        cJSON_AddNumberToObject(o, "problems", c.problems);
+        cJSON_AddStringToObject(o, "markdown", md ? md : "Nothing happened while you were away.");
+        cJSON_AddBoolToObject(o, "nothing", md == NULL);
+        free(md);
+        j->resp = reply(200, o, &j->resp_len);
     } else if (!strcmp(r->path, "/api/threads")) {
         cJSON *a = cJSON_CreateArray();
         for (int i = g_nt - 1; i >= 0; i--) {
@@ -5852,6 +6197,12 @@ static void api_main(void *arg)
         if (t->fix_entry > 0 && t->fix_entry <= t->ne) { char fo[220]; snprintf(fo, sizeof fo, "%.200s", t->e[t->fix_entry - 1].text); cJSON_AddStringToObject(o, "fix_offer", fo); }   /* a failed step to hand back (roadmap 109) */
         { const char *tc = stests_get(t); if (tc) cJSON_AddStringToObject(o, "test_command", tc); else if (*stests_guess(t)) cJSON_AddStringToObject(o, "test_guess", stests_guess(t)); }   /* its project's test command (roadmap 113), or the guess */
         if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* the Linear issue it was started from (roadmap 116) */
+        if (t->after_msg) {   /* a message waiting for another thread's turn (roadmap 127) */
+            cJSON *af = cJSON_AddObjectToObject(o, "after");
+            cJSON_AddStringToObject(af, "text", t->after_msg);
+            if (t->after_go) cJSON_AddBoolToObject(af, "go", 1);
+            for (int k = 0; k < g_nt; k++) if (t->after_uid[0] && !strcmp(g_t[k]->uid, t->after_uid)) { cJSON_AddNumberToObject(af, "thread", g_t[k]->id); cJSON_AddStringToObject(af, "title", g_t[k]->title); break; }
+        }
         if (t->nbm) {   /* its bookmarks, by their first line (roadmap 121) */
             cJSON *ba = cJSON_AddArrayToObject(o, "bookmarks");
             for (int k = 0; k < t->nbm; k++) {
@@ -6468,6 +6819,56 @@ static void api_main(void *arg)
                 cJSON_AddNumberToObject(o, "id", n->id);
                 j->resp = reply(200, o, &j->resp_len);
             }
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/resend")) {   /* your last message again, with another model for that turn only (roadmap 128) */
+        const char *mo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "model"));
+        int last = -1;
+        for (int k = t->ne - 1; k >= 0; k--) if (!strcmp(t->e[k].role, "user")) { last = k; break; }
+        char bwhy[300];
+        if (!mo || !*mo || strlen(mo) >= sizeof t->model) j->resp = err_reply(400, "Which model: {\"model\": ...} (one of the thread's).", &j->resp_len);
+        else if (t->tn.busy) j->resp = err_reply(409, "It's working: resend when the turn is over.", &j->resp_len);
+        else if (last < 0) j->resp = err_reply(409, "There's no message of yours to send again yet.", &j->resp_len);
+        else if (t->local_ep[0]) j->resp = err_reply(409, "This thread runs on a local model: pick its model instead.", &j->resp_len);
+        else if (tb_refuses(&t->budget, t->cost, bwhy, sizeof bwhy)) j->resp = err_reply(409, bwhy, &j->resp_len);
+        else {
+            char *text = strdup(t->e[last].text), m[300];
+            if (!t->model_back_set) { snprintf(t->model_back, sizeof t->model_back, "%s", t->model); t->model_back_set = 1; }   /* (the thread's own: kept once) */
+            sset_model(t, mo);
+            snprintf(m, sizeof m, "Your last message again, with %.120s for this turn only.", mo);
+            add_entry(t, "info", m, 1);
+            save_index();
+            t->done_rounds = 0; t->task_failed = 0;
+            j->resp = thread_send(t, text) ? ok_reply(&j->resp_len) : err_reply(500, "couldn't reach the agent", &j->resp_len);
+            free(text);
+        }
+    } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/after")) {   /* a message that waits for another thread's turn (roadmap 127): {id, after, text}, or {id, cancel} */
+        const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "text"));
+        HThread *a = by_id((int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "after")));
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "cancel"))) {
+            if (!t->after_msg) j->resp = err_reply(409, "Nothing is waiting here.", &j->resp_len);
+            else {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "text", t->after_msg);   /* (back to you) */
+                free(t->after_msg); t->after_msg = NULL; t->after_uid[0] = 0; t->after_go = 0;
+                add_entry(t, "info", "The queued message was cancelled.", 1);
+                t->ev_known = 0;
+                save_index();
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        }
+        else if (!text || !*text) j->resp = err_reply(400, "Nothing to send: {\"text\": ...}.", &j->resp_len);
+        else if (!a || a == t || a->judge_of || a->tighten_of || a->team_planner || a->team_judge || !share_visible(a->share, is_owner(a), g_admin)) j->resp = err_reply(400, "Which thread to wait for: another one of yours ({\"after\": its id}).", &j->resp_len);
+        else if (t->after_msg) j->resp = err_reply(409, "A message is waiting here already: cancel it first.", &j->resp_len);
+        else {
+            char m[400];
+            snprintf(t->after_uid, sizeof t->after_uid, "%s", a->uid);
+            t->after_msg = strdup(text);
+            t->after_go = 0;
+            snprintf(m, sizeof m, "Queued: it goes when \"%.120s\" finishes its turn.", a->title);
+            add_entry(t, "info", m, 1);
+            t->ev_known = 0;
+            save_index();
+            j->resp = ok_reply(&j->resp_len);
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/send")) {
         char bwhy[300];

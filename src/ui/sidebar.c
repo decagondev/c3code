@@ -761,8 +761,9 @@ static BOOL sb_acc_item(HWND h, int i, AccItem *o)
         if (t->wt_main[0]) { wchar_t *wb = utf8_to_wide(t->wt_branch); _snwprintf(where, MAX_PATH + 7, L"worktree %ls", wb ? wb : L""); where[MAX_PATH + 7] = 0; free(wb); }
         else wcscpy(where, path_basename(WT(t->folder)));
         _snwprintf(o->name, 399, L"%ls", WT(t->title));
-        _snwprintf(o->desc, 399, L"%ls; %ls; %ls%ls%ls%ls", sb_acc_status(t), k_prov_names[t->provider], where, model && *model ? L"; " : L"", model ? model : L"",
-                   content_match(t) ? L"; matches your filter" : L"");
+        wchar_t said[300] = L"";
+        if (content_match(t)) _snwprintf(said, 299, L"; matches your filter: said %d time%ls, first: %ls", t->search_hits, t->search_hits == 1 ? L"" : L"s", t->search_snip);   /* (as the list shows it, roadmap 124) */
+        _snwprintf(o->desc, 399, L"%ls; %ls; %ls%ls%ls%ls", sb_acc_status(t), k_prov_names[t->provider], where, model && *model ? L"; " : L"", model ? model : L"", said);
         free(model);
         o->role = ROLE_SYSTEM_OUTLINEITEM;
         o->state = STATE_SYSTEM_SELECTABLE | (t == g_cur ? STATE_SYSTEM_SELECTED : 0) | (t->selected ? STATE_SYSTEM_MARQUEED : 0);

@@ -38,6 +38,8 @@ typedef struct { char name[64], desc[200]; int on; } EngSkill;   /* a Codex skil
 
 typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char prompt[4000]; } EngCmd;
 typedef struct { char ident[40], title[200], state[40]; } EngIssue;
+typedef struct { int id, hits; char title[200], snippet[600]; } EngHit;
+typedef struct { int thread, busy, files, add, del, spec_done, spec_total; char title[200], folder[400], branch[120], ci[200]; } EngOvRow;   /* a folder with work not committed (roadmap 125) */   /* a conversation that says it (roadmap 124) */
 typedef struct { int entry; char text[130]; } EngBookmark;   /* a bookmark in a thread (roadmap 121): its entry, its first line */   /* a Linear issue (roadmap 116) */
 typedef struct { char service[12], ntfy[512], chat[64], test_state[12], test_said[300], quiet[16]; int token_set, needs, finished, failed, autos, quiet_urgent, held; } EngNotify;   /* phone notifications from the server (roadmap 115) */
 typedef struct { char name[96], schedule[48], agent[16], folder[300], last[160], next[40], wrong[300]; int enabled, thread; } EngAuto;   /* a scheduled automation on the server (roadmap 114) */
@@ -259,6 +261,12 @@ struct Engine {
     int (*bookmark)(Engine *e, int thread, int entry, int *marked, char *err, unsigned errcap);
     int (*bookmarks)(Engine *e, int thread, EngBookmark *out, int max);
     char *(*bookmark_text)(Engine *e, int thread, int entry);
+    int (*resend)(Engine *e, int thread, const char *model, char *err, unsigned errcap);   /* your last message again with another model, that turn only (roadmap 128) */
+    int (*after)(Engine *e, int thread, int after, const char *text, char *back, unsigned bcap, char *err, unsigned errcap);   /* a message that waits for another thread's turn (roadmap 127); after < 0: cancelled, its text in back */
+    char *(*export_md)(Engine *e, int thread, char *file, unsigned fcap);   /* the whole conversation as Markdown (roadmap 126), its file name in file; NULL if it couldn't ask */
+    int (*overview)(Engine *e, EngOvRow *out, int max, char *err, unsigned errcap);   /* the changes across projects (roadmap 125): how many folders, most recent first; -1 if it couldn't ask */
+    int (*search)(Engine *e, const char *q, EngHit *out, int max, char *err, unsigned errcap);   /* search inside conversations (roadmap 124): how many found, newest first; -1 refused (err says why) */
+    char *(*away)(Engine *e, int *nothing);   /* "while you were away" (roadmap 123): the Markdown, the last one's span to now, as the desktop's command; NULL if it couldn't ask */
     int (*prompts_save)(Engine *e, int thread, const char *name, char *saved, unsigned scap, char *err, unsigned errcap);   /* the thread as a saved prompt (roadmap 120): the name it got */
     int (*notes)(Engine *e, int thread, char rules[][400], int max, char *err, unsigned errcap);
     int (*notes_keep)(Engine *e, int thread, const char *rule, char *err, unsigned errcap);

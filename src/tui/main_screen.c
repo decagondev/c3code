@@ -14,14 +14,14 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_LINEAR, C_NOTES, C_LIN_IMPORT, C_SP_SAVE, C_BM_LAST, C_BM_LIST, C_LIN_SPEC_SEND, C_LIN_SPEC_ADD, C_LIN_DONE, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_LINEAR, C_NOTES, C_LIN_IMPORT, C_SP_SAVE, C_BM_LAST, C_BM_LIST, C_LIN_SPEC_SEND, C_LIN_SPEC_ADD, C_LIN_DONE, C_AWAY, C_SEARCH, C_OVERVIEW, C_EXPORT, C_AFTER, C_AFTER_CANCEL, C_RESEND, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
     { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Another model when Claude's fails\xE2\x80\xA6", C_FALLBACK, -1 }, { "Send to background (what Claude Code runs now)", C_TO_BG, -1 }, { "Claude Code's status", C_CL_STATUS, -1 }, { "Move this thread to another folder\xE2\x80\xA6", C_CD, -1 }, { "Trust the folder Claude Code asked about", C_CD_TRUST, -1 }, { "Work in another repository too\xE2\x80\xA6", C_REPO_ADD, -1 }, { "Remove one of this thread's other repositories\xE2\x80\xA6", C_REPO_REMOVE, -1 }, { "Show or hide the agent's reasoning", C_REASONING, -1 }, { "Check CI for this branch", C_CI, -1 }, { "Ask the agent to fix the failing checks", C_CI_FIX, -1 }, { "Pull requests\xE2\x80\xA6", C_PRS, -1 }, { "Limit this thread's spending\xE2\x80\xA6", C_BUDGET, -1 }, { "Ask the agent to fix the last error", C_FIX, -1 }, { "Cost and cache for this thread", C_INSIGHTS, -1 }, { "What to do next\xE2\x80\xA6", C_NEXT, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
-    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 }, { "Phone notifications\xE2\x80\xA6", C_NOTIFY, -1 }, { "Linear issues\xE2\x80\xA6", C_LINEAR, -1 }, { "Import Linear issues to the board\xE2\x80\xA6", C_LIN_IMPORT, -1 }, { "Suggest project notes from this thread", C_NOTES, -1 }, { "Save this thread as a prompt\xE2\x80\xA6", C_SP_SAVE, -1 }, { "Bookmark the last reply", C_BM_LAST, -1 }, { "Bookmarks\xE2\x80\xA6", C_BM_LIST, -1 }, { "Send the spec's open items to Linear\xE2\x80\xA6", C_LIN_SPEC_SEND, -1 }, { "Add a Linear issue's sub-issues to the spec\xE2\x80\xA6", C_LIN_SPEC_ADD, -1 }, { "Mark the Linear issue Done", C_LIN_DONE, -1 },
+    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 }, { "Phone notifications\xE2\x80\xA6", C_NOTIFY, -1 }, { "Linear issues\xE2\x80\xA6", C_LINEAR, -1 }, { "Import Linear issues to the board\xE2\x80\xA6", C_LIN_IMPORT, -1 }, { "Suggest project notes from this thread", C_NOTES, -1 }, { "Save this thread as a prompt\xE2\x80\xA6", C_SP_SAVE, -1 }, { "Bookmark the last reply", C_BM_LAST, -1 }, { "Bookmarks\xE2\x80\xA6", C_BM_LIST, -1 }, { "Send the spec's open items to Linear\xE2\x80\xA6", C_LIN_SPEC_SEND, -1 }, { "Add a Linear issue's sub-issues to the spec\xE2\x80\xA6", C_LIN_SPEC_ADD, -1 }, { "Mark the Linear issue Done", C_LIN_DONE, -1 }, { "What happened while I was away", C_AWAY, -1 }, { "Search inside conversations\xE2\x80\xA6", C_SEARCH, -1 }, { "Changes across projects\xE2\x80\xA6", C_OVERVIEW, -1 }, { "Export this thread to Markdown\xE2\x80\xA6", C_EXPORT, -1 }, { "Send this after another thread's turn\xE2\x80\xA6", C_AFTER, -1 }, { "Cancel the queued message", C_AFTER_CANCEL, -1 }, { "Resend my last message with another model\xE2\x80\xA6", C_RESEND, -1 },
     { "Plain language: check the last reply", C_PL_CHECK, -1 }, { "Plain language: hand back the worst sentences (or not)", C_PL_HANDBACK, -1 },
     { "Plain language: does it help? Try what you typed both ways", C_PL_TRIAL, -1 }, { "Plain language: the trial's report", C_PL_TRIAL_REPORT, -1 },
     { "Review gate: on or off for this project", C_GATE, -1 }, { "Review gate: answer it (commit anyway, send the findings, or neither)\xE2\x80\xA6", C_GATE_ANSWER, -1 },
@@ -74,6 +74,11 @@ struct MainScreen {
     EngCmd ac[96]; int nac; PalItem ac_items[96]; char ac_label[96][150];   /* the agent's own commands or skills, as last asked (roadmap 48b) */
     EngBookmark bms[64]; int nbms; PalItem bm_items[64];   /* bookmarks (roadmap 121), as last asked */
     char nt[3][400]; int nnt; PalItem nt_items[3]; char nt_body[300];   /* project notes (roadmap 118), as the helper last proposed them */
+    EngModel rsm[40]; int nrsm; PalItem rsm_items[40];   /* models to resend with (roadmap 128) */
+    int af_ids[60], naf; PalItem af_items[60]; char af_label[60][220];   /* the threads to wait for (roadmap 127) */
+    char *ex_md;   /* a thread's Markdown waiting for its file name (roadmap 126) */
+    EngOvRow ov[40]; int nov; PalItem ov_items[40]; char ov_label[40][300], ov_detail[40][200];   /* the changes across projects (roadmap 125), as last asked */
+    EngHit sh[30]; int nsh; PalItem sh_items[30]; char sh_label[30][260], sh_detail[30][200], sh_q[200];   /* conversations that say it (roadmap 124), as last asked */
     EngIssue lin[50]; int nlin; PalItem lin_items[50]; char lin_label[50][260], lin_body[400];   /* Linear's issues (roadmap 116), as last asked */
     EngNotify nf; PalItem nf_items[10]; int nf_act[10], nf_testing, nf_tick; char nf_label[10][120], nf_body[500], nf_tok[200];   /* phone notifications (roadmap 115), as last asked */
     EngAuto au[32]; int nau, au_at; PalItem au_items[32], auk_items[3]; char au_right[32][220], au_file[600];   /* the server's scheduled automations (roadmap 114), as last asked */
@@ -1256,6 +1261,93 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->asking_note = 21;
         break;
     }
+    case C_RESEND: {   /* your last message again, another model for that turn only (roadmap 128): the thread's models, or its name asked */
+        if (!m->cur || !m->e->resend) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        char curm[96] = "";
+        int n = m->e->models ? m->e->models(m->e, m->cur, m->rsm, 40, curm, sizeof curm, err, sizeof err) : 0;
+        m->nrsm = 0;
+        for (int i = 0; i < n; i++) if (strcmp(m->rsm[i].value, curm)) { m->rsm[m->nrsm] = m->rsm[i]; m->nrsm++; }
+        if (m->nrsm <= 0) { input_set(&m->notein, ""); m->asking_note = 26; break; }
+        for (int i = 0; i < m->nrsm; i++) m->rsm_items[i] = (PalItem){ m->rsm[i].name, m->rsm[i].desc, i + 1 };
+        palette_open(&m->pal, m->rsm_items, m->nrsm);
+        m->pal.title = "Resend your last message with which model? (this turn only)";
+        m->pal_mode = 55;
+        break;
+    }
+    case C_AFTER: {   /* the message box's text, sent when another thread's turn ends well (roadmap 127): which thread */
+        if (!m->cur || !m->e->after) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        if (!m->in.buf || !*m->in.buf) { say(m, "Type the message first, then this: it waits in this thread."); break; }
+        m->naf = 0;
+        for (int i = 0; i < m->n && m->naf < 60; i++) {
+            if (m->list[i].id == m->cur) continue;
+            snprintf(m->af_label[m->naf], sizeof m->af_label[m->naf], "%.180s%s", m->list[i].title, m->list[i].busy ? "  (working)" : "");
+            m->af_ids[m->naf] = m->list[i].id;
+            m->af_items[m->naf] = (PalItem){ m->af_label[m->naf], NULL, m->naf + 1 };
+            m->naf++;
+        }
+        if (!m->naf) { say(m, "There's no other thread to wait for."); break; }
+        palette_open(&m->pal, m->af_items, m->naf);
+        m->pal.title = "Send it after which thread's turn?";
+        m->pal_mode = 54;
+        break;
+    }
+    case C_AFTER_CANCEL: {   /* the queued message back in the message box (roadmap 127) */
+        if (!m->cur || !m->e->after) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        char back[4000] = "";
+        if (!m->e->after(m->e, m->cur, -1, NULL, back, sizeof back, err, sizeof err)) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        if (back[0] && (!m->in.buf || !*m->in.buf)) input_set(&m->in, back);
+        say(m, "The queued message is back in the message box.");
+        break;
+    }
+    case C_EXPORT: {   /* the thread as Markdown (roadmap 126): the file name asked (the server's, from the title), written where c3 tui runs */
+        if (!m->cur || !m->e->export_md) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        char file[120] = "";
+        char *md = m->e->export_md(m->e, m->cur, file, sizeof file);
+        if (!md) { say(m, "Couldn't ask the server."); break; }
+        free(m->ex_md);
+        m->ex_md = md;
+        input_set(&m->notein, file);
+        m->asking_note = 25;
+        break;
+    }
+    case C_OVERVIEW: {   /* the changes across projects (roadmap 125): each folder with work not committed; one opens its thread */
+        if (!m->e->overview) { say(m, "That needs c3code-server."); break; }
+        say(m, "Looking at your projects\xE2\x80\xA6");
+        int n = m->e->overview(m->e, m->ov, 40, err, sizeof err);
+        if (n < 0) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
+        if (!n) { say(m, "Nothing waiting: every project's work is committed."); break; }
+        m->nov = n;
+        for (int i = 0; i < n; i++) {
+            const EngOvRow *o = &m->ov[i];
+            char sp[40] = "";
+            if (o->spec_total) snprintf(sp, sizeof sp, " \xC2\xB7 spec %d of %d", o->spec_done, o->spec_total);
+            snprintf(m->ov_label[i], sizeof m->ov_label[i], "%.120s%s  \xE2\x80\x94 %.60s \xC2\xB7 %d file%s, +%d \xE2\x88\x92%d%s", o->title, o->busy ? " (working)" : "", o->branch[0] ? o->branch : "?", o->files, o->files == 1 ? "" : "s", o->add, o->del, sp);
+            snprintf(m->ov_detail[i], sizeof m->ov_detail[i], "%.190s", o->ci[0] ? o->ci : o->folder);
+            m->ov_items[i] = (PalItem){ m->ov_label[i], m->ov_detail[i], i + 1 };
+        }
+        palette_open(&m->pal, m->ov_items, n);
+        m->pal.title = "Changes not committed yet: one to open";
+        m->pal_mode = 53;
+        break;
+    }
+    case C_SEARCH: {   /* search inside conversations (roadmap 124): the words asked for, then the threads that say them */
+        if (!m->e->search) { say(m, "That needs c3code-server."); break; }
+        input_set(&m->notein, m->sh_q);
+        m->asking_note = 24;
+        break;
+    }
+    case C_AWAY: {   /* while you were away (roadmap 123): the last one's span to now, in the document view */
+        if (!m->e->away) { say(m, "That needs c3code-server."); break; }
+        int nothing = 0;
+        char *md = m->e->away(m->e, &nothing);
+        if (!md) { say(m, "Couldn't ask the server."); break; }
+        if (nothing) { say(m, "Nothing happened while you were away."); free(md); break; }
+        free(m->ctx_md);
+        m->ctx_md = md;
+        m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0;
+        m->ctx_view = 1; m->doc_title = "While you were away";
+        break;
+    }
     case C_LIN_SPEC_SEND: case C_LIN_SPEC_ADD: case C_LIN_DONE: {   /* Linear and the spec; this thread's issue Done (roadmap 122): what happens is said in the thread */
         if (!m->cur || !m->e->linear_spec) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
         if (c == C_LIN_DONE) { if (m->e->linear_spec(m->e, m->cur, 2, NULL, err, sizeof err)) say(m, "Marking it Done in Linear\xE2\x80\xA6"); else say(m, err[0] ? err : "Couldn't ask the server."); break; }
@@ -1765,6 +1857,42 @@ int ms_key(MainScreen *m, const TermKey *k)
                 char saved[80] = "";
                 if (m->e->prompts_save(m->e, m->cur, m->notein.buf ? m->notein.buf : "", saved, sizeof saved, err, sizeof err)) { char w[200]; m->asking_note = 0; snprintf(w, sizeof w, "Saved as the prompt \xE2\x80\x9C%s\xE2\x80\x9D: type / to use it.", saved); say(m, w); }
                 else say(m, err[0] ? err : "Couldn't ask the server.");
+            } else if (m->asking_note == 26) {   /* the model's name, to resend with (roadmap 128) */
+                char w[200];
+                if (m->e->resend(m->e, m->cur, m->notein.buf, err, sizeof err)) { m->asking_note = 0; snprintf(w, sizeof w, "Sent again with %.120s, for this turn only.", m->notein.buf); say(m, w); }
+                else say(m, err[0] ? err : "Couldn't ask the server.");
+            } else if (m->asking_note == 25) {   /* the export's file (roadmap 126) */
+                FILE *f = m->ex_md ? fopen(m->notein.buf, "wb") : NULL;
+                if (!f) say(m, "Couldn't write that file: another name?");
+                else {
+                    fputs(m->ex_md, f);
+                    fclose(f);
+                    char w[1300];   /* where it went, whole: c3 tui's folder before a relative name (no realpath: C11, and this builds for Windows too) */
+                    const char *nb = m->notein.buf;
+                    int whole = nb[0] == '/' || nb[0] == '\\' || (nb[0] && nb[1] == ':');
+                    snprintf(w, sizeof w, "Exported to %.600s%s%.590s", whole ? "" : m->folder_default, whole ? "" : "/", nb);
+                    free(m->ex_md);
+                    m->ex_md = NULL;
+                    m->asking_note = 0;
+                    say(m, w);
+                }
+            } else if (m->asking_note == 24) {   /* search inside conversations (roadmap 124) */
+                snprintf(m->sh_q, sizeof m->sh_q, "%s", m->notein.buf ? m->notein.buf : "");
+                int n = m->e->search(m->e, m->sh_q, m->sh, 30, err, sizeof err);
+                if (n < 0) say(m, err[0] ? err : "Couldn't ask the server.");
+                else if (!n) { m->asking_note = 0; say(m, "No conversation says it."); }
+                else {
+                    m->asking_note = 0;
+                    m->nsh = n;
+                    for (int i = 0; i < n; i++) {
+                        snprintf(m->sh_label[i], sizeof m->sh_label[i], "%.150s  \xE2\x80\x94 %.90s", m->sh[i].title, m->sh[i].snippet);
+                        snprintf(m->sh_detail[i], sizeof m->sh_detail[i], "%d time%s", m->sh[i].hits, m->sh[i].hits == 1 ? "" : "s");
+                        m->sh_items[i] = (PalItem){ m->sh_label[i], m->sh_detail[i], i + 1 };
+                    }
+                    palette_open(&m->pal, m->sh_items, n);
+                    m->pal.title = "Said in these conversations: one to open";
+                    m->pal_mode = 52;
+                }
             } else if (m->asking_note == 22 || m->asking_note == 23) {   /* Linear and the spec (roadmap 122) */
                 if (m->e->linear_spec(m->e, m->cur, m->asking_note - 22, m->notein.buf, err, sizeof err)) { say(m, m->asking_note == 22 ? "Sending the spec's open items to Linear\xE2\x80\xA6" : "Asking Linear for its sub-issues\xE2\x80\xA6"); m->asking_note = 0; }
                 else say(m, err[0] ? err : "Couldn't ask the server.");
@@ -2161,6 +2289,36 @@ int ms_key(MainScreen *m, const TermKey *k)
             m->pal_mode = 0;
             if (!m->e->set_fallback(m->e, r == 1 ? "" : m->fb[r - 2].value, said, sizeof said, fe, sizeof fe)) say(m, fe[0] ? fe : "Couldn't ask the server.");
             else say(m, said[0] ? said : "Chosen.");
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 55 && r - 1 < m->nrsm) {   /* the model to resend with (roadmap 128) */
+            m->pal_mode = 0;
+            char e2[300] = "", w[200];
+            if (!m->e->resend(m->e, m->cur, m->rsm[r - 1].value, e2, sizeof e2)) say(m, e2[0] ? e2 : "Couldn't ask the server.");
+            else { snprintf(w, sizeof w, "Sent again with %.120s, for this turn only.", m->rsm[r - 1].name); say(m, w); }
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 54 && r - 1 < m->naf) {   /* the thread to wait for (roadmap 127): the message box's text queued */
+            m->pal_mode = 0;
+            char e2[300] = "", w[400];
+            if (!m->e->after(m->e, m->cur, m->af_ids[r - 1], m->in.buf ? m->in.buf : "", NULL, 0, e2, sizeof e2)) { say(m, e2[0] ? e2 : "Couldn't ask the server."); return 1; }
+            input_set(&m->in, "");
+            snprintf(w, sizeof w, "Queued: it goes when \xE2\x80\x9C%.200s\xE2\x80\x9D finishes its turn.", m->af_label[r - 1]);
+            say(m, w);
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 53 && r - 1 < m->nov) {   /* a folder's latest thread (roadmap 125) */
+            m->pal_mode = 0;
+            open_thread(m, m->ov[r - 1].thread);
+            return 1;
+        }
+        if (r >= 1 && m->pal_mode == 52 && r - 1 < m->nsh) {   /* a conversation that says it (roadmap 124): opened, the place said */
+            m->pal_mode = 0;
+            const EngHit *h = &m->sh[r - 1];
+            char w[800];
+            open_thread(m, h->id);
+            snprintf(w, sizeof w, "Said %d time%s here, first: %.600s", h->hits, h->hits == 1 ? "" : "s", h->snippet);
+            say(m, w);
             return 1;
         }
         if (r >= 1 && m->pal_mode == 51 && r - 1 < m->nbms) {   /* a bookmark chosen (roadmap 121): shown whole, in the document view */
@@ -2965,8 +3123,8 @@ void ms_draw(MainScreen *m, Screen *s)
         input_draw(&m->flowin, s, fr, th, 1, NULL);
     }
     if (m->asking_note) {   /* a comment, a teammate's name */
-        Modal q = { m->asking_note == 22 ? "Send the spec to Linear" : m->asking_note == 23 ? "Linear sub-issues into the spec" : m->asking_note == 21 ? "Save this thread as a prompt" : m->asking_note == 19 ? "Import Linear issues to the board" : m->asking_note == 18 ? "Remember this for the project" : m->asking_note == 17 ? "Phone notifications: quiet hours" : m->asking_note == 16 ? "Connect to Linear" : m->asking_note == 13 ? "Phone notifications: ntfy" : m->asking_note == 14 || m->asking_note == 15 ? "Phone notifications: Telegram" : m->asking_note == 12 ? "Test command for this project" : m->asking_note == 11 ? "Spending limit for this thread" : m->asking_note == 9 ? "Work in another repository too" : m->asking_note == 10 ? "Remove one of this thread's other repositories" : m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : m->asking_note == 7 ? "Use another model" : m->asking_note == 8 ? "Sign in to an MCP server" : "Take over this thread here",
-                    m->asking_note == 18 || m->asking_note == 21 ? m->nt_body : m->asking_note == 16 || m->asking_note == 19 || m->asking_note == 22 || m->asking_note == 23 ? m->lin_body : (m->asking_note >= 13 && m->asking_note <= 15) || m->asking_note == 17 ? m->nf_body : m->asking_note == 12 ? m->tests_body : m->asking_note == 11 ? m->budget_body
+        Modal q = { m->asking_note == 26 ? "Resend with another model" : m->asking_note == 25 ? "Export this thread to Markdown" : m->asking_note == 24 ? "Search inside conversations" : m->asking_note == 22 ? "Send the spec to Linear" : m->asking_note == 23 ? "Linear sub-issues into the spec" : m->asking_note == 21 ? "Save this thread as a prompt" : m->asking_note == 19 ? "Import Linear issues to the board" : m->asking_note == 18 ? "Remember this for the project" : m->asking_note == 17 ? "Phone notifications: quiet hours" : m->asking_note == 16 ? "Connect to Linear" : m->asking_note == 13 ? "Phone notifications: ntfy" : m->asking_note == 14 || m->asking_note == 15 ? "Phone notifications: Telegram" : m->asking_note == 12 ? "Test command for this project" : m->asking_note == 11 ? "Spending limit for this thread" : m->asking_note == 9 ? "Work in another repository too" : m->asking_note == 10 ? "Remove one of this thread's other repositories" : m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : m->asking_note == 7 ? "Use another model" : m->asking_note == 8 ? "Sign in to an MCP server" : "Take over this thread here",
+                    m->asking_note == 18 || m->asking_note == 21 ? m->nt_body : m->asking_note == 26 ? "Your last message again with another model, for this turn only: its name (as sonnet). Enter to send, Esc to cancel" : m->asking_note == 25 ? "The whole conversation as a Markdown file, written where c3 tui runs: its name. Enter to write it, Esc to cancel" : m->asking_note == 24 ? "The words to find in every thread's conversation (three or more characters). Enter to search, Esc to cancel" : m->asking_note == 16 || m->asking_note == 19 || m->asking_note == 22 || m->asking_note == 23 ? m->lin_body : (m->asking_note >= 13 && m->asking_note <= 15) || m->asking_note == 17 ? m->nf_body : m->asking_note == 12 ? m->tests_body : m->asking_note == 11 ? m->budget_body
                     : m->asking_note == 9 || m->asking_note == 10 ? m->repos_body
                     : m->asking_note == 6 ? m->si_body
                     : m->asking_note == 8 ? m->mf_body

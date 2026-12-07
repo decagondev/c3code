@@ -21,12 +21,7 @@ static void ov_count(const wchar_t *top, OvRow *r)   /* the background thread: f
     free(chk);
     if (!repo) return;
     char *o = gitf(top, &code, NULL, L"diff HEAD --shortstat");
-    if (o && code == 0) {
-        const char *p;
-        if ((p = strstr(o, " file"))) { const char *q = p; while (q > o && q[-1] >= '0' && q[-1] <= '9') q--; r->files = atoi(q); }
-        if ((p = strstr(o, " insertion"))) { const char *q = p; while (q > o && q[-1] >= '0' && q[-1] <= '9') q--; r->add = atoi(q); }
-        if ((p = strstr(o, " deletion"))) { const char *q = p; while (q > o && q[-1] >= '0' && q[-1] <= '9') q--; r->del = atoi(q); }
-    }
+    if (o && code == 0) git_shortstat_parse(o, &r->files, &r->add, &r->del);   /* (git/git_core, roadmap 125) */
     free(o);
     char *u = gitf(top, &code, NULL, L"ls-files --others --exclude-standard");
     for (char *c = u; c && code == 0 && *c; c++) if (*c == '\n') r->files++;   /* only what git answered, never its errors */

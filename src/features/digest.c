@@ -1,3 +1,4 @@
+#include "work/away_digest.h"
 #include "app/c3.h"
 
 /* this file's own functions */
@@ -7,82 +8,34 @@ static void cmd_digest_run(Thread *t);
 
 /* ---------- "while you were away": what happened since you last looked ---------- */
 
-void digest_show(time_t since, BOOL automatic)
+void digest_show(time_t since, BOOL automatic)   /* (the digest itself: work/away_digest, roadmap 123) */
 {
-    char *md = NULL;
-    size_t l = 0, c = 0;
-    char line[1200];
-    int mins = (int)((time(NULL) - since) / 60);
-    snprintf(line, sizeof line, "# While you were away (%d min)\n\n", mins);
-    md_add(&md, &l, &c, line);
-    int needs = 0, finished = 0, problems = 0;
-    char *nb = NULL, *fb = NULL, *pb = NULL;
-    size_t nl = 0, nc = 0, fl = 0, fc = 0, pl = 0, pc = 0;
-    for (int i = 0; i < g_nthreads; i++) {
+    AwayThread *at = calloc(g_nthreads ? g_nthreads : 1, sizeof *at);
+    char **stor = calloc(g_nthreads ? g_nthreads : 1, sizeof *stor), ***vv = calloc(g_nthreads ? g_nthreads : 1, sizeof *vv), **titles = calloc(g_nthreads ? g_nthreads : 1, sizeof *titles);
+    int na = 0;
+    for (int i = 0; at && stor && vv && titles && i < g_nthreads; i++) {
         Thread *t = g_threads[i];
         if (t->archived || t->updated < since) continue;
-        char *title = xstrdup(t->title);
-        if (t->session.approval_id) {
-            char what[300];
-            first_line(t->session.approval_text ? t->session.approval_text : "", what, sizeof what, 120);
-            snprintf(line, sizeof line, "- **%s** (%s): %s `%s`\n", title ? title : "", k_prov_names_a[t->provider],
-                     t->session.q_kind ? "has a question:" : t->session.approval_file ? "wants to edit" : "wants to run", what);
-            md_add(&nb, &nl, &nc, line);
-            needs++;
-        }
-        int n = 0, turns = 0, errors = 0;
-        char *storage = NULL, **v = log_lines(t, &n, &storage), changes[300] = "", err[300] = "";
-        for (int k = 0; k < n; k++) {
-            const char *p = strstr(v[k], "\"c3ts\":");
-            if (!p || atoll(p + 7) < (long long)since) continue;
-            if (strstr(v[k], "\"c3\":\"done\"") || strstr(v[k], "\"type\":\"result\"")) turns++;   /* c3code's "done", or Claude's own result */
-            if (strstr(v[k], "\"c3\":\"changes\"") || strstr(v[k], "\"c3\":\"error\"") || (strstr(v[k], "\"c3\":\"shell\"") && strstr(v[k], "\"exit\":") && !strstr(v[k], "\"exit\":0"))) {
-                cJSON *j = cJSON_Parse(v[k]);
-                if (j && jstr(j, "text")) {
-                    if (!strcmp(jstr(j, "c3"), "changes")) snprintf(changes, sizeof changes, "%s", jstr(j, "text"));
-                    else if (!strcmp(jstr(j, "c3"), "shell")) {   /* "`cmd` failed (exit 1): the last line of its output" */
-                        errors++;
-                        char *tl = xstrdup(jstr(j, "text")), cmdl[160];   /* the last line that has something on it */
-                        size_t tlen = strlen(tl);
-                        while (tlen && (tl[tlen - 1] == '\n' || tl[tlen - 1] == '\r' || tl[tlen - 1] == ' ')) tl[--tlen] = 0;
-                        char *lastnl = strrchr(tl, '\n');
-                        if (lastnl) memmove(tl, lastnl + 1, strlen(lastnl + 1) + 1);
-                        first_line(jstr(j, "cmd") ? jstr(j, "cmd") : "", cmdl, sizeof cmdl, 60);
-                        const cJSON *ex = cJSON_GetObjectItemCaseSensitive(j, "exit");
-                        snprintf(err, sizeof err, "`%s` failed (exit %d): %.120s", cmdl, cJSON_IsNumber(ex) ? ex->valueint : 1, tl);
-                        free(tl);
-                    } else { errors++; first_line(jstr(j, "text"), err, sizeof err, 140); }
-                }
-                cJSON_Delete(j);
-            }
-        }
-        free(v);
-        free(storage);
-        double spent = t->cost_total - t->cost_at_away;
-        if (turns) {
-            snprintf(line, sizeof line, "- **%s** (%s): %d turn%s%s%s", title ? title : "", k_prov_names_a[t->provider], turns, turns == 1 ? "" : "s",
-                     changes[0] ? " \xC2\xB7 " : "", changes);
-            md_add(&fb, &fl, &fc, line);
-            if (spent >= 0.005) { snprintf(line, sizeof line, " \xC2\xB7 $%.2f", spent); md_add(&fb, &fl, &fc, line); }
-            md_add(&fb, &fl, &fc, "\n");
-            finished++;
-        }
-        if (errors) {
-            snprintf(line, sizeof line, "- **%s**: %s\n", title ? title : "", err);
-            md_add(&pb, &pl, &pc, line);
-            problems++;
-        }
-        free(title);
+        AwayThread *a = &at[na];
+        titles[na] = xstrdup(t->title);
+        a->title = titles[na];
+        a->agent = k_prov_names_a[t->provider];
+        if (t->session.approval_id) { a->waits = t->session.q_kind ? AWAY_QUESTION : t->session.approval_file ? AWAY_EDIT : AWAY_RUN; a->what = t->session.approval_text ? t->session.approval_text : ""; }
+        int n = 0;
+        vv[na] = log_lines(t, &n, &stor[na]);
+        a->lines = (const char *const *)vv[na];
+        a->nlines = n;
+        a->spent = t->cost_total - t->cost_at_away;
+        na++;
     }
-    if (!needs && !finished && !problems) {
-        free(nb); free(fb); free(pb); free(md);
+    AwayCounts k;
+    char *md = away_digest(at, na, (long long)since, (long long)time(NULL), "Ctrl+Shift+A opens the approval inbox; Ctrl+J goes through them.", &k);
+    for (int i = 0; i < na; i++) { free(vv[i]); free(stor[i]); free(titles[i]); }
+    free(at); free(stor); free(vv); free(titles);
+    if (!md) {
         if (!automatic) { wcscpy(g_flash, L"Nothing happened while you were away"); g_flash_tick = GetTickCount(); InvalidateRect(g_hwnd, &g_rc_status, FALSE); }
         return;
     }
-    if (needs) { snprintf(line, sizeof line, "## Needs you (%d)\n\n", needs); md_add(&md, &l, &c, line); md_add(&md, &l, &c, nb); md_add(&md, &l, &c, "\nCtrl+Shift+A opens the approval inbox; Ctrl+J goes through them.\n\n"); }
-    if (problems) { snprintf(line, sizeof line, "## Problems (%d)\n\n", problems); md_add(&md, &l, &c, line); md_add(&md, &l, &c, pb); md_add(&md, &l, &c, "\n"); }
-    if (finished) { snprintf(line, sizeof line, "## Done (%d)\n\n", finished); md_add(&md, &l, &c, line); md_add(&md, &l, &c, fb); }
-    free(nb); free(fb); free(pb);
     if (!g_digwin) {
         WNDCLASSEXW wc = { 0 };
         if (!GetClassInfoExW(GetModuleHandleW(NULL), L"C3Report", &wc)) {

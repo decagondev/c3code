@@ -456,14 +456,28 @@ stages M and N.
 | 121 | v2.85 | *Done.* 120. A thread saved as a prompt on c3code-server, the remote page and c3 tui: your messages in it as the steps, under {{task}}, as the desktop saves one as a recipe; then offered after "/" with the rest of your saved prompts | 104 |
 | 122 | v2.86 | *Done.* 121. Bookmarks in a thread on c3code-server, the remote page and c3 tui: a message marked, the marks listed by their first line, one chosen shown, as the desktop's Ctrl+B | 120 |
 | 123 | v2.87 | *Done.* 122. Linear and the spec on c3code-server, the remote page and c3 tui: the spec's open items sent to a Linear team (each once), an issue's sub-issues added to the spec, and a thread's issue marked Done with a summary from the thread, as the desktop does | 119 |
-| 124 | v2.88 | 123. "While you were away" on c3code-server, the remote page and c3 tui: since you last looked, what needs you, what finished (turns, changes, spending) and what went wrong, by thread, as the desktop's digest | 122 |
-| 125 | v2.89 | 124. Search inside conversations on c3code-server, the remote page and c3 tui: every thread whose conversation says it, how often, a snippet around the first time, and the thread opened there, as the desktop's sidebar search | 123 |
-| 126 | v2.90 | 125. The changes across projects on c3code-server, the remote page and c3 tui: every project folder with work not committed, its latest thread, branch, files and lines, the spec and the last CI result, as the desktop's changes overview | 124 |
-| 127 | v2.91 | 126. A thread exported to Markdown from c3code-server, the remote page and c3 tui: the whole conversation, with its title, agent, folder and when, each message headed by who and when, as the desktop's export | 125 |
-| 128 | v2.92 | 127. A message that waits for another thread on c3code-server, the remote page and c3 tui: sent when that thread's turn ends well, kept waiting when it fails, given back when that thread goes, as the desktop's pipeline | 126 |
-| 129 | v2.93 | 128. Your last message sent again with another model, for that turn only, on c3code-server, the remote page and c3 tui, as the desktop's "Resend with" | 127 |
+| 124 | v2.88 | *Done.* 123. "While you were away" on c3code-server, the remote page and c3 tui: since you last looked, what needs you, what finished (turns, changes, spending) and what went wrong, by thread, as the desktop's digest | 122 |
+| 125 | v2.89 | *Done.* 124. Search inside conversations on c3code-server, the remote page and c3 tui: every thread whose conversation says it, how often, a snippet around the first time, and the thread opened there, as the desktop's sidebar search | 123 |
+| 126 | v2.90 | *Done.* 125. The changes across projects on c3code-server, the remote page and c3 tui: every project folder with work not committed, its latest thread, branch, files and lines, the spec and the last CI result, as the desktop's changes overview | 124 |
+| 127 | v2.91 | *Done.* 126. A thread exported to Markdown from c3code-server, the remote page and c3 tui: the whole conversation, with its title, agent, folder and when, each message headed by who and when, as the desktop's export | 125 |
+| 128 | v2.92 | *Done.* 127. A message that waits for another thread on c3code-server, the remote page and c3 tui: sent when that thread's turn ends well, kept waiting when it fails, given back when that thread goes, as the desktop's pipeline | 126 |
+| 129 | v2.93 | *Done.* 128. Your last message sent again with another model, for that turn only, on c3code-server, the remote page and c3 tui, as the desktop's "Resend with" | 127 |
 | 130 | v2.94 | 129. The agent doctor on c3code-server, the remote page and c3 tui: each agent installed or not, its version, whether it answers (a real handshake, no tokens) and whether you're signed in; git, gh and the data folder, as the desktop's doctor | 128 |
 | 131 | v2.95 | 130. Spending on the remote page: the last 30 days as stacked bars by agent, each agent's total, by project, and the desktop's CSV from c3code-server; c3 tui saves the same CSV | 129 |
+| 132 | v2.96 | 131. Another agent reviews a thread's last turn on c3code-server, the remote page and c3 tui: a review thread beside it, read-only, with the task and the diff; its feedback sent back to fix, as the desktop's cross-agent review | 130 |
+| 133 | v2.97 | 132. The project's AGENTS.md on c3code-server, the remote page and c3 tui: read and edited, with how long it is, CLAUDE.md importing it, CLAUDE.md's content moved into it, or drafted by an agent, as the desktop's project context | 131 |
+| 134 | v2.98 | 133. Your past messages, a new thread like this one, and "walk me through your changes" on c3code-server, the remote page and c3 tui, as the desktop's Ctrl+R, Ctrl+Shift+N and walk-through | 132 |
+| 135 | v2.99 | 134. Model routing on c3code-server, the remote page and c3 tui: a quick and a deep model per agent, used where the desktop uses them (a cross-agent review, the UPER loop's stages), said in the thread | 133 |
+| 136 | v3.00 | 135. Project settings on c3code-server, the remote page and c3 tui, part 1: what a new worktree needs (setup commands, files to copy), commands after each turn, and the command a commit must pass, as the desktop's project settings | 134 |
+| 137 | v3.01 | 136. Project settings on c3code-server, the remote page and c3 tui, part 2: a webhook told when a turn ends, and a daily budget for the project's agents (a heads-up, nothing stopped), as the desktop's project settings | 135 |
+| 138 | v3.02 | 137. A thread as a web page on c3code-server, the remote page and c3 tui: the desktop's one self-contained HTML file (code coloured, no scripts, light and dark, only the folder's name) | 136 |
+| 139 | v3.03 | 138. Replay the last turn on c3code-server, the remote page and c3 tui: its steps one at a time (what the agent read, edited, wrote and ran, with the diff or the output), played through, and "Undo this turn" | 137 |
+| 140 | v3.04 | 139. Background processes on c3code-server, the remote page and c3 tui: a dev server, a watcher or a long build started in a thread's folder, its output kept and shown, stopped or started again, and its output sent to the agent with your next message | 138 |
+| 141 | v3.05 | 140. GitHub and Linear on c3code-server, the remote page and c3 tui: a repository's open GitHub issues copied into a Linear team, each once and linked back; a Linear issue copied to GitHub, linked both ways | 139 |
+| 142 | v3.06 | 141. Ralph and triage loops on c3code-server, the remote page and c3 tui: Ralph (the same prompt, a fresh session each time), and ticket triage (pasted tickets or the repository's GitHub issues, in batches; the results most urgent first, as Markdown, into the board's backlog) | 140 |
+| 143 | v3.07 | 142. A triage's tickets fixed and labelled on c3code-server, the remote page and c3 tui: the chosen tickets as a task batch, each in its own worktree; type and priority labels on their GitHub issues | 141 |
+| 144 | v3.08 | 143. Reviewing the changes on the remote page: the thread's changed files, each one's diff (coloured), what changed explained, a file put back, and a commit (with push and a pull request), as c3 tui and the desktop review them | 142 |
+| 145 | v3.09 | 144. Loops on the remote page: a thread's loops (their kind, state, iteration, why they stopped), paused, resumed, stopped, a goal's report, and a loop started (custom, Understand → Plan → Execute → Reflect, QA, the spec, a goal), as c3 tui's Loops | 143 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
 (At v2.42, before 84's work: it was 84a, the core and the desktop at v2.42, and 84b, c3code-server, its page and c3 tui at v2.43. Writing 84a showed the server's part is a few lines in the engine, which already reads the result, and that the remote page and c3 tui show the entries it adds with no code of their own, so 84 ships whole at v2.42, tested in all four places.) (At v1.60, mapping step 36: as 32, 34 and 35 were, the core and the desktop first (36a), c3code-server, its page and c3 tui next (36b); step 37 moves on by one.) (At v1.57, mapping step 34: a form needs a portable model of its fields and their checks, the engine's question, and a form in each front end; as feature 36 was, the core and the desktop first (34a), c3code-server, its page and c3 tui next (34b).) (At v1.42, mapping step 23: as before, the core and the desktop first (23a), c3code-server and c3 tui next (23b).) (At v1.40, mapping step 22: the same again, the core and the desktop first (22a), c3code-server and c3 tui next (22b); step 23 moves on by one.) (At v1.38, mapping step 21: as for stage O's features, the portable core and the desktop first (21a), c3code-server and c3 tui next (21b); the later steps' releases move on by one.) (At v1.35, mapping step 19: the viewer is three front ends over one reading of the trace files (the desktop's window, the remote page the server serves, c3 tui), so as before the portable core and the desktop first (19a), the server, its page and c3 tui next (19b); the later steps' releases move on by one.) (At v1.33, mapping step 18: an exporter has two halves that each need their own front end work, the destinations and the sending (portable), and where you set them (the desktop's keys sealed for your account; the server's, its owner's): the core and the desktop first (18a), the server and c3 tui next (18b); OTLP protobuf rather than JSON, since JSON is optional in OTLP/HTTP and not every receiver takes it; the later steps' releases move on by one.) (At v1.30, mapping step 16: each agent is pointed at a local model its own way (environment, its own provider settings), and the policy is only worth anything if it holds wherever an agent starts, helpers included; the core and the desktop first (16a), the server and c3 tui next (16b); the later steps' releases move on by one.) (At v1.28, mapping step 15: a goal is a long loop (loops have iterations, a check, caps, pausing and saving), so it's built as a kind of loop with what a loop lacks: the journal that carries it across fresh sessions, checkpoints, the milestone report, the definition of done as its check, and going on by itself after a restart. The core and the desktop first (15a), the server and c3 tui next (15b); the later steps' releases move on by one.) (At v1.27, mapping 14c: the batch and the team's tasks are kept apart where they differ (a batch needs no git, lands nothing); what they share, and what "after" asks, is the scheduler's rules, so those move into one portable module both run on, and the race joins the team as a step rather than the team being rebuilt on the race.) (At v1.25, mapping step 14 showed agent teams need a scheduler with dependencies, a branch the tasks land on in order (a task after another starts from its work), a planner, and a graph, on top of the worktrees and races that exist; and that unifying the batch, "after" and races means moving working features onto it: as before, the core and the desktop first (14a), then the server and c3 tui (14b), then the existing three on the one scheduler (14c), so nothing working is moved before the new core has been used; the later steps' releases move on by two.) (At v1.22, mapping step 12 showed a pack touches five places on the desktop (recipes, plugins, routing, MCP servers, a project's AGENTS.md) and the server has its own plugins and MCP servers: as before, the desktop and the portable core first (12a), then the server and c3 tui (12b); the later steps' releases move on by one.) (At v1.20, mapping step 11 showed c3code-server has one access token and no people: shared threads need people, sharing and comments on the server first (11a), then the desktop publishing to it (11b); the later steps' releases move on by one.) (At v1.15, mapping step 7 showed the board is mostly the desktop's own UI over a backlog, the columns' rules (portable already) and a batch scheduler (the desktop's own): as loops were, it became 7a (the core, the desktop on it) and 7b (the server, the TUI's Board view); the later steps' releases move on by one.) (At v1.15: the release column of the steps not yet done had not been moved on after the splits; set from the changelog: step 5 was v1.09, steps 7-23 are v1.16-v1.32.) (At v1.12: bugs from real use go first (B1); mapping 6c-2 showed worktrees are the desktop's own code and the git core has none, so worktrees first (6c-2a), then races on them (6c-2b); the later steps' releases move on by two.) (At v1.11, mapping step 6c showed races' core is small and portable but the server has no worktrees or merging yet: 6c
@@ -604,14 +618,28 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 120. A thread saved as a prompt, beyond the desktop | Done (v2.85): work/saved_prompts (portable) and c3code-server, so the remote page and c3 tui. |
 | 121. Bookmarks, beyond the desktop | Done (v2.86): c3code-server, so the remote page and c3 tui. |
 | 122. Linear and the spec, beyond the desktop | Done (v2.87): work/linear_api (portable) and c3code-server, so the remote page and c3 tui. |
-| 123. While you were away, beyond the desktop | Planned (v2.88): work/away_digest (portable) and c3code-server, so the remote page and c3 tui. |
-| 124. Search inside conversations, beyond the desktop | Planned (v2.89): work/convo_search (portable) and c3code-server, so the remote page and c3 tui. |
-| 125. The changes across projects, beyond the desktop | Planned (v2.90): git/git_core (portable) and c3code-server, so the remote page and c3 tui. |
-| 126. A thread exported to Markdown, beyond the desktop | Planned (v2.91): c3code-server, so the remote page and c3 tui. |
-| 127. A message that waits for another thread, beyond the desktop | Planned (v2.92): c3code-server (work/sched_core's rule), so the remote page and c3 tui. |
-| 128. Resend with another model, beyond the desktop | Planned (v2.93): c3code-server, so the remote page and c3 tui. |
+| 123. While you were away, beyond the desktop | Done (v2.88): work/away_digest (portable) and c3code-server, so the remote page and c3 tui. |
+| 124. Search inside conversations, beyond the desktop | Done (v2.89): work/convo_search (portable) and c3code-server, so the remote page and c3 tui. |
+| 125. The changes across projects, beyond the desktop | Done (v2.90): git/git_core (portable) and c3code-server, so the remote page and c3 tui. |
+| 126. A thread exported to Markdown, beyond the desktop | Done (v2.91): c3code-server, so the remote page and c3 tui. |
+| 127. A message that waits for another thread, beyond the desktop | Done (v2.92): c3code-server (work/sched_core's rule), so the remote page and c3 tui. |
+| 128. Resend with another model, beyond the desktop | Done (v2.93): c3code-server, so the remote page and c3 tui. |
 | 129. The agent doctor, beyond the desktop | Planned (v2.94): work/agent_doctor (portable) and c3code-server, so the remote page and c3 tui. |
 | 130. Spending on the remote page | Planned (v2.95): c3code-server's `/api/spending` (its rows), the remote page and c3 tui. |
+| 131. Cross-agent review, beyond the desktop | Planned (v2.96): work/cross_review (portable) and c3code-server, so the remote page and c3 tui. |
+| 132. Project context (AGENTS.md), beyond the desktop | Planned (v2.97): work/project_notes (portable) and c3code-server, so the remote page and c3 tui. |
+| 133. Past messages, a thread like this one, a walk-through, beyond the desktop | Planned (v2.98): work/explain (portable) and c3code-server, so the remote page and c3 tui. |
+| 134. Model routing, beyond the desktop | Planned (v2.99): c3code-server, so the remote page and c3 tui. |
+| 135. Project settings, beyond the desktop (part 1) | Planned (v3.00): c3code-server, so the remote page and c3 tui. Part 2 (the webhook, the daily budget) next. |
+| 136. Project settings, beyond the desktop (part 2) | Planned (v3.01): c3code-server, so the remote page and c3 tui. |
+| 137. A thread as a web page, beyond the desktop | Planned (v3.02): work/share_page (portable) and c3code-server, so the remote page and c3 tui. |
+| 138. Replay the last turn, beyond the desktop | Planned (v3.03): c3code-server, so the remote page and c3 tui. |
+| 139. Background processes, beyond the desktop | Planned (v3.04): c3code-server, so the remote page and c3 tui. |
+| 140. GitHub and Linear, beyond the desktop | Planned (v3.05): c3code-server, so the remote page and c3 tui. |
+| 141. Ralph and triage loops, beyond the desktop | Planned (v3.06): c3code-server, so the remote page and c3 tui. A triage's fix batch and GitHub labels after. |
+| 142. A triage's fix batch and GitHub labels, beyond the desktop | Planned (v3.07): c3code-server, so the remote page and c3 tui. |
+| 143. Reviewing the changes on the remote page | Planned (v3.08): the remote page; c3code-server and c3 tui have it. |
+| 144. Loops on the remote page | Planned (v3.09): the remote page; c3code-server and c3 tui have them. |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -3044,6 +3072,8 @@ left out). The remote page shows it as a card on its thread list as it opens whe
 away ("Got it" counts as looking), and "Away" shows it at any time; c3 tui has "What happened while I was away" in
 Ctrl+K (the document view). Unit tests, server checks, c3 tui's TUI check and the desktop suite. It ships whole at v2.88.
 
+*123 done at v2.88.* work/away_digest (`away_digest`: AwayThread in, the Markdown and AwayCounts out; NULL when nothing happened) builds the desktop's digest now (features/digest gives it each thread's log lines and spending since). c3code-server: each entry keeps when it happened (Entry.at, `c3ts` in the thread's log, read back at load); `GET /api/away` takes each visible thread (helpers and what's set aside left out) with what waits and its done, changes and error entries since then; per person, when they last looked and that look's span (in memory: after a restart, the last eight hours again). The remote page: a card above the thread list as it opens (`peek=1`, an hour or more, something happened; "Got it" counts as looking), "Away" (`again=1`). c3 tui: "What happened while I was away" (`again=1`), the document view. Unit tests, server checks (with the page), c3 tui's TUI check and the desktop suite.
+
 ## Round 70: search inside conversations, beyond the desktop (written during v2.88's checks, before its work)
 
 Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0, both of 4 December).
@@ -3067,6 +3097,8 @@ to the first place it says it and marks the words. c3 tui has "Search inside con
 that say it, with the snippet and how often; one opened, the first place said). Unit tests, server checks (with the
 page), c3 tui's TUI check and the desktop suite. It ships whole at v2.89.
 
+*124 done at v2.89.* work/convo_search: `convo_find` (folded copies of text and query, byte for byte as long; not overlapping) and `convo_snippet`; features/search uses them (the query as typed; the ASCII pre-check on the raw line kept), and the thread list's accessible description says "said N times, first: …". c3code-server: `GET /api/search?q=` (three or more characters; every entry but c3code's own turn ids; helpers and what's set aside left out; what the person can see), refused under three. The remote page: the search box (titles filtered as you type; conversations asked after 300 ms), the found thread opened with the first place marked (`#srchmark`). c3 tui: "Search inside conversations…" (a modal, then the list; the thread opened and the first place said). Unit tests, server checks (with the page), c3 tui's TUI check and the desktop suite (t161).
+
 ## Round 71: the changes across projects, beyond the desktop (written during v2.89's checks, before its work)
 
 Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
@@ -3088,6 +3120,8 @@ commit, most recent first; `refresh=1` looks again. The remote page has "Changes
 thread); c3 tui has "Changes across projects…" in Ctrl+K (a list; one opens its thread). Unit tests, server checks
 (with the page), c3 tui's TUI check and the desktop suite. It ships whole at v2.90.
 
+*125 done at v2.90.* git/git_core has `git_shortstat_parse`; features/changes_overview uses it. c3code-server: each thread keeps the last CI result it said (`ci_last`); `GET /api/overview` looks (on a worker: is it a repository, `diff HEAD --shortstat`, the files not tracked yet, the branch, SPEC.md at its top) at each folder once, by its latest thread, at the first ask, after a minute, or with `refresh=1`; the rows the person can see, most recent first, only the folders with something to commit. The remote page's "Changes" (the rows; "Look again"; one opens its thread); c3 tui's "Changes across projects…" (the list; one opens its thread). Unit tests, server checks (with the page), c3 tui's TUI check and the desktop suite (t162).
+
 ## Round 72: a thread exported to Markdown, beyond the desktop (written during v2.90's checks, before its work)
 
 Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
@@ -3106,6 +3140,8 @@ errors marked; the reasoning only when asked, `thoughts=1`), and a file name mad
 The remote page has "Download as Markdown" beside the thread's other questions; c3 tui has "Export this thread to
 Markdown…" in Ctrl+K (the file name asked, written where c3 tui runs, said). Server checks (with the page) and c3 tui's
 TUI check. It ships whole at v2.91.
+
+*126 done at v2.91.* c3code-server: `thread_export_md` writes every entry (bookkeeping left out) in the desktop's shape, "You" for the person asking and the teammate's name for another's; `GET /api/export?id=` (`thoughts=1`) gives {file, markdown}, the file name the desktop's (what a file name can't hold as "_", 80 bytes, no character cut). The remote page's "Download as Markdown" saves it (a Blob, the file's name), with the reasoning when it's shown; c3 tui's "Export this thread to Markdown…" asks the name (the server's offered), writes it where c3 tui runs and says where. Server checks (with the page), c3 tui's TUI check and the desktop suite (the page and the version).
 
 ## Round 73: a message that waits for another thread, beyond the desktop (written during v2.91's checks, before its work)
 
@@ -3132,6 +3168,8 @@ threads to pick from), and the waiting message is shown with Cancel; c3 tui has 
 turn…" in Ctrl+K (the message box's text, or asked; then the thread) and "Cancel the queued message". Server checks
 (with the page) and c3 tui's TUI check. It ships whole at v2.92.
 
+*127 done at v2.92.* c3code-server: a thread keeps `after_uid`, `after_msg` and `after_go` (in index.json as `after`); `POST /api/after` queues ({id, after, text}: refused for itself, a helper, one the person can't see, nothing to send, or one already waiting) or cancels ({id, cancel}: the text back); at each turn's end `safter_turn_done` asks `sched_after_verdict`: the waiting message goes (`thread_send`), or waits on (said), and a busy thread's goes when its own turn ends. The thread's JSON says `after` (the thread, its title, the text, go). The remote page's ⏭ beside Send and the waiting message with Cancel; c3 tui's "Send this after another thread's turn…" (the message box's text; the threads) and "Cancel the queued message" (back in the box). Server checks (with the page; across a restart), c3 tui's TUI check and the desktop suite (the page and the version).
+
 ## Round 74: resend with another model, beyond the desktop (written during v2.92's checks, before its work)
 
 Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
@@ -3149,6 +3187,8 @@ for your next message"). The switch and the return go the way `/api/thread/model
 running session). The remote page has "Resend my last message with…" beside the thread's other questions (the models
 to pick from); c3 tui has "Resend my last message with another model…" in Ctrl+K. Server checks (with the page) and c3
 tui's TUI check. It ships whole at v2.93.
+
+*128 done at v2.93.* c3code-server: `sset_model` (the agent's own model, as `/api/thread/model` sets it: in place for Claude Code's running session, else from the next message); `POST /api/resend` {id, model} (refused while it works, with no message of yours, on a local model, or past the spending limit) keeps the thread's model once (`model_back`, in index.json), switches, says so and sends your last message again; at the turn's end, after it's through (`pl_post_main`), the thread's model again, said. The remote page's "Resend my last message with…" (its models, or the name); c3 tui's "Resend my last message with another model…" (the thread's models in a list, or the name asked). Server checks (with the page), c3 tui's TUI check and the desktop suite (the page and the version).
 
 ## Round 75: the agent doctor, beyond the desktop (written during v2.93's checks, before its work)
 
@@ -3189,6 +3229,291 @@ days as stacked bars, one colour per agent (each bar says its day and amounts to
 focus), each agent's total, by project, and "Download CSV" (the desktop's columns and file name); c3 tui has "Export
 the spending as CSV…" in Ctrl+K (the file's name asked, written where it runs). Server checks (with the page) and c3
 tui's TUI check. It ships whole at v2.95.
+
+## Round 77: cross-agent review, beyond the desktop (written during v2.95's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337 is still the latest). Going on
+through what the desktop has and c3code-server doesn't: the desktop's cross-agent review (features/cross_review): from
+a turn, "Ask for a review from" another agent (or the same one, a fresh session) opens a review thread beside it,
+read-only where the agent has such a mode, sent the task the turn was given and the turn's diff (before it against
+now, new files included, the first 60 kB) with the desktop's request ("Look for bugs, requirements it missed, risky or
+unnecessary edits, and anything unfinished..."); when it's done, "Send the review back" gives its feedback to the
+thread that made the changes ("Please fix the points you agree with..."). c3code-server has Codex's own review (75b)
+and the review gate (26a, before a commit), but not one agent checking another's turn on request. Considered, not in
+this round: replaying a turn (the page shows each step's diff), a terminal or background processes on the server
+(round 73's reasons), and those still kept for later.
+
+**131. Cross-agent review, beyond the desktop (M).** work/cross_review (portable) keeps the desktop's request to the
+reviewer and the message that sends its feedback back (`xr_request`, `xr_feedback`); the desktop uses them from there.
+c3code-server: `POST /api/crossreview` {id, agent} takes the thread's last turn (its checkpoint against now; refused
+when nothing changed, while it works, or with no turn yet), opens "Review: …" in the same folder with that agent,
+read-only (Claude Code's plan mode, Codex's read-only; an ACP agent in its own default, the server not knowing its
+modes before it starts), and sends the request; the review thread says whose it is (`review_of`); `POST /api/crossreview/back` {id} sends the review's last
+reply to the thread it reviewed (refused while that one works). The remote page has "Ask another agent to review the
+last turn…" (the agents) and, in a review, "Send the review back"; c3 tui has both in Ctrl+K. Unit tests, server checks
+(with the page), c3 tui's TUI check and the desktop suite. It ships whole at v2.96.
+
+## Round 78: project context (AGENTS.md), beyond the desktop (written during v2.96's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+what the desktop has and c3code-server doesn't: the desktop's "Project context (AGENTS.md)…" (features/project_context)
+opens the repository's AGENTS.md to read and edit, says how long it is ("short and focused: good", or that long files
+are followed less reliably), saves it with CLAUDE.md importing it (`@AGENTS.md` first, what CLAUDE.md held kept after),
+moves CLAUDE.md's own content into it, or has an agent draft or tighten it in a new thread. c3code-server adds one rule
+at a time (118's project notes) but can't show or edit the file every agent reads. Considered, not in this round:
+replaying a turn (the page shows each step's diff), a terminal or background processes on the server (round 73's
+reasons), and those still kept for later.
+
+**132. Project context (AGENTS.md), beyond the desktop (M).** work/project_notes (portable) gains the desktop's pieces:
+how long the file is in words (`notes_length_words`), CLAUDE.md importing it (`notes_claude_import`: `@AGENTS.md`
+first, the rest kept), and the request that has an agent draft it (`notes_draft_prompt`); the desktop uses them from
+there. c3code-server: `GET /api/project_context?id=` gives the thread's repository's AGENTS.md (and whether CLAUDE.md imports
+it, holds content of its own, or isn't there), with the length words; `POST /api/project_context` {id, text, import} saves it
+(CLAUDE.md importing it when asked), said in the thread; {id, move: true} moves CLAUDE.md's content into AGENTS.md;
+{id, draft: true} opens "Draft AGENTS.md" with the thread's agent and sends the request. Writing is the thread's
+manager's (as `/api/tests`). The remote page has "Project context (AGENTS.md)" beside the thread's other questions (an
+editor, its length said as you type, Save, Move CLAUDE.md here, Have the agent draft it); c3 tui has "Project context
+(AGENTS.md)" in Ctrl+K (shown in the document view; drafting from there). Unit tests, server checks (with the page),
+c3 tui's TUI check and the desktop suite. It ships whole at v2.97.
+
+## Round 79: past messages, a thread like this one, a walk-through, beyond the desktop (written during v2.97's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going through the
+desktop's palette for what c3code-server doesn't have, three small ones a phone misses most: "Search your past
+messages…" (Ctrl+R, ui/history_search: everything you've sent in every thread, newest first, each once, 250 at most,
+by its first line with its thread and when; one picked goes into the message box), "New thread like this one"
+(Ctrl+Shift+N: same folder, agent, model and mode) and "Ask the agent to walk me through its changes"
+(features/explain_turn: the desktop's fixed request, file by file and hunk by hunk). Considered, not in this round:
+model routing and project settings (the server's are its own: next, if wanted), sharing a thread as a web page (the
+remote page is the server's), GitHub issues to Linear and back (Linear's own sync), replaying a turn, and those still
+kept for later.
+
+**133. Past messages, a thread like this one, a walk-through, beyond the desktop (S).** work/explain (portable) keeps
+the walk-through's request (`explain_walk_prompt`), and the desktop uses it from there. c3code-server: `GET
+/api/history?q=` gives your messages across the threads you can see (yours, by who sent them), newest first, each text
+once, 250 at most, filtered by q (case folded, work/convo_search's), each with its thread, title and when; `POST
+/api/new_like` {id} opens a thread with its folder, agent, model and mode. The remote page has a "Past messages"
+button by the message box (a search; one picked fills the box), "New thread like this one" and "Ask the agent to walk
+me through its changes" beside the thread's other questions; c3 tui has "Search your past messages…", "New thread like
+this one" and the walk-through in Ctrl+K. Unit tests, server checks (with the page), c3 tui's TUI check and the
+desktop suite. It ships whole at v2.98.
+
+## Round 80: model routing, beyond the desktop (written during v2.98's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+the desktop's palette: "Model routing…" (ui/routing_dialog, work/routing) keeps, per agent, a quick model and a deep
+one, and puts a thread on the right one for the work: the deep one for a cross-agent review and the UPER loop's
+understand, plan and reflect stages, the quick one for its execute stage and for triage; each switch is said in the
+thread ("Model routing: … for the review."), and a thread on a local model stays on it. c3code-server has had the
+reviews (131) and the UPER loops (9a) without it: every helper runs on the thread's model, often the costliest.
+Considered, not in this round: project settings (the server's worktree setup and hooks are the project's files there:
+next, if wanted), sharing a thread as a web page (the page is the server's), replaying a turn, and those still kept for
+later.
+
+**134. Model routing, beyond the desktop (S).** c3code-server keeps the owner's routing in <data>/routing.json (per
+agent: quick, deep; empty means its own default), `GET /api/routing` and `POST /api/routing` {agent, quick, deep}
+(the owner's); a cross-agent review opens on the reviewer's deep model, and a UPER loop's thread is put on the deep
+model for understanding, planning and reflecting and the quick one for executing, each said ("Model routing: sonnet for
+the review."), never moving a thread off a local model. The remote page's 🔀 (the owner's) sets each agent's two models
+(the agent's own models offered where a session has said them); c3 tui has "Model routing…" in Ctrl+K (an agent, then
+its quick and deep models asked). Server checks (with the page) and c3 tui's TUI check. It ships whole at v2.99.
+
+## Round 81: project settings, beyond the desktop, part 1 (written during v2.99's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (Claude Code 2.1.337, Codex 0.174.0). Going on through
+the desktop's palette: "Project settings…" (ui/project_settings_dialog, work/project_settings) keeps, per project,
+what a new worktree needs (setup commands run before the agent starts, files git doesn't carry copied from the main
+copy, as .env), commands run after each turn (stopping at the first failure; only failures shown, when asked), a
+command every commit from c3code must pass, a webhook for a finished turn and a daily budget. c3code-server makes
+worktrees for races, board cards, plain-language trials and agent teams, and commits from the page, but with none of
+these: a fresh worktree has no node_modules or .env, and nothing checks a turn's work unless a definition of done is
+written. Too much for one step: part 1 here (the worktree's setup, after-turn commands, the before-commit command);
+part 2 (the webhook and the daily budget) next. Considered, not in this round: sharing a thread as a web page (the page
+is the server's), replaying a turn, and those still kept for later.
+
+**135. Project settings, beyond the desktop, part 1 (M).** c3code-server keeps each project's settings (by its main
+working copy) in <data>/projects.json: `setup` (commands, one a line), `copy` (files, one a line), `after_turn`
+(commands), `quiet` (only failures said), `before_commit` (a command). `GET /api/project_settings?id=` and `POST
+/api/project_settings` {id, ...} (the thread's manager's). A new worktree the server makes gets the files copied and
+its setup commands run on a worker before the agent's first message goes (that message waits; what ran and how it went
+said in the thread, a failure too: then the message that waited isn't sent but given back in the thread, as the
+desktop does, since an agent in a half-set-up worktree would only trip on it); after each turn of a thread in the project, its after-turn
+commands run on a worker, stopping at the first failure, and their output is said (only a failure's, when quiet); a
+commit from `/api/commit` that names no before-commit command runs the project's. The remote page has "Project
+settings…" beside the thread's other questions (the fields, saved); c3 tui has "Project settings…" in Ctrl+K (shown,
+and one field set at a time). Server checks (with the page) and c3 tui's TUI check. It ships whole at v3.00.
+
+## Round 82: project settings, beyond the desktop, part 2 (written during v3.00's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). The rest of
+the desktop's project settings, after part 1: a webhook (work/project_settings's `hooks_turn_end`: a Slack-style
+{"text": "c3code: “title” (agent) finished a turn."}, or "stopped with an error", posted with curl off the UI thread)
+and a daily budget (features/insights's `budget_check`: each turn's cost added to the project's spend for the day, and
+once a day, when it passes the budget, "This project has spent $X today, over its daily budget of $Y (Project
+settings). Nothing is stopped: this is a heads-up." said in the thread, with a notice). c3code-server runs turns for
+the page and c3 tui with neither: nobody is told a turn ended who isn't watching, and a project's spending has a
+per-thread limit only. Considered, not in this round: sharing a thread as a web page, replaying a turn.
+
+**136. Project settings, beyond the desktop, part 2 (S).** projects.json gains `webhook` (an http(s) URL) and `budget`
+(dollars a day). After each turn of a thread in the project (a helper's too, as the desktop: any thread), the server
+posts the desktop's payload to the webhook on a worker (its own HTTP client, as the Linear and trace exports; 20
+seconds at most; a failure in the server's log only). Each turn's cost is added to the project's spend for the day
+(kept in <data>/spend_day.json, the day local); the first turn that takes it past the budget says the desktop's
+heads-up in that thread as an error, and sends the phone notification if one is set; once a day. `GET`/`POST
+/api/project_settings` gain both, and the reply has `spent_today`. The page's "Project settings…" gains the two fields
+(and what's spent today); c3 tui's gains two items. Server checks (a local listener for the webhook; the stand-in's
+turn costs against a small budget; with the page) and c3 tui's TUI check. It ships whole at v3.01.
+
+## Round 83: a thread as a web page, beyond the desktop (written during v3.01's checks, before its work)
+
+Research on 6 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Going on
+through the desktop's palette for what c3code-server still lacks: "Share this thread as a web page…" (features/
+share_html: the conversation as Markdown, rendered by text/md_html, which is already portable: code coloured, raw HTML
+shown but never run, unsafe links dropped; its own light and dark CSS; no scripts; only the project folder's name, not
+its path), "Replay the last turn" (features/replay, over work/turn_steps), "Move this thread to another folder", the
+suggested first prompts, and background processes. The web page first: it is small, its pieces are portable already
+but for the page's wrapper, and a remote page has no other way to hand a conversation to someone without c3code (the
+Markdown export needs a viewer). Replay next (round 84).
+
+**137. A thread as a web page, beyond the desktop (S).** work/share_page (portable): `share_page_html(title, agent,
+model, folder, markdown, date)`, the desktop's page (its CSS, its header line "agent · model · folder's name · date",
+"Shared from c3code."), from the desktop's thread_to_html, which uses it after. c3code-server: `GET /api/share_page?id=`
+{file, html} (from the same Markdown as `/api/export`; the file named from the title as the desktop names it, ".html").
+The remote page: "Download as a web page" beside "Download as Markdown". c3 tui: "Export this thread as a web page…"
+in Ctrl+K (the file's name asked, as the Markdown export). Unit tests (escaping, the folder's name only, no script, both
+themes), server checks (with the page) and c3 tui's TUI check, and the desktop suite (its share test). It ships whole at
+v3.02.
+
+## Round 84: replay the last turn, beyond the desktop (written during v3.02's checks, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Next from round
+83's list: the desktop's "Replay the last turn" (features/replay over work/turn_steps): the turn's steps in order (Read,
+Edited, Wrote, Ran, Used), each with its file or command, its diff, the written file or the input, and what came back;
+Previous, Next and Play (a step a second); "Undo this turn…" when the turn has a checkpoint. On c3code-server a turn's
+steps are already in the thread, but as one long list among the replies; there is no way to go through them one at a
+time from a phone, and undoing the turn is a separate command. Left for later still: moving a thread to another folder,
+the suggested first prompts, background processes.
+
+**138. Replay the last turn, beyond the desktop (M).** c3code-server: `GET /api/replay?id=` {title, steps: [{kind
+(read, edit, write, command, other), name, path, body, lang, result}], undo (whether the turn can be undone)}: the last
+turn's steps from the thread's entries (its tool calls, their diffs and their output, as the page shows them), in the
+desktop's words ("No turn to replay in this thread yet", "That turn has no steps to replay: the agent only answered").
+The remote page: "Replay the last turn" beside the thread's other questions: a step's line (n of N, "Edited
+src/app.js"), its diff or command and output, Previous, Next and Play (a step a second, stopping at the end), and "Undo
+this turn…" through the existing undo when it can. c3 tui: "Replay the last turn" in Ctrl+K: the document view, a step
+at a time (← and → between them, Esc back). Server checks (with the page) and c3 tui's TUI check. It ships whole at
+v3.03.
+
+## Round 85: background processes, beyond the desktop (written during v3.03's checks, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Of round 83's
+list, "Move this thread to another folder" (97b) and the suggested first prompts are on c3code-server already. Left:
+the desktop's background processes (features/processes: "Start a background process…" for a dev server, a watcher or
+a long build in the thread's folder; "Background processes": each with its command, running or how it exited, its
+output (the last 256 KB, following as it grows); Stop (the whole tree), Restart, and "Send output to the agent": the
+last 150 lines go with your next message, "Output of the background process `cmd` (still running, last 150 lines):").
+c3code-server's threads can't do that: a dev server started by the agent dies with its turn, and from a phone there's
+no way to keep one running and look at it.
+
+**139. Background processes, beyond the desktop (M).** c3code-server: up to 8 processes, each started in a thread's
+folder with the shell (`POST /api/procs` {id, command}; the thread's manager's, as project settings, which also run
+commands), its output kept (the last 256 KB), its end said in that thread ("`npm run dev` exited (code N)."); `GET
+/api/procs` (each: its number, command, folder, thread, running, exit code, seconds, and with `?n=` its output);
+`POST /api/procs/act` {n, act: stop, restart, send} (send: the last 150 lines, in the desktop's words, before your next
+message in its thread, said there; stop kills the whole tree). Stopped with the server. The remote page: "Background
+processes" in a thread (start one; each with Stop, Restart, Send to the agent; its output, following as it grows). c3
+tui: "Start a background process…" and "Background processes" in Ctrl+K (a list; one's output in the document view;
+s, r and a for stop, restart and send). Server checks (with the page) and c3 tui's TUI check. It ships whole at v3.04.
+
+## Round 86: GitHub and Linear, beyond the desktop (written during v3.04's checks, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Going through
+the desktop's palette again for what c3code-server lacks: its Linear commands are on the server (rounds 66 and 75)
+but for two, "Copy GitHub issues to Linear…" (the repository's open issues, through gh, each into the Linear team
+once, "From GitHub: <url>" under its description; for repositories without Linear's own GitHub sync) and "Copy a
+Linear issue to GitHub…" (a GitHub issue titled "ENG-42: title", the Linear description and "From Linear: <url>", and
+the GitHub issue attached to the Linear issue). Both are small on the server: it has Linear's API (work/linear_api)
+and gh (pull requests, CI). Also not on the server, for later: the preview (a desktop pane), the terminal, recipes.
+
+**140. GitHub and Linear, beyond the desktop (S).** c3code-server: `POST /api/linear/gh2lin` {id, team} (the thread's
+repository's open issues, 50 at most, each copied once: what's copied kept in <data>/linear_links.json with the spec's
+links, "gh:<url>" as the desktop keys them; said in the thread: "Copied N GitHub issues to Linear (team ENG)." or "Nothing new to copy: every open
+GitHub issue is in Linear already."), `POST /api/linear/lin2gh` {id, issue} ("Copied ENG-42 to GitHub: <url>", linked
+on the Linear issue). On a worker; gh's and Linear's errors said. The remote page: the two beside the spec's Linear
+buttons (a team key; an issue). c3 tui: the two in Ctrl+K (asked, as the spec's). Server checks (the stand-in gh and
+Linear) and c3 tui's TUI check. It ships whole at v3.05.
+
+## Round 87: Ralph and triage loops, beyond the desktop (written during v3.05's checks, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). c3code-server
+says so itself: "Ralph and triage loops are the desktop's, for now" (`POST /api/loops` refuses the two kinds). Both are
+decided by work/loop_core already (portable): Ralph is the same prompt each iteration in a fresh session (the core's
+`stop_session`, which the server's spec loops use); triage gives the agent the tickets a batch at a time and, after each
+batch, collects the reply's JSON lines (work/triage_parse: id, title, type, priority, area, summary), then shows the
+results. The desktop loads the tickets from what you paste, or from the repository's open GitHub issues (`gh issue list`,
+40 at most), and shows the results most urgent first, with "Copy as Markdown", "Add to the board's backlog", "Fix the
+selected (a task batch)" and "Label them on GitHub". Too much for one step: the loops and the results first (141); the
+fix batch and the labels after (142).
+
+**141. Ralph and triage loops, beyond the desktop (M).** c3code-server: `POST /api/loops` takes `ralph` (a prompt; fresh
+sessions unless told otherwise; the core's limits) and `triage` (tickets: text, or none for the repository's open GitHub
+issues; "Loaded N tickets." said, or why none). A triage's batches collected as the desktop collects them ("Triaged N of
+M tickets so far."), kept with the loop; `GET /api/loops/triage?id=` (the loop's id) {results, most urgent first, and
+the Markdown table}, `POST /api/loops/triage/board` {id, tickets: [ids]} (each a backlog card in the thread's folder,
+"Added N tickets to the board's backlog"). The remote page: the two kinds in the loop's form (tickets pasted, or none
+for GitHub's), and a finished triage's results (most urgent first; tick some, "Add to the board's backlog"; "Copy as
+Markdown"). c3 tui: "Start a Ralph loop…" and "Triage tickets…" in Ctrl+K, and the results in the document view.
+Server checks (the stand-in Claude answering a triage; a stand-in gh), and c3 tui's TUI check. It ships whole at v3.06.
+
+## Round 88: a triage's fix batch and GitHub labels, beyond the desktop (written during v3.06's checks, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Round 87 left
+two of the desktop's triage actions (ui/triage_results): "Fix the selected (a task batch)": each chosen ticket a task
+("Fix ticket 12: title", its triage notes, the ticket's own text, "Fix it, add or update a test, and commit with a
+message that references the ticket."), two at a time, each in its own worktree when the project is a repository; and
+"Label them on GitHub…" (after a question): `gh issue edit <id> --add-label <type> --add-label <priority>` for each,
+"Labelled N of M issues on GitHub." c3code-server has task batches (roadmap 3h) and gh; it needs the two actions.
+
+**142. A triage's fix batch and GitHub labels, beyond the desktop (S).** c3code-server: `POST /api/loops/triage/fix`
+{id, tickets} (the owner's, as batches are: refused while a batch runs; "Fixing N tickets: a task batch, two at a time,
+each in its own worktree." said) and `POST /api/loops/triage/label` {id, tickets} (the owner's; GitHub's issue numbers
+only, others counted as not labelled; on a worker; "Labelled N of M issues on GitHub." said, an error unless all).
+The remote page: "Fix the selected" and "Label them on GitHub…" (asked twice) in the triage's results. c3 tui: "Fix
+triaged tickets…" and "Label triaged tickets on GitHub…" in Ctrl+K (their ids, or "all"). Server checks (the stand-in
+gh, its edits logged; with the page) and c3 tui's TUI check. It ships whole at v3.07.
+
+## Round 89: reviewing the changes on the remote page (written during v3.07's checks, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Looking at
+the remote page beside c3 tui this time, rather than the desktop: c3code-server has what a review needs (`/api/changes`,
+`/api/diff`, `/api/explain`, `/api/revert`, `/api/commit/draft`, `/api/commit` with commit, push and pull request), and
+c3 tui uses all of it (Ctrl+E), but the remote page uses none: from a phone you see what the agent said, never what it
+changed, and can't commit it. The desktop's review (ui/review) and c3 tui's are the model: the files with their status
+and counts, a file's diff, "What changed" (work/explain: nothing invented), Revert a file, and the commit message
+(drafted) with Commit, Commit and push, and a pull request.
+
+**143. Reviewing the changes on the remote page (M).** The page: "Review changes" in a thread: its changed files (status,
++/−, binary and new files said), one picked shows its diff (added and removed lines coloured, as the replay's); "What
+changed" (the explanation, as Markdown); "Revert this file…" (asked twice; a new file's removal said as such); the
+commit message (drafted on asking) and Commit, Commit and push, Open a pull request (the project's before-commit command
+applies, roadmap 135). Nothing new on the server. Server checks with the page (a repository with an edit and a new file:
+both listed, a diff shown, one reverted, the explanation, a commit made). It ships whole at v3.08.
+
+## Round 90: loops on the remote page (written during v3.08's checks, before its work)
+
+Research on 7 December 2026. Neither agent has a new release (npm: Claude Code 2.1.337, Codex 0.174.0). Going on with
+what c3 tui does on c3code-server that the remote page doesn't (round 89's comparison of the two clients' calls): the
+board and task batches, loops, races, comments and handoffs, rewinding, project memory, plugins, agent teams and
+traces. Loops first: since round 87 the page starts Ralph loops and triages, but it can't show a loop, pause it or
+stop it, and can't start the other kinds, so a loop started from a phone runs out of reach. c3 tui's Loops (`GET
+/api/loops`, `POST /api/loops/pause` (pause, resume, the plan approved), `POST /api/loops/stop`, a goal's report) is
+the model.
+
+**144. Loops on the remote page (S).** The page: "Loops" in a thread: its loops, newest first (kind, state, UPER's stage,
+the iteration, a triage's count, why it stopped); Pause, Resume (or "Approve the plan" for UPER's plan), Stop (asked
+twice), a goal's report (Markdown) and a triage's results; and "Start a loop": custom, Understand → Plan → Execute →
+Reflect, QA (its test command), the spec, a goal (its name), with the iteration limit. Nothing new on the server. Server
+checks with the page (a loop started, paused, resumed, stopped; a goal's report). It ships whole at v3.09.
 
 ## Rules against drift
 

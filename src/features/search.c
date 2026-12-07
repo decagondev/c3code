@@ -1,5 +1,6 @@
 #include "app/c3.h"
 #include "work/tool_detail.h"
+#include "work/convo_search.h"
 
 /* this file's own functions */
 static void event_text(const cJSON *j, char **b, size_t *l, size_t *c);
@@ -57,6 +58,7 @@ static void search_worker(void *arg)   /* a background thread (platform/pl_threa
     size_t ql = wcslen(q);
     BOOL ascii = TRUE;
     for (size_t i = 0; i < ql; i++) if (q[i] > 127) ascii = FALSE;
+    char *qu = wide_to_utf8(job->query);   /* (the query as typed: convo_search folds the case) */
     char qa[128] = "";
     if (ascii) for (size_t i = 0; i <= ql; i++) qa[i] = (char)q[i];
     for (int it = 0; it < job->n; it++) {
@@ -83,22 +85,21 @@ static void search_worker(void *arg)   /* a background thread (platform/pl_threa
                         char *b = NULL;
                         size_t bl = 0, bc = 0;
                         event_text(j, &b, &bl, &bc);
-                        if (b) {
-                            wchar_t *w = utf8_to_wide(b), *lw = _wcsdup(w ? w : L"");
-                            CharLowerW(lw);
-                            wchar_t *hit = wcsstr(lw, q);
-                            if (hit) {
+                        if (b) {   /* (found as c3code-server finds it: work/convo_search, roadmap 124) */
+                            size_t first = 0;
+                            int h = qu ? convo_find(b, qu, &first) : 0;
+                            if (h) {
                                 if (!si->hits) {   /* snippet around the first hit */
-                                    size_t at = (size_t)(hit - lw), from = at > 40 ? at - 40 : 0;
-                                    _snwprintf(si->snip, 159, L"%ls%.110ls", from ? L"\x2026" : L"", w + from);
+                                    char sn[600];
+                                    convo_snippet(b, first, sn, sizeof sn);
+                                    wchar_t *ws = utf8_to_wide(sn);
+                                    _snwprintf(si->snip, 159, L"%ls", ws ? ws : L"");
                                     si->snip[159] = 0;
-                                    for (wchar_t *k = si->snip; *k; k++) if (*k == L'\n' || *k == L'\r' || *k == L'\t') *k = L' ';
+                                    free(ws);
                                     si->event = idx;
                                 }
-                                for (wchar_t *h = hit; h; h = wcsstr(h + ql, q)) si->hits++;
+                                si->hits += h;
                             }
-                            free(lw);
-                            free(w);
                             free(b);
                         }
                         cJSON_Delete(j);
@@ -110,6 +111,7 @@ static void search_worker(void *arg)   /* a background thread (platform/pl_threa
         }
         free(all);
     }
+    free(qu);
     if (!pl_post_main(search_result_deliver, job)) { free(job->items); free(job); }
     return;
 }

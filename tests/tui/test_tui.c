@@ -2046,6 +2046,99 @@ int main(void)
         check("bookmarks in c3 tui's Ctrl+K: the last reply marked; listed by its first line; one shown whole", marked && listed && whole);
         wait_for("Message", 3000);
     }
+    {   /* while you were away (roadmap 123): Ctrl+K shows the digest, in the document view, as the desktop's command */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "while i was away", 16); pump();
+        pl_pty_write(p, "\r", 1);
+        int shown = wait_for("While you were away (", 5000) && wait_for("Done (", 2000) && screen_has("turn");
+        pl_pty_write(p, "\x1b", 1); pump();
+        if (!shown) { printf("    (123: shown %d)\n", shown); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("while you were away, in c3 tui's Ctrl+K: what finished, by thread, in the document view", shown);
+        wait_for("Message", 3000);
+    }
+    {   /* search inside conversations (roadmap 124): Ctrl+K asks for the words; the threads that say them; one opened, the place said */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "search inside conversations", 27); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Search inside conversations", 4000);
+        pl_pty_write(p, "PORT IS SET\r", 12);
+        int listed = asked && wait_for("Said in these conversations", 5000) && screen_has("time");
+        pl_pty_write(p, "\r", 1);
+        int opened = listed && wait_for("here, first:", 4000) && screen_has("port is set");
+        if (!(asked && listed && opened)) { printf("    (124: asked %d listed %d opened %d)\n", asked, listed, opened); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("search inside conversations, in c3 tui's Ctrl+K: the words asked; the threads that say them, how often; one opened, the place said", asked && listed && opened);
+        wait_for("Message", 3000);
+    }
+    {   /* the changes across projects (roadmap 125): Ctrl+K lists each folder with work not committed; one opens its thread */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "changes across projects", 23); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = wait_for("Changes not committed yet", 30000) && screen_has(" file") && screen_has("proj");
+        pl_pty_write(p, "\r", 1);
+        int opened = 0;
+        for (int k = 0; listed && k < 40 && !opened; k++) { pump(); opened = !screen_has("Changes not committed yet") && screen_has("Message"); if (!opened) { struct timespec ts = { 0, 100 * 1000000 }; nanosleep(&ts, NULL); } }   /* (the list gone: Enter taken) */
+        if (!(listed && opened)) { printf("    (125: listed %d opened %d)\n", listed, opened); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("the changes across projects, in c3 tui's Ctrl+K: each folder with work not committed (files, lines); one opens its thread", listed && opened);
+        wait_for("Message", 3000);
+    }
+    {   /* a thread exported to Markdown (roadmap 126): Ctrl+K asks the file's name (the server's, from the title); written where c3 tui runs */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "export this thread to markdown", 30); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Export this thread to Markdown", 4000) && screen_has(".md");
+        for (int k = 0; k < 60; k++) pl_pty_write(p, "\x7f", 1);   /* (the name offered, cleared) */
+        pl_pty_write(p, "c3-export-check.md\r", 19);
+        int said = asked && wait_for("Exported to ", 4000) && screen_has("c3-export-check.md");
+        char ec[1200];
+        snprintf(ec, sizeof ec, "F=$(find %s -name c3-export-check.md | head -1); [ -n \"$F\" ] && head -1 \"$F\" | grep -q '^# ' && grep -q '^### You' \"$F\" && rm -f \"$F\"", dir);
+        int written = said && !system(ec);
+        if (!(asked && said && written)) { printf("    (126: asked %d said %d written %d)\n", asked, said, written); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a thread exported to Markdown, in c3 tui's Ctrl+K: its file's name asked; written, the conversation in it; said where", asked && said && written);
+        wait_for("Message", 3000);
+    }
+    {   /* a message that waits for another thread (roadmap 127): the message box's text queued after a thread picked; cancelled, back */
+        pl_pty_write(p, "update the readme", 17); pump();
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "send this after another", 23); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Send it after which thread's turn?", 4000);
+        pl_pty_write(p, "\r", 1);
+        int queued = asked && wait_for("Queued: it goes when", 4000) && !screen_has("update the readme");
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "cancel the queued message", 25); pump();
+        pl_pty_write(p, "\r", 1);
+        int back = queued && wait_for("back in the message box", 4000) && screen_has("update the readme");
+        if (!(asked && queued && back)) { printf("    (127: asked %d queued %d back %d)\n", asked, queued, back); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a message that waits for another thread, in c3 tui's Ctrl+K: queued after the thread picked, the box emptied; cancelled, back in the box", asked && queued && back);
+        for (int k = 0; k < 20; k++) pl_pty_write(p, "\x7f", 1);   /* (the box emptied again) */
+        wait_for("Message", 3000);
+    }
+    {   /* resend with another model (roadmap 128): Ctrl+K, the model (picked, or its name asked); sent again; back after */
+        char rc[1200];   /* (a Claude thread of its own, with a message: found by its words, opened) */
+        snprintf(rc, sizeof rc, "mkdir -p %s/rsx && cd %s/rsx && git init -q; cd - >/dev/null; ID=$(./build/c3 new %s/rsx) && ./build/c3 send $ID 'what does the rsx check say' < /dev/null > /dev/null; true", dir, dir, dir);
+        if (system(rc)) {}
+        for (int k = 0; k < 50; k++) { pump(); struct timespec ts = { 0, 100 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "search inside conversations", 27); pump();
+        pl_pty_write(p, "\r", 1);
+        wait_for("Search inside conversations", 4000);
+        for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "rsx check say\r", 14);
+        wait_for("Said in these conversations", 5000);
+        pl_pty_write(p, "\r", 1);
+        wait_for("here, first:", 4000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "resend my last message", 22); pump();
+        pl_pty_write(p, "\r", 1);
+        int picked = wait_for("Resend your last message with which model?", 2500), asked = !picked && wait_for("Resend with another model", 2500);
+        if (asked) pl_pty_write(p, "sonnet", 6);
+        pl_pty_write(p, "\r", 1);
+        int sent = (picked || asked) && wait_for("Sent again with", 4000);
+        int back = sent && wait_for("for your next message", 20000);
+        if (!(sent && back)) { printf("    (128: picked %d asked %d sent %d back %d)\n", picked, asked, sent, back); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("resend with another model, in c3 tui's Ctrl+K: the model; your last message sent again; back to the thread's own after", sent && back);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

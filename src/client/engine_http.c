@@ -1390,6 +1390,121 @@ static char *h_bookmark_text(Engine *e, int thread, int entry)
     return r;
 }
 
+static int h_resend(Engine *e, int thread, const char *model, char *err, unsigned errcap)   /* (roadmap 128) */
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", thread);
+    cJSON_AddStringToObject(b, "model", model ? model : "");
+    cJSON *o = get(e->self, "POST", "/api/resend", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (!o) return 0;
+    cJSON_Delete(o);
+    return 1;
+}
+
+static int h_after(Engine *e, int thread, int after, const char *text, char *back, unsigned bcap, char *err, unsigned errcap)   /* (roadmap 127) */
+{
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddNumberToObject(b, "id", thread);
+    if (after < 0) cJSON_AddBoolToObject(b, "cancel", 1);
+    else { cJSON_AddNumberToObject(b, "after", after); cJSON_AddStringToObject(b, "text", text ? text : ""); }
+    cJSON *o = get(e->self, "POST", "/api/after", b, NULL, err, errcap);
+    cJSON_Delete(b);
+    if (!o) return 0;
+    const char *tx = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "text"));
+    if (back && bcap) snprintf(back, bcap, "%s", tx ? tx : "");
+    cJSON_Delete(o);
+    return 1;
+}
+
+static char *h_export_md(Engine *e, int thread, char *file, unsigned fcap)   /* (roadmap 126) */
+{
+    char p[80];
+    snprintf(p, sizeof p, "/api/export?id=%d", thread);
+    cJSON *o = get(e->self, "GET", p, NULL, NULL, NULL, 0);
+    const char *md = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "markdown")), *f = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "file"));
+    char *r = NULL;
+    if (md) { size_t n = strlen(md) + 1; r = malloc(n); if (r) memcpy(r, md, n); }
+    if (file && fcap) snprintf(file, fcap, "%s", f ? f : "thread.md");
+    cJSON_Delete(o);
+    return r;
+}
+
+static int h_overview(Engine *e, EngOvRow *out, int max, char *err, unsigned errcap)   /* (roadmap 125): asked again until it's looked */
+{
+    cJSON *r = NULL;
+    for (int i = 0; i < 60; i++) {
+        r = get(e->self, "GET", i == 0 ? "/api/overview?refresh=1" : "/api/overview", NULL, NULL, err, errcap);
+        if (!r) return -1;
+        if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "scanning"))) break;
+        cJSON_Delete(r);
+        r = NULL;
+        h_nap(500);
+    }
+    if (!r) { if (err && errcap) snprintf(err, errcap, "The server is still looking at your projects."); return -1; }
+    int n = 0;
+    const cJSON *x;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(r, "rows")) {
+        if (n >= max) break;
+        EngOvRow *o = &out[n++];
+        memset(o, 0, sizeof *o);
+        const char *v;
+        const cJSON *k;
+        if ((k = cJSON_GetObjectItemCaseSensitive(x, "thread")) && cJSON_IsNumber(k)) o->thread = k->valueint;
+        o->busy = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(x, "busy"));
+        if ((k = cJSON_GetObjectItemCaseSensitive(x, "files")) && cJSON_IsNumber(k)) o->files = k->valueint;
+        if ((k = cJSON_GetObjectItemCaseSensitive(x, "added")) && cJSON_IsNumber(k)) o->add = k->valueint;
+        if ((k = cJSON_GetObjectItemCaseSensitive(x, "removed")) && cJSON_IsNumber(k)) o->del = k->valueint;
+        if ((k = cJSON_GetObjectItemCaseSensitive(x, "spec_done")) && cJSON_IsNumber(k)) o->spec_done = k->valueint;
+        if ((k = cJSON_GetObjectItemCaseSensitive(x, "spec_total")) && cJSON_IsNumber(k)) o->spec_total = k->valueint;
+        if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "title")))) snprintf(o->title, sizeof o->title, "%s", v);
+        if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "folder")))) snprintf(o->folder, sizeof o->folder, "%s", v);
+        if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "branch")))) snprintf(o->branch, sizeof o->branch, "%s", v);
+        if ((v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "ci")))) snprintf(o->ci, sizeof o->ci, "%s", v);
+    }
+    cJSON_Delete(r);
+    return n;
+}
+
+static int h_search(Engine *e, const char *q, EngHit *out, int max, char *err, unsigned errcap)   /* (roadmap 124) */
+{
+    char path[700], enc[600];
+    size_t o = 0;
+    for (const unsigned char *c = (const unsigned char *)q; *c && o + 4 < sizeof enc; c++) {
+        if (isalnum(*c) || *c == '-' || *c == '_' || *c == '.' || *c == '~') enc[o++] = (char)*c;
+        else { snprintf(enc + o, 4, "%%%02X", *c); o += 3; }
+    }
+    enc[o] = 0;
+    snprintf(path, sizeof path, "/api/search?q=%s", enc);
+    cJSON *r = get(e->self, "GET", path, NULL, NULL, err, errcap);
+    if (!r) return -1;
+    int n = 0;
+    const cJSON *x;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItemCaseSensitive(r, "threads")) {
+        if (n >= max) break;
+        const char *t = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "title")), *sn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "snippet"));
+        const cJSON *id = cJSON_GetObjectItemCaseSensitive(x, "id"), *h = cJSON_GetObjectItemCaseSensitive(x, "hits");
+        out[n].id = cJSON_IsNumber(id) ? id->valueint : 0;
+        out[n].hits = cJSON_IsNumber(h) ? h->valueint : 0;
+        snprintf(out[n].title, sizeof out[n].title, "%s", t ? t : "");
+        snprintf(out[n].snippet, sizeof out[n].snippet, "%s", sn ? sn : "");
+        n++;
+    }
+    cJSON_Delete(r);
+    return n;
+}
+
+static char *h_away(Engine *e, int *nothing)   /* (roadmap 123) */
+{
+    cJSON *o = get(e->self, "GET", "/api/away?again=1", NULL, NULL, NULL, 0);
+    const char *tx = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "markdown"));
+    char *r = NULL;
+    if (tx) { size_t n = strlen(tx) + 1; r = malloc(n); if (r) memcpy(r, tx, n); }
+    if (nothing) *nothing = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "nothing"));
+    cJSON_Delete(o);
+    return r;
+}
+
 static int h_prompts_save(Engine *e, int thread, const char *name, char *saved, unsigned scap, char *err, unsigned errcap)   /* (roadmap 120) */
 {
     cJSON *b = cJSON_CreateObject();
@@ -2334,7 +2449,7 @@ Engine *engine_http_open(const char *host, int port, const char *token, char *er
     h->running = 1;
     static Engine e;
     e = (Engine){ .self = h, .threads = h_threads, .markdown = h_markdown, .approval = h_approval, .send = h_send, .answer = h_answer, .answer_why = h_answer_why,
-                  .stop = h_stop, .create = h_create, .changes = h_changes, .diff = h_diff, .revert = h_revert, .commit = h_commit, .spending = h_spending, .explain = h_explain, .requests = h_requests, .context = h_context, .outline = h_outline, .undo = h_undo, .loops = h_loops, .loop_start = h_loop_start, .loop_report = h_loop_report, .loop_act = h_loop_act, .board = h_board, .backlog_add = h_backlog_add, .backlog_remove = h_backlog_remove, .board_move = h_board_move, .batch_start = h_batch_start, .batch_act = h_batch_act, .spec = h_spec, .spec_act = h_spec_act, .mem_search = h_mem_search, .mem_give = h_mem_give, .commit_draft = h_commit_draft, .commit_flow = h_commit_flow, .plugins = h_plugins, .plugins_reload = h_plugins_reload, .plugin_run = h_plugin_run, .share = h_share, .comment = h_comment, .comment_send = h_comment_send, .person_add = h_person_add, .takeover = h_takeover, .packs = h_packs, .handoff = h_handoff, .handoffs = h_handoffs, .handoff_get = h_handoff_get, .team = h_team, .team_plan = h_team_plan, .team_act = h_team_act, .local_list = h_local_list, .thread_model = h_thread_model, .traces = h_traces, .commands = h_commands, .signin = h_signin, .bg_tasks = h_bg_tasks, .stop_task = h_stop_task, .mcp_list = h_mcp_list, .mcp_fix = h_mcp_fix, .modes = h_modes, .set_mode = h_set_mode, .compacts = h_compacts, .set_compact = h_set_compact, .unsteer = h_unsteer, .to_background = h_to_background, .claude_status = h_claude_status, .cd_trust = h_cd_trust, .repos = h_repos, .ci = h_ci, .budget = h_budget, .fix = h_fix, .next = h_next, .next_do = h_next_do, .sharpen = h_sharpen, .sharpened = h_sharpened, .autos = h_autos, .auto_do = h_auto_do, .notify = h_notify, .notify_test = h_notify_test, .bookmark = h_bookmark, .bookmarks = h_bookmarks, .bookmark_text = h_bookmark_text, .prompts_save = h_prompts_save, .notes = h_notes, .notes_keep = h_notes_keep, .linear = h_linear, .linear_issues = h_linear_issues, .linear_import = h_linear_import, .linear_spec = h_linear_spec, .linear_start = h_linear_start, .tests = h_tests, .insights = h_insights, .prs = h_prs, .pr_comments = h_pr_comments, .pr_thread = h_pr_thread, .fast = h_fast, .fallbacks = h_fallbacks, .set_fallback = h_set_fallback, .task_output = h_task_output, .plans = h_plans, .hooks = h_hooks, .permissions = h_perms, .models = h_models, .setup_items = h_setup_items, .skills = h_skills, .skill_set = h_skill_set, .kept_rules = h_kept_rules, .rule_forget = h_rule_forget, .review_choices = h_review_choices, .review = h_review, .codex_goal = h_codex_goal, .setup_import = h_setup_import, .task_output_get = h_task_output_get, .trace_export_get = h_trace_export_get, .trace_export_set = h_trace_export_set, .trace_export_test = h_trace_export_test, .trace_view = h_trace_view, .trace_turn = h_trace_turn, .trace_local = h_trace_local, .trace_local_act = h_trace_local_act, .plain_get = h_plain_get, .plain_set = h_plain_set, .plain_tighten = h_plain_tighten, .plain_tightened = h_plain_tightened, .plain_check = h_plain_check, .plain_settings = h_plain_settings, .plain_trial_start = h_plain_trial_start, .plain_trial_get = h_plain_trial_get, .review_gate = h_review_gate, .review_gate_answer = h_review_gate_answer, .races = h_races, .race_start = h_race_start, .race_judge = h_race_judge, .race_resume = h_race_resume, .notice = h_notice, .ask = h_ask, .ask_answer = h_ask_answer, .plain_trial_resume = h_plain_trial_resume, .race_pick = h_race_pick, .rewind = h_rewind, .rewind_files = h_rewind_files,
+                  .stop = h_stop, .create = h_create, .changes = h_changes, .diff = h_diff, .revert = h_revert, .commit = h_commit, .spending = h_spending, .explain = h_explain, .requests = h_requests, .context = h_context, .outline = h_outline, .undo = h_undo, .loops = h_loops, .loop_start = h_loop_start, .loop_report = h_loop_report, .loop_act = h_loop_act, .board = h_board, .backlog_add = h_backlog_add, .backlog_remove = h_backlog_remove, .board_move = h_board_move, .batch_start = h_batch_start, .batch_act = h_batch_act, .spec = h_spec, .spec_act = h_spec_act, .mem_search = h_mem_search, .mem_give = h_mem_give, .commit_draft = h_commit_draft, .commit_flow = h_commit_flow, .plugins = h_plugins, .plugins_reload = h_plugins_reload, .plugin_run = h_plugin_run, .share = h_share, .comment = h_comment, .comment_send = h_comment_send, .person_add = h_person_add, .takeover = h_takeover, .packs = h_packs, .handoff = h_handoff, .handoffs = h_handoffs, .handoff_get = h_handoff_get, .team = h_team, .team_plan = h_team_plan, .team_act = h_team_act, .local_list = h_local_list, .thread_model = h_thread_model, .traces = h_traces, .commands = h_commands, .signin = h_signin, .bg_tasks = h_bg_tasks, .stop_task = h_stop_task, .mcp_list = h_mcp_list, .mcp_fix = h_mcp_fix, .modes = h_modes, .set_mode = h_set_mode, .compacts = h_compacts, .set_compact = h_set_compact, .unsteer = h_unsteer, .to_background = h_to_background, .claude_status = h_claude_status, .cd_trust = h_cd_trust, .repos = h_repos, .ci = h_ci, .budget = h_budget, .fix = h_fix, .next = h_next, .next_do = h_next_do, .sharpen = h_sharpen, .sharpened = h_sharpened, .autos = h_autos, .auto_do = h_auto_do, .notify = h_notify, .notify_test = h_notify_test, .bookmark = h_bookmark, .bookmarks = h_bookmarks, .bookmark_text = h_bookmark_text, .away = h_away, .search = h_search, .overview = h_overview, .export_md = h_export_md, .after = h_after, .resend = h_resend, .prompts_save = h_prompts_save, .notes = h_notes, .notes_keep = h_notes_keep, .linear = h_linear, .linear_issues = h_linear_issues, .linear_import = h_linear_import, .linear_spec = h_linear_spec, .linear_start = h_linear_start, .tests = h_tests, .insights = h_insights, .prs = h_prs, .pr_comments = h_pr_comments, .pr_thread = h_pr_thread, .fast = h_fast, .fallbacks = h_fallbacks, .set_fallback = h_set_fallback, .task_output = h_task_output, .plans = h_plans, .hooks = h_hooks, .permissions = h_perms, .models = h_models, .setup_items = h_setup_items, .skills = h_skills, .skill_set = h_skill_set, .kept_rules = h_kept_rules, .rule_forget = h_rule_forget, .review_choices = h_review_choices, .review = h_review, .codex_goal = h_codex_goal, .setup_import = h_setup_import, .task_output_get = h_task_output_get, .trace_export_get = h_trace_export_get, .trace_export_set = h_trace_export_set, .trace_export_test = h_trace_export_test, .trace_view = h_trace_view, .trace_turn = h_trace_turn, .trace_local = h_trace_local, .trace_local_act = h_trace_local_act, .plain_get = h_plain_get, .plain_set = h_plain_set, .plain_tighten = h_plain_tighten, .plain_tightened = h_plain_tightened, .plain_check = h_plain_check, .plain_settings = h_plain_settings, .plain_trial_start = h_plain_trial_start, .plain_trial_get = h_plain_trial_get, .review_gate = h_review_gate, .review_gate_answer = h_review_gate_answer, .races = h_races, .race_start = h_race_start, .race_judge = h_race_judge, .race_resume = h_race_resume, .notice = h_notice, .ask = h_ask, .ask_answer = h_ask_answer, .plain_trial_resume = h_plain_trial_resume, .race_pick = h_race_pick, .rewind = h_rewind, .rewind_files = h_rewind_files,
                   .poll = h_poll, .close = h_close };
     pl_thread_start(events_thread, h);
     return &e;

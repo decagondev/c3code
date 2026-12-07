@@ -2,6 +2,95 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v2.93: Resend with another model, beyond the desktop (round 74, feature 128; plan of record step 129). Feature 128 is done.
+- The remote page and c3 tui can now send your last message
+  again with another model, for that turn only, as the desktop's
+  "Resend with" does; when the turn ends, the thread goes back to
+  its own model, and says so (also after a restart).
+- The remote page has "Resend my last message with…" beside the
+  thread's other questions (its models to pick from, or the
+  name); c3 tui has "Resend my last message with another model…"
+  in Ctrl+K.
+- c3code-server: `POST /api/resend` {id, model}.
+- Tests: server checks; a TUI check; the desktop suite.
+
+v2.92: A message that waits for another thread, beyond the desktop (round 73, feature 127; plan of record step 128). Feature 127 is done.
+- On c3code-server, a message can now wait in one thread until
+  another thread's turn ends well, as the desktop's "Send this
+  after another thread's turn…" does ("write the docs once the
+  API thread is done"). When that turn fails, it keeps waiting,
+  and the thread says so; when this thread is busy, it goes when
+  this turn ends. It's kept across a restart, and can be
+  cancelled (its text comes back).
+- The remote page has ⏭ beside Send (the threads to pick from),
+  and shows what's waiting, with Cancel; c3 tui has "Send this
+  after another thread's turn…" and "Cancel the queued message"
+  in Ctrl+K.
+- c3code-server: `POST /api/after` {id, after, text} or
+  {id, cancel}; the thread's JSON says what waits.
+- Fixed: c3 tui's "Export this thread to Markdown…" (v2.91) said
+  where the file went with a call C11 doesn't declare, so its
+  answer could be cut short; it now puts c3 tui's folder before a
+  relative name. The portability check caught it.
+- Tests: server checks; a TUI check; the desktop suite.
+
+v2.91: A thread exported to Markdown, beyond the desktop (round 72, feature 126; plan of record step 127). Feature 126 is done.
+- The remote page and c3 tui can now export a whole conversation
+  as a Markdown file, as the desktop's "Export to Markdown" does:
+  its title, agent, folder and when; each of your messages under
+  "You" (or the teammate who sent it) and when; the agent's
+  replies and steps under its name; what c3code said.
+- The remote page has "Download as Markdown" beside the thread's
+  other questions (the reasoning too, when it's shown); c3 tui
+  has "Export this thread to Markdown…" in Ctrl+K (the file's
+  name asked, written where c3 tui runs).
+- c3code-server: `GET /api/export?id=` (`thoughts=1`).
+- Tests: server checks; a TUI check; the desktop suite.
+
+v2.90: The changes across projects, beyond the desktop (round 71, feature 125; plan of record step 126). Feature 125 is done.
+- The remote page and c3 tui now list every project folder with
+  work not committed yet, as the desktop's "Changes across your
+  projects" does: by its latest thread, the branch, how many files
+  (new ones too) and lines added and removed, the spec's progress
+  and the last CI result; one opens its thread.
+- The remote page has "Changes" (with "Look again"); c3 tui has
+  "Changes across projects…" in Ctrl+K.
+- c3code-server: `GET /api/overview` (`refresh=1` looks again;
+  it looks on its own after a minute).
+- The desktop reads git's counts with the same portable code.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
+v2.89: Search inside conversations, beyond the desktop (round 70, feature 124; plan of record step 125). Feature 124 is done.
+- The remote page and c3 tui can now search inside every
+  thread's conversation, as the desktop's sidebar filter does:
+  each thread that says it, how many times, and a snippet around
+  the first time. Case doesn't matter, in English and in other
+  Latin, Greek and Cyrillic scripts.
+- The remote page has a search box over the thread list: the
+  titles that match stay, the conversations that say it follow;
+  opening one scrolls to the place and marks the words. c3 tui
+  has "Search inside conversations…" in Ctrl+K.
+- The desktop's search now comes from the same portable code,
+  and a screen reader now hears how often a thread says it, and
+  the snippet, as the list shows them.
+- c3code-server: `GET /api/search?q=`.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
+v2.88: While you were away, beyond the desktop (round 69, feature 123; plan of record step 124). Feature 123 is done.
+- The remote page and c3 tui now say what happened while you
+  were away, as the desktop's digest does: by thread, what needs
+  you (an approval or a question, and what about), what went
+  wrong, and what finished (its turns and the changes said).
+- The remote page shows it as a card above the thread list when
+  you open it after an hour or more and something happened
+  ("Got it" puts it away); "Away" shows it any time. c3 tui has
+  "What happened while I was away" in Ctrl+K.
+- c3code-server now keeps when each part of a conversation
+  happened; `GET /api/away` (since you last looked, or `since=`,
+  `peek=1`, `again=1`).
+- The desktop's digest now comes from the same portable code.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v2.87: Linear and the spec, beyond the desktop (round 68, feature 122; plan of record step 123). Feature 122 is done.
 - c3code-server now joins the project spec and Linear, as the
   desktop does: the spec's open items sent to a team as new
