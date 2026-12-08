@@ -1690,6 +1690,91 @@ static void sproj_run(HThread *t, int kind, const char *from)   /* a worktree's 
     pl_thread_start(scmd_worker, j);
 }
 
+/* ---- project settings, part 2 (roadmap 136): a webhook told when a turn ends; a daily budget, a heads-up ---- */
+
+typedef struct { char url[1024]; char *body; } SHook;
+static void shook_worker(void *arg)   /* a Slack-style {"text": ...}, 20 seconds at most; a failure in the server's log only */
+{
+    SHook *h = arg;
+    int st = 0;
+    char err[200] = "";
+    char *resp = pl_https_request("POST", h->url, "Content-Type: application/json\r\n", h->body, &st, err, sizeof err);
+    if (!resp || st < 200 || st >= 300) fprintf(stderr, "c3code-server: the project's webhook: %s\n", resp ? "it answered with an error" : err[0] ? err : "no answer");
+    free(resp);
+    free(h->body);
+    free(h);
+}
+static void shook_turn_end(HThread *t, int failed)   /* the desktop's words (work/project_settings' hooks_turn_end) */
+{
+    char key[1100];
+    sproj_key(t->folder, t->wt_main, key, sizeof key);
+    const char *hook = sproj_get(key, "webhook");
+    if (!hook || strncmp(hook, "http", 4)) return;
+    SHook *h = calloc(1, sizeof *h);
+    if (!h) return;
+    snprintf(h->url, sizeof h->url, "%s", hook);
+    char msg[600];
+    snprintf(msg, sizeof msg, "c3code: \xE2\x80\x9C%.400s\xE2\x80\x9D (%s) %s.", t->title, agent_name(t), failed ? "stopped with an error" : "finished a turn");
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "text", msg);
+    h->body = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    if (!h->body) { free(h); return; }
+    pl_thread_start(shook_worker, h);
+}
+
+static cJSON *g_spend_day;   /* {project: {day, usd, warned}}, <data>/spend_day.json */
+static void sday_today(char *day, size_t cap) { time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm); strftime(day, cap, "%Y-%m-%d", &tm); }
+static cJSON *sday_get(const char *key, int make)   /* the project's spend for today (a new day starts it again) */
+{
+    if (!g_spend_day) {
+        char p[1100];
+        snprintf(p, sizeof p, "%s/spend_day.json", g_data);
+        char *x = pl_read_file(p, NULL);
+        g_spend_day = x ? cJSON_Parse(x) : NULL;
+        free(x);
+        if (!cJSON_IsObject(g_spend_day)) { cJSON_Delete(g_spend_day); g_spend_day = cJSON_CreateObject(); }
+    }
+    char day[16];
+    sday_today(day, sizeof day);
+    cJSON *o = cJSON_GetObjectItemCaseSensitive(g_spend_day, key);
+    const char *d = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "day"));
+    if (o && d && !strcmp(d, day)) return o;
+    if (!make) return NULL;
+    cJSON_DeleteItemFromObjectCaseSensitive(g_spend_day, key);
+    o = cJSON_AddObjectToObject(g_spend_day, key);
+    cJSON_AddStringToObject(o, "day", day);
+    cJSON_AddNumberToObject(o, "usd", 0);
+    return o;
+}
+static double sday_spent(const char *key) { cJSON *o = sday_get(key, 0); return o ? cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "usd")) : 0; }
+static void snotify_send(const char *title, const char *msg, const char *tags, int test);
+static void sbudget_add(HThread *t, double spent)   /* a turn's cost: the project's day; past its budget, once a day, the desktop's heads-up */
+{
+    if (!(spent > 0)) return;
+    char key[1100];
+    sproj_key(t->folder, t->wt_main, key, sizeof key);
+    cJSON *o = sday_get(key, 1);
+    cJSON *usd = cJSON_GetObjectItemCaseSensitive(o, "usd");
+    double total = cJSON_GetNumberValue(usd) + spent;
+    cJSON_SetNumberValue(usd, total);
+    const char *b = sproj_get(key, "budget");
+    double budget = b ? atof(b) : 0;
+    if (budget > 0 && total >= budget && !cJSON_GetObjectItemCaseSensitive(o, "warned")) {
+        cJSON_AddNumberToObject(o, "warned", 1);
+        char line[300];
+        snprintf(line, sizeof line, "This project has spent $%.2f today, over its daily budget of $%.2f (Project settings). Nothing is stopped: this is a heads-up.", total, budget);
+        add_entry(t, "error", line, 1);
+        char ti[300];
+        snprintf(ti, sizeof ti, "%.200s is over the project's daily budget", t->title);
+        snotify_send(ti, line, PUSH_TAG_FAILED, 0);
+    }
+    char p[1100], *js = cJSON_Print(g_spend_day);
+    snprintf(p, sizeof p, "%s/spend_day.json", g_data);
+    if (js) pl_write_file(p, js, strlen(js));
+    free(js);
+}
+
 /* a thread in a new worktree of the repository at folder (its main working copy): as /api/new's "worktree" makes it */
 static HThread *worktree_thread_new(const char *folder, const char *name, const char *agent, const char *mode, char *err, size_t cap)
 {
@@ -2961,6 +3046,7 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
     else if (t->tn.kind == TK_CLAUDE && why && !strcmp(why, "didn't start")) ;   /* (its words and the fix are said: roadmap 84b) */
     else if (t->tn.kind == TK_CLAUDE) {
         t->cost += cost;
+        sbudget_add(t, cost);   /* the project's day (roadmap 136) */
         snprintf(m, sizeof m, "%s in %.1fs \xC2\xB7 $%.4f%s%.96s", failed ? "Stopped" : "Done", secs, cost, t->tn.ran_on[0] ? " \xC2\xB7 on " : "", t->tn.ran_on);   /* (the model it went on with: roadmap 90b) */
         add_entry(t, "result", m, 1);
         char bw[300];   /* its spending limit (roadmap 108): the warning at 80%, the limit reached, once each */
@@ -2983,6 +3069,7 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
     if (g_steam.active) steam_pump();   /* an agent team's task may have finished: it lands, the next ones start */
     if (t->model_back_set) pl_post_main(sresend_back, (void *)(intptr_t)t->id);   /* "Resend with": that turn only (roadmap 128) */
     if (!failed && !t->judge_of && !t->team_planner && !t->team_judge && !t->tighten_of && !t->gate_of && !t->handoff_of) sproj_run(t, 1, NULL);   /* the project's after-turn commands (roadmap 135) */
+    shook_turn_end(t, failed);   /* the project's webhook (roadmap 136) */
     safter_turn_done(t, failed);   /* messages waiting for this turn (roadmap 127) */
     save_index();
 }
@@ -7166,6 +7253,13 @@ static void api_main(void *arg)
     } else if (!strcmp(r->path, "/api/project_settings")) {   /* the project's settings (roadmap 135, part 1): GET; POST {id, setup, copy, after_turn, quiet, before_commit} (those given) */
         char key[1100];
         sproj_key(t->folder, t->wt_main, key, sizeof key);
+        const cJSON *wh0 = cJSON_GetObjectItemCaseSensitive(in, "webhook"), *bu0 = cJSON_GetObjectItemCaseSensitive(in, "budget");   /* (roadmap 136: checked before anything changes) */
+        const char *u0 = cJSON_IsString(wh0) ? wh0->valuestring : "";
+        while (*u0 == ' ') u0++;
+        double v0 = cJSON_IsNumber(bu0) ? bu0->valuedouble : cJSON_IsString(bu0) ? atof(bu0->valuestring) : 0;
+        if (!strcmp(r->method, "POST") && *u0 && (strlen(u0) >= 1000 || (strncmp(u0, "http://", 7) && strncmp(u0, "https://", 8)) || strpbrk(u0, " '\"\\"))) j->resp = err_reply(400, "The webhook is an http:// or https:// address.", &j->resp_len);
+        else if (!strcmp(r->method, "POST") && (v0 < 0 || v0 != v0 || v0 > 1e6)) j->resp = err_reply(400, "The daily budget is an amount in dollars (0: none).", &j->resp_len);
+        else {
         if (!strcmp(r->method, "POST")) {
             static const char *const k_f[] = { "setup", "copy", "after_turn", "before_commit", NULL };
             cJSON *o2 = cJSON_GetObjectItemCaseSensitive(sprojects(), key);
@@ -7175,6 +7269,19 @@ static void api_main(void *arg)
                 if (!cJSON_IsString(v)) continue;
                 cJSON_DeleteItemFromObjectCaseSensitive(o2, k_f[k]);
                 if (*v->valuestring && strlen(v->valuestring) < 8000) cJSON_AddStringToObject(o2, k_f[k], v->valuestring);
+            }
+            const cJSON *wh = cJSON_GetObjectItemCaseSensitive(in, "webhook"), *bu = cJSON_GetObjectItemCaseSensitive(in, "budget");   /* (roadmap 136) */
+            if (cJSON_IsString(wh)) {
+                const char *u = wh->valuestring;
+                while (*u == ' ') u++;
+                cJSON_DeleteItemFromObjectCaseSensitive(o2, "webhook");
+                if (*u && strlen(u) < 1000 && (!strncmp(u, "http://", 7) || !strncmp(u, "https://", 8)) && !strpbrk(u, " '\"\\")) cJSON_AddStringToObject(o2, "webhook", u);
+
+            }
+            if (cJSON_IsString(bu) || cJSON_IsNumber(bu)) {
+                double v = cJSON_IsNumber(bu) ? bu->valuedouble : atof(bu->valuestring);
+                cJSON_DeleteItemFromObjectCaseSensitive(o2, "budget");
+                if (v > 0 && v <= 1e6) { char bs[40]; snprintf(bs, sizeof bs, "%.2f", v); cJSON_AddStringToObject(o2, "budget", bs); }
             }
             const cJSON *qv = cJSON_GetObjectItemCaseSensitive(in, "quiet");
             if (cJSON_IsBool(qv)) { cJSON_DeleteItemFromObjectCaseSensitive(o2, "quiet"); if (cJSON_IsTrue(qv)) cJSON_AddStringToObject(o2, "quiet", "1"); }
@@ -7190,7 +7297,12 @@ static void api_main(void *arg)
         static const char *const k_f2[] = { "setup", "copy", "after_turn", "before_commit", NULL };
         for (int k = 0; k_f2[k]; k++) { const char *v = sproj_get(key, k_f2[k]); cJSON_AddStringToObject(o, k_f2[k], v ? v : ""); }
         cJSON_AddBoolToObject(o, "quiet", sproj_get(key, "quiet") != NULL);
+        const char *wv = sproj_get(key, "webhook"), *bv = sproj_get(key, "budget");
+        cJSON_AddStringToObject(o, "webhook", wv ? wv : "");
+        cJSON_AddStringToObject(o, "budget", bv ? bv : "");
+        cJSON_AddNumberToObject(o, "spent_today", sday_spent(key));
         j->resp = reply(200, o, &j->resp_len);
+        }
     } else if (!strcmp(r->path, "/api/project_context")) {   /* the project's AGENTS.md (roadmap 132): read; saved (CLAUDE.md importing it), CLAUDE.md's moved in, or drafted by an agent */
         char top[1024], ap[1100], cp[1100];
         const char *base = t->wt_main[0] ? t->wt_main : t->folder;

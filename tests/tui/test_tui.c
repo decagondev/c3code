@@ -2274,10 +2274,10 @@ int main(void)
         int listed = screen_has("echo one ;; echo two");
         pl_pty_write(p, "show them all", 13); pump();
         pl_pty_write(p, "\r", 1);
-        int shown = wait_for("After a turn, say", 4000) && screen_has("echo two") && screen_has("Before a commit");   /* (the document's own words: the palette has the others) */
+        int shown = wait_for("(from the main copy)", 4000) && screen_has("echo two") && screen_has("Before a commit");   /* (the document's own words: the palette has the others) */
         pl_pty_write(p, "\x1b", 1); pump();
         int closed = 0;
-        for (int q = 0; q < 30 && !(closed = (pump(), !screen_has("After a turn, say"))); q++) { struct timespec ts = { 0, 100 * 1000000 }; nanosleep(&ts, NULL); }
+        for (int q = 0; q < 30 && !(closed = (pump(), !screen_has("(from the main copy)"))); q++) { struct timespec ts = { 0, 100 * 1000000 }; nanosleep(&ts, NULL); }
         wait_for("Message", 3000);
         pl_pty_write(p, "\x0b", 1); pump();
         pl_pty_write(p, "project settings", 16); pump();
@@ -2292,6 +2292,29 @@ int main(void)
         if (!(asked && modal && set && listed && shown && closed && off)) { printf("    (135: asked %d modal %d set %d listed %d shown %d closed %d off %d)\n", asked, modal, set, listed, shown, closed, off); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("project settings, in c3 tui's Ctrl+K: one set (two commands), listed and shown as they are, cleared", asked && modal && set && listed && shown && closed && off);
         wait_for("Message", 3000);
+    }
+    {   /* project settings, part 2 (roadmap 136): the daily budget and the webhook, set and taken off */
+        int ok136[5] = { 0 };
+        const char *pick[2] = { "daily budget", "webhook when" }, *val[2] = { "3\r", "http://127.0.0.1:9/hook\r" }, *said1[2] = { "The project's daily budget: $3.00 ($", "Saved the project's webhook." }, *said0[2] = { "The project has no daily budget now.", "Saved the project's webhook: none." };
+        for (int i = 0; i < 2; i++) {
+            for (int round = 0; round < 2; round++) {
+                pl_pty_write(p, "\x0b", 1); pump();
+                pl_pty_write(p, "project settings", 16); pump();
+                pl_pty_write(p, "\r", 1);
+                int asked = wait_for("Project settings: which one?", 4000);
+                if (round == 1 && i == 0) ok136[4] = screen_has("$3.00 a day;");
+                pl_pty_write(p, pick[i], strlen(pick[i])); pump();
+                pl_pty_write(p, "\r", 1);
+                int modal = asked && wait_for(i ? "An http(s) address told when a turn here ends" : "Dollars a day for the project's agents", 4000);
+                for (int k = 0; k < 40; k++) pl_pty_write(p, "\x7f", 1);
+                pump();
+                if (round == 0) pl_pty_write(p, val[i], strlen(val[i])); else pl_pty_write(p, "\r", 1);
+                ok136[i * 2 + round] = modal && wait_for(round == 0 ? said1[i] : said0[i], 4000);
+                wait_for("Message", 3000);
+            }
+        }
+        if (!(ok136[0] && ok136[1] && ok136[2] && ok136[3] && ok136[4])) { printf("    (136: %d %d %d %d %d)\n", ok136[0], ok136[1], ok136[2], ok136[3], ok136[4]); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("project settings, part 2, in c3 tui's Ctrl+K: the daily budget (shown with what's spent today) and the webhook, set and taken off", ok136[0] && ok136[1] && ok136[2] && ok136[3] && ok136[4]);
     }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));

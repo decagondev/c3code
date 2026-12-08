@@ -2918,6 +2918,34 @@ PY
 python3 "$T/pspage.py" > "$T/pspage.txt" 2>&1
 ok "the remote page: Project settings: the fields for the project; saved" "grep -q 'PROJ $T/ps' '$T/pspage.txt' && grep -q SAVED '$T/pspage.txt' && api '/api/project_settings?id=$PS' | psj 'j[\"after_turn\"]==\"npm test\" and j[\"quiet\"]'"
 api /api/project_settings "{\"id\":$PS,\"after_turn\":\"\",\"quiet\":false}" >/dev/null
+# --- project settings, part 2 (roadmap 136): the webhook told when a turn ends; the daily budget, a heads-up once a day ---
+pkill -f "fake_push.py 38891" 2>/dev/null; sleep 0.3
+python3 tests/fake_push.py 38891 "$T/hook.log" >/dev/null 2>&1 & HOOKPID=$!; sleep 0.5
+mkdir -p "$T/pb" && (cd "$T/pb" && git init -q)
+PB2=$(api /api/new "{\"folder\":\"$T/pb\"}" | num id)
+ok "project settings: a webhook that isn't an address, or a budget that isn't an amount, refused, nothing changed" "api /api/project_settings '{\"id\":$PB2,\"webhook\":\"hooks.slack.com/x\",\"after_turn\":\"echo no\"}' | grep -q 'http:// or https://' && api /api/project_settings '{\"id\":$PB2,\"budget\":-3}' | grep -q 'amount in dollars' && api '/api/project_settings?id=$PB2' | psj 'j[\"after_turn\"]==\"\" and j[\"webhook\"]==\"\" and j[\"budget\"]==\"\" and j[\"spent_today\"]==0'"
+api /api/project_settings "{\"id\":$PB2,\"webhook\":\"http://127.0.0.1:38891/hook\",\"budget\":\"0.02\"}" >/dev/null
+ok "project settings: the webhook and the budget kept" "api '/api/project_settings?id=$PB2' | psj 'j[\"webhook\"]==\"http://127.0.0.1:38891/hook\" and j[\"budget\"]==\"0.02\"'"
+api /api/send "{\"id\":$PB2,\"text\":\"the first turn\"}" >/dev/null; sleep 1; wait_idle $PB2 >/dev/null
+for i in $(seq 1 30); do [ -s "$T/hook.log" ] && break; sleep 0.3; done
+ok "project settings: a finished turn posted to the webhook, in the desktop's words; under the budget, nothing said" "python3 -c \"import json,sys; L=[json.loads(l) for l in open('$T/hook.log')]; b=json.loads(L[0]['body']); sys.exit(0 if L[0]['path']=='/hook' and b['text'].startswith('c3code: “') and b['text'].endswith('(Claude) finished a turn.') else 1)\" && ! said $PB2 'over its daily budget' && api '/api/project_settings?id=$PB2' | psj 'abs(j[\"spent_today\"]-0.0123)<1e-9'"
+api /api/send "{\"id\":$PB2,\"text\":\"the second turn\"}" >/dev/null; sleep 1; wait_idle $PB2 >/dev/null
+api /api/send "{\"id\":$PB2,\"text\":\"the third turn\"}" >/dev/null; sleep 1; wait_idle $PB2 >/dev/null
+for i in $(seq 1 30); do [ "$(wc -l < "$T/hook.log")" -ge 3 ] && break; sleep 0.3; done
+ok "project settings: past the daily budget, the heads-up said once (nothing stopped); kept for the day" "[ \"\$(api '/api/thread?id=$PB2' | grep -o 'over its daily budget of \$0.02' | wc -l)\" = 1 ] && said $PB2 'has spent .0.02 today' && [ \"\$(wc -l < '$T/hook.log')\" -ge 3 ] && [ -f '$T/data/spend_day.json' ] && api '/api/project_settings?id=$PB2' | psj 'abs(j[\"spent_today\"]-0.0369)<1e-9'"
+cat > "$T/pbpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PB2']", timeout=8000); pg.click("[data-id='$PB2']"); pg.wait_for_selector("#psbtn", timeout=8000)
+    pg.click("#psbtn"); pg.wait_for_selector("#ps_budget", timeout=5000); print("SPENT", pg.inner_text("#psspent")); print("HOOK", pg.input_value("#ps_webhook"))
+    pg.fill("#ps_budget", "5"); pg.fill("#ps_webhook", "https://example.com/h"); pg.click("#pssave"); pg.wait_for_function("document.getElementById('pssaid').textContent==='Saved.'", timeout=5000); print("SAVED"); b.close()
+PY
+python3 "$T/pbpage.py" > "$T/pbpage.txt" 2>&1
+ok "the remote page: Project settings: the webhook, the daily budget and what's spent today; saved" "grep -q 'SPENT Spent today: .0.04' '$T/pbpage.txt' && grep -q 'HOOK http://127.0.0.1:38891/hook' '$T/pbpage.txt' && grep -q SAVED '$T/pbpage.txt' && api '/api/project_settings?id=$PB2' | psj 'j[\"budget\"]==\"5.00\" and j[\"webhook\"]==\"https://example.com/h\"'"
+api /api/project_settings "{\"id\":$PB2,\"webhook\":\"\",\"budget\":0}" >/dev/null
+ok "project settings: the webhook and the budget taken off" "api '/api/project_settings?id=$PB2' | psj 'j[\"webhook\"]==\"\" and j[\"budget\"]==\"\"'"
+kill $HOOKPID 2>/dev/null
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

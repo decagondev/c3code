@@ -75,7 +75,7 @@ struct MainScreen {
     EngBookmark bms[64]; int nbms; PalItem bm_items[64];   /* bookmarks (roadmap 121), as last asked */
     char nt[3][400]; int nnt; PalItem nt_items[3]; char nt_body[300];   /* project notes (roadmap 118), as the helper last proposed them */
     EngPast *past; int npast; PalItem past_items[100]; char past_label[100][160];   /* your past messages (roadmap 133) */
-    EngProj ps; PalItem ps_items[6]; char ps_desc[5][200], ps_body[400]; int ps_field;   /* project settings (roadmap 135): as read; the field being set */
+    EngProj ps; PalItem ps_items[8]; char ps_desc[7][200], ps_body[400]; int ps_field;   /* project settings (roadmap 135): as read; the field being set */
     PalItem xr_items[9]; int rt_agent; char rt_body[300];   /* model routing (roadmap 134): the agent being set; the question */   /* the agents to review a turn (roadmap 131) */
     EngModel rsm[40]; int nrsm; PalItem rsm_items[40];   /* models to resend with (roadmap 128) */
     int af_ids[60], naf; PalItem af_items[60]; char af_label[60][220];   /* the threads to wait for (roadmap 127) */
@@ -1296,11 +1296,14 @@ static void run_command(MainScreen *m, int c, int *quit)
     case C_PSET: {   /* the project's settings (roadmap 135): each with what it is now; one picked is set, or all shown */
         if (!m->cur || !m->e->proj_settings) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
         if (!m->e->proj_settings(m->e, m->cur, -1, NULL, &m->ps, err, sizeof err)) { say(m, err[0] ? err : "Couldn't ask the server."); break; }
-        static const char *const lab[6] = { "Set up a new worktree", "Copy into a new worktree", "After each turn", "Before a commit", "Say only failures after a turn", "Show them all" };
+        static const char *const lab[8] = { "Set up a new worktree", "Copy into a new worktree", "After each turn", "Before a commit", "Webhook when a turn ends", "Daily budget", "Say only failures after a turn", "Show them all" };
         for (int i = 0; i < 4; i++) ps_join(m->ps.f[i], m->ps_desc[i], sizeof m->ps_desc[i]);
-        snprintf(m->ps_desc[4], sizeof m->ps_desc[4], "%s", m->ps.quiet ? "on" : "off");
-        for (int i = 0; i < 6; i++) m->ps_items[i] = (PalItem){ lab[i], i < 5 ? m->ps_desc[i] : NULL, i + 1 };
-        palette_open(&m->pal, m->ps_items, 6);
+        snprintf(m->ps_desc[4], sizeof m->ps_desc[4], "%.190s", m->ps.webhook[0] ? m->ps.webhook : "none");   /* (roadmap 136) */
+        if (m->ps.budget[0]) snprintf(m->ps_desc[5], sizeof m->ps_desc[5], "$%s a day; $%.2f spent today", m->ps.budget, m->ps.spent_today);
+        else snprintf(m->ps_desc[5], sizeof m->ps_desc[5], "none; $%.2f spent today", m->ps.spent_today);
+        snprintf(m->ps_desc[6], sizeof m->ps_desc[6], "%s", m->ps.quiet ? "on" : "off");
+        for (int i = 0; i < 8; i++) m->ps_items[i] = (PalItem){ lab[i], i < 7 ? m->ps_desc[i] : NULL, i + 1 };
+        palette_open(&m->pal, m->ps_items, 8);
         m->pal.title = "Project settings: which one?";
         m->pal_mode = 59;
         break;
@@ -1998,10 +2001,18 @@ int ms_key(MainScreen *m, const TermKey *k)
                 if (m->e->resend(m->e, m->cur, m->notein.buf, err, sizeof err)) { m->asking_note = 0; snprintf(w, sizeof w, "Sent again with %.120s, for this turn only.", m->notein.buf); say(m, w); }
                 else say(m, err[0] ? err : "Couldn't ask the server.");
             } else if (m->asking_note == 29) {   /* one project setting (roadmap 135) */
-                static const char *const nm[4] = { "worktree setup", "files to copy", "after-turn commands", "before-commit command" };
+                static const char *const nm[5] = { "worktree setup", "files to copy", "after-turn commands", "before-commit command", "webhook" };
                 char lines[1600], w[200];
-                ps_split(m->notein.buf ? m->notein.buf : "", lines, sizeof lines);
-                if (m->e->proj_settings(m->e, m->cur, m->ps_field, lines, &m->ps, err, sizeof err)) { m->asking_note = 0; snprintf(w, sizeof w, "Saved the project's %s%s.", nm[m->ps_field], lines[0] ? "" : ": none"); say(m, w); }
+                if (m->ps_field >= 4) { const char *v = m->notein.buf ? m->notein.buf : ""; while (*v == ' ') v++; snprintf(lines, sizeof lines, "%s", v); for (char *x2 = lines + strlen(lines); x2 > lines && x2[-1] == ' '; ) *--x2 = 0; }   /* (roadmap 136: one line) */
+                else ps_split(m->notein.buf ? m->notein.buf : "", lines, sizeof lines);
+                if (m->ps_field == 5) {   /* the daily budget (roadmap 136) */
+                    if (m->e->proj_settings(m->e, m->cur, 6, lines, &m->ps, err, sizeof err)) {
+                        m->asking_note = 0;
+                        if (m->ps.budget[0]) snprintf(w, sizeof w, "The project's daily budget: $%s ($%.2f spent today).", m->ps.budget, m->ps.spent_today);
+                        else snprintf(w, sizeof w, "The project has no daily budget now.");
+                        say(m, w);
+                    } else say(m, err[0] ? err : "Couldn't ask the server.");
+                } else if (m->e->proj_settings(m->e, m->cur, m->ps_field == 4 ? 5 : m->ps_field, lines, &m->ps, err, sizeof err)) { m->asking_note = 0; snprintf(w, sizeof w, "Saved the project's %s%s.", nm[m->ps_field], lines[0] ? "" : ": none"); say(m, w); }
                 else say(m, err[0] ? err : "Couldn't ask the server.");
             } else if (m->asking_note == 28) {   /* model routing's two models (roadmap 134) */
                 static const char *const ids[9] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot" };
@@ -2448,26 +2459,37 @@ int ms_key(MainScreen *m, const TermKey *k)
             else say(m, said[0] ? said : "Chosen.");
             return 1;
         }
-        if (r >= 1 && m->pal_mode == 59 && r <= 6) {   /* a project setting picked (roadmap 135): asked, as it is; quiet switched; or all shown */
+        if (r >= 1 && m->pal_mode == 59 && r <= 8) {   /* a project setting picked (roadmap 135): asked, as it is; quiet switched; or all shown */
             m->pal_mode = 0;
             char e2[300] = "";
-            if (r == 5) {
+            if (r == 7) {
                 if (!m->e->proj_settings(m->e, m->cur, 4, m->ps.quiet ? "" : "1", &m->ps, e2, sizeof e2)) { say(m, e2[0] ? e2 : "Couldn't ask the server."); return 1; }
                 say(m, m->ps.quiet ? "After a turn, only a failing command is said." : "After a turn, how its commands went is said.");
                 return 1;
             }
-            if (r == 6) {
+            if (r == 8) {
                 static const char *const lab[4] = { "Set up a new worktree", "Copy into a new worktree (from the main copy)", "After each turn", "Before a commit" };
                 size_t cap = 3000 + sizeof m->ps.f;
                 char *md = malloc(cap);
                 if (!md) return 1;
                 size_t n = (size_t)snprintf(md, cap, "# Project settings\n\n*%s*\n", m->ps.project);
                 for (int i = 0; i < 4 && n < cap; i++) n += (size_t)snprintf(md + n, cap - n, "\n## %s\n\n%s%s%s\n", lab[i], m->ps.f[i][0] ? "```\n" : "", m->ps.f[i][0] ? m->ps.f[i] : "None.", m->ps.f[i][0] ? "\n```" : "");
+                if (n < cap) n += (size_t)snprintf(md + n, cap - n, "\n## Webhook when a turn ends\n\n%s\n", m->ps.webhook[0] ? m->ps.webhook : "None.");
+                if (n < cap && m->ps.budget[0]) n += (size_t)snprintf(md + n, cap - n, "\n## Daily budget\n\n$%s (a heads-up past it; nothing is stopped). $%.2f spent today.\n", m->ps.budget, m->ps.spent_today);
+                else if (n < cap) n += (size_t)snprintf(md + n, cap - n, "\n## Daily budget\n\nNone. $%.2f spent today.\n", m->ps.spent_today);
                 if (n < cap) snprintf(md + n, cap - n, "\n## After a turn, say\n\n%s\n", m->ps.quiet ? "Only a failing command." : "How the commands went.");
                 free(m->ctx_md);
                 m->ctx_md = md;
                 m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0;
                 m->ctx_view = 1; m->doc_title = "Project settings";
+                return 1;
+            }
+            if (r == 5 || r == 6) {   /* the webhook, or the daily budget (roadmap 136): one line, as it is */
+                m->ps_field = r - 1;
+                snprintf(m->ps_body, sizeof m->ps_body, "%s", r == 5 ? "An http(s) address told when a turn here ends, Slack-style ({\"text\": ...}). Empty: none. Enter to save, Esc to cancel"
+                                                                    : "Dollars a day for the project's agents: past it, a heads-up (nothing is stopped). Empty or 0: none. Enter to save, Esc to cancel");
+                input_set(&m->notein, r == 5 ? m->ps.webhook : m->ps.budget);
+                m->asking_note = 29;
                 return 1;
             }
             static const char *const q[4] = { "Commands run in a new worktree before the agent starts, one at a time (a failure stops them, and the message waits for you)",

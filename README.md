@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.01: Project settings, beyond the desktop, part 2 (round 82, feature 136; plan of record step 137). Feature 136 is done, and with it the desktop's project settings on c3code-server.
+- A project's webhook: when a turn there ends, c3code-server
+  posts the desktop's Slack-style message ({"text": "c3code:
+  “title” (Claude) finished a turn."}, or "stopped with an
+  error").
+- A project's daily budget: each turn's cost adds to the
+  project's spend for the day; the turn that takes it past the
+  budget says the desktop's heads-up in its thread, once a day,
+  and sends a phone notification if they're set. Nothing is
+  stopped.
+- The remote page's "Project settings…" has both, with what's
+  been spent today; so has c3 tui's.
+- c3code-server: `/api/project_settings` gains `webhook` and
+  `budget`, and says `spent_today`; spend_day.json keeps the day.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v3.00: Project settings, beyond the desktop, part 1 (round 81, feature 135; plan of record step 136). Feature 135 is done; part 2 (the webhook, the daily budget) is next.
 - c3code-server now keeps the desktop's project settings for
   each project: a new worktree it makes gets the files git

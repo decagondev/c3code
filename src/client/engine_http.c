@@ -1417,7 +1417,8 @@ static int h_proj_settings(Engine *e, int thread, int field, const char *value, 
         cJSON *b = cJSON_CreateObject();
         cJSON_AddNumberToObject(b, "id", thread);
         if (field < 4) cJSON_AddStringToObject(b, k[field], value ? value : "");
-        else cJSON_AddBoolToObject(b, "quiet", value && *value);
+        else if (field == 4) cJSON_AddBoolToObject(b, "quiet", value && *value);
+        else cJSON_AddStringToObject(b, field == 5 ? "webhook" : "budget", value && *value ? value : field == 5 ? "" : "0");   /* (roadmap 136) */
         o = get(e->self, "POST", "/api/project_settings", b, NULL, err, errcap);
         cJSON_Delete(b);
     } else {
@@ -1431,6 +1432,11 @@ static int h_proj_settings(Engine *e, int thread, int field, const char *value, 
         snprintf(out->project, sizeof out->project, "%s", pj ? pj : "");
         for (int i = 0; i < 4; i++) { const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, k[i])); snprintf(out->f[i], sizeof out->f[i], "%s", v ? v : ""); }
         out->quiet = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "quiet"));
+        const char *wh = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "webhook")), *bu = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "budget"));
+        snprintf(out->webhook, sizeof out->webhook, "%s", wh ? wh : "");
+        snprintf(out->budget, sizeof out->budget, "%s", bu ? bu : "");
+        out->spent_today = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "spent_today"));
+        if (out->spent_today != out->spent_today) out->spent_today = 0;
     }
     cJSON_Delete(o);
     return 1;
