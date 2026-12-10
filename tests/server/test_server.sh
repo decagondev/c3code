@@ -3162,6 +3162,35 @@ PY
 python3 "$T/bdpage.py" > "$T/bdpage.txt" 2>&1
 ok "the remote page: the board: its six columns; a backlog card added, edited, removed (asked twice), moved to Working and started in its own worktree" "grep -q 'COLS 6 1 Backlog|Queued|Working|Needs you|Review|Done' '$T/bdpage.txt' && grep -q 'EDITED first card, edited' '$T/bdpage.txt' && grep -q 'REMOVED 1' '$T/bdpage.txt' && grep -q 'STARTED first card, edited' '$T/bdpage.txt' && api '/api/board?project=$T/bdp' | python3 -c \"import json,sys; c=json.load(sys.stdin)['cards']; f=[x for x in c if x['text']=='first card, edited']; assert [x['kind'] for x in f]==['thread'] and f[0].get('branch','').startswith('c3/') and not [x for x in c if x['kind']=='backlog'], c\""
 ok "the remote page: a task batch started (one at a time, its counts) and stopped (asked twice)" "grep -q 'BATCH Task batch: running · 1 queued, 1 running, 0 done, 0 failed · claude, 1 at a time' '$T/bdpage.txt' && grep -q BSTOPPED '$T/bdpage.txt'"
+# --- races on the remote page (roadmap 146): started from a thread, the attempts compared, the judge asked, one kept ---
+mkdir -p "$T/rcp" && (cd "$T/rcp" && git init -q -b main && git config user.email t@t && git config user.name T && echo v0 > a.txt && printf 'fake_*\n' > .gitignore && git add -A && git commit -qm init)
+RCP=$(api /api/new "{\"folder\":\"$T/rcp\"}" | num id)
+cat > "$T/rcpage.py" <<PY
+from playwright.sync_api import sync_playwright
+box = "document.getElementById('rcbox') && document.getElementById('rcbox').textContent"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1200})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#bd:not(.hide)", timeout=8000); pg.wait_for_selector("[data-id='$RCP']", timeout=8000); pg.click("[data-id='$RCP']"); pg.wait_for_selector("#racebtn", timeout=8000)
+    pg.click("#racebtn"); pg.wait_for_selector("#rcask", timeout=5000); pg.click("#rcgo"); pg.wait_for_function("document.getElementById('rcsaid').textContent.startsWith('Tick')||document.getElementById('rcsaid').textContent.includes('task')||document.activeElement.id==='rctask'", timeout=3000); print("ASKED")
+    pg.fill("#rctask", "touch a file"); pg.click("#rcgo"); pg.wait_for_function(box + " && document.getElementById('rcsaid2').textContent.includes('started: 2 attempts')", timeout=8000); print("STARTED")
+    import json, time, urllib.request
+    def call(path, body=None):
+        rq = urllib.request.Request("http://127.0.0.1:$PORT" + path, data=json.dumps(body).encode() if body is not None else None, headers={"Authorization": "Bearer $TOK", "Content-Type": "application/json"})
+        return json.load(urllib.request.urlopen(rq))
+    for _ in range(80):   # Codex asks before it writes: allowed, as you would from its thread
+        if pg.locator("[data-rj]").count(): break
+        for a in [r for r in call("/api/races")["races"] if r["task"] == "touch a file"][0]["attempts"]:
+            if a["state"] == "needs you": call("/api/approve", {"id": a["thread"], "choice": 0})
+        time.sleep(0.25)
+    try: pg.wait_for_selector("[data-rj]", timeout=10000)
+    except Exception: print("BOX", pg.inner_text("#rcbox")); raise
+    print("DONE", " | ".join(x.split(" Open")[0] for x in pg.locator(".rcr").first.locator(".lpr").all_inner_texts()))
+    pg.click("[data-rj]"); pg.wait_for_function("(document.getElementById('rcbox')||{textContent:'The judge is reading the attempts…'}).textContent.indexOf('The judge is reading the attempts…') < 0 && !!document.querySelector('[data-rk]')", timeout=20000); print("JUDGED")
+    k = pg.locator(".rcr").first.locator("[data-rk]").first; k.click(); k = pg.locator(".rcr").first.locator("[data-rk]").first; k.click()
+    pg.wait_for_function(box + " && " + box + ".includes('· kept')", timeout=10000); print("KEPT", pg.inner_text("#rcsaid2")); b.close()
+PY
+python3 "$T/rcpage.py" > "$T/rcpage.txt" 2>&1
+ok "the remote page: a race of Claude Code and Codex started from a thread; both finished, compared; the judge asked; the first kept, the other discarded" "grep -q ASKED '$T/rcpage.txt' && grep -q STARTED '$T/rcpage.txt' && grep -q 'DONE 1. Claude' '$T/rcpage.txt' && grep -q 'file, +' '$T/rcpage.txt' && grep -q JUDGED '$T/rcpage.txt' && grep -q 'KEPT Merged' '$T/rcpage.txt' && [ -f '$T/rcp/touched.txt' ] && [ -z \"\$(ls '$T/rcp.worktrees' 2>/dev/null)\" ]"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

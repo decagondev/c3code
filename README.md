@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.11: Races on the remote page (round 92, feature 146; plan of record step 147). Feature 146 is done.
+- The remote page now has "Race agents on a task…" in a thread
+  (for the server's owner), as c3 tui's: the task and the
+  agents, two or more, each attempt in its own worktree of the
+  thread's repository.
+- And "Races": each race, newest first, with its attempts (the
+  agent, its state, files and lines, time, cost), each one's
+  thread a tap away; "Ask the judge" (said while it reads), its
+  pick and why; "Keep this one" (asked twice: its changes are
+  merged; the others discarded, or left, as ticked); Resume for
+  a race the server's restart interrupted.
+- Nothing new on c3code-server.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.10: The board and task batches on the remote page (round 91, feature 145; plan of record step 146). Feature 145 is done.
 - The remote page now has "Board" at the top (for the server's
   owner), as c3 tui's board: Backlog, Queued, Working, Needs

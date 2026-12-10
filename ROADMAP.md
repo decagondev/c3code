@@ -479,7 +479,7 @@ stages M and N.
 | 144 | v3.08 | *Done.* 143. Reviewing the changes on the remote page: the thread's changed files, each one's diff (coloured), what changed explained, a file put back, and a commit (with push and a pull request), as c3 tui and the desktop review them | 142 |
 | 145 | v3.09 | *Done.* 144. Loops on the remote page: a thread's loops (their kind, state, iteration, why they stopped), paused, resumed, stopped, a goal's report, and a loop started (custom, Understand → Plan → Execute → Reflect, QA, the spec, a goal), as c3 tui's Loops | 143 |
 | 146 | v3.10 | *Done.* 145. The board and task batches on the remote page: the backlog, queued, working, needs-you, review and done columns, one project or all; a card added, edited, removed and moved (a backlog card started in its own worktree); a task batch started, stopped and resumed, with its counts | 145 |
-| 147 | v3.11 | 146. Races on the remote page: agents raced on a task from a thread, each in its own worktree; every race with its attempts (agent, state, files and lines, time, cost); the judge asked, its pick and why; one kept (merged), the others discarded or left | 146 |
+| 147 | v3.11 | *Done.* 146. Races on the remote page: agents raced on a task from a thread, each in its own worktree; every race with its attempts (agent, state, files and lines, time, cost); the judge asked, its pick and why; one kept (merged), the others discarded or left | 146 |
 | 148 | v3.12 | 147. Sharing and comments on the remote page: a thread shared (only you, watch, comment, answer approvals, everything but sharing), a comment written (in the thread, not to the agent) and passed to the agent; the server's people listed, added (their link shown once) and removed | 147 |
 | 149 | v3.13 | 148. Handoffs on the remote page: one written from a thread (for whom; the agent writes its four parts, read-only), the handoffs you may read, each read as Markdown, its thread opened, one taken out by its author or the owner | 148 |
 | 150 | v3.14 | 149. Rewind, undo and redo on the remote page: back to before one of your requests (what happens to the files said first, Claude Code's own checkpoints offered), a new thread from there with that request back in the message box; the last turn's files undone, and the undo undone | 149 |
@@ -661,7 +661,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 143. Reviewing the changes on the remote page | Done (v3.08): the remote page; c3code-server and c3 tui have it. |
 | 144. Loops on the remote page | Done (v3.09): the remote page; c3code-server and c3 tui have them. |
 | 145. The board and task batches on the remote page | Done (v3.10): the remote page; c3code-server and c3 tui have them. |
-| 146. Races on the remote page | Planned (v3.11): the remote page; c3code-server and c3 tui have them. |
+| 146. Races on the remote page | Done (v3.11): the remote page; c3code-server and c3 tui have them. |
 | 147. Sharing and comments on the remote page | Planned (v3.12): the remote page; c3code-server and c3 tui have them. |
 | 148. Handoffs on the remote page | Planned (v3.13): the remote page; c3code-server and c3 tui have them. |
 | 149. Rewind, undo and redo on the remote page | Planned (v3.14): the remote page; c3code-server and c3 tui have them. |
@@ -3624,6 +3624,8 @@ time, cost), each attempt's thread opened; "Ask the judge" (said while it reads)
 (its worktree merged; the others discarded, or left, as ticked); Resume for an interrupted race. Nothing new on the
 server. Server checks with the page (a race of two started from the page, both done, the judge asked, one kept, the
 other discarded). It ships whole at v3.11.
+
+*146 done at v3.11.* The remote page's "Race agents on a task…" (raceAsk: the task, the agents ticked, `POST /api/races` with the thread's id) and "Races" (racesShow: `GET /api/races`, refreshed while an attempt works or the judge reads, the latest answer winning; `/api/races/judge`; `/api/races/pick` asked twice with discard_others as ticked; `/api/races/resume`), both for the owner. A server check with the page (Codex's request allowed as from its thread), the TUI checks, and the desktop suite.
 
 ## Round 93: sharing and comments on the remote page (written during v2.98's desktop suite, before its work)
 
