@@ -2435,6 +2435,24 @@ int main(void)
             pl_pty_write(p, "\x1b", 1); pump();
             wait_for("Message", 2000);
         }
+        /* (roadmap 142: those tickets labelled on GitHub, not issue numbers here so none labelled, said; then fixed as a task batch) */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "label triaged tickets", 21); pump();
+        pl_pty_write(p, "\r", 1);
+        int l_asked = shown && wait_for("their GitHub issue numbers", 4000);
+        pl_pty_write(p, "all\r", 4);
+        int labelled = l_asked && wait_for("Labelling 2 issues on GitHub", 4000) && wait_for("Labelled 0 of 2 issues on GitHub.", 8000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "fix triaged tickets", 19); pump();
+        pl_pty_write(p, "\r", 1);
+        int f_asked = labelled && wait_for("Which tickets: their ids", 4000);
+        pl_pty_write(p, "T1, #T2\r", 8);
+        int fixing = f_asked && wait_for("Fixing 2 tickets: a task batch.", 4000);
+        for (int k = 0; fixing && k < 60 && (pump(), !screen_has("Fixing 2 tickets: a task batch, two at a time")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+        { struct timespec ts = { 3, 0 }; nanosleep(&ts, NULL); }   /* (the batch's two turns: the stand-in's, quick) */
+        wait_for("Message", 3000);
+        if (!(l_asked && labelled && f_asked && fixing)) { printf("    (142: label asked %d labelled %d; fix asked %d fixing %d)\n", l_asked, labelled, f_asked, fixing); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a triage's tickets in c3 tui's Ctrl+K: labelled on GitHub (what isn't an issue number, not labelled, said); fixed as a task batch", l_asked && labelled && f_asked && fixing);
         if (!(r_asked && t_asked && started && shown)) { printf("    (141: ralph asked %d; triage asked %d started %d shown %d)\n", r_asked, t_asked, started, shown); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Ralph and triage loops in c3 tui's Ctrl+K: a Ralph loop's prompt asked; tickets triaged; the results, most urgent first", r_asked && t_asked && started && shown);
     }

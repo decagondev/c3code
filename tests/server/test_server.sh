@@ -3061,7 +3061,7 @@ python3 "$T/ghlpage.py" > "$T/ghlpage.txt" 2>&1
 ok "the remote page: Copy GitHub issues to Linear, and a Linear issue to GitHub, beside the spec's Linear buttons" "grep -q COPIED '$T/ghlpage.txt'"
 kill $LIN2PID 2>/dev/null; [ -f "$T/gh.keep2" ] && cp "$T/gh.keep2" "$T/bin/gh"
 # --- Ralph and triage loops (roadmap 141): the same prompt in a fresh session each time; tickets triaged ten a turn, the results most urgent first, some onto the board ---
-mkdir -p "$T/rl" "$T/tri" && (cd "$T/rl" && git init -q) && (cd "$T/tri" && git init -q)
+mkdir -p "$T/rl" "$T/tri" && (cd "$T/rl" && git init -q) && (cd "$T/tri" && git init -q && echo x > x.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm one)
 RL=$(api /api/new "{\"folder\":\"$T/rl\"}" | num id)
 ok "Ralph: no prompt, refused, said why" "api /api/loops '{\"id\":$RL,\"kind\":\"ralph\"}' | grep -q 'a prompt, please'"
 api /api/loops "{\"id\":$RL,\"kind\":\"ralph\",\"goal\":\"tidy one thing\",\"max_iterations\":2}" >/dev/null
@@ -3078,12 +3078,18 @@ ok "triage: the results most urgent first, and the desktop's Markdown table" "tr
 api /api/loops/triage/board "{\"id\":$TRI,\"tickets\":[\"T3\",\"T1\"]}" >/dev/null
 ok "triage: two onto the board's backlog, as the desktop's cards" "said $TRI 'Added 2 tickets to the board.s backlog.' && api /api/board | grep -q 'Fix ticket T3: Ticket 3: server crash at boot' && api /api/board | grep -q 'Fix ticket T1: Ticket 1: login fails on step 1'"
 mkdir -p "$T/bin"; [ -f "$T/bin/gh" ] && cp "$T/bin/gh" "$T/gh.keep3"
-printf '#!/bin/sh\ncase "$1 $2" in\n  "issue list") echo %s ;;\n  *) exit 1 ;;\nesac\n' "'[{\"number\":12,\"title\":\"Login fails with an empty password\",\"body\":\"Steps.\"},{\"number\":15,\"title\":\"Server crashes when PORT is not a number\",\"body\":\"PORT=abc\"}]'" > "$T/bin/gh"; chmod +x "$T/bin/gh"
+printf '#!/bin/sh\ncase "$1 $2" in\n  "issue list") echo %s ;;\n  "issue edit") echo "$@" >> %s ;;\n  *) exit 1 ;;\nesac\n' "'[{\"number\":12,\"title\":\"Login fails with an empty password\",\"body\":\"Steps.\"},{\"number\":15,\"title\":\"Server crashes when PORT is not a number\",\"body\":\"PORT=abc\"}]'" "$T/gh_edit.txt" > "$T/bin/gh"; chmod +x "$T/bin/gh"
 TRG=$(api /api/new "{\"folder\":\"$T/tri\"}" | num id)
 api /api/loops "{\"id\":$TRG,\"kind\":\"triage\"}" >/dev/null
 for i in $(seq 1 60); do api "/api/loops/triage?id=$TRG" | grep -q '"state":"done"' && break; sleep 0.4; done
 ok "triage: no tickets given, the repository's open GitHub issues" "said $TRG 'Loaded 2 tickets.' && api '/api/loops/triage?id=$TRG' | python3 -c \"import json,sys; R=json.load(sys.stdin)['results']; sys.exit(0 if [r['id'] for r in R]==['15','12'] else 1)\""
+api /api/loops/triage/label "{\"id\":$TRG,\"tickets\":[\"15\",\"12\"]}" >/dev/null
+for i in $(seq 1 30); do said $TRG 'Labelled 2 of 2' && break; sleep 0.3; done
+ok "triage: labelled on GitHub (each issue's type and priority, gh issue edit), said" "said $TRG 'Labelled 2 of 2 issues on GitHub.' && grep -qx 'issue edit 15 --add-label bug --add-label P0' '$T/gh_edit.txt' && grep -qx 'issue edit 12 --add-label bug --add-label P1' '$T/gh_edit.txt'"
 [ -f "$T/gh.keep3" ] && cp "$T/gh.keep3" "$T/bin/gh"
+api /api/loops/triage/fix "{\"id\":$TRI,\"tickets\":[\"T3\",\"T1\"]}" >/dev/null
+for i in $(seq 1 60); do api /api/board | python3 -c "import json,sys; b=json.load(sys.stdin)['batch']; sys.exit(0 if b['queued']+b['running']==0 and b['done']+b['failed']>=2 else 1)" && break; sleep 0.5; done
+ok "triage: two fixed as a task batch, each in its own worktree, the desktop's task with the ticket's own text" "said $TRI 'Fixing 2 tickets: a task batch, two at a time, each in its own worktree.' && INL 'Fix ticket T3: Ticket 3: server crash at boot' 'any(\"The ticket:\" in l and \"#T3 Ticket 3: server crash at boot\" in l and \"references the ticket\" in l for l in L)' && INL 'Fix ticket T1: Ticket 1' 'len(L)>=1'"
 cat > "$T/tripage.py" <<PY
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:

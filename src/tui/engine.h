@@ -278,7 +278,8 @@ struct Engine {
     int (*procs)(Engine *e, int thread, EngProc *out, int max, int n, char **output, char *err, unsigned errcap);   /* the thread's background processes (roadmap 139): how many, or -1; with n, that one's output in *output (a new string) */
     int (*proc_start)(Engine *e, int thread, const char *command, char *err, unsigned errcap);   /* started: its number, or 0 with why */
     int (*proc_act)(Engine *e, int thread, int n, const char *act, char *err, unsigned errcap);   /* "stop", "restart", "send": 1 done */
-    char *(*triage)(Engine *e, int thread, char *err, unsigned errcap);   /* the thread's last ticket triage, as Markdown (roadmap 141); NULL with why */
+    char *(*triage)(Engine *e, int thread, char *err, unsigned errcap);
+    int (*triage_act)(Engine *e, int thread, int what, const char *ids, char *err, unsigned errcap);   /* (roadmap 142) 0 fix them (a task batch), 1 label them on GitHub; ids: "12, 15" or "all"; how many, 0 with why */   /* the thread's last ticket triage, as Markdown (roadmap 141); NULL with why */
     int (*replay)(Engine *e, int thread, EngStep **out, int *undo, char *err, unsigned errcap);   /* the last turn's steps (roadmap 138): how many (*out a new array; free each body and result, then it), or -1 with why */
     char *(*share_page)(Engine *e, int thread, char *file, unsigned fcap);   /* the conversation as one web page (roadmap 137), its file name in file; NULL if it couldn't ask */
     char *(*export_md)(Engine *e, int thread, char *file, unsigned fcap);   /* the whole conversation as Markdown (roadmap 126), its file name in file; NULL if it couldn't ask */

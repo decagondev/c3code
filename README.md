@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.07: A triage's tickets fixed and labelled, beyond the desktop (round 88, feature 142; plan of record step 143). Feature 142 is done, and with it the desktop's ticket triage on c3code-server.
+- From a triage's results on c3code-server: "Fix the selected"
+  makes the chosen tickets a task batch, as the desktop does
+  (each the desktop's task with the ticket's own text, two at a
+  time, each in its own worktree in a repository).
+- "Label them on GitHub…" (asked twice) adds each issue's type
+  and priority as labels with gh, and says how many were
+  labelled.
+- The remote page has both in a triage's results; c3 tui has
+  "Fix triaged tickets…" and "Label triaged tickets on GitHub…"
+  in Ctrl+K (their ids, or all).
+- c3code-server: `POST /api/loops/triage/fix` {id, tickets},
+  `POST /api/loops/triage/label` {id, tickets}; the owner's.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v3.06: Ralph and triage loops, beyond the desktop (round 87, feature 141; plan of record step 142). Feature 141 is done; a triage's fix batch and GitHub labels are next.
 - c3code-server now runs the desktop's last two kinds of loop.
   Ralph: the same prompt each time, in a fresh session, until

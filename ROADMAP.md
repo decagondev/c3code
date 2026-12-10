@@ -475,7 +475,7 @@ stages M and N.
 | 140 | v3.04 | *Done.* 139. Background processes on c3code-server, the remote page and c3 tui: a dev server, a watcher or a long build started in a thread's folder, its output kept and shown, stopped or started again, and its output sent to the agent with your next message | 138 |
 | 141 | v3.05 | *Done.* 140. GitHub and Linear on c3code-server, the remote page and c3 tui: a repository's open GitHub issues copied into a Linear team, each once and linked back; a Linear issue copied to GitHub, linked both ways | 139 |
 | 142 | v3.06 | *Done.* 141. Ralph and triage loops on c3code-server, the remote page and c3 tui: Ralph (the same prompt, a fresh session each time), and ticket triage (pasted tickets or the repository's GitHub issues, in batches; the results most urgent first, as Markdown, into the board's backlog) | 140 |
-| 143 | v3.07 | 142. A triage's tickets fixed and labelled on c3code-server, the remote page and c3 tui: the chosen tickets as a task batch, each in its own worktree; type and priority labels on their GitHub issues | 141 |
+| 143 | v3.07 | *Done.* 142. A triage's tickets fixed and labelled on c3code-server, the remote page and c3 tui: the chosen tickets as a task batch, each in its own worktree; type and priority labels on their GitHub issues | 141 |
 | 144 | v3.08 | 143. Reviewing the changes on the remote page: the thread's changed files, each one's diff (coloured), what changed explained, a file put back, and a commit (with push and a pull request), as c3 tui and the desktop review them | 142 |
 | 145 | v3.09 | 144. Loops on the remote page: a thread's loops (their kind, state, iteration, why they stopped), paused, resumed, stopped, a goal's report, and a loop started (custom, Understand → Plan → Execute → Reflect, QA, the spec, a goal), as c3 tui's Loops | 143 |
 | 146 | v3.10 | 145. The board and task batches on the remote page: the backlog, queued, working, needs-you, review and done columns, one project or all; a card added, edited, removed and moved (a backlog card started in its own worktree); a task batch started, stopped and resumed, with its counts | 145 |
@@ -657,7 +657,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 139. Background processes, beyond the desktop | Done (v3.04): c3code-server, so the remote page and c3 tui. |
 | 140. GitHub and Linear, beyond the desktop | Done (v3.05): c3code-server, so the remote page and c3 tui. |
 | 141. Ralph and triage loops, beyond the desktop | Done (v3.06): c3code-server, so the remote page and c3 tui. A triage's fix batch and GitHub labels after. |
-| 142. A triage's fix batch and GitHub labels, beyond the desktop | Planned (v3.07): c3code-server, so the remote page and c3 tui. |
+| 142. A triage's fix batch and GitHub labels, beyond the desktop | Done (v3.07): c3code-server, so the remote page and c3 tui. |
 | 143. Reviewing the changes on the remote page | Planned (v3.08): the remote page; c3code-server and c3 tui have it. |
 | 144. Loops on the remote page | Planned (v3.09): the remote page; c3code-server and c3 tui have them. |
 | 145. The board and task batches on the remote page | Planned (v3.10): the remote page; c3code-server and c3 tui have them. |
@@ -3547,6 +3547,8 @@ only, others counted as not labelled; on a worker; "Labelled N of M issues on Gi
 The remote page: "Fix the selected" and "Label them on GitHub…" (asked twice) in the triage's results. c3 tui: "Fix
 triaged tickets…" and "Label triaged tickets on GitHub…" in Ctrl+K (their ids, or "all"). Server checks (the stand-in
 gh, its edits logged; with the page) and c3 tui's TUI check. It ships whole at v3.07.
+
+*142 done at v3.07.* c3code-server: `POST /api/loops/triage/fix` (the desktop's task for each chosen result, with the ticket's own text found by its "#id "; a new task batch, two at a time, worktrees when the project is a repository; refused while one runs) and `POST /api/loops/triage/label` (on a worker: `gh issue edit N --add-label type --add-label priority` for each GitHub issue number, others not labelled; "Labelled N of M issues on GitHub.", an error unless all). Both the owner's. The page's "Fix the selected (a task batch)" and "Label them on GitHub…" (asked twice); c3 tui's two commands (asking_note 34, 35; ids or "all"). Server checks (the stand-in gh's edits; the batch's tasks as the agent got them) and c3 tui's TUI check, and the desktop suite.
 
 ## Round 89: reviewing the changes on the remote page (written during v3.07's checks, before its work)
 

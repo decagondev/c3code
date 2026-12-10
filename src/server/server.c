@@ -1199,6 +1199,31 @@ static void sloop_start_iter(SLoop *L);
 static SLoop *sloop_by_id(int id) { for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].id == id) return &g_loops[i]; return NULL; }
 static int sloop_active(const SLoop *L) { return L->core.state == LCS_STARTING || L->core.state == LCS_RUNNING || L->core.state == LCS_CHECKING; }
 
+typedef struct { int tid, n, ok; char folder[1100]; char ids[50][24], types[50][24], prios[50][8]; } STriLabel;   /* (roadmap 142) */
+static void striage_label_said(void *arg)   /* main loop */
+{
+    STriLabel *j = arg;
+    HThread *t = by_id(j->tid);
+    if (t) { char m[160]; snprintf(m, sizeof m, "Labelled %d of %d issue%s on GitHub.", j->ok, j->n, j->n == 1 ? "" : "s"); add_entry(t, j->ok == j->n ? "info" : "error", m, 1); t->ev_known = 0; }
+    free(j);
+}
+static void striage_label_worker(void *arg)   /* gh issue edit, each: its type and priority as labels (the desktop's) */
+{
+    STriLabel *j = arg;
+    char gh[1100];
+    int have = pl_find_program("gh", gh, sizeof gh);
+    for (int i = 0; i < j->n && have; i++) {
+        int num = 1;
+        for (const char *c = j->ids[i]; *c; c++) if (*c < '0' || *c > '9') num = 0;   /* (GitHub's issue numbers only) */
+        if (!num || !j->ids[i][0]) continue;
+        char cmd[1400];
+        snprintf(cmd, sizeof cmd, "'%s' issue edit %s --add-label '%s' --add-label '%s'", gh, j->ids[i], j->types[i], j->prios[i]);
+        int code = 1;
+        free(pl_run(cmd, j->folder, NULL, 1u << 16, 60000, &code));
+        if (code == 0) j->ok++;
+    }
+    if (!pl_post_main(striage_label_said, j)) free(j);
+}
 static int striage_cmp(const void *a, const void *b)   /* most urgent first (work/triage_parse's rank); ties as they came */
 {
     cJSON *x = cJSON_Parse(*(char *const *)a), *y = cJSON_Parse(*(char *const *)b);
@@ -5508,7 +5533,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", "/api/doctor", "/api/routing", "/api/loops/triage/board", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", "/api/doctor", "/api/routing", "/api/loops/triage/board", "/api/loops/triage/fix", "/api/loops/triage/label", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -7201,12 +7226,85 @@ static void api_main(void *arg)
             if (t->tn.appr.why_kind[0]) cJSON_AddStringToObject(ap, "why", t->tn.appr.why_kind);   /* why it asks: "rule", "classifier"... */
         }
         j->resp = reply(200, o, &j->resp_len);
-    } else if (!strcmp(r->path, "/api/loops/triage") || !strcmp(r->path, "/api/loops/triage/board")) {   /* the thread's last ticket triage (roadmap 141): its results, most urgent first; some onto the board */
+    } else if (!strcmp(r->path, "/api/loops/triage") || !strcmp(r->path, "/api/loops/triage/board") || !strcmp(r->path, "/api/loops/triage/fix") || !strcmp(r->path, "/api/loops/triage/label")) {   /* the thread's last ticket triage (roadmap 141): its results, most urgent first; some onto the board */
         SLoop *L = NULL;
         for (int i = 0; t && i < 16; i++) if (g_loops[i].used && g_loops[i].tid == t->id && g_loops[i].core.kind == LCK_TRIAGE && (!L || g_loops[i].id > L->id)) L = &g_loops[i];
         if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
         else if (!L) j->resp = err_reply(404, "No ticket triage in this thread yet.", &j->resp_len);
-        else if (!strcmp(r->method, "POST")) {
+        else if (!strcmp(r->method, "POST") && strcmp(r->path, "/api/loops/triage/board")) {   /* fix them (a task batch), or label them on GitHub (roadmap 142) */
+            const cJSON *ids = cJSON_GetObjectItemCaseSensitive(in, "tickets"), *x;
+            int fix = !strcmp(r->path, "/api/loops/triage/fix"), n = 0, nq = 0, nr = 0;
+            BatchCore nb = { 0 };
+            STriLabel *lj = fix ? NULL : calloc(1, sizeof *lj);
+            if (fix) batch_core_counts(&g_sbatch, &nq, &nr, NULL, NULL);
+            if (fix && g_sbatch.active && (nq || nr)) j->resp = err_reply(409, "A task batch is already running. Stop it first.", &j->resp_len);
+            else {
+                cJSON_ArrayForEach(x, ids) {
+                    const char *want = cJSON_GetStringValue(x);
+                    for (int i = 0; want && i < L->nresults; i++) {
+                        cJSON *rj = cJSON_Parse(L->results[i]);
+                        const char *rid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(rj, "id"));
+                        if (!rid || strcmp(rid, want)) { cJSON_Delete(rj); continue; }
+                        const char *v[5], *f[5] = { "title", "type", "priority", "area", "next" };
+                        for (int k = 0; k < 5; k++) { v[k] = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(rj, f[k])); if (!v[k]) v[k] = ""; }
+                        if (fix) {   /* the desktop's task, with the ticket's own text */
+                            const char *orig = NULL;
+                            char tag[40];
+                            snprintf(tag, sizeof tag, "#%s ", rid);
+                            for (int qi = 0; qi < L->core.ntickets && !orig; qi++) if (L->tickets && !strncmp(L->tickets[qi], tag, strlen(tag))) orig = L->tickets[qi];
+                            size_t cap = (orig ? strlen(orig) : 0) + 1200;
+                            char *task = malloc(cap);
+                            if (task) {
+                                snprintf(task, cap, "Fix ticket %s: %s\n\nTriage notes: %s, %s, area %s. Next step: %s\n\nThe ticket:\n%s\n\nFix it, add or update a test, and commit "
+                                         "with a message that references the ticket.", rid, v[0], v[1], v[2], v[3], v[4], orig ? orig : "");
+                                batch_core_add(&nb, task);
+                                free(task);
+                            }
+                        } else if (lj && lj->n < 50) {
+                            snprintf(lj->ids[lj->n], sizeof lj->ids[0], "%.20s", rid);
+                            snprintf(lj->types[lj->n], sizeof lj->types[0], "%.20s", *v[1] ? v[1] : "triage");
+                            snprintf(lj->prios[lj->n], sizeof lj->prios[0], "%.6s", *v[2] ? v[2] : "P2");
+                            for (char *c = lj->types[lj->n]; *c; c++) if (*c == '\'') *c = ' ';
+                            for (char *c = lj->prios[lj->n]; *c; c++) if (*c == '\'') *c = ' ';
+                            lj->n++;
+                        }
+                        n++;
+                        cJSON_Delete(rj);
+                        break;
+                    }
+                }
+                if (!n) { j->resp = err_reply(400, "Which tickets: {\"tickets\": [\"12\"]} (their ids).", &j->resp_len); batch_core_clear(&nb); }
+                else if (fix) {
+                    char top[1024], m[200];
+                    int repo = git_toplevel(t->wt_main[0] ? t->wt_main : t->folder, top, sizeof top);
+                    batch_core_clear(&g_sbatch);
+                    g_sbatch = nb;
+                    snprintf(g_sbatch.folder, sizeof g_sbatch.folder, "%s", t->wt_main[0] ? t->wt_main : t->folder);
+                    snprintf(g_sbatch.agent, sizeof g_sbatch.agent, "%s", t->agent);
+                    g_sbatch.parallel = 2;
+                    g_sbatch.worktrees = repo;
+                    g_sbatch.active = 1;
+                    snprintf(m, sizeof m, "Fixing %d ticket%s: a task batch, two at a time%s.", n, n == 1 ? "" : "s", repo ? ", each in its own worktree" : "");
+                    add_entry(t, "info", m, 1);
+                    t->ev_known = 0;
+                    sbatch_pump();
+                    cJSON *o = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(o, "tasks", n);
+                    j->resp = reply(200, o, &j->resp_len);
+                } else {
+                    lj->tid = t->id;
+                    snprintf(lj->folder, sizeof lj->folder, "%s", t->folder);
+                    add_entry(t, "info", "Labelling them on GitHub\xE2\x80\xA6", 1);
+                    t->ev_known = 0;
+                    pl_thread_start(striage_label_worker, lj);
+                    lj = NULL;
+                    cJSON *o = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(o, "labelling", n);
+                    j->resp = reply(202, o, &j->resp_len);
+                }
+            }
+            free(lj);
+        } else if (!strcmp(r->method, "POST")) {
             const cJSON *ids = cJSON_GetObjectItemCaseSensitive(in, "tickets"), *x;
             int added = 0;
             striage_sort(L);
