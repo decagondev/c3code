@@ -4854,7 +4854,7 @@ static void slin_load(void)
 }
 
 typedef struct { int kind, tid; LinearConn c; char ident[40], team[40], arg[600], name[120], err[300]; char *text, *out; int ok; } SLin;
-enum { SLIN_CHECK, SLIN_ISSUES, SLIN_START, SLIN_PR, SLIN_IMPORT, SLIN_MOVE, SLIN_DONE, SLIN_SPEC_SEND, SLIN_SUBSPEC };
+enum { SLIN_CHECK, SLIN_ISSUES, SLIN_START, SLIN_PR, SLIN_IMPORT, SLIN_MOVE, SLIN_DONE, SLIN_SPEC_SEND, SLIN_SUBSPEC, SLIN_GH2LIN, SLIN_LIN2GH };   /* (GH2LIN, LIN2GH: roadmap 140) */
 
 static void slin_deliver(void *arg)   /* main loop */
 {
@@ -4917,6 +4917,26 @@ static void slin_deliver(void *arg)   /* main loop */
             add_entry(t, j->err[0] && !n ? "error" : "info", m, 1);
             t->ev_known = 0;
         }
+    } else if (j->kind == SLIN_GH2LIN) {   /* the repository's GitHub issues copied (roadmap 140): the new links kept; said */
+        cJSON *nl = j->out ? cJSON_Parse(j->out) : NULL, *l;
+        int n = 0;
+        cJSON_ArrayForEach(l, nl) if (cJSON_IsString(l)) { cJSON_DeleteItemFromObjectCaseSensitive(slin_links(), l->string); cJSON_AddStringToObject(slin_links(), l->string, l->valuestring); n++; }
+        cJSON_Delete(nl);
+        if (n) slin_links_save();
+        if (t) {
+            char m[500];
+            if (j->err[0] && !n) snprintf(m, sizeof m, "Linear: %.400s", j->err);
+            else if (!n) snprintf(m, sizeof m, "Nothing new to copy: every open GitHub issue is in Linear already.");
+            else snprintf(m, sizeof m, "Copied %d GitHub issue%s to Linear (team %s), each linked back.%s%.200s", n, n == 1 ? "" : "s", j->team, j->err[0] ? " Not all of them: " : "", j->err[0] ? j->err : "");
+            add_entry(t, j->err[0] && !n ? "error" : "info", m, 1);
+            t->ev_known = 0;
+        }
+    } else if (j->kind == SLIN_LIN2GH && t) {   /* a Linear issue copied to GitHub (roadmap 140) */
+        char m[700];
+        if (!j->ok) snprintf(m, sizeof m, "Couldn't copy %s to GitHub: %.400s", j->ident, j->err[0] ? j->err : "no answer");
+        else snprintf(m, sizeof m, "Copied %s to GitHub: %.500s%s", j->ident, j->name, j->err[0] ? " (it isn't linked on the Linear issue: Linear said no)" : " (linked on the Linear issue)");
+        add_entry(t, j->ok ? "info" : "error", m, 1);
+        t->ev_known = 0;
     } else if (j->kind == SLIN_SUBSPEC && t) {   /* an issue's sub-issues into the spec (roadmap 122) */
         char m[400];
         cJSON *is = j->out ? cJSON_Parse(j->out) : NULL;
@@ -4982,6 +5002,66 @@ static void slin_worker(void *arg)
         }
         j->out = cJSON_PrintUnformatted(nl);
         cJSON_Delete(nl); cJSON_Delete(sent); free(items);
+    }
+    else if (j->kind == SLIN_GH2LIN) {   /* the repository's open GitHub issues, each once, into the team (j->arg: the folder; j->text: what's been copied) */
+        char gh[1100], cmd[1300];
+        int code = 1;
+        char *o = NULL;
+        if (pl_find_program("gh", gh, sizeof gh)) { snprintf(cmd, sizeof cmd, "'%s' issue list --state open --limit 50 --json number,title,body,url", gh); o = pl_run(cmd, j->arg, NULL, 4u << 20, 60000, &code); }
+        cJSON *arr = code == 0 && o ? cJSON_Parse(o) : NULL, *it, *sent = j->text ? cJSON_Parse(j->text) : NULL, *nl = cJSON_CreateObject();
+        free(o);
+        if (!cJSON_IsArray(arr)) snprintf(j->err, sizeof j->err, "couldn't list GitHub issues (gh, signed in, in a GitHub repository)");
+        cJSON_ArrayForEach(it, arr) {
+            const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "url")), *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "title")),
+                       *bo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "body"));
+            char key[600];
+            snprintf(key, sizeof key, "gh:%.590s", url ? url : "");
+            if (!url || cJSON_GetObjectItemCaseSensitive(sent, key)) continue;   /* copied before */
+            size_t cap = (bo ? strlen(bo) : 0) + strlen(url) + 64;
+            char *d = malloc(cap);
+            if (!d) continue;
+            snprintf(d, cap, "%s\n\nFrom GitHub: %s", bo ? bo : "", url);   /* (the desktop's words) */
+            char *id = linear_create(&j->c, j->team, ti ? ti : url, d, j->err, sizeof j->err);
+            free(d);
+            if (id) { cJSON_AddStringToObject(nl, key, id); free(id); }
+        }
+        free(j->out);
+        j->out = cJSON_PrintUnformatted(nl);
+        cJSON_Delete(nl); cJSON_Delete(sent); cJSON_Delete(arr);
+    } else if (j->kind == SLIN_LIN2GH) {   /* one Linear issue as a GitHub issue, "ENG-42: title"; the link on the Linear issue (j->arg: the folder) */
+        cJSON *is = linear_issue(&j->c, j->ident, j->err, sizeof j->err);
+        char gh[1100];
+        if (is && !pl_find_program("gh", gh, sizeof gh)) snprintf(j->err, sizeof j->err, "gh isn't installed here");
+        else if (is) {
+            const char *de = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(is, "description")), *u = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(is, "url")),
+                       *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(is, "title"));
+            char bodyf[1200];
+            snprintf(bodyf, sizeof bodyf, "%s/lin2gh-%d-%d.txt", g_data, (int)getpid(), j->tid);
+            size_t cap = (de ? strlen(de) : 0) + 700;
+            char *b = malloc(cap);
+            if (b) { snprintf(b, cap, "%s\n\nFrom Linear: %s", de ? de : "", u ? u : j->ident); pl_write_file(bodyf, b, strlen(b)); free(b); }
+            char title[600], qt[1300];   /* "ENG-42: title", quoted for the shell: '...' with each ' as '\'' */
+            snprintf(title, sizeof title, "%s: %.500s", j->ident, ti ? ti : j->ident);
+            size_t k = 0;
+            qt[k++] = '\'';
+            for (const char *p = title; *p && k + 6 < sizeof qt; p++) { if (*p == '\'') { memcpy(qt + k, "'\\''", 4); k += 4; } else qt[k++] = *p; }
+            qt[k++] = '\''; qt[k] = 0;
+            char cmd[3000];
+            snprintf(cmd, sizeof cmd, "'%s' issue create --title %s --body-file '%s'", gh, qt, bodyf);
+            int code = 1;
+            char *o = pl_run(cmd, j->arg, NULL, 1u << 16, 60000, &code);
+            unlink(bodyf);
+            char *url = o ? strstr(o, "https://") : NULL;
+            if (code == 0 && url) {
+                char *e = strpbrk(url, "\r\n ");
+                if (e) *e = 0;
+                snprintf(j->name, sizeof j->name, "%.118s", url);
+                j->ok = 1;
+                if (!linear_attach(&j->c, j->ident, url, "GitHub issue", j->err, sizeof j->err)) {} else j->err[0] = 0;
+            } else snprintf(j->err, sizeof j->err, "gh couldn't create it: %.240s", o && *o ? o : "no answer (signed in? a GitHub repository?)");
+            free(o);
+        }
+        cJSON_Delete(is);
     }
     else if (j->kind == SLIN_SUBSPEC) { cJSON *is = linear_issue(&j->c, j->ident, j->err, sizeof j->err); if (is) j->out = cJSON_PrintUnformatted(is); cJSON_Delete(is); }
     else if (j->kind == SLIN_IMPORT) { cJSON *a = linear_issues(&j->c, j->team[0] ? j->team : NULL, j->err, sizeof j->err); if (a) j->out = cJSON_PrintUnformatted(a); cJSON_Delete(a); }
@@ -6545,6 +6625,32 @@ static void api_main(void *arg)
                 cJSON_AddBoolToObject(o, "sending", 1);
                 j->resp = reply(202, o, &j->resp_len);
             }
+        }
+    } else if (!strcmp(r->method, "POST") && (!strcmp(r->path, "/api/linear/gh2lin") || !strcmp(r->path, "/api/linear/lin2gh"))) {   /* GitHub and Linear (roadmap 140): {id, team}; {id, issue} */
+        HThread *lt = by_id(id);
+        const char *tm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "team")), *is = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "issue"));
+        int gh2 = !strcmp(r->path, "/api/linear/gh2lin"), good = is && *is && strlen(is) < 40;
+        for (const char *c = is; good && *c; c++) good = isalnum((unsigned char)*c) || *c == '-' || *c == '_';
+        if (!g_lin.key[0]) j->resp = err_reply(409, "Linear isn't connected: POST /api/linear {key} first.", &j->resp_len);
+        else if (!lt) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else if (gh2 && (!tm || !*tm || strlen(tm) > 20)) j->resp = err_reply(400, "Which team: {\"team\": \"ENG\"} (its key).", &j->resp_len);
+        else if (!gh2 && !good) j->resp = err_reply(400, "Which issue: {\"issue\": \"ENG-42\"}.", &j->resp_len);
+        else {
+            char top[1024];
+            if (!git_toplevel(lt->folder, top, sizeof top)) snprintf(top, sizeof top, "%s", lt->folder);
+            SLin *jj = calloc(1, sizeof *jj);
+            jj->kind = gh2 ? SLIN_GH2LIN : SLIN_LIN2GH;
+            jj->tid = lt->id;
+            slin_conn(&jj->c);
+            if (gh2) { snprintf(jj->team, sizeof jj->team, "%s", tm); jj->text = cJSON_PrintUnformatted(slin_links()); }
+            else snprintf(jj->ident, sizeof jj->ident, "%s", is);
+            snprintf(jj->arg, sizeof jj->arg, "%.590s", top);
+            add_entry(lt, "info", gh2 ? "Copying this repository's open GitHub issues to Linear\xE2\x80\xA6" : "Copying the Linear issue to GitHub\xE2\x80\xA6", 1);
+            lt->ev_known = 0;
+            pl_thread_start(slin_worker, jj);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "copying", 1);
+            j->resp = reply(202, o, &j->resp_len);
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/linear/import")) {   /* {folder, team}: your issues (or a team's) as backlog cards there, each once (roadmap 119); GET /api/linear says how many */
         const char *fo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "folder")), *tm = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "team"));

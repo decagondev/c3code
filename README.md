@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.05: GitHub and Linear, beyond the desktop (round 86, feature 140; plan of record step 141). Feature 140 is done.
+- On c3code-server, a thread's repository's open GitHub issues
+  can be copied into a Linear team, as the desktop's "Copy
+  GitHub issues to Linear…" does: each once, "From GitHub:
+  <link>" under its description (for repositories without
+  Linear's own GitHub sync).
+- A Linear issue can be copied to GitHub, as the desktop's "Copy
+  a Linear issue to GitHub…": "ENG-42: title", its description
+  and "From Linear: <link>", and the GitHub issue attached to the
+  Linear issue.
+- The remote page has both beside the spec's Linear buttons; c3
+  tui has both in Ctrl+K.
+- c3code-server: `POST /api/linear/gh2lin` {id, team}, `POST
+  /api/linear/lin2gh` {id, issue}; what happens is said in the
+  thread.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v3.04: Background processes, beyond the desktop (round 85, feature 139; plan of record step 140). Feature 139 is done.
 - A thread on c3code-server can now keep a dev server, a
   watcher or a long build running in its folder, as the

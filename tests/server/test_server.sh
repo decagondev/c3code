@@ -3022,6 +3022,44 @@ with sync_playwright() as p:
 PY
 python3 "$T/bppage.py" > "$T/bppage.txt" 2>&1
 ok "the remote page: Background processes: one started, its output followed as it grows; stopped" "grep -q FOLLOWED '$T/bppage.txt' && grep -q STOPPED '$T/bppage.txt' && ! pgrep -f 'sleep 40 # bpp$$' >/dev/null"
+# --- GitHub and Linear (roadmap 140): a repository's open GitHub issues into a Linear team, each once and linked back; a Linear issue to GitHub ---
+pkill -f "fake_linear.py 38896" 2>/dev/null; sleep 0.3
+python3 tests/fake_linear.py 38896 "$T/linear2.log" >/dev/null 2>&1 & LIN2PID=$!; sleep 0.5
+api /api/linear '{"key":"lin_api_testkey"}' >/dev/null; for i in $(seq 1 30); do api /api/linear | grep -q '"checking"' || break; sleep 0.3; done
+mkdir -p "$T/bin"; [ -f "$T/bin/gh" ] && cp "$T/bin/gh" "$T/gh.keep2"
+cat > "$T/bin/gh" <<'GH'
+#!/bin/sh
+# a stand-in GitHub CLI: its open issues; "issue create" logged, the new issue printed
+case "$1 $2" in
+  "issue list") echo '[{"number":12,"title":"Login fails with an empty password","body":"Steps: submit the form with no password.","url":"https://github.com/me/app/issues/12"},{"number":15,"title":"Server crashes when PORT isn'"'"'t a number","body":"PORT=abc npm start","url":"https://github.com/me/app/issues/15"}]' ;;
+  "issue create") printf '%s\n' "$@" > "$GH_LOG_DIR/gh_create.txt"; shift 2; while [ $# -gt 0 ]; do [ "$1" = "--body-file" ] && cat "$2" > "$GH_LOG_DIR/gh_body.txt"; shift; done; echo "https://github.com/me/app/issues/99" ;;
+  *) echo "unknown" >&2; exit 1 ;;
+esac
+GH
+sed -i "s#\$GH_LOG_DIR#$T#g" "$T/bin/gh"; chmod +x "$T/bin/gh"
+mkdir -p "$T/ghl" && (cd "$T/ghl" && git init -q)
+GL=$(api /api/new "{\"folder\":\"$T/ghl\"}" | num id)
+ok "GitHub and Linear: a team, or an issue, that isn't one, refused" "api /api/linear/gh2lin '{\"id\":$GL}' | grep -q 'Which team' && api /api/linear/lin2gh '{\"id\":$GL,\"issue\":\"a b\"}' | grep -q 'Which issue'"
+api /api/linear/gh2lin "{\"id\":$GL,\"team\":\"ENG\"}" >/dev/null
+for i in $(seq 1 30); do said $GL 'Copied 2 GitHub issues' && break; sleep 0.3; done
+ok "GitHub and Linear: the open GitHub issues, each a Linear issue in the team, from GitHub said under its description; said" "said $GL 'Copied 2 GitHub issues to Linear (team ENG), each linked back.' && python3 -c \"import json,sys; L=[json.loads(l) for l in open('$T/linear2.log')]; C=[x for x in L if x['op']=='create']; sys.exit(0 if len(C)==2 and C[1]['title']==\\\"Server crashes when PORT isn't a number\\\" and C[0]['description'].endswith('From GitHub: https://github.com/me/app/issues/12') else 1)\" && grep -q 'gh:https://github.com/me/app/issues/12' '$T/data/linear_links.json'"
+api /api/linear/gh2lin "{\"id\":$GL,\"team\":\"ENG\"}" >/dev/null
+for i in $(seq 1 30); do said $GL 'Nothing new to copy' && break; sleep 0.3; done
+ok "GitHub and Linear: each once: nothing new the second time, said" "said $GL 'Nothing new to copy: every open GitHub issue is in Linear already.' && [ \$(grep -c '\"create\"' '$T/linear2.log') = 2 ]"
+api /api/linear/lin2gh "{\"id\":$GL,\"issue\":\"ENG-42\"}" >/dev/null
+for i in $(seq 1 30); do said $GL 'Copied ENG-42 to GitHub' && break; sleep 0.3; done
+ok "GitHub and Linear: a Linear issue to GitHub (\"ENG-42: title\", its description, from Linear), the GitHub issue on the Linear issue; said" "said $GL 'Copied ENG-42 to GitHub: https://github.com/me/app/issues/99 (linked on the Linear issue)' && grep -qx 'ENG-42: Validate the PORT setting' '$T/gh_create.txt' && grep -q 'From Linear: https://linear.app/acme/issue/ENG-42' '$T/gh_body.txt' && grep -q '\"op\": \"attach\", \"issue\": \"ENG-42\", \"url\": \"https://github.com/me/app/issues/99\"' '$T/linear2.log'"
+cat > "$T/ghlpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$GL']", timeout=8000); pg.click("[data-id='$GL']"); pg.wait_for_selector("#lngh2btn", timeout=8000)
+    pg.click("#lnl2gbtn"); pg.wait_for_selector("#lnsx", timeout=5000); pg.fill("#lnsx", "ENG-43"); pg.click("#lnsgo")
+    pg.wait_for_function("document.body.innerText.includes('Copied ENG-43 to GitHub: https://github.com/me/app/issues/99')", timeout=8000); print("COPIED"); b.close()
+PY
+python3 "$T/ghlpage.py" > "$T/ghlpage.txt" 2>&1
+ok "the remote page: Copy GitHub issues to Linear, and a Linear issue to GitHub, beside the spec's Linear buttons" "grep -q COPIED '$T/ghlpage.txt'"
+kill $LIN2PID 2>/dev/null; [ -f "$T/gh.keep2" ] && cp "$T/gh.keep2" "$T/bin/gh"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

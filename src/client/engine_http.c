@@ -1890,9 +1890,10 @@ static int h_linear_spec(Engine *e, int thread, int what, const char *arg, char 
 {
     cJSON *b = cJSON_CreateObject();
     cJSON_AddNumberToObject(b, "id", thread);
-    if (what == 0) cJSON_AddStringToObject(b, "team", arg ? arg : "");
-    if (what == 1) cJSON_AddStringToObject(b, "issue", arg ? arg : "");
-    cJSON *o = get(e->self, "POST", what == 0 ? "/api/linear/spec_send" : what == 1 ? "/api/linear/spec_add" : "/api/linear/done", b, NULL, err, errcap);
+    if (what == 0 || what == 3) cJSON_AddStringToObject(b, "team", arg ? arg : "");
+    if (what == 1 || what == 4) cJSON_AddStringToObject(b, "issue", arg ? arg : "");
+    static const char *const path[5] = { "/api/linear/spec_send", "/api/linear/spec_add", "/api/linear/done", "/api/linear/gh2lin", "/api/linear/lin2gh" };   /* (3, 4: roadmap 140) */
+    cJSON *o = get(e->self, "POST", path[what >= 0 && what < 5 ? what : 2], b, NULL, err, errcap);
     cJSON_Delete(b);
     if (!o) return 0;
     cJSON_Delete(o);

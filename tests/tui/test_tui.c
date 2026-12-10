@@ -1942,10 +1942,17 @@ int main(void)
     {   /* Linear (roadmap 116): Ctrl+K asks for the key once (checked with Linear: a stand-in); then your issues; one started here */
         char lc[1200];
         if (system("pkill -f '[f]ake_linear.py 38895' 2>/dev/null")) {}
+        {   /* a stand-in gh for GitHub and Linear (roadmap 140): its open issues; "issue create" prints the new one; anything else, as if it weren't there */
+            char gp[700];
+            snprintf(gp, sizeof gp, "mkdir -p %s/bin && printf '%%s\n' '#!/bin/sh' 'case \"$1 $2\" in' "
+                     "'  \"issue list\") echo '\\''[{\"number\":12,\"title\":\"Login fails with an empty password\",\"body\":\"Steps.\",\"url\":\"https://github.com/me/app/issues/12\"}]'\\'' ;;' "
+                     "'  \"issue create\") echo https://github.com/me/app/issues/99 ;;' '  *) exit 1 ;;' 'esac' > %s/bin/gh && chmod +x %s/bin/gh", dir, dir, dir);
+            if (system(gp)) {}
+        }
         snprintf(lc, sizeof lc, "python3 tests/fake_linear.py 38895 %s/linear.log >/dev/null 2>&1 & echo $! > %s/linear.pid; "
-                 "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt C3CODE_LINEAR_URL=http://127.0.0.1:38895/graphql "
+                 "kill $(cat %s/pid); sleep 0.5; FAKE_HOOK=1 FAKE_STREAM_MS=10 FAKE_STEPS=2 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt C3CODE_LINEAR_URL=http://127.0.0.1:38895/graphql PATH=%s/bin:$PATH "
                  "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1.5",
-                 dir, dir, dir, dir, dir, dir, dir, dir);
+                 dir, dir, dir, dir, dir, dir, dir, dir, dir);
         if (system(lc)) {}
         pump();
         if (screen_has("Needs your approval")) { pl_pty_write(p, "\x1b", 1); wait_for("Approval hidden", 1000); }
@@ -1989,6 +1996,21 @@ int main(void)
         pl_pty_write(p, "mark the linear issue done", 26); pump();
         pl_pty_write(p, "\r", 1);
         int done = wait_for("Linear: ENG-42 is Done (with a summary comment).", 15000);
+        /* (GitHub and Linear, roadmap 140: the repository's GitHub issue copied to a team; a Linear issue to GitHub) */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "copy github issues to linear", 28); pump();
+        pl_pty_write(p, "\r", 1);
+        int g_asked = wait_for("Copy GitHub issues to Linear", 4000) && wait_for("which team?", 2000);
+        pl_pty_write(p, "ENG\r", 4);
+        int g_copied = g_asked && wait_for("Copied 1 GitHub issue to Linear (team ENG)", 15000);
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "copy a linear issue to github", 29); pump();
+        pl_pty_write(p, "\r", 1);
+        int l_asked = wait_for("Copy a Linear issue to GitHub", 4000) && wait_for("which issue?", 2000);
+        pl_pty_write(p, "ENG-43\r", 7);
+        int l_copied = l_asked && wait_for("Copied ENG-43 to GitHub: https://github.com/me/app/issues/99", 15000);
+        if (!(g_asked && g_copied && l_asked && l_copied)) { printf("    (140: gh2lin asked %d copied %d; lin2gh asked %d copied %d)\n", g_asked, g_copied, l_asked, l_copied); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("GitHub and Linear from c3 tui's Ctrl+K: the repository's GitHub issues copied to a team; a Linear issue copied to GitHub; said", g_asked && g_copied && l_asked && l_copied);
         snprintf(lc, sizeof lc, "kill $(cat %s/linear.pid) 2>/dev/null", dir);
         if (system(lc)) {}
         if (!(asked && masked && con && listed && started)) { printf("    (116: asked %d masked %d con %d listed %d started %d)\n", asked, masked, con, listed, started); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
