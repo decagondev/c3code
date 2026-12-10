@@ -3122,6 +3122,24 @@ with sync_playwright() as p:
 PY
 python3 "$T/rvpage.py" > "$T/rvpage.txt" 2>&1
 ok "the remote page: Review changes: the changed files, a diff coloured, what changed, a new file removed, a message drafted, a commit made" "grep -q 'FILES 2 2 files changed' '$T/rvpage.txt' && grep -q 'DIFF 1 1 True' '$T/rvpage.txt' && grep -q EXPLAINED '$T/rvpage.txt' && grep -q REMOVED '$T/rvpage.txt' && grep -q DRAFTED '$T/rvpage.txt' && grep -q COMMITTED '$T/rvpage.txt' && [ ! -e '$T/rv/scratch.txt' ] && git -C '$T/rv' log -1 --format=%s | grep -qx 'Make the port 8080'"
+# --- loops on the remote page (roadmap 144): a thread's loops; paused, resumed, stopped; one started from the page ---
+mkdir -p "$T/lpg" && (cd "$T/lpg" && git init -q)
+LPG=$(api /api/new "{\"folder\":\"$T/lpg\"}" | num id)
+api /api/loops "{\"id\":$LPG,\"kind\":\"custom\",\"goal\":\"tidy the loop page\",\"check\":\"sleep 1\",\"max_iterations\":40}" >/dev/null
+cat > "$T/lppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1100})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$LPG']", timeout=8000); pg.click("[data-id='$LPG']"); pg.wait_for_selector("#loopsbtn", timeout=8000)
+    pg.click("#loopsbtn"); pg.wait_for_selector("#lpbox", timeout=5000); print("ROW", pg.inner_text("#lpbox .lpr").split("\n")[0])
+    pg.click("[data-lpa='pause']"); pg.wait_for_function("document.getElementById('lpbox') && document.getElementById('lpbox').textContent.includes('Custom · paused')", timeout=8000); print("PAUSED")
+    pg.click("[data-lpa='pause']"); pg.wait_for_function("document.getElementById('lpbox') && !document.getElementById('lpbox').textContent.includes('Custom · paused')", timeout=8000); print("RESUMED")
+    pg.click("[data-lpa='stop']"); pg.click("[data-lpa='stop']"); pg.wait_for_function("document.getElementById('lpbox') && document.getElementById('lpbox').textContent.includes('Custom · stopped')", timeout=8000); print("STOPPED")
+    pg.select_option("#lpkind", "qa"); pg.fill("#lpcheck", "true"); pg.click("#lpstart")
+    pg.wait_for_function("document.getElementById('lpbox') && document.getElementById('lpbox').textContent.includes('QA · done')", timeout=15000); print("QADONE"); b.close()
+PY
+python3 "$T/lppage.py" > "$T/lppage.txt" 2>&1
+ok "the remote page: Loops: the thread's loop, paused, resumed and stopped (asked twice); a QA loop started from the page, done" "grep -q 'ROW Custom' '$T/lppage.txt' && grep -q PAUSED '$T/lppage.txt' && grep -q RESUMED '$T/lppage.txt' && grep -q STOPPED '$T/lppage.txt' && grep -q QADONE '$T/lppage.txt' && said $LPG 'Loop stopped after'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

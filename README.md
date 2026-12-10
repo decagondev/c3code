@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.09: Loops on the remote page (round 90, feature 144; plan of record step 145). Feature 144 is done.
+- The remote page now has "Loops" in a thread, as c3 tui's
+  Loops: each loop (its kind, state, stage, iteration, a
+  triage's count, why it stopped), Pause, Resume (or "Approve
+  the plan" for a plan waiting for you), Stop (asked twice), a
+  goal's report and a triage's results.
+- "Start a loop" there too: custom, Understand → Plan → Execute
+  → Reflect, QA (its test command), the spec, or a goal, with
+  an iteration limit.
+- Nothing new on c3code-server.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.08: Reviewing the changes on the remote page (round 89, feature 143; plan of record step 144). Feature 143 is done.
 - The remote page now has "Review changes" in a thread, as c3
   tui and the desktop do: the changed files with their counts,
