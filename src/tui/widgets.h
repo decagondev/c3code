@@ -55,6 +55,7 @@ void palette_draw(Palette *p, Screen *s, const Theme *th);
 typedef struct { const char *title, *body, *buttons[3]; int nb, sel; } Modal;
 int modal_key(Modal *m, const TermKey *k);   /* -1: still open; -2: cancelled (Esc); else the button chosen */
 void modal_draw(Modal *m, Screen *s, const Theme *th);
+int modal_field_y(const Modal *m, Screen *s);   /* the row under a modal's body, for an answer field, however many lines the body took */
 
 /* The bottom line: what's going on, and the keys that matter now. */
 void status_draw(Screen *s, Rect r, const char *left, const char *hints, const Theme *th);

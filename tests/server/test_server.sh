@@ -3060,6 +3060,42 @@ PY
 python3 "$T/ghlpage.py" > "$T/ghlpage.txt" 2>&1
 ok "the remote page: Copy GitHub issues to Linear, and a Linear issue to GitHub, beside the spec's Linear buttons" "grep -q COPIED '$T/ghlpage.txt'"
 kill $LIN2PID 2>/dev/null; [ -f "$T/gh.keep2" ] && cp "$T/gh.keep2" "$T/bin/gh"
+# --- Ralph and triage loops (roadmap 141): the same prompt in a fresh session each time; tickets triaged ten a turn, the results most urgent first, some onto the board ---
+mkdir -p "$T/rl" "$T/tri" && (cd "$T/rl" && git init -q) && (cd "$T/tri" && git init -q)
+RL=$(api /api/new "{\"folder\":\"$T/rl\"}" | num id)
+ok "Ralph: no prompt, refused, said why" "api /api/loops '{\"id\":$RL,\"kind\":\"ralph\"}' | grep -q 'a prompt, please'"
+api /api/loops "{\"id\":$RL,\"kind\":\"ralph\",\"goal\":\"tidy one thing\",\"max_iterations\":2}" >/dev/null
+for i in $(seq 1 60); do said $RL 'Loop .* after 2 iterations' && break; sleep 0.4; done
+ok "Ralph: started as Ralph; the same prompt again, in a fresh session" "said $RL 'Loop started (Ralph: the same prompt, a fresh session each time)' && said $RL 'Loop iteration 2 (fresh session)' && INL 'tidy one thing' 'len(L)>=2'"
+TRI=$(api /api/new "{\"folder\":\"$T/tri\"}" | num id)
+TKS=$(python3 -c "import json; print(json.dumps('\n'.join(('Ticket %d: server crash at boot' % i) if i % 3 == 0 else ('Ticket %d: login fails on step %d' % (i, i)) if i % 2 else ('Ticket %d: a nicer colour' % i) for i in range(1, 13))))")
+ok "triage: nothing to triage, refused, said why" "api /api/loops '{\"id\":$TRI,\"kind\":\"triage\",\"tickets\":\"   \"}' | grep -q 'No tickets'"
+api /api/loops "{\"id\":$TRI,\"kind\":\"triage\",\"tickets\":$TKS}" >/dev/null
+for i in $(seq 1 60); do api "/api/loops/triage?id=$TRI" | grep -q '"state":"done"' && break; sleep 0.4; done
+trj() { api "/api/loops/triage?id=$TRI" | python3 -c "import json,sys; j=json.load(sys.stdin); R=j['results']; sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "triage: loaded, ten tickets a turn, each batch collected as the desktop says it" "said $TRI 'Loaded 12 tickets.' && said $TRI 'Triaged 10 of 12 tickets so far.' && said $TRI 'Triaged 12 of 12 tickets so far.' && said $TRI 'every ticket is triaged'"
+ok "triage: the results most urgent first, and the desktop's Markdown table" "trj 'j[\"tickets\"]==12 and j[\"triaged\"]==12 and [r[\"priority\"] for r in R]==sorted(r[\"priority\"] for r in R) and R[0][\"id\"]==\"T3\" and j[\"markdown\"].startswith(\"Ticket triage: 12 tickets, most urgent first.\") and \"| T3 | Ticket 3: server crash at boot | bug | P0 |\" in j[\"markdown\"]' && said $TRI 'Ticket triage: 12 tickets, most urgent first.'"
+api /api/loops/triage/board "{\"id\":$TRI,\"tickets\":[\"T3\",\"T1\"]}" >/dev/null
+ok "triage: two onto the board's backlog, as the desktop's cards" "said $TRI 'Added 2 tickets to the board.s backlog.' && api /api/board | grep -q 'Fix ticket T3: Ticket 3: server crash at boot' && api /api/board | grep -q 'Fix ticket T1: Ticket 1: login fails on step 1'"
+mkdir -p "$T/bin"; [ -f "$T/bin/gh" ] && cp "$T/bin/gh" "$T/gh.keep3"
+printf '#!/bin/sh\ncase "$1 $2" in\n  "issue list") echo %s ;;\n  *) exit 1 ;;\nesac\n' "'[{\"number\":12,\"title\":\"Login fails with an empty password\",\"body\":\"Steps.\"},{\"number\":15,\"title\":\"Server crashes when PORT is not a number\",\"body\":\"PORT=abc\"}]'" > "$T/bin/gh"; chmod +x "$T/bin/gh"
+TRG=$(api /api/new "{\"folder\":\"$T/tri\"}" | num id)
+api /api/loops "{\"id\":$TRG,\"kind\":\"triage\"}" >/dev/null
+for i in $(seq 1 60); do api "/api/loops/triage?id=$TRG" | grep -q '"state":"done"' && break; sleep 0.4; done
+ok "triage: no tickets given, the repository's open GitHub issues" "said $TRG 'Loaded 2 tickets.' && api '/api/loops/triage?id=$TRG' | python3 -c \"import json,sys; R=json.load(sys.stdin)['results']; sys.exit(0 if [r['id'] for r in R]==['15','12'] else 1)\""
+[ -f "$T/gh.keep3" ] && cp "$T/gh.keep3" "$T/bin/gh"
+cat > "$T/tripage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$TRI']", timeout=8000); pg.click("[data-id='$TRI']"); pg.wait_for_selector("#trresbtn", timeout=8000)
+    pg.click("#trresbtn"); pg.wait_for_selector("#tribox", timeout=5000); print("FIRST", pg.locator("#tribox label.trr").first.inner_text().split("\n")[0])
+    pg.check("[data-tri='T6']"); pg.click("#tribd"); pg.wait_for_function("document.getElementById('trisaid').textContent.startsWith('Added 1 ticket')", timeout=5000); print("ADDED")
+    pg.click("#trix"); pg.click("#tribtn"); pg.fill("#lpin", "Ticket A: the page is blank"); pg.click("#lpgo")
+    pg.wait_for_function("document.body.innerText.includes('Loaded 1 ticket.')", timeout=8000); print("STARTED"); b.close()
+PY
+python3 "$T/tripage.py" > "$T/tripage.txt" 2>&1
+ok "the remote page: ticket triage: the results most urgent first; one onto the board; a triage started from pasted tickets" "grep -q 'FIRST *P0 #T3 Ticket 3: server crash at boot' '$T/tripage.txt' && grep -q ADDED '$T/tripage.txt' && grep -q STARTED '$T/tripage.txt' && api /api/board | grep -q 'Fix ticket T6'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

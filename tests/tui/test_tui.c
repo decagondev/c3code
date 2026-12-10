@@ -62,6 +62,17 @@ static int wait_for(const char *want, int ms)
     return 0;
 }
 
+static int wait_gone(const char *what, int ms)   /* until a prompt has really closed: an Esc and the next key in one read is Alt+key */
+{
+    for (int t = 0; t < ms; t += 20) {
+        pump();
+        if (!screen_has(what)) return 1;
+        struct timespec ts = { 0, 20 * 1000000 };
+        nanosleep(&ts, NULL);
+    }
+    return 0;
+}
+
 static void check(const char *what, int ok)
 {
     g_run++;
@@ -2397,6 +2408,35 @@ int main(void)
         if (!(asked && started && listed && shown && sent && stopped && gone)) { printf("    (139: asked %d started %d listed %d shown %d sent %d stopped %d gone %d)\n", asked, started, listed, shown, sent, stopped, gone); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("background processes, in c3 tui's Ctrl+K: one started; listed, running; its output shown; sent to the agent; stopped, the whole tree", asked && started && listed && shown && sent && stopped && gone);
         wait_for("Message", 3000);
+    }
+    {   /* Ralph and triage loops (roadmap 141): a Ralph loop asks for its prompt; tickets triaged; the results in the document view */
+        for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "start a ralph loop", 18); pump();
+        pl_pty_write(p, "\r", 1);
+        int r_asked = wait_for("Start a Ralph loop", 4000) && wait_for("the same one goes each time", 2000);
+        pl_pty_write(p, "\x1b", 1); pump();
+        wait_gone("Start a Ralph loop", 3000);   /* ("Message" is on the screen under the prompt too) */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "triage tickets", 14); pump();
+        pl_pty_write(p, "\r", 1);
+        int t_asked = wait_for("Triage tickets", 4000) && wait_for("between them; empty:", 2000);
+        pl_pty_write(p, "Ticket A: the app crashes at start ;; Ticket B: login fails\r", 60);
+        int started = t_asked && wait_for("Loops", 4000);
+        pl_pty_write(p, "\x1b", 1); pump();
+        wait_for("Message", 3000);
+        int shown = 0;
+        for (int k = 0; started && k < 20 && !shown; k++) {
+            struct timespec ts = { 0, 500 * 1000000 }; nanosleep(&ts, NULL);
+            pl_pty_write(p, "\x0b", 1); pump();
+            pl_pty_write(p, "ticket triage results", 21); pump();
+            pl_pty_write(p, "\r", 1);
+            shown = wait_for("2 of 2 tickets triaged", 1500) && screen_has("most urgent first") && screen_has("P0");
+            pl_pty_write(p, "\x1b", 1); pump();
+            wait_for("Message", 2000);
+        }
+        if (!(r_asked && t_asked && started && shown)) { printf("    (141: ralph asked %d; triage asked %d started %d shown %d)\n", r_asked, t_asked, started, shown); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("Ralph and triage loops in c3 tui's Ctrl+K: a Ralph loop's prompt asked; tickets triaged; the results, most urgent first", r_asked && t_asked && started && shown);
     }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));

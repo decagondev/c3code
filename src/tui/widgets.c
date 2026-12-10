@@ -393,10 +393,8 @@ int modal_key(Modal *m, const TermKey *k)
     return -1;
 }
 
-void modal_draw(Modal *m, Screen *s, const Theme *th)
+static int modal_lines(const Modal *m, int w)   /* its body's lines, wrapped at words as they're drawn (a word moved down takes a line) */
 {
-    int W = screen_cols(s), H = screen_rows(s);
-    int w = W > 70 ? 60 : W - 4;
     int lines = 0;
     for (const char *p = m->body ? m->body : ""; ; ) {   /* its lines, wrapped at words as they're drawn below (a word moved down takes a line) */
         const char *e = p, *brk = NULL;
@@ -414,9 +412,28 @@ void modal_draw(Modal *m, Screen *s, const Theme *th)
         if (!*e) break;
         p = e + 1;
     }
-    int h = lines + 5;
+    return lines;
+}
+
+static Rect modal_rect(const Modal *m, Screen *s)
+{
+    int W = screen_cols(s), H = screen_rows(s);
+    int w = W > 70 ? 60 : W - 4;
+    int h = modal_lines(m, w) + 5;
     if (h > H - 2) h = H - 2;
     Rect r = { (W - w) / 2, (H - h) / 2, w, h };
+    return r;
+}
+
+int modal_field_y(const Modal *m, Screen *s)
+{
+    Rect r = modal_rect(m, s);
+    return r.y + r.h - 3;
+}
+
+void modal_draw(Modal *m, Screen *s, const Theme *th)
+{
+    Rect r = modal_rect(m, s);
     screen_fill(s, r.x, r.y, r.w, r.h, ' ', th->text);
     box_draw(s, r, m->title, th, 1);
     int y = r.y + 2;

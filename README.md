@@ -2,6 +2,30 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.06: Ralph and triage loops, beyond the desktop (round 87, feature 141; plan of record step 142). Feature 141 is done; a triage's fix batch and GitHub labels are next.
+- c3code-server now runs the desktop's last two kinds of loop.
+  Ralph: the same prompt each time, in a fresh session, until
+  the agent says it's done or a limit stops it.
+- Ticket triage: pasted tickets, or the repository's open GitHub
+  issues; ten a turn, the agent reading the code and changing
+  nothing; each batch's answers collected ("Triaged 10 of 12
+  tickets so far."); then the results, most urgent first, as the
+  desktop's Markdown table.
+- The remote page has "Start a Ralph loop…", "Triage tickets…"
+  and "Ticket triage results" (tick some and add them to the
+  board's backlog; copy the table). c3 tui has the same three in
+  Ctrl+K, and both kinds under "Start a loop on this thread…".
+- c3code-server: `POST /api/loops` takes `ralph` and `triage`
+  (with `tickets`); `GET /api/loops/triage?id=`; `POST
+  /api/loops/triage/board` {id, tickets}.
+- Fixed on the way: a new loop could take the place of a
+  finished one still holding results; finished loops are reused
+  oldest first now.
+- Fixed in c3 tui: a question with a three-line prompt (the
+  goal, triage tickets) drew its answer field over the prompt's
+  last line; the field goes under the prompt now.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v3.05: GitHub and Linear, beyond the desktop (round 86, feature 140; plan of record step 141). Feature 140 is done.
 - On c3code-server, a thread's repository's open GitHub issues
   can be copied into a Linear team, as the desktop's "Copy

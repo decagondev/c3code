@@ -42,6 +42,7 @@
 #include "work/cross_review.h"
 #include "work/share_page.h"
 #include "work/turn_steps.h"
+#include "work/triage_parse.h"
 #include "work/focus.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
@@ -1178,7 +1179,7 @@ static char *smem_digest(const HThread *o)   /* what the agent is given (work/me
 }
 
 /* ---- loops (work/loop_core, roadmap 3f-1b): the core decides; this sends, runs the check, shows. Custom, Understand -> Plan
- * -> Execute -> Reflect, and QA; Ralph and triage are the desktop's for now. Every message as the desktop says it. ---- */
+ * -> Execute -> Reflect, QA, Ralph and ticket triage (roadmap 141). Every message as the desktop says it. ---- */
 
 static int thread_send(HThread *t, const char *shown);   /* (below) */
 typedef struct {
@@ -1186,6 +1187,7 @@ typedef struct {
     GoalCore *gc;               /* a goal's (LCK_GOAL, work/goal_core): its journal, milestones, checkpoints; owned */
     char name[96];              /* a goal's name */
     int want_start;             /* a goal back after a restart: the main loop starts its next turn */
+    char **tickets, **results; int nresults;   /* ticket triage (roadmap 141): the tickets (core.ntickets of them); each batch's JSON lines, collected */
 } SLoop;
 static SLoop g_loops[16];
 static int g_loop_seq;
@@ -1196,6 +1198,33 @@ static void sloop_start_iter(SLoop *L);
 
 static SLoop *sloop_by_id(int id) { for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].id == id) return &g_loops[i]; return NULL; }
 static int sloop_active(const SLoop *L) { return L->core.state == LCS_STARTING || L->core.state == LCS_RUNNING || L->core.state == LCS_CHECKING; }
+
+static int striage_cmp(const void *a, const void *b)   /* most urgent first (work/triage_parse's rank); ties as they came */
+{
+    cJSON *x = cJSON_Parse(*(char *const *)a), *y = cJSON_Parse(*(char *const *)b);
+    int r = triage_priority_rank(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(x, "priority"))) - triage_priority_rank(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(y, "priority")));
+    cJSON_Delete(x); cJSON_Delete(y);
+    return r ? r : (a > b) - (a < b);
+}
+static void striage_sort(SLoop *L) { if (L->nresults > 1) qsort(L->results, (size_t)L->nresults, sizeof *L->results, striage_cmp); }
+static char *striage_md(SLoop *L)   /* the desktop's "Copy as Markdown" table, most urgent first (a new string) */
+{
+    striage_sort(L);
+    size_t cap = 300;
+    for (int i = 0; i < L->nresults; i++) cap += strlen(L->results[i]) + 40;
+    char *b = malloc(cap);
+    if (!b) return NULL;
+    size_t n = (size_t)snprintf(b, cap, "Ticket triage: %d ticket%s, most urgent first.\n\n| # | Title | Type | Priority | Area | Effort | Next |\n|---|---|---|---|---|---|---|\n", L->nresults, L->nresults == 1 ? "" : "s");
+    for (int i = 0; i < L->nresults && n < cap; i++) {
+        cJSON *j = cJSON_Parse(L->results[i]);
+        const char *f[7] = { "id", "title", "type", "priority", "area", "effort", "next" };
+        for (int k = 0; k < 7 && n < cap; k++) { const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, f[k])); n += (size_t)snprintf(b + n, cap - n, "| %s ", v ? v : ""); }
+        if (n < cap) n += (size_t)snprintf(b + n, cap - n, "|\n");
+        cJSON_Delete(j);
+    }
+    return b;
+}
+static void sloop_free_triage(SLoop *L) { for (int i = 0; i < L->core.ntickets && L->tickets; i++) free(L->tickets[i]); free(L->tickets); L->tickets = NULL; triage_free(L->results, L->nresults); L->results = NULL; L->nresults = 0; }
 
 static void sloop_finish(SLoop *L, int state, const char *why)
 {
@@ -1312,6 +1341,20 @@ static void sloop_check_deliver(void *arg)   /* main thread: the core decides; t
     free(c->out);
     free(c);
     for (int i = 0; i < st.nsay; i++) add_entry(t, st.say_error[i] ? "error" : "info", st.say[i], 1);
+    if (st.collect) {   /* a triage's batch: its JSON lines, as the desktop collects them (work/triage) */
+        char *rep = last_reply(t), **res = NULL;
+        int n2 = triage_results(rep, &res);
+        free(rep);
+        for (int i = 0; i < n2; i++) { char **nv = realloc(L->results, (size_t)(L->nresults + 1) * sizeof *nv); if (!nv) { free(res[i]); continue; } L->results = nv; L->results[L->nresults++] = res[i]; }
+        free(res);
+        char line[120];
+        snprintf(line, sizeof line, "Triaged %d of %d tickets so far.", L->nresults, L->core.ntickets);
+        add_entry(t, "info", line, 1);
+    }
+    if (st.show_results) {   /* every ticket: the table, most urgent first */
+        char *md = striage_md(L);
+        if (md) { add_entry(t, "info", md, 1); free(md); }
+    }
     if (st.action == LA_RECHECK) { sloop_run_check(L); return; }
     if (st.action == LA_FINISH) { sloop_finish(L, st.state, st.why); return; }
     if (st.stop_session && t->proc) {   /* fresh context: a new session for the next one */
@@ -1341,7 +1384,7 @@ static void sloop_start_iter(SLoop *L)
         int nn = 0;
         if (done_load(t->folder, &dd) == 1) for (int k = 0; k < dd.n; k++) names[nn++] = dd.c[k].name;
         pr = goal_prompt(L->gc, L->core.iter, names, nn, L->core.last_check, 1);
-    } else pr = loop_core_prompt(&L->core, L->goal ? L->goal : "", NULL);
+    } else pr = loop_core_prompt(&L->core, L->goal ? L->goal : "", (const char *const *)L->tickets);
     if (L->core.kind == LCK_UPER) sroute_apply(t, L->core.stage != 3, L->core.stage == 3 ? "executing plan steps" : "this stage");   /* (model routing, roadmap 134: the desktop's) */
     L->awaiting = 1;
     if (!thread_send(t, pr)) { L->awaiting = 0; sloop_finish(L, LCS_FAILED, "couldn't reach the agent"); }
@@ -1390,6 +1433,7 @@ static cJSON *sloop_json(const SLoop *L)
     cJSON_AddStringToObject(o, "state", k_ls_names[L->core.state]);
     cJSON_AddNumberToObject(o, "iteration", L->core.iter);
     if (L->core.kind == LCK_UPER) cJSON_AddStringToObject(o, "stage", k_loop_core_stage[L->core.stage]);
+    if (L->core.kind == LCK_TRIAGE) { cJSON_AddNumberToObject(o, "tickets", L->core.ntickets); cJSON_AddNumberToObject(o, "triaged", L->nresults); }   /* (roadmap 141) */
     cJSON_AddStringToObject(o, "why", L->why);
     if (L->gc) {   /* a goal: where it stands */
         const HThread *t = by_id(L->tid);
@@ -5464,7 +5508,7 @@ static void api_main(void *arg)
     HThread *t = id ? by_id(id) : NULL;
     snprintf(g_actor, sizeof g_actor, "%s", j->who);   /* who's asking (work/share_core): every entry they make carries it */
     g_admin = j->admin;
-    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", "/api/doctor", "/api/routing", NULL };
+    static const char *k_owner_only[] = { "/api/board", "/api/backlog", "/api/batch", "/api/races", "/api/plugins/reload", "/api/spending", "/api/people", "/api/packs", "/api/team", "/api/local/", "/api/traces", "/api/trace_export", "/api/trace_view", "/api/trace_local", "/api/plain/settings", "/api/signin", "/api/plans", "/api/automations", "/api/notify", "/api/linear", "/api/doctor", "/api/routing", "/api/loops/triage/board", NULL };
     int owner_only = !strcmp(r->path, "/api/plugins") && strcmp(r->method, "POST");
     for (int k = 0; k_owner_only[k] && !owner_only; k++) owner_only = !strncmp(r->path, k_owner_only[k], strlen(k_owner_only[k]));
     const char *why = NULL;
@@ -7157,15 +7201,102 @@ static void api_main(void *arg)
             if (t->tn.appr.why_kind[0]) cJSON_AddStringToObject(ap, "why", t->tn.appr.why_kind);   /* why it asks: "rule", "classifier"... */
         }
         j->resp = reply(200, o, &j->resp_len);
+    } else if (!strcmp(r->path, "/api/loops/triage") || !strcmp(r->path, "/api/loops/triage/board")) {   /* the thread's last ticket triage (roadmap 141): its results, most urgent first; some onto the board */
+        SLoop *L = NULL;
+        for (int i = 0; t && i < 16; i++) if (g_loops[i].used && g_loops[i].tid == t->id && g_loops[i].core.kind == LCK_TRIAGE && (!L || g_loops[i].id > L->id)) L = &g_loops[i];
+        if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else if (!L) j->resp = err_reply(404, "No ticket triage in this thread yet.", &j->resp_len);
+        else if (!strcmp(r->method, "POST")) {
+            const cJSON *ids = cJSON_GetObjectItemCaseSensitive(in, "tickets"), *x;
+            int added = 0;
+            striage_sort(L);
+            cJSON_ArrayForEach(x, ids) {
+                const char *want = cJSON_GetStringValue(x);
+                for (int i = 0; want && i < L->nresults; i++) {
+                    cJSON *rj = cJSON_Parse(L->results[i]);
+                    const char *rid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(rj, "id"));
+                    if (rid && !strcmp(rid, want)) {   /* the desktop's card */
+                        char task[1600];
+                        const char *f[6] = { "title", "type", "priority", "area", "next", NULL };
+                        const char *v[5];
+                        for (int k = 0; k < 5; k++) { v[k] = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(rj, f[k])); if (!v[k]) v[k] = ""; }
+                        snprintf(task, sizeof task, "Fix ticket %s: %s\n\nTriage notes: %s, %s, area %s. Next step: %s\n\nFix it, add or update a test, and commit with a "
+                                 "message that references the ticket.", rid, v[0], v[1], v[2], v[3], v[4]);
+                        backlog_add(&g_backlog, task, t->wt_main[0] ? t->wt_main : t->folder);
+                        added++;
+                        cJSON_Delete(rj);
+                        break;
+                    }
+                    cJSON_Delete(rj);
+                }
+            }
+            if (!added) j->resp = err_reply(400, "Which tickets: {\"tickets\": [\"12\"]} (their ids).", &j->resp_len);
+            else {
+                save_index();
+                char m[120];
+                snprintf(m, sizeof m, "Added %d ticket%s to the board's backlog.", added, added == 1 ? "" : "s");
+                add_entry(t, "info", m, 1);
+                t->ev_known = 0;
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "added", added);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        } else {
+            striage_sort(L);
+            cJSON *o = sloop_json(L), *a = cJSON_AddArrayToObject(o, "results");
+            for (int i = 0; i < L->nresults; i++) { cJSON *rj = cJSON_Parse(L->results[i]); if (rj) cJSON_AddItemToArray(a, rj); }
+            char *md = striage_md(L);
+            cJSON_AddStringToObject(o, "markdown", md ? md : "");
+            free(md);
+            j->resp = reply(200, o, &j->resp_len);
+        }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/loops")) {   /* a loop on this thread: custom, uper or qa */
         const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "kind")), *goal = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "goal")),
                    *check = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "check"));
         int spec = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "spec")) || (kind && !strcmp(kind, "spec"));   /* work through SPEC.md: one item per iteration, fresh each time */
-        int k = !kind || !strcmp(kind, "custom") || spec ? LCK_CUSTOM : !strcmp(kind, "uper") ? LCK_UPER : !strcmp(kind, "qa") ? LCK_QA : !strcmp(kind, "goal") ? LCK_GOAL : -1;
+        int k = !kind || !strcmp(kind, "custom") || spec ? LCK_CUSTOM : !strcmp(kind, "uper") ? LCK_UPER : !strcmp(kind, "qa") ? LCK_QA : !strcmp(kind, "goal") ? LCK_GOAL
+              : !strcmp(kind, "ralph") ? LCK_RALPH : !strcmp(kind, "triage") ? LCK_TRIAGE : -1;   /* (Ralph and triage: roadmap 141) */
+        char **tks = NULL;   /* a triage's tickets: pasted, or the repository's open GitHub issues (as the desktop loads them, work/triage) */
+        int ntk = 0;
+        char tkwhy[200] = "";
+        if (k == LCK_TRIAGE && t && !t->tn.busy) {
+            const char *tx = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "tickets"));
+            char *src = NULL;
+            if (tx && *tx) src = strdup(tx);
+            else {
+                char gh[1100], cmd[1300];
+                int code = 1;
+                char *o = NULL;
+                if (pl_find_program("gh", gh, sizeof gh)) { snprintf(cmd, sizeof cmd, "'%s' issue list --state open --limit 40 --json number,title,body", gh); o = pl_run(cmd, t->folder, NULL, 4u << 20, 60000, &code); }
+                cJSON *arr = code == 0 && o ? cJSON_Parse(o) : NULL;
+                const cJSON *it;
+                size_t cap = 1, n = 0;
+                cJSON_ArrayForEach(it, arr) { const char *bo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "body")), *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "title")); cap += (ti ? strlen(ti) : 0) + (bo ? (strlen(bo) > 1500 ? 1500 : strlen(bo)) : 0) + 40; }
+                src = cJSON_IsArray(arr) ? malloc(cap) : NULL;
+                if (src) {
+                    src[0] = 0;
+                    cJSON_ArrayForEach(it, arr) {
+                        const cJSON *num = cJSON_GetObjectItemCaseSensitive(it, "number");
+                        const char *bo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "body")), *ti = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "title"));
+                        n += (size_t)snprintf(src + n, cap - n, "#%d %s\n%.1500s\n---\n", cJSON_IsNumber(num) ? num->valueint : 0, ti ? ti : "", bo ? bo : "");
+                    }
+                }
+                if (!src) snprintf(tkwhy, sizeof tkwhy, "No tickets: paste them, or run it where gh lists the repository's GitHub issues (gh, signed in, in a GitHub repository).");
+                cJSON_Delete(arr);
+                free(o);
+            }
+            if (src) ntk = triage_split(src, &tks);
+            free(src);
+            if (!ntk && !tkwhy[0]) snprintf(tkwhy, sizeof tkwhy, "No tickets to triage: paste them (one a line, or blocks between --- lines), or none for the repository's open GitHub issues.");
+            if (!goal) goal = "";
+        }
+        if (k == LCK_RALPH && !goal) goal = NULL;
         SpecInfo spi;
         if (spec) { k = LCK_CUSTOM; if (!goal) goal = k_spec_loop_goal; }
         SLoop *L = NULL;
-        for (int i = 0; i < 16 && !L; i++) if (!g_loops[i].used || (!sloop_active(&g_loops[i]) && g_loops[i].core.state != LCS_PAUSED)) L = &g_loops[i];
+        for (int i = 0; i < 16 && !L; i++) if (!g_loops[i].used) L = &g_loops[i];   /* an unused slot; else the oldest finished loop, one holding a triage's results last (roadmap 141) */
+        for (int pass = 0; pass < 2 && !L; pass++)
+            for (int i = 0; i < 16; i++) if (!sloop_active(&g_loops[i]) && g_loops[i].core.state != LCS_PAUSED && (pass || !g_loops[i].nresults) && (!L || g_loops[i].id < L->id)) L = &g_loops[i];
         int busy_loop = 0;
         for (int i = 0; i < 16; i++) if (g_loops[i].used && g_loops[i].tid == t->id && (sloop_active(&g_loops[i]) || g_loops[i].core.state == LCS_PAUSED)) busy_loop = 1;
         char gerr[300] = "";
@@ -7176,15 +7307,16 @@ static void api_main(void *arg)
             snprintf(wn, sizeof wn, "goal-%.40s", nm && *nm ? nm : "goal");
             gt = worktree_thread_new(t->wt_main[0] ? t->wt_main : t->folder, wn, t->agent, NULL, gerr, sizeof gerr);
         }
-        if (k < 0) j->resp = err_reply(400, "kind: custom, uper, qa, spec or goal (Ralph and triage loops are the desktop's, for now)", &j->resp_len);
+        if (k < 0) j->resp = err_reply(400, "kind: custom, ralph, uper, qa, triage, spec or goal", &j->resp_len);
+        else if (k == LCK_TRIAGE && !ntk && !t->tn.busy && !busy_loop) j->resp = err_reply(400, tkwhy, &j->resp_len);
         else if (k == LCK_GOAL && goal && L && !t->tn.busy && !busy_loop && !gt) j->resp = err_reply(400, gerr[0] ? gerr : "A goal needs a git repository: it runs in its own worktree.", &j->resp_len);
-        else if (!goal && k != LCK_QA) j->resp = err_reply(400, "a goal, please", &j->resp_len);
+        else if (!goal && k != LCK_QA) j->resp = err_reply(400, k == LCK_RALPH ? "a prompt, please: the same one goes each time" : "a goal, please", &j->resp_len);
         else if (k == LCK_QA && (!check || !*check)) j->resp = err_reply(400, "a QA loop needs a check: the test command", &j->resp_len);
         else if (spec && (!sspec_read(t, &spi, NULL, 0) || !spi.next_line)) j->resp = err_reply(409, spi.total ? "Every spec item is done already." : "This project has no SPEC.md with open items yet.", &j->resp_len);
         else if (t->tn.busy || busy_loop) j->resp = err_reply(409, "this thread is busy (a turn, or a loop)", &j->resp_len);
         else if (!L) j->resp = err_reply(503, "too many loops", &j->resp_len);
         else {
-            if (L->used) { loop_core_free(&L->core); free(L->goal); if (L->gc) { goal_free(L->gc); free(L->gc); } }
+            if (L->used) { sloop_free_triage(L); loop_core_free(&L->core); free(L->goal); if (L->gc) { goal_free(L->gc); free(L->gc); } }
             memset(L, 0, sizeof *L);
             if (gt) t = gt;   /* (a goal runs in its own worktree's thread) */
             L->used = 1; L->id = ++g_loop_seq; L->tid = t->id;
@@ -7196,7 +7328,8 @@ static void api_main(void *arg)
             if ((x = cJSON_GetObjectItemCaseSensitive(in, "max_minutes")) && cJSON_IsNumber(x)) L->core.max_minutes = x->valueint;
             if ((x = cJSON_GetObjectItemCaseSensitive(in, "max_cost")) && cJSON_IsNumber(x)) L->core.max_cost = x->valuedouble;
             if ((x = cJSON_GetObjectItemCaseSensitive(in, "stall_limit")) && cJSON_IsNumber(x)) L->core.stall_limit = x->valueint; else L->core.stall_limit = 3;
-            L->core.fresh = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "fresh")) || (spec && !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(in, "fresh")));
+            L->core.fresh = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(in, "fresh")) || ((spec || k == LCK_RALPH) && !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(in, "fresh")));   /* (Ralph: a fresh session each time, the desktop's default) */
+            if (k == LCK_TRIAGE) { L->tickets = tks; L->core.ntickets = ntk; tks = NULL; if (!cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(in, "max_iterations"))) L->core.max_iter = (ntk + 9) / 10 + 1; }
             L->spec = spec;
             L->goal = goal ? strdup(goal) : NULL;
             L->started = (long long)(pl_now_ms() / 1000);
@@ -7221,14 +7354,16 @@ static void api_main(void *arg)
                 goto loop_made;
             }
             char line[300];
-            snprintf(line, sizeof line, "Loop started (%s)%s%s", k == LCK_UPER ? "Understand \xE2\x86\x92 Plan \xE2\x86\x92 Execute \xE2\x86\x92 Reflect" : k == LCK_QA ? "QA" : "custom",
+            snprintf(line, sizeof line, "Loop started (%s)%s%s", k == LCK_UPER ? "Understand \xE2\x86\x92 Plan \xE2\x86\x92 Execute \xE2\x86\x92 Reflect" : k == LCK_QA ? "QA" : k == LCK_RALPH ? "Ralph: the same prompt, a fresh session each time" : k == LCK_TRIAGE ? "ticket triage, ten tickets a turn" : "custom",
                      check ? ": the check is " : "", check ? check : "");
+            if (k == LCK_TRIAGE) { char ln[80]; snprintf(ln, sizeof ln, "Loaded %d ticket%s.", L->core.ntickets, L->core.ntickets == 1 ? "" : "s"); add_entry(t, "info", ln, 1); }
             add_entry(t, "info", spec ? "Working through the spec: one item per iteration, until every item in SPEC.md is ticked." : line, 1);
             if (k == LCK_QA) { L->core.precheck = 1; sloop_run_check(L); }   /* maybe it's green already */
             else sloop_start_iter(L);
             j->resp = reply(200, sloop_json(L), &j->resp_len);
         loop_made:;
         }
+        if (tks) triage_free(tks, ntk);   /* (not taken: refused) */
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/share")) {   /* who else may watch, comment, answer, take control */
         int lv = share_level_parse(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "level")));
         if (lv < 0) j->resp = err_reply(400, "level: private, watch, comment, approve or control", &j->resp_len);

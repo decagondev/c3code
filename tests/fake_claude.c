@@ -41,6 +41,7 @@ static void lifecycle(const char *u, const char *state)   /* (roadmap 88) as 2.1
     snprintf(b, sizeof b, "{\"type\":\"command_lifecycle\",\"command_uuid\":\"%s\",\"state\":\"%s\",\"uuid\":\"fake-lc\",\"session_id\":\"sess-fake\"}", u, state);
     wr(b);
 }
+static char *g_last_full;   /* the last user message's line, whole (a triage batch, roadmap 141) */
 static char g_last_text[256];   /* the last user message's text, roughly (roadmap 48: /usage) */
 static char g_last_uuid[64];
 static HANDLE have_answer;   /* FAKE_ASK: c3code's control_response came */
@@ -416,6 +417,7 @@ static DWORD WINAPI reader(LPVOID p) {
                         fprintf(lf, "user message: %d image block(s), first base64 %zu chars, media %.12s, has text %d\n", imgs, dl, mt ? mt + 14 : "-", strstr(line, "\"type\":\"text\"") != NULL || !imgs);
                         { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); if (tx) fprintf(lf, "  text: %.300s\n", tx); }
                         fclose(lf); } }
+            free(g_last_full); g_last_full = strdup(line);
             { const char *tx = strstr(line, "\"text\":\""); if (!tx) tx = strstr(line, "\"content\":\""); snprintf(g_last_text, sizeof g_last_text, "%.200s", tx ? tx : ""); }   /* (what it was asked last) */
             { const char *uq = strstr(line, "\"uuid\":\""); int k = 0; g_last_uuid[0] = 0; if (uq) { uq += 8; while (*uq && *uq != '"' && k < 63) g_last_uuid[k++] = *uq++; g_last_uuid[k] = 0; } }   /* (its uuid: a declined request names it, roadmap 72) */
             if (strstr(line, "\"priority\":\"next\"")) {   /* a message while it works (roadmap 61): taken into this turn, as the SDK says */
@@ -635,6 +637,29 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
             if (strstr(g_last_text, "clear brief for a coding agent")) {   /* the prompt sharpener's helper (roadmap 112): a brief, fenced as a model sometimes does */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"```\\nFind where the project sets the port.\\n\\nAcceptance criteria:\\n- the port is named, with its file\\n```\"}]},\"session_id\":\"sess-fake\"}");
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"```\\nFind where the project sets the port.\\n\\nAcceptance criteria:\\n- the port is named, with its file\\n```\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
+            if (strstr(g_last_text, "Triage these tickets against this codebase")) {   /* a triage batch (roadmap 141): a JSON line for each ticket, P0 for a crash, P1 for "fails" */
+                char out[16000] = "```jsonl\\n";
+                size_t n = strlen(out);
+                const char *full = g_last_full ? g_last_full : "";   /* (its newlines JSON-escaped: \n as two characters) */
+                for (const char *q = strstr(full, "\\n---\\n#"); q; q = strstr(q + 7, "\\n---\\n#")) {
+                    const char *idp = q + 8, *sp = strchr(idp, ' '), *nl = strstr(idp, "\\n");
+                    if (!sp || (nl && nl < sp)) continue;
+                    char id[32], title[200];
+                    snprintf(id, sizeof id, "%.*s", (int)(sp - idp) < 31 ? (int)(sp - idp) : 31, idp);
+                    size_t tl = nl && nl > sp ? (size_t)(nl - sp - 1) : strlen(sp + 1);
+                    snprintf(title, sizeof title, "%.*s", (int)(tl < 150 ? tl : 150), sp + 1);
+                    for (char *c = title; *c; c++) if (*c == '"' || *c == '\\') *c = '\'';
+                    const char *pr = strstr(title, "rash") ? "P0" : strstr(title, "fails") ? "P1" : "P2";
+                    n += (size_t)snprintf(out + n, sizeof out - n, "{\\\"id\\\":\\\"%s\\\",\\\"title\\\":\\\"%s\\\",\\\"type\\\":\\\"bug\\\",\\\"priority\\\":\\\"%s\\\",\\\"area\\\":\\\"server\\\",\\\"effort\\\":\\\"S\\\",\\\"duplicate_of\\\":null,\\\"next\\\":\\\"Look at it.\\\"}\\n", id, title, pr);
+                }
+                snprintf(out + n, sizeof out - n, "```");
+                char line[20000];
+                snprintf(line, sizeof line, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"%s\"}]},\"session_id\":\"sess-fake\"}", out);
+                wr(line);
+                snprintf(line, sizeof line, "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"%s\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}", out);
+                wr(line);
                 continue;
             }
             if (strstr(g_last_text, "just answer, no tools")) {   /* a turn that only answers (roadmap 138: nothing to replay) */

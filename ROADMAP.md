@@ -474,7 +474,7 @@ stages M and N.
 | 139 | v3.03 | *Done.* 138. Replay the last turn on c3code-server, the remote page and c3 tui: its steps one at a time (what the agent read, edited, wrote and ran, with the diff or the output), played through, and "Undo this turn" | 137 |
 | 140 | v3.04 | *Done.* 139. Background processes on c3code-server, the remote page and c3 tui: a dev server, a watcher or a long build started in a thread's folder, its output kept and shown, stopped or started again, and its output sent to the agent with your next message | 138 |
 | 141 | v3.05 | *Done.* 140. GitHub and Linear on c3code-server, the remote page and c3 tui: a repository's open GitHub issues copied into a Linear team, each once and linked back; a Linear issue copied to GitHub, linked both ways | 139 |
-| 142 | v3.06 | 141. Ralph and triage loops on c3code-server, the remote page and c3 tui: Ralph (the same prompt, a fresh session each time), and ticket triage (pasted tickets or the repository's GitHub issues, in batches; the results most urgent first, as Markdown, into the board's backlog) | 140 |
+| 142 | v3.06 | *Done.* 141. Ralph and triage loops on c3code-server, the remote page and c3 tui: Ralph (the same prompt, a fresh session each time), and ticket triage (pasted tickets or the repository's GitHub issues, in batches; the results most urgent first, as Markdown, into the board's backlog) | 140 |
 | 143 | v3.07 | 142. A triage's tickets fixed and labelled on c3code-server, the remote page and c3 tui: the chosen tickets as a task batch, each in its own worktree; type and priority labels on their GitHub issues | 141 |
 | 144 | v3.08 | 143. Reviewing the changes on the remote page: the thread's changed files, each one's diff (coloured), what changed explained, a file put back, and a commit (with push and a pull request), as c3 tui and the desktop review them | 142 |
 | 145 | v3.09 | 144. Loops on the remote page: a thread's loops (their kind, state, iteration, why they stopped), paused, resumed, stopped, a goal's report, and a loop started (custom, Understand → Plan → Execute → Reflect, QA, the spec, a goal), as c3 tui's Loops | 143 |
@@ -656,7 +656,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 138. Replay the last turn, beyond the desktop | Done (v3.03): c3code-server, so the remote page and c3 tui. |
 | 139. Background processes, beyond the desktop | Done (v3.04): c3code-server, so the remote page and c3 tui. |
 | 140. GitHub and Linear, beyond the desktop | Done (v3.05): c3code-server, so the remote page and c3 tui. |
-| 141. Ralph and triage loops, beyond the desktop | Planned (v3.06): c3code-server, so the remote page and c3 tui. A triage's fix batch and GitHub labels after. |
+| 141. Ralph and triage loops, beyond the desktop | Done (v3.06): c3code-server, so the remote page and c3 tui. A triage's fix batch and GitHub labels after. |
 | 142. A triage's fix batch and GitHub labels, beyond the desktop | Planned (v3.07): c3code-server, so the remote page and c3 tui. |
 | 143. Reviewing the changes on the remote page | Planned (v3.08): the remote page; c3code-server and c3 tui have it. |
 | 144. Loops on the remote page | Planned (v3.09): the remote page; c3code-server and c3 tui have them. |
@@ -3528,6 +3528,8 @@ the Markdown table}, `POST /api/loops/triage/board` {id, tickets: [ids]} (each a
 for GitHub's), and a finished triage's results (most urgent first; tick some, "Add to the board's backlog"; "Copy as
 Markdown"). c3 tui: "Start a Ralph loop…" and "Triage tickets…" in Ctrl+K, and the results in the document view.
 Server checks (the stand-in Claude answering a triage; a stand-in gh), and c3 tui's TUI check. It ships whole at v3.06.
+
+*141 done at v3.06.* c3code-server: `POST /api/loops` takes `ralph` (a prompt; fresh sessions unless `fresh` is false) and `triage` (`tickets` split by work/triage_parse, or `gh issue list` in the thread's folder, 40 at most, as the desktop builds them; refused with why when there are none). The core's `collect` reads the last reply's JSON lines into the loop ("Triaged N of M tickets so far."); `show_results` says the desktop's Markdown table, most urgent first. `GET /api/loops/triage?id=` (the thread's last triage: its results and the table), `POST /api/loops/triage/board` (the owner's: the desktop's "Fix ticket …" cards). A new loop takes an unused slot, else the oldest finished one, one holding a triage's results last (before: the first finished one, which could wipe results). Results aren't kept across a restart. The stand-in Claude answers a triage batch. The page's three buttons; c3 tui's kinds 4 and 5 under "Start a loop", "Start a Ralph loop…", "Triage tickets…" (" ;; " between tickets) and "Ticket triage results". Server checks (with the page), c3 tui's TUI check, and the desktop suite.
 
 ## Round 88: a triage's fix batch and GitHub labels, beyond the desktop (written during v3.06's checks, before its work)
 
