@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <ctype.h>
+#include <pthread.h>
 #include "cJSON.h"
 #include "platform/platform.h"
 #include "core/sse_hub.h"
@@ -1691,6 +1692,91 @@ static void sproj_run(HThread *t, int kind, const char *from)   /* a worktree's 
     j->copy = copy ? strdup(copy) : NULL;
     if (!kind) { t->setup_running = 1; add_entry(t, "info", "Setting up the new worktree (the project's settings)\xE2\x80\xA6", 1); }
     pl_thread_start(scmd_worker, j);
+}
+
+/* ---- background processes (roadmap 139, the desktop's features/processes): a dev server, a watcher or a long build in a
+ * thread's folder; its output kept (the last 256 KB); stopped (the whole tree), started again, or its output sent to the agent ---- */
+
+#define MAX_SBP 8
+typedef struct { int used, running, n, tid, gen, code, stopping; char cmd[1000], folder[1100]; PlProc *pp; char *buf; size_t len, cap; pthread_mutex_t mu; time_t started, ended; } SBp;
+static SBp g_sbp[MAX_SBP];
+static int g_sbp_seq;
+static void *sbp_ctx(SBp *b) { return (void *)(intptr_t)((((intptr_t)(b - g_sbp)) << 16) | (b->gen & 0xFFFF)); }
+static void sbp_on_line(void *ctx, const char *line)   /* a reader thread: kept, the last 256 KB once it passes 512 */
+{
+    SBp *b = &g_sbp[(intptr_t)ctx >> 16];
+    size_t n = strlen(line);
+    pthread_mutex_lock(&b->mu);
+    if (b->len + n + 1 > (512u << 10)) {
+        size_t keep = b->len > (256u << 10) ? (256u << 10) : b->len;
+        memmove(b->buf, b->buf + b->len - keep, keep);
+        b->len = keep;
+    }
+    if (b->len + n + 2 > b->cap) { size_t nc = (b->len + n + 2) * 2; char *nb = realloc(b->buf, nc); if (!nb) { pthread_mutex_unlock(&b->mu); return; } b->buf = nb; b->cap = nc; }
+    memcpy(b->buf + b->len, line, n);
+    b->len += n;
+    b->buf[b->len++] = '\n';
+    b->buf[b->len] = 0;
+    pthread_mutex_unlock(&b->mu);
+}
+static void sbp_ended(void *ctx)   /* main loop: reaped; said in its thread, as the desktop says it */
+{
+    intptr_t v = (intptr_t)ctx;
+    SBp *b = &g_sbp[v >> 16];
+    if (!b->used || (b->gen & 0xFFFF) != (int)(v & 0xFFFF) || !b->pp) return;   /* (an earlier run of this slot) */
+    b->code = pl_proc_finish(b->pp, 3000);
+    b->pp = NULL;
+    b->running = 0;
+    b->ended = time(NULL);
+    HThread *t = by_id(b->tid);
+    if (t) {
+        char m[1200];
+        if (b->stopping) snprintf(m, sizeof m, "Stopped `%.900s`.", b->cmd);   /* (you stopped it: not an error) */
+        else snprintf(m, sizeof m, "`%.900s` exited (code %d).", b->cmd, b->code);
+        add_entry(t, b->code && !b->stopping ? "error" : "info", m, 1);
+        b->stopping = 0;
+        t->ev_known = 0;
+    }
+}
+static void sbp_on_done(void *ctx) { if (!pl_post_main(sbp_ended, ctx)) {} }   /* a reader thread */
+static int sbp_launch(SBp *b, char *err, size_t cap)
+{
+    b->gen++;
+    pthread_mutex_lock(&b->mu);
+    b->len = 0;
+    if (b->buf) b->buf[0] = 0;
+    pthread_mutex_unlock(&b->mu);
+    b->pp = pl_proc_start(b->cmd, b->folder, NULL, sbp_on_line, sbp_on_done, sbp_ctx(b), err, cap);
+    if (!b->pp) return 0;
+    pl_proc_close_input(b->pp);   /* (nothing to type into it) */
+    b->running = 1;
+    b->started = time(NULL);
+    b->ended = 0;
+    b->code = 0;
+    b->stopping = 0;
+    return 1;
+}
+static SBp *sbp_by_n(int n, int tid) { for (int i = 0; i < MAX_SBP; i++) if (g_sbp[i].used && g_sbp[i].n == n && g_sbp[i].tid == tid) return &g_sbp[i]; return NULL; }
+static void sbp_halt(SBp *b)   /* stopped, and waited for: its end is said by sbp_ended unless it's restarted */
+{
+    if (!b->pp) return;
+    b->stopping = 1;
+    pl_proc_kill(b->pp);
+}
+static void sbp_stop_all(void) { for (int i = 0; i < MAX_SBP; i++) if (g_sbp[i].pp) { pl_proc_kill(g_sbp[i].pp); pl_proc_finish(g_sbp[i].pp, 2000); g_sbp[i].pp = NULL; } }
+static char *sbp_tail(SBp *b, int lines, int *cut)   /* its last lines (a new string) */
+{
+    pthread_mutex_lock(&b->mu);
+    const char *u = b->buf ? b->buf : "";
+    size_t L = strlen(u);
+    const char *tail = u;
+    int k = 0;
+    if (cut) *cut = 0;
+    for (const char *q = u + L; lines > 0 && q > u; q--) if (q[-1] == '\n' && q != u + L && ++k >= lines) { tail = q; if (cut) *cut = 1; break; }
+    char *r = malloc(strlen(tail) + 1);
+    if (r) memcpy(r, tail, strlen(tail) + 1);
+    pthread_mutex_unlock(&b->mu);
+    return r;
 }
 
 /* ---- project settings, part 2 (roadmap 136): a webhook told when a turn ends; a daily budget, a heads-up ---- */
@@ -5306,7 +5392,7 @@ static void api_main(void *arg)
     if (owner_only && !g_admin) { j->resp = err_reply(403, "Only the server's owner can do that here.", &j->resp_len); refused = 1; }
     else if (t && !owner_only && strcmp(r->path, "/api/new")) {   /* a thread's: what its sharing lets them do */
         int act = !strncmp(r->path, "/api/mirror/", 12) ? SA_MANAGE   /* a desktop's own: pushing and pulling */
-                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") || !strcmp(r->path, "/api/tests") || !strcmp(r->path, "/api/project_context") || !strcmp(r->path, "/api/project_settings") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
+                : !strcmp(r->method, "POST") ? (!strcmp(r->path, "/api/approve") || !strcmp(r->path, "/api/review_gate/answer") || !strcmp(r->path, "/api/ask/answer") ? SA_APPROVE : !strcmp(r->path, "/api/comment") || !strcmp(r->path, "/api/handoff") ? SA_COMMENT : !strcmp(r->path, "/api/share") || !strcmp(r->path, "/api/permissions/forget") || !strcmp(r->path, "/api/thread/repos") || !strcmp(r->path, "/api/thread/budget") || !strcmp(r->path, "/api/tests") || !strcmp(r->path, "/api/project_context") || !strcmp(r->path, "/api/project_settings") || !strcmp(r->path, "/api/procs") || !strcmp(r->path, "/api/procs/act") ? SA_MANAGE : SA_SEND) : SA_READ;   /* (a rule forgotten changes a settings file on this computer, roadmap 83b: whose thread it is) */
         static const char *k_on_mirror[] = { "/api/thread", "/api/outline", "/api/comment", "/api/send", "/api/stop", "/api/approve", "/api/share", "/api/mirror/", "/api/takeover", NULL };
         int fits = !t->mirror;
         for (int k = 0; k_on_mirror[k] && !fits; k++) fits = !strncmp(r->path, k_on_mirror[k], strlen(k_on_mirror[k])) && (r->path[strlen(k_on_mirror[k])] == 0 || k_on_mirror[k][strlen(k_on_mirror[k]) - 1] == '/');
@@ -5508,6 +5594,89 @@ static void api_main(void *arg)
         } else { code = 404; snprintf(m, sizeof m, "no such endpoint"); }
         if (code != 200) j->resp = err_reply(code, m, &j->resp_len);
         else { cJSON *o = spacks_json(); if (m[0]) cJSON_AddStringToObject(o, "said", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/procs") || !strcmp(r->path, "/api/procs/act")) {   /* background processes (roadmap 139): GET this thread's (with ?n=, one's output); POST {id, command}; act {id, n, act} */
+        char nb[16] = "";
+        const cJSON *cmdv = cJSON_GetObjectItemCaseSensitive(in, "command"), *nv = cJSON_GetObjectItemCaseSensitive(in, "n"), *av = cJSON_GetObjectItemCaseSensitive(in, "act");
+        int want = cJSON_IsNumber(nv) ? nv->valueint : http_query_get(r->query, "n", nb, sizeof nb) ? atoi(nb) : 0;
+        SBp *b = want && t ? sbp_by_n(want, t->id) : NULL;
+        char err[200] = "";
+        if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else if (t->mirror) j->resp = err_reply(400, "That's a desktop's thread: start it on the desktop.", &j->resp_len);
+        else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/procs")) {
+            const char *c = cJSON_IsString(cmdv) ? cmdv->valuestring : "";
+            while (*c == ' ') c++;
+            int slot = -1;
+            for (int i = 0; i < MAX_SBP && slot < 0; i++) if (!g_sbp[i].used) slot = i;
+            for (int i = 0; i < MAX_SBP && slot < 0; i++) if (!g_sbp[i].running) slot = i;   /* (one that exited makes room) */
+            if (!*c || strlen(c) >= sizeof g_sbp[0].cmd || strchr(c, '\n')) j->resp = err_reply(400, "command: one line, what you'd type in a terminal there (npm run dev).", &j->resp_len);
+            else if (slot < 0) j->resp = err_reply(409, "Too many background processes: stop one first.", &j->resp_len);
+            else {
+                SBp *nbp = &g_sbp[slot];
+                if (nbp->used) { if (nbp->pp) { pl_proc_finish(nbp->pp, 1000); nbp->pp = NULL; } free(nbp->buf); pthread_mutex_destroy(&nbp->mu); }
+                int g = nbp->gen;
+                memset(nbp, 0, sizeof *nbp);
+                nbp->gen = g;
+                pthread_mutex_init(&nbp->mu, NULL);
+                nbp->used = 1;
+                nbp->n = ++g_sbp_seq;
+                nbp->tid = t->id;
+                snprintf(nbp->cmd, sizeof nbp->cmd, "%s", c);
+                snprintf(nbp->folder, sizeof nbp->folder, "%s", t->folder);
+                if (!sbp_launch(nbp, err, sizeof err)) { char m[400]; snprintf(m, sizeof m, "Couldn't start it: %s", err[0] ? err : "the shell didn't start"); nbp->used = 0; j->resp = err_reply(500, m, &j->resp_len); }
+                else {
+                    char m[1200];
+                    snprintf(m, sizeof m, "Started a background process: `%.900s`.", nbp->cmd);
+                    add_entry(t, "info", m, 1);
+                    t->ev_known = 0;
+                    cJSON *o = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(o, "n", nbp->n);
+                    j->resp = reply(200, o, &j->resp_len);
+                }
+            }
+        } else if (!strcmp(r->path, "/api/procs/act")) {
+            const char *a = cJSON_GetStringValue(av);
+            if (!b) j->resp = err_reply(404, "no such background process in this thread", &j->resp_len);
+            else if (!a || (strcmp(a, "stop") && strcmp(a, "restart") && strcmp(a, "send"))) j->resp = err_reply(400, "act: stop, restart or send", &j->resp_len);
+            else if (!strcmp(a, "stop")) { if (b->running) sbp_halt(b); j->resp = reply(200, cJSON_CreateObject(), &j->resp_len); }
+            else if (!strcmp(a, "restart")) {
+                if (b->pp) { pl_proc_kill(b->pp); b->code = pl_proc_finish(b->pp, 3000); b->pp = NULL; b->running = 0; }   /* (its end isn't said: it starts again) */
+                if (!sbp_launch(b, err, sizeof err)) { char m[400]; snprintf(m, sizeof m, "Couldn't start it again: %s", err[0] ? err : "the shell didn't start"); j->resp = err_reply(500, m, &j->resp_len); }
+                else { char m[1200]; snprintf(m, sizeof m, "Started `%.900s` again.", b->cmd); add_entry(t, "info", m, 1); t->ev_known = 0; j->resp = reply(200, cJSON_CreateObject(), &j->resp_len); }
+            } else {   /* its last 150 lines go with your next message, in the desktop's words */
+                int cut = 0;
+                char *tail = sbp_tail(b, 150, &cut);
+                size_t cap = (tail ? strlen(tail) : 0) + strlen(b->cmd) + 300;
+                char *x = malloc(cap);
+                if (x) snprintf(x, cap, "Output of the background process `%s` (%s, last %s lines):\n```\n%s\n```", b->cmd, b->running ? "still running" : "exited", cut ? "150" : "all", tail ? tail : "");
+                free(tail);
+                if (x && t->carry) { size_t L = strlen(t->carry) + strlen(x) + 3; char *y = malloc(L); if (y) { snprintf(y, L, "%s\n\n%s", t->carry, x); free(x); x = y; } }
+                if (x) { free(t->carry); t->carry = x; }
+                char m[1200];
+                snprintf(m, sizeof m, "The output of `%.900s` goes to the agent with your next message.", b->cmd);
+                add_entry(t, "info", m, 1);
+                t->ev_known = 0;
+                j->resp = reply(200, cJSON_CreateObject(), &j->resp_len);
+            }
+        } else {
+            cJSON *o = cJSON_CreateObject(), *arr = cJSON_AddArrayToObject(o, "procs");
+            for (int i = 0; i < MAX_SBP; i++) {
+                SBp *x = &g_sbp[i];
+                if (!x->used || x->tid != t->id) continue;
+                cJSON *e = cJSON_CreateObject();
+                cJSON_AddNumberToObject(e, "n", x->n);
+                cJSON_AddStringToObject(e, "command", x->cmd);
+                cJSON_AddStringToObject(e, "folder", x->folder);
+                cJSON_AddBoolToObject(e, "running", x->running);
+                if (!x->running) cJSON_AddNumberToObject(e, "code", x->code);
+                cJSON_AddNumberToObject(e, "seconds", (double)((x->running ? time(NULL) : x->ended) - x->started));
+                cJSON_AddItemToArray(arr, e);
+            }
+            if (want) {
+                if (!b) { cJSON_Delete(o); o = NULL; j->resp = err_reply(404, "no such background process in this thread", &j->resp_len); }
+                else { char *tail = sbp_tail(b, 0, NULL); cJSON_AddStringToObject(o, "output", tail ? tail : ""); free(tail); }
+            }
+            if (o) j->resp = reply(200, o, &j->resp_len);
+        }
     } else if (!strcmp(r->path, "/api/replay")) {   /* the last turn, step by step (roadmap 138): the desktop's replay */
         if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
         else {
@@ -8965,6 +9134,7 @@ int main(int argc, char **argv)
     pl_thread_start(accept_loop, NULL);
     while (g_run) { pl_run_posted(); ssi_tick(); sp_tick(); stick_threads(); sgoals_tick(); stx_tick(); strial_tick(); srewind_tick(); sautos_tick(); snotify_tick(); publish_changes(); if (time(NULL) - g_auth_checked > 86400) sauth_check();   /* the sign-in: once a day */ if (g_spacks && time(NULL) - g_packs_checked > 86400) spacks_check();   /* team packs: once a day */ struct timespec ts = { 0, 15 * 1000000 }; nanosleep(&ts, NULL); }
     for (int i = 0; i < g_nt; i++) if (g_t[i]->proc) { pl_proc_kill(g_t[i]->proc); pl_proc_finish(g_t[i]->proc, 2000); g_t[i]->proc = NULL; }
+    sbp_stop_all();   /* the background processes go with it (roadmap 139) */
     save_index();
     pl_sock_close(g_listener);
     if (g_stop_sig) printf("c3code-server: stopped (%s from process %d)\n", g_stop_sig == SIGINT ? "SIGINT" : "SIGTERM", (int)g_stop_pid); else printf("c3code-server: stopped\n");

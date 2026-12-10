@@ -2351,6 +2351,31 @@ int main(void)
         check("replay the last turn, in c3 tui's Ctrl+K: a step at a time (the edit's diff, the command, what came back), \xE2\x86\x90 and \xE2\x86\x92, Esc back", turned && first && second && back && closed);
         wait_for("Message", 3000);
     }
+    {   /* background processes (roadmap 139): one started from Ctrl+K; listed; its output in the document view; sent to the agent; stopped */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "start a background", 18); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Start a background process", 4000) && wait_for("its command (as npm run dev)", 2000);
+        pl_pty_write(p, "echo tui-proc-up; sleep 37\r", 27);
+        int started = asked && wait_for("Started `echo tui-proc-up", 4000);
+        { struct timespec ts = { 0, 600 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "background processes", 20); pump();
+        pl_pty_write(p, "\r", 1);
+        int listed = started && wait_for("Background processes: which one?", 4000) && wait_for("running, ", 2000);
+        pl_pty_write(p, "\r", 1);
+        int shown = listed && wait_for("tui-proc-up", 4000) && wait_for("s stop", 2000);
+        pl_pty_write(p, "a", 1);
+        int sent = shown && wait_for("go to the agent with your next message", 4000);
+        pl_pty_write(p, "s", 1);
+        int stopped = 0;
+        for (int k = 0; sent && k < 20 && !stopped; k++) { struct timespec ts = { 0, 300 * 1000000 }; nanosleep(&ts, NULL); pl_pty_write(p, "l", 1); stopped = wait_for("exited (code", 600); }
+        int gone = stopped && system("pgrep -f '^sleep 37$' >/dev/null") != 0;   /* the shell's child; the sh running pgrep matched the old pattern itself */
+        pl_pty_write(p, "\x1b", 1); pump();
+        if (!(asked && started && listed && shown && sent && stopped && gone)) { printf("    (139: asked %d started %d listed %d shown %d sent %d stopped %d gone %d)\n", asked, started, listed, shown, sent, stopped, gone); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("background processes, in c3 tui's Ctrl+K: one started; listed, running; its output shown; sent to the agent; stopped, the whole tree", asked && started && listed && shown && sent && stopped && gone);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

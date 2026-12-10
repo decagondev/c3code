@@ -472,7 +472,7 @@ stages M and N.
 | 137 | v3.01 | *Done.* 136. Project settings on c3code-server, the remote page and c3 tui, part 2: a webhook told when a turn ends, and a daily budget for the project's agents (a heads-up, nothing stopped), as the desktop's project settings | 135 |
 | 138 | v3.02 | *Done.* 137. A thread as a web page on c3code-server, the remote page and c3 tui: the desktop's one self-contained HTML file (code coloured, no scripts, light and dark, only the folder's name) | 136 |
 | 139 | v3.03 | *Done.* 138. Replay the last turn on c3code-server, the remote page and c3 tui: its steps one at a time (what the agent read, edited, wrote and ran, with the diff or the output), played through, and "Undo this turn" | 137 |
-| 140 | v3.04 | 139. Background processes on c3code-server, the remote page and c3 tui: a dev server, a watcher or a long build started in a thread's folder, its output kept and shown, stopped or started again, and its output sent to the agent with your next message | 138 |
+| 140 | v3.04 | *Done.* 139. Background processes on c3code-server, the remote page and c3 tui: a dev server, a watcher or a long build started in a thread's folder, its output kept and shown, stopped or started again, and its output sent to the agent with your next message | 138 |
 | 141 | v3.05 | 140. GitHub and Linear on c3code-server, the remote page and c3 tui: a repository's open GitHub issues copied into a Linear team, each once and linked back; a Linear issue copied to GitHub, linked both ways | 139 |
 | 142 | v3.06 | 141. Ralph and triage loops on c3code-server, the remote page and c3 tui: Ralph (the same prompt, a fresh session each time), and ticket triage (pasted tickets or the repository's GitHub issues, in batches; the results most urgent first, as Markdown, into the board's backlog) | 140 |
 | 143 | v3.07 | 142. A triage's tickets fixed and labelled on c3code-server, the remote page and c3 tui: the chosen tickets as a task batch, each in its own worktree; type and priority labels on their GitHub issues | 141 |
@@ -653,7 +653,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 136. Project settings, beyond the desktop (part 2) | Done (v3.01): c3code-server, so the remote page and c3 tui. |
 | 137. A thread as a web page, beyond the desktop | Done (v3.02): work/share_page (portable) and c3code-server, so the remote page and c3 tui. |
 | 138. Replay the last turn, beyond the desktop | Done (v3.03): c3code-server, so the remote page and c3 tui. |
-| 139. Background processes, beyond the desktop | Planned (v3.04): c3code-server, so the remote page and c3 tui. |
+| 139. Background processes, beyond the desktop | Done (v3.04): c3code-server, so the remote page and c3 tui. |
 | 140. GitHub and Linear, beyond the desktop | Planned (v3.05): c3code-server, so the remote page and c3 tui. |
 | 141. Ralph and triage loops, beyond the desktop | Planned (v3.06): c3code-server, so the remote page and c3 tui. A triage's fix batch and GitHub labels after. |
 | 142. A triage's fix batch and GitHub labels, beyond the desktop | Planned (v3.07): c3code-server, so the remote page and c3 tui. |
@@ -3482,6 +3482,8 @@ message in its thread, said there; stop kills the whole tree). Stopped with the 
 processes" in a thread (start one; each with Stop, Restart, Send to the agent; its output, following as it grows). c3
 tui: "Start a background process…" and "Background processes" in Ctrl+K (a list; one's output in the document view;
 s, r and a for stop, restart and send). Server checks (with the page) and c3 tui's TUI check. It ships whole at v3.04.
+
+*139 done at v3.04.* c3code-server: eight slots (`SBp`: the command, the thread's folder, `pl_proc_start` through the shell, its output under a mutex, the last 256 KB kept once it passes 512); `sbp_ended` on the main loop says "`cmd` exited (code N)." (an error when not 0), or "Stopped `cmd`." when you stopped it; restart waits for the old run (its end not said) and starts afresh; send puts the desktop's "Output of the background process `cmd` (still running, last 150 lines):" in the thread's carry, before your next message (after a rewound thread's, when there's one); all stopped as the server stops. `GET /api/procs`, `POST /api/procs`, `POST /api/procs/act` (the thread's manager's). The page's "Background processes" (its output followed every 1.5 s while open); c3 tui's two commands (asking_note 31; pal_mode 60; the document view with s, r, a, l). Server checks (with the page), c3 tui's TUI check, and the desktop suite.
 
 ## Round 86: GitHub and Linear, beyond the desktop (written during v3.04's checks, before its work)
 

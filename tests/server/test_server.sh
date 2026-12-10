@@ -2988,6 +2988,40 @@ with sync_playwright() as p:
 PY
 python3 "$T/rppage.py" > "$T/rppage.txt" 2>&1
 ok "the remote page: Replay the last turn: a step at a time (the diff coloured), Previous and Next, Play to the end, Undo offered" "grep -q 'N1 Step 1 of 2' '$T/rppage.txt' && grep -q 'W1 Edited src/app.js' '$T/rppage.txt' && grep -q 'ADD 1 1' '$T/rppage.txt' && grep -q 'UNDO 1' '$T/rppage.txt' && grep -q 'W2 Ran npm test' '$T/rppage.txt' && grep -q 'R2 3 passing' '$T/rppage.txt' && grep -q 'NEXTOFF True' '$T/rppage.txt' && grep -q PLAYED '$T/rppage.txt'"
+# --- background processes (roadmap 139): started in the thread's folder, their output kept, their end said; stopped, started again, sent to the agent ---
+mkdir -p "$T/bp" && (cd "$T/bp" && git init -q && echo hi > here.txt)
+BP=$(api /api/new "{\"folder\":\"$T/bp\"}" | num id)
+bpj() { python3 -c "import json,sys; j=json.load(sys.stdin); P=j.get('procs',[]); sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "background processes: a command that isn't one line, refused" "api /api/procs '{\"id\":$BP,\"command\":\"\"}' | grep -q 'one line' && api /api/procs '{\"id\":$BP,\"command\":\"a\\nb\"}' | grep -q 'one line'"
+N1=$(api /api/procs "{\"id\":$BP,\"command\":\"cat here.txt; for i in 1 2 3; do echo tick \$i; sleep 0.2; done; exit 3\"}" | num n)
+for i in $(seq 1 30); do api "/api/procs?id=$BP" | bpj 'P and not P[0]["running"]' && break; sleep 0.3; done
+ok "background processes: run in the thread's folder; its output kept; how it ended, said in the thread" "api '/api/procs?id=$BP&n=$N1' | bpj 'j[\"output\"]==\"hi\\ntick 1\\ntick 2\\ntick 3\\n\" and P[0][\"code\"]==3 and P[0][\"folder\"]==\"$T/bp\"' && said $BP 'Started a background process' && said $BP 'exited (code 3)'"
+N2=$(api /api/procs "{\"id\":$BP,\"command\":\"echo serving on 5173; sleep 60 # bp$$\"}" | num n); sleep 0.6
+ok "background processes: a long one, running, with its output so far" "api '/api/procs?id=$BP&n=$N2' | bpj 'any(p[\"n\"]==$N2 and p[\"running\"] for p in P) and j[\"output\"]==\"serving on 5173\\n\"'"
+api /api/procs/act "{\"id\":$BP,\"n\":$N2,\"act\":\"send\"}" >/dev/null
+api /api/send "{\"id\":$BP,\"text\":\"is the dev server up\"}" >/dev/null; sleep 1; wait_idle $BP >/dev/null
+ok "background processes: its output sent to the agent with the next message, in the desktop's words" "said $BP 'goes to the agent with your next message' && INL 'is the dev server up' 'any(\"Output of the background process\" in l and \"still running, last all lines\" in l and \"serving on 5173\" in l for l in L)'"
+api /api/procs/act "{\"id\":$BP,\"n\":$N2,\"act\":\"restart\"}" >/dev/null; sleep 0.6
+ok "background processes: started again, its output afresh" "said $BP 'Started .echo serving on 5173; sleep 60 # bp$$. again' && api '/api/procs?id=$BP&n=$N2' | bpj 'j[\"output\"]==\"serving on 5173\\n\" and any(p[\"n\"]==$N2 and p[\"running\"] for p in P)'"
+api /api/procs/act "{\"id\":$BP,\"n\":$N2,\"act\":\"stop\"}" >/dev/null
+for i in $(seq 1 20); do said $BP 'Stopped .echo serving' && break; sleep 0.3; done
+ok "background processes: stopped (the whole tree), said as stopped, not as an error" "said $BP 'Stopped .echo serving on 5173; sleep 60 # bp$$.' && ! pgrep -f 'sleep 60 # bp$$' >/dev/null && api '/api/procs?id=$BP' | bpj 'not any(p[\"running\"] for p in P)'"
+ok "background processes: what isn't one of this thread's, or isn't an action, refused" "api /api/procs/act '{\"id\":$BP,\"n\":999,\"act\":\"stop\"}' | grep -q 'no such background process' && api /api/procs/act '{\"id\":$BP,\"n\":$N2,\"act\":\"explode\"}' | grep -q 'stop, restart or send'"
+for k in 1 2 3 4 5 6 7 8; do api /api/procs "{\"id\":$BP,\"command\":\"sleep 30 # bp$$\"}" >/dev/null; done
+ok "background processes: eight at most, an exited one making room; a ninth refused" "api /api/procs '{\"id\":$BP,\"command\":\"sleep 30 # bp$$\"}' | grep -q 'Too many background processes'"
+for n in $(api "/api/procs?id=$BP" | python3 -c "import json,sys; print(' '.join(str(p['n']) for p in json.load(sys.stdin)['procs'] if p['running']))"); do api /api/procs/act "{\"id\":$BP,\"n\":$n,\"act\":\"stop\"}" >/dev/null; done; sleep 1
+cat > "$T/bppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$BP']", timeout=8000); pg.click("[data-id='$BP']"); pg.wait_for_selector("#bpbtn", timeout=8000)
+    pg.click("#bpbtn"); pg.wait_for_selector("#bpcmd", timeout=5000)
+    pg.fill("#bpcmd", "echo from the page; sleep 1; echo later; sleep 40 # bpp$$"); pg.click("#bpgo")
+    pg.wait_for_function("document.getElementById('bpout') && document.getElementById('bpout').textContent.includes('later')", timeout=8000); print("FOLLOWED")
+    pg.click("[data-bpact='stop'][data-bpn]"); pg.wait_for_function("document.getElementById('bpbox') && document.getElementById('bpbox').textContent.includes('Start again')", timeout=8000); print("STOPPED"); b.close()
+PY
+python3 "$T/bppage.py" > "$T/bppage.txt" 2>&1
+ok "the remote page: Background processes: one started, its output followed as it grows; stopped" "grep -q FOLLOWED '$T/bppage.txt' && grep -q STOPPED '$T/bppage.txt' && ! pgrep -f 'sleep 40 # bpp$$' >/dev/null"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

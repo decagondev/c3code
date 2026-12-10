@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.04: Background processes, beyond the desktop (round 85, feature 139; plan of record step 140). Feature 139 is done.
+- A thread on c3code-server can now keep a dev server, a
+  watcher or a long build running in its folder, as the
+  desktop's background processes: its output is kept (the last
+  256 KB), and how it ended is said in the thread.
+- Stop (the whole tree), start it again, or send its output to
+  the agent: the last 150 lines go with your next message, in
+  the desktop's words. Up to eight at once; they stop with the
+  server.
+- The remote page has "Background processes" in a thread (start
+  one; its output follows as it grows). c3 tui has "Start a
+  background process…" and "Background processes" in Ctrl+K (s,
+  r, a and l in its output).
+- c3code-server: `GET /api/procs?id=` (&n= for one's output),
+  `POST /api/procs` {id, command}, `POST /api/procs/act` {id, n,
+  act}; the thread's manager's.
+- Tests: server checks; a TUI check; the desktop suite.
+
 v3.03: Replay the last turn, beyond the desktop (round 84, feature 138; plan of record step 139). Feature 138 is done.
 - The remote page has "Replay the last turn": the turn's steps
   one at a time, as the desktop's replay shows them (Read,
