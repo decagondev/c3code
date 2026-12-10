@@ -3140,6 +3140,28 @@ with sync_playwright() as p:
 PY
 python3 "$T/lppage.py" > "$T/lppage.txt" 2>&1
 ok "the remote page: Loops: the thread's loop, paused, resumed and stopped (asked twice); a QA loop started from the page, done" "grep -q 'ROW Custom' '$T/lppage.txt' && grep -q PAUSED '$T/lppage.txt' && grep -q RESUMED '$T/lppage.txt' && grep -q STOPPED '$T/lppage.txt' && grep -q QADONE '$T/lppage.txt' && said $LPG 'Loop stopped after'"
+# --- the board and task batches on the remote page (roadmap 145): its columns; a card added, edited, removed, started; a batch started and stopped ---
+mkdir -p "$T/bdp" && (cd "$T/bdp" && git init -q -b main && git config user.name t && git config user.email t@t && echo start > README.md && git add -A && git commit -qm init)
+cat > "$T/bdpage.py" <<PY
+from playwright.sync_api import sync_playwright
+said = "document.getElementById('bdsaid') && document.getElementById('bdsaid').textContent"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1400})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#bd:not(.hide)", timeout=8000); pg.click("#bd"); pg.wait_for_selector("#bdcols", timeout=5000)
+    pg.fill("#bdtext", "first card"); pg.fill("#bdfolder", "$T/bdp"); pg.click("#bdadd"); pg.wait_for_function(said + "==='Added to the backlog.'", timeout=5000)
+    pg.select_option("#bdproj", "$T/bdp"); pg.wait_for_function("document.getElementById('bdcols') && document.getElementById('bdproj').value==='$T/bdp'", timeout=5000)
+    print("COLS", pg.locator(".bdc").count(), pg.locator(".bdk").count(), "|".join(x.split(" (")[0] for x in pg.locator(".bdc > b").all_inner_texts()))
+    pg.click("[data-bded]"); pg.fill("#bdtext", "first card, edited"); pg.click("#bdadd"); pg.wait_for_function(said + "==='Saved.'", timeout=5000); print("EDITED", pg.inner_text(".bdk span"))
+    pg.fill("#bdtext", "second card"); pg.click("#bdadd"); pg.wait_for_function(said + "==='Added to the backlog.'", timeout=5000)
+    rm = pg.locator(".bdk", has_text="second card").locator("[data-bdrm]"); rm.click(); rm.click(); pg.wait_for_function(said + "==='Removed.'", timeout=5000); print("REMOVED", pg.locator(".bdk").count())
+    pg.locator(".bdk", has_text="first card, edited").locator("select").select_option("2"); pg.wait_for_function("document.getElementById('title').textContent!=='Board'", timeout=10000); print("STARTED", pg.inner_text("#title"))
+    pg.click("#back"); pg.wait_for_selector("#bd:not(.hide)", timeout=8000); pg.click("#bd"); pg.wait_for_selector("#bdtasks", timeout=5000)
+    pg.fill("#bdtasks", "think hard about one\nthink hard about two"); pg.fill("#bdpar", "1"); pg.click("#bdbstart"); pg.wait_for_function(said + "==='The batch started.'", timeout=5000); print("BATCH", pg.inner_text("#bdbatch"))
+    pg.click("#bdstop"); pg.click("#bdstop"); pg.wait_for_function(said + ".startsWith('Stopped')", timeout=5000); print("BSTOPPED"); b.close()
+PY
+python3 "$T/bdpage.py" > "$T/bdpage.txt" 2>&1
+ok "the remote page: the board: its six columns; a backlog card added, edited, removed (asked twice), moved to Working and started in its own worktree" "grep -q 'COLS 6 1 Backlog|Queued|Working|Needs you|Review|Done' '$T/bdpage.txt' && grep -q 'EDITED first card, edited' '$T/bdpage.txt' && grep -q 'REMOVED 1' '$T/bdpage.txt' && grep -q 'STARTED first card, edited' '$T/bdpage.txt' && api '/api/board?project=$T/bdp' | python3 -c \"import json,sys; c=json.load(sys.stdin)['cards']; f=[x for x in c if x['text']=='first card, edited']; assert [x['kind'] for x in f]==['thread'] and f[0].get('branch','').startswith('c3/') and not [x for x in c if x['kind']=='backlog'], c\""
+ok "the remote page: a task batch started (one at a time, its counts) and stopped (asked twice)" "grep -q 'BATCH Task batch: running · 1 queued, 1 running, 0 done, 0 failed · claude, 1 at a time' '$T/bdpage.txt' && grep -q BSTOPPED '$T/bdpage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

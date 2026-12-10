@@ -478,7 +478,7 @@ stages M and N.
 | 143 | v3.07 | *Done.* 142. A triage's tickets fixed and labelled on c3code-server, the remote page and c3 tui: the chosen tickets as a task batch, each in its own worktree; type and priority labels on their GitHub issues | 141 |
 | 144 | v3.08 | *Done.* 143. Reviewing the changes on the remote page: the thread's changed files, each one's diff (coloured), what changed explained, a file put back, and a commit (with push and a pull request), as c3 tui and the desktop review them | 142 |
 | 145 | v3.09 | *Done.* 144. Loops on the remote page: a thread's loops (their kind, state, iteration, why they stopped), paused, resumed, stopped, a goal's report, and a loop started (custom, Understand → Plan → Execute → Reflect, QA, the spec, a goal), as c3 tui's Loops | 143 |
-| 146 | v3.10 | 145. The board and task batches on the remote page: the backlog, queued, working, needs-you, review and done columns, one project or all; a card added, edited, removed and moved (a backlog card started in its own worktree); a task batch started, stopped and resumed, with its counts | 145 |
+| 146 | v3.10 | *Done.* 145. The board and task batches on the remote page: the backlog, queued, working, needs-you, review and done columns, one project or all; a card added, edited, removed and moved (a backlog card started in its own worktree); a task batch started, stopped and resumed, with its counts | 145 |
 | 147 | v3.11 | 146. Races on the remote page: agents raced on a task from a thread, each in its own worktree; every race with its attempts (agent, state, files and lines, time, cost); the judge asked, its pick and why; one kept (merged), the others discarded or left | 146 |
 | 148 | v3.12 | 147. Sharing and comments on the remote page: a thread shared (only you, watch, comment, answer approvals, everything but sharing), a comment written (in the thread, not to the agent) and passed to the agent; the server's people listed, added (their link shown once) and removed | 147 |
 | 149 | v3.13 | 148. Handoffs on the remote page: one written from a thread (for whom; the agent writes its four parts, read-only), the handoffs you may read, each read as Markdown, its thread opened, one taken out by its author or the owner | 148 |
@@ -660,7 +660,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 142. A triage's fix batch and GitHub labels, beyond the desktop | Done (v3.07): c3code-server, so the remote page and c3 tui. |
 | 143. Reviewing the changes on the remote page | Done (v3.08): the remote page; c3code-server and c3 tui have it. |
 | 144. Loops on the remote page | Done (v3.09): the remote page; c3code-server and c3 tui have them. |
-| 145. The board and task batches on the remote page | Planned (v3.10): the remote page; c3code-server and c3 tui have them. |
+| 145. The board and task batches on the remote page | Done (v3.10): the remote page; c3code-server and c3 tui have them. |
 | 146. Races on the remote page | Planned (v3.11): the remote page; c3code-server and c3 tui have them. |
 | 147. Sharing and comments on the remote page | Planned (v3.12): the remote page; c3code-server and c3 tui have them. |
 | 148. Handoffs on the remote page | Planned (v3.13): the remote page; c3code-server and c3 tui have them. |
@@ -3605,6 +3605,8 @@ server's refusals said; a backlog card started: "Started: thread N", and the thr
 thread; "Start a task batch": the tasks (one a line), the agent, how many at a time, each in its own worktree (git);
 the batch's counts (queued, running, done, failed) with Stop and Resume. Nothing new on the server. Server checks with
 the page (a card added, edited, moved to Working and started, one removed; a batch of two started, its counts, stopped). It ships whole at v3.10.
+
+*145 done at v3.10.* The remote page's "Board" (boardView, owner only): `GET /api/board` (with `project` from its picker), the six columns and their cards; a backlog card added (`POST /api/backlog`, the folder given), edited, removed asked twice; a card moved by picking its column through `/api/board/move` (a started backlog card's thread opened; the server's refusals said); "Task batch" posting `/api/batch` (tasks, agent, parallel, worktrees), its counts, Stop asked twice, Resume when held. On the way: `/api/board/move` gives the started thread's id even when it's thread 1. A server check with the page, the TUI checks, and the desktop suite.
 
 ## Round 92: races on the remote page (written during v2.98's desktop suite, before its work)
 

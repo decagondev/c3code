@@ -2,6 +2,24 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.10: The board and task batches on the remote page (round 91, feature 145; plan of record step 146). Feature 145 is done.
+- The remote page now has "Board" at the top (for the server's
+  owner), as c3 tui's board: Backlog, Queued, Working, Needs
+  you, Review and Done with their cards, for one project or
+  all of them. A backlog card added, edited or removed (asked
+  twice); any card moved by picking its column (a backlog card
+  moved to Queued or Working starts as a thread, in its own
+  worktree in git, and the thread opens; the server's reason
+  said when a card can't go there); a thread's card opens it.
+- "Task batch" there too: the tasks, one a line, the agent, how
+  many at a time, each in its own worktree; the batch's counts
+  (queued, running, done, failed), Stop (asked twice) and
+  Resume.
+- Fixed on the way: c3code-server's `POST /api/board/move` left
+  out the started thread's id when it was thread 1.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.09: Loops on the remote page (round 90, feature 144; plan of record step 145). Feature 144 is done.
 - The remote page now has "Loops" in a thread, as c3 tui's
   Loops: each loop (its kind, state, stage, iteration, a

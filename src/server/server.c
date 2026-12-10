@@ -3070,8 +3070,9 @@ static int board_col_parse(const cJSON *v)   /* a column: its number or its name
 }
 
 /* move a card: start a backlog card (in its own worktree, in git), set a thread's stage; 1 if done, msg either way */
-static int board_move(const cJSON *in, char *msg, size_t cap)
+static int board_move(const cJSON *in, char *msg, size_t cap, int *started)   /* started: the new thread's id, when a backlog card started (thread 1 is a thread too) */
 {
+    *started = 0;
     const char *kind = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "kind")), *why;
     int to = board_col_parse(cJSON_GetObjectItemCaseSensitive(in, "col"));
     int idx = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "index")), id = (int)cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(in, "id"));
@@ -3104,7 +3105,8 @@ static int board_move(const cJSON *in, char *msg, size_t cap)
         if (lin[0]) slin_card_started(n, lin);
         save_index();
         snprintf(msg, cap, "Started%s: thread %d.", n->wt_branch[0] ? " in its own worktree" : "", n->id);
-        return n->id;
+        *started = n->id;
+        return 1;
     }
     t->board_stage = act == BM_REVIEW ? BOARD_STAGE_REVIEW : BOARD_STAGE_DONE;
     if (act == BM_DONE) slin_card_done(t);   /* its Linear issue Done, with a summary (roadmap 119) */
@@ -6509,9 +6511,9 @@ static void api_main(void *arg)
         else { save_index(); j->resp = reply(200, board_json(NULL), &j->resp_len); }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/board/move")) {
         char m[400];
-        int ok = in ? board_move(in, m, sizeof m) : 0;
+        int started = 0, ok = in ? board_move(in, m, sizeof m, &started) : 0;
         if (!ok) j->resp = err_reply(409, m[0] ? m : "which card, and where?", &j->resp_len);
-        else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "message", m); if (ok > 1) cJSON_AddNumberToObject(o, "thread", ok); j->resp = reply(200, o, &j->resp_len); }
+        else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "message", m); if (started) cJSON_AddNumberToObject(o, "thread", started); j->resp = reply(200, o, &j->resp_len); }
     } else if (!strncmp(r->path, "/api/team", 9) && (!r->path[9] || r->path[9] == '/')) {   /* an agent team: plan, start, stop, resume, finish */
         const char *m = NULL;
         int code = 200;
