@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.03: Replay the last turn, beyond the desktop (round 84, feature 138; plan of record step 139). Feature 138 is done.
+- The remote page has "Replay the last turn": the turn's steps
+  one at a time, as the desktop's replay shows them (Read,
+  Edited, Wrote, Ran), each with its diff (coloured) or command
+  and what came back; Previous, Next and Play; and "Undo this
+  turn…" when the turn can be undone.
+- c3 tui has "Replay the last turn" in Ctrl+K: a step at a time
+  in the document view, ← and → between them.
+- Claude Code's steps come from its own stream, as the desktop's
+  do; Codex's and the other agents' from their steps as they
+  happen. After a restart, a turn's steps come from the thread
+  (without what came back).
+- c3code-server: `GET /api/replay?id=`.
+- Tests: server checks (Claude Code's and Codex's turns); a TUI
+  check; the desktop suite.
+
 v3.02: A thread as a web page, beyond the desktop (round 83, feature 137; plan of record step 138). Feature 137 is done.
 - The remote page has "Download as a web page" beside "Download
   as Markdown": the desktop's one self-contained HTML file (code

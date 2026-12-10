@@ -40,6 +40,7 @@
 #include "work/agent_doctor.h"
 #include "work/cross_review.h"
 #include "work/share_page.h"
+#include "work/turn_steps.h"
 #include "work/focus.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
@@ -170,6 +171,7 @@ typedef struct {
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char review_of[24];          /* a cross-agent review (roadmap 131): the thread it reviews ("" none) */
+    char **rp_lines; int rp_n, rp_cap; size_t rp_bytes;   /* the last turn's steps, as work/turn_steps reads them (roadmap 138): Claude Code's tool_use / tool_result lines; Codex's and the others' as c3's tool events */
     int setup_running; char *setup_msg[4]; int nsetup_msg;   /* a new worktree being set up (roadmap 135): what was sent meanwhile waits for it */
     char model_back[96]; int model_back_set;   /* "Resend with" (roadmap 128): the thread's own model, to go back to when this turn ends */
     char local_ep[40];           /* on a local model (work/local_models): its endpoint ("" the agent's own, a cloud model) */
@@ -3074,8 +3076,46 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
     safter_turn_done(t, failed);   /* messages waiting for this turn (roadmap 127) */
     save_index();
 }
-static void sk_step(void *c, const TurnToolStep *st)   /* an edit's diff, under its step (the TUI and the page render it) */
+static void srp_reset(HThread *t) { for (int i = 0; i < t->rp_n; i++) free(t->rp_lines[i]); t->rp_n = 0; t->rp_bytes = 0; }   /* a new turn (roadmap 138) */
+static void srp_add(HThread *t, const char *line)   /* one line of the turn's steps; 8 MB a turn at most */
 {
+    size_t n = strlen(line);
+    if (t->rp_bytes + n > (8u << 20)) return;
+    if (t->rp_n == t->rp_cap) { int nc = t->rp_cap ? t->rp_cap * 2 : 32; char **v = realloc(t->rp_lines, (size_t)nc * sizeof *v); if (!v) return; t->rp_lines = v; t->rp_cap = nc; }
+    char *c = malloc(n + 1);
+    if (!c) return;
+    memcpy(c, line, n + 1);
+    t->rp_lines[t->rp_n++] = c;
+    t->rp_bytes += n;
+}
+static void sk_step(void *c, const TurnToolStep *st)   /* an edit's diff, under its step (the TUI and the page render it); the step for the replay (roadmap 138) */
+{
+    HThread *t = c;
+    if (st->status == TS_START) {   /* (c3's tool event: its name as work/turn_steps knows it; the title as its detail) */
+        const char *k = st->kind ? st->kind : "", *nm = !strcmp(k, "command") ? "shell" : !strcmp(k, "edit") ? "edit" : !strcmp(k, "read") ? "read" : !strcmp(k, "write") ? "write" : *k ? k : "tool";
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "c3", "tool");
+        cJSON_AddStringToObject(o, "name", nm);
+        const char *ti = st->title ? st->title : "", *sp = strchr(ti, ' ');   /* ("Shell npm test", "Edit update src/app.js", "Read src/app.js": the verb is the step's word) */
+        const char *rest = sp ? sp + 1 : ti, *last = strrchr(ti, ' ');
+        if (!strcmp(nm, "shell")) cJSON_AddStringToObject(o, "body", st->body && *st->body && strcmp(st->lang ? st->lang : "", "diff") ? st->body : rest);   /* the command, as Claude Code's Bash */
+        else {
+            if (*ti) cJSON_AddStringToObject(o, "detail", !strcmp(nm, "edit") || !strcmp(nm, "read") || !strcmp(nm, "write") ? (last ? last + 1 : ti) : rest);
+            if (st->body) cJSON_AddStringToObject(o, "body", st->body);
+        }
+        if (!strcmp(nm, "shell")) cJSON_AddStringToObject(o, "lang", "sh");
+        else if (st->lang) cJSON_AddStringToObject(o, "lang", st->lang);
+        char *js = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
+        if (js) { srp_add(t, js); cJSON_free(js); }
+    } else if ((st->status == TS_DONE || st->status == TS_FAILED) && st->body && *st->body) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "c3", "tool_result");
+        cJSON_AddStringToObject(o, "text", st->body);
+        char *js = cJSON_PrintUnformatted(o);
+        cJSON_Delete(o);
+        if (js) { srp_add(t, js); cJSON_free(js); }
+    }
     if (st->status != TS_START || !st->body || !st->lang || strcmp(st->lang, "diff")) return;
     add_entry(c, "diff", st->body, 1);
 }
@@ -3106,7 +3146,11 @@ static void on_agent_line_main(void *arg)
 {
     LinePost *lp = arg;
     HThread *t = by_id(lp->id);
-    if (t && t->gen == lp->gen) { if (lp->line[0] == '{') t->lines_seen = 1; turn_line(&t->tn, lp->line); }
+    if (t && t->gen == lp->gen) {
+        if (lp->line[0] == '{') t->lines_seen = 1;
+        if (t->tn.kind == TK_CLAUDE && lp->line[0] == '{' && (strstr(lp->line, "\"tool_use\"") || strstr(lp->line, "\"tool_result\""))) srp_add(t, lp->line);   /* its steps, for the replay (roadmap 138) */
+        turn_line(&t->tn, lp->line);
+    }
     free(lp);
 }
 
@@ -3520,6 +3564,7 @@ static int thread_send(HThread *t, const char *shown)
     char *with_plain = NULL;   /* the plain-language mode: its rules (or a reminder) before it; not for c3code's helpers, whose answers it reads */
     int plain = splain_level(t);
     if (plain > PL_OFF) { with_plain = plain_wrap(plain, t->plain_sent != plain + 1, text); text = with_plain; }
+    if (!t->tn.busy) srp_reset(t);   /* a new turn: its steps from here (roadmap 138; a message sent while it works is the same turn's) */
     int ok = turn_send(&t->tn, text);   /* now, or when the session is ready (engine/turn) */
     if (ok && plain > PL_OFF) t->plain_sent = plain + 1;
     if (ok && with_repos) t->repos_told = 1;
@@ -5463,6 +5508,52 @@ static void api_main(void *arg)
         } else { code = 404; snprintf(m, sizeof m, "no such endpoint"); }
         if (code != 200) j->resp = err_reply(code, m, &j->resp_len);
         else { cJSON *o = spacks_json(); if (m[0]) cJSON_AddStringToObject(o, "said", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/replay")) {   /* the last turn, step by step (roadmap 138): the desktop's replay */
+        if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else {
+            int last_user = -1;
+            for (int i = t->ne - 1; i >= 0 && last_user < 0; i--) if (!strcmp(t->e[i].role, "user")) last_user = i;
+            TurnStep *st = NULL;
+            int ns = t->rp_n ? turn_steps(t->rp_lines, 0, t->rp_n, &st) : 0;
+            if (!ns && last_user >= 0) {   /* (after a restart: its steps from the thread, without what came back) */
+                st = calloc((size_t)(t->ne - last_user) + 1, sizeof *st);
+                for (int i = last_user + 1; st && i < t->ne; i++) {
+                    if (!strcmp(t->e[i].role, "tool")) {
+                        const char *x = t->e[i].text, *sp = strchr(x, ' ');
+                        size_t wl = sp ? (size_t)(sp - x) : strlen(x);
+                        TurnStep *s = &st[ns++];
+                        s->kind = (wl == 4 && !strncmp(x, "Read", 4)) ? STEP_READ : ((wl == 4 && !strncmp(x, "Edit", 4)) || (wl == 6 && !strncmp(x, "Edited", 6))) ? STEP_EDIT
+                                : ((wl == 5 && !strncmp(x, "Write", 5)) || (wl == 5 && !strncmp(x, "Wrote", 5))) ? STEP_WRITE : ((wl == 3 && !strncmp(x, "Ran", 3)) || (wl == 4 && !strncmp(x, "Bash", 4))) ? STEP_COMMAND : STEP_OTHER;
+                        s->name = strdup(x);
+                        if (sp && s->kind != STEP_OTHER) s->path = strdup(sp + 1);
+                    } else if (!strcmp(t->e[i].role, "diff") && ns && !st[ns - 1].body) { st[ns - 1].body = strdup(t->e[i].text); st[ns - 1].lang = strdup("diff"); }
+                }
+            }
+            if (last_user < 0 && !ns) j->resp = err_reply(400, "No turn to replay in this thread yet.", &j->resp_len);
+            else if (!ns) j->resp = err_reply(400, "That turn has no steps to replay: the agent only answered.", &j->resp_len);
+            else {
+                cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "steps");
+                cJSON_AddStringToObject(o, "title", t->title);
+                for (int i = 0; i < ns; i++) {
+                    const TurnStep *s = &st[i];
+                    cJSON *x = cJSON_CreateObject();
+                    int k = s->kind;
+                    cJSON_AddStringToObject(x, "kind", k == STEP_READ ? "read" : k == STEP_EDIT ? "edit" : k == STEP_WRITE ? "write" : k == STEP_COMMAND ? "command" : "other");
+                    cJSON_AddStringToObject(x, "word", k == STEP_READ ? "Read" : k == STEP_EDIT ? "Edited" : k == STEP_WRITE ? "Wrote" : k == STEP_COMMAND ? "Ran" : "Used");   /* (the desktop's words) */
+                    cJSON_AddStringToObject(x, "name", s->name ? s->name : "");
+                    cJSON_AddStringToObject(x, "path", s->path ? s->path : "");
+                    cJSON_AddStringToObject(x, "body", s->body ? s->body : "");
+                    cJSON_AddStringToObject(x, "lang", s->lang ? s->lang : "");
+                    cJSON_AddStringToObject(x, "result", s->result ? s->result : "");
+                    if (s->parent) cJSON_AddBoolToObject(x, "subagent", 1);
+                    cJSON_AddItemToArray(a, x);
+                }
+                cJSON_AddBoolToObject(o, "undo", t->turn_ckpt[0] && !t->tn.busy);
+                cJSON_AddBoolToObject(o, "busy", t->tn.busy != 0);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+            turn_steps_free(st, ns);
+        }
     } else if (!strcmp(r->path, "/api/share_page")) {   /* the conversation as one web page (roadmap 137): the desktop's, from the export's Markdown */
         if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
         else {

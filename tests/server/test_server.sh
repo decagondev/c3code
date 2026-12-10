@@ -2962,6 +2962,32 @@ with sync_playwright() as p:
 PY
 python3 "$T/sppage.py" > "$T/sppage.txt" 2>&1
 ok "the remote page: Download as a web page: the file, named from the title; it opens as the conversation's page, with no scripts" "grep -q 'NAME explain_ the port_host_.html' '$T/sppage.txt' && grep -q 'H1 explain: the port/host?' '$T/sppage.txt' && grep -q 'SCRIPTS 0' '$T/sppage.txt'"
+# --- replay the last turn (roadmap 138): its steps, with the diff or the command and what came back; the desktop's words when there's none ---
+mkdir -p "$T/rp/src" && (cd "$T/rp" && git init -q && printf 'const port = 3000;\n' > src/app.js && git add . && git -c user.email=t@t -c user.name=t commit -qm one)
+RP=$(api /api/new "{\"folder\":\"$T/rp\"}" | num id)
+ok "replay: no turn yet, said" "api '/api/replay?id=$RP' | grep -q 'No turn to replay in this thread yet.'"
+api /api/send "{\"id\":$RP,\"text\":\"just answer, no tools\"}" >/dev/null; sleep 1; wait_idle $RP >/dev/null
+ok "replay: a turn that only answered, said" "api '/api/replay?id=$RP' | grep -q 'That turn has no steps to replay: the agent only answered.'"
+api /api/send "{\"id\":$RP,\"text\":\"change the port and test it\"}" >/dev/null; sleep 1; wait_idle $RP >/dev/null
+rpj() { api "/api/replay?id=$RP" | python3 -c "import json,sys; j=json.load(sys.stdin); S=j['steps']; sys.exit(0 if eval(sys.argv[1]) else 1)" "$1"; }
+ok "replay: the turn's steps in order, in the desktop's words: the edit as a diff, the command, and what came back from each" "rpj 'len(S)==2 and S[0][\"word\"]==\"Edited\" and S[0][\"path\"]==\"src/app.js\" and S[0][\"lang\"]==\"diff\" and \"-const port = 3000;\" in S[0][\"body\"] and \"+const port = 8080;\" in S[0][\"body\"] and \"has been updated\" in S[0][\"result\"] and S[1][\"word\"]==\"Ran\" and S[1][\"body\"]==\"npm test\" and S[1][\"result\"]==\"3 passing\" and j[\"undo\"] and not j[\"busy\"]'"
+mkdir -p "$T/rpx" && (cd "$T/rpx" && git init -q && echo a > app.js && git add . && git -c user.email=t@t -c user.name=t commit -qm one)
+RPX=$(api /api/new "{\"folder\":\"$T/rpx\",\"agent\":\"codex\",\"mode\":\"auto\"}" | num id)
+api /api/send "{\"id\":$RPX,\"text\":\"do the task\"}" >/dev/null
+for i in $(seq 1 40); do api "/api/thread?id=$RPX" | grep -q '"approval"' && api /api/approve "{\"id\":$RPX,\"choice\":0}" >/dev/null; api "/api/thread?id=$RPX" | grep -q '"busy":false' && break; sleep 0.4; done
+ok "replay: Codex's turn too: its command (what it said back) and its edit (the file, the diff)" "api '/api/replay?id=$RPX' | python3 -c \"import json,sys; S=json.load(sys.stdin)['steps']; c=[x for x in S if x['word']=='Ran']; e=[x for x in S if x['word']=='Edited']; sys.exit(0 if c and c[0]['body'].startswith('npm test') and 'passed' in c[0]['result'] and e and e[0]['path'].endswith('app.js') and e[0]['lang']=='diff' and '+const port' in e[0]['body'] else 1)\""
+cat > "$T/rppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$RP']", timeout=8000); pg.click("[data-id='$RP']"); pg.wait_for_selector("#rpbtn", timeout=8000)
+    pg.click("#rpbtn"); pg.wait_for_selector("#rpbox", timeout=5000)
+    print("N1", pg.inner_text("#rpn")); print("W1", pg.inner_text("#rpwhat")); print("ADD", pg.locator("#rpbody .a").count(), pg.locator("#rpbody .d").count()); print("UNDO", pg.locator("#rpundo").count())
+    pg.click("#rpnext"); print("N2", pg.inner_text("#rpn")); print("W2", pg.inner_text("#rpwhat")); print("R2", pg.inner_text("#rpres")); print("NEXTOFF", pg.is_disabled("#rpnext"))
+    pg.click("#rpprev"); pg.click("#rpplay"); pg.wait_for_function("document.getElementById('rpn').textContent==='Step 2 of 2'", timeout=4000); print("PLAYED"); b.close()
+PY
+python3 "$T/rppage.py" > "$T/rppage.txt" 2>&1
+ok "the remote page: Replay the last turn: a step at a time (the diff coloured), Previous and Next, Play to the end, Undo offered" "grep -q 'N1 Step 1 of 2' '$T/rppage.txt' && grep -q 'W1 Edited src/app.js' '$T/rppage.txt' && grep -q 'ADD 1 1' '$T/rppage.txt' && grep -q 'UNDO 1' '$T/rppage.txt' && grep -q 'W2 Ran npm test' '$T/rppage.txt' && grep -q 'R2 3 passing' '$T/rppage.txt' && grep -q 'NEXTOFF True' '$T/rppage.txt' && grep -q PLAYED '$T/rppage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

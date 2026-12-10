@@ -2331,6 +2331,26 @@ int main(void)
         check("a thread as a web page, in c3 tui's Ctrl+K: its file's name asked; written, the page in it, no scripts; said where", asked && said && written);
         wait_for("Message", 3000);
     }
+    {   /* replay the last turn (roadmap 138): Ctrl+K, the document view a step at a time, ← and → between them */
+        for (int k = 0; k < 150 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "change the port and test it\r", 28);
+        int turned = wait_for("The port is 8080 now", 8000);
+        for (int k = 0; k < 100 && (pump(), screen_has("the agent is working")); k++) { struct timespec ts = { 0, 200 * 1000000 }; nanosleep(&ts, NULL); }
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "replay the last turn", 20); pump();
+        pl_pty_write(p, "\r", 1);
+        int first = turned && wait_for("step 1 of 2", 4000) && wait_for("Edited src/app.js", 2000) && screen_has("+const port = 8080;") && screen_has("has been updated");
+        pl_pty_write(p, "\x1b[C", 3);   /* → */
+        int second = first && wait_for("step 2 of 2", 3000) && wait_for("Ran npm test", 2000) && screen_has("3 passing");
+        pl_pty_write(p, "\x1b[D", 3);   /* ← */
+        int back = second && wait_for("step 1 of 2", 3000);
+        pl_pty_write(p, "\x1b", 1); pump();
+        int closed = 0;
+        for (int q = 0; q < 30 && !(closed = (pump(), !screen_has("Edited src/app.js"))); q++) { struct timespec ts = { 0, 100 * 1000000 }; nanosleep(&ts, NULL); }
+        if (!(turned && first && second && back && closed)) { printf("    (138: turned %d first %d second %d back %d closed %d)\n", turned, first, second, back, closed); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("replay the last turn, in c3 tui's Ctrl+K: a step at a time (the edit's diff, the command, what came back), \xE2\x86\x90 and \xE2\x86\x92, Esc back", turned && first && second && back && closed);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

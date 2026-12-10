@@ -40,6 +40,7 @@ typedef struct { char name[64], desc[200], hint[80], insert[2]; int saved; char 
 typedef struct { char ident[40], title[200], state[40]; } EngIssue;
 typedef struct { int id, hits; char title[200], snippet[600]; } EngHit;
 typedef struct { int thread; char text[1200], title[200]; } EngPast;   /* one of your past messages (roadmap 133) */
+typedef struct { char word[12], path[600], lang[16]; char *body, *result; int subagent; } EngStep;   /* a step of the last turn, for the replay (roadmap 138): "Edited", its file or command; body and result are new strings */
 typedef struct { char project[1024]; char f[4][1600]; int quiet; char webhook[1024], budget[40]; double spent_today; } EngProj;   /* a project's settings (roadmap 135): setup, copy, after_turn, before_commit (lines), quiet; (136) the webhook, the daily budget, what's spent today */
 typedef struct { int thread, busy, files, add, del, spec_done, spec_total; char title[200], folder[400], branch[120], ci[200]; } EngOvRow;   /* a folder with work not committed (roadmap 125) */   /* a conversation that says it (roadmap 124) */
 typedef struct { int entry; char text[130]; } EngBookmark;   /* a bookmark in a thread (roadmap 121): its entry, its first line */   /* a Linear issue (roadmap 116) */
@@ -273,6 +274,7 @@ struct Engine {
     char *(*doctor)(Engine *e, char *err, unsigned errcap);   /* the agent doctor (roadmap 129): run, waited for; its report (Markdown), NULL if it couldn't ask */
     int (*resend)(Engine *e, int thread, const char *model, char *err, unsigned errcap);   /* your last message again with another model, that turn only (roadmap 128) */
     int (*after)(Engine *e, int thread, int after, const char *text, char *back, unsigned bcap, char *err, unsigned errcap);   /* a message that waits for another thread's turn (roadmap 127); after < 0: cancelled, its text in back */
+    int (*replay)(Engine *e, int thread, EngStep **out, int *undo, char *err, unsigned errcap);   /* the last turn's steps (roadmap 138): how many (*out a new array; free each body and result, then it), or -1 with why */
     char *(*share_page)(Engine *e, int thread, char *file, unsigned fcap);   /* the conversation as one web page (roadmap 137), its file name in file; NULL if it couldn't ask */
     char *(*export_md)(Engine *e, int thread, char *file, unsigned fcap);   /* the whole conversation as Markdown (roadmap 126), its file name in file; NULL if it couldn't ask */
     int (*overview)(Engine *e, EngOvRow *out, int max, char *err, unsigned errcap);   /* the changes across projects (roadmap 125): how many folders, most recent first; -1 if it couldn't ask */

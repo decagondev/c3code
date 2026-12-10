@@ -637,6 +637,20 @@ if (getenv("FAKE_ELICIT_WITHDRAW")) { Sleep((DWORD)atoi(getenv("FAKE_ELICIT_WITH
                 wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"```\\nFind where the project sets the port.\\n\\nAcceptance criteria:\\n- the port is named, with its file\\n```\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
                 continue;
             }
+            if (strstr(g_last_text, "just answer, no tools")) {   /* a turn that only answers (roadmap 138: nothing to replay) */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Here is my answer.\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Here is my answer.\",\"total_cost_usd\":0,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
+            if (strstr(g_last_text, "change the port and test it")) {   /* a turn to replay (roadmap 138): an edit, then a command, each with what came back */
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_rp1\",\"name\":\"Edit\",\"input\":{\"file_path\":\"src/app.js\",\"old_string\":\"const port = 3000;\",\"new_string\":\"const port = 8080;\"}}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_rp1\",\"content\":\"The file src/app.js has been updated.\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_rp2\",\"name\":\"Bash\",\"input\":{\"command\":\"npm test\"}}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_rp2\",\"content\":\"3 passing\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"The port is 8080 now, and the tests pass.\"}]},\"session_id\":\"sess-fake\"}");
+                wr("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"The port is 8080 now, and the tests pass.\",\"total_cost_usd\":0.001,\"duration_ms\":5,\"session_id\":\"sess-fake\"}");
+                continue;
+            }
             if (strstr(g_last_text, "run the failing build")) {   /* a step that fails (roadmap 109): its error, for "Ask the agent to fix this" */
                 wr("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"tu_build\",\"name\":\"Bash\",\"input\":{\"command\":\"npm run build\"}}]},\"session_id\":\"sess-fake\"}");
                 wr("{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tu_build\",\"content\":\"npm ERR! build failed: src/app.js:2 SyntaxError: Unexpected token\",\"is_error\":true}]},\"session_id\":\"sess-fake\"}");

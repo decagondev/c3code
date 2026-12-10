@@ -471,7 +471,7 @@ stages M and N.
 | 136 | v3.00 | *Done.* 135. Project settings on c3code-server, the remote page and c3 tui, part 1: what a new worktree needs (setup commands, files to copy), commands after each turn, and the command a commit must pass, as the desktop's project settings | 134 |
 | 137 | v3.01 | *Done.* 136. Project settings on c3code-server, the remote page and c3 tui, part 2: a webhook told when a turn ends, and a daily budget for the project's agents (a heads-up, nothing stopped), as the desktop's project settings | 135 |
 | 138 | v3.02 | *Done.* 137. A thread as a web page on c3code-server, the remote page and c3 tui: the desktop's one self-contained HTML file (code coloured, no scripts, light and dark, only the folder's name) | 136 |
-| 139 | v3.03 | 138. Replay the last turn on c3code-server, the remote page and c3 tui: its steps one at a time (what the agent read, edited, wrote and ran, with the diff or the output), played through, and "Undo this turn" | 137 |
+| 139 | v3.03 | *Done.* 138. Replay the last turn on c3code-server, the remote page and c3 tui: its steps one at a time (what the agent read, edited, wrote and ran, with the diff or the output), played through, and "Undo this turn" | 137 |
 | 140 | v3.04 | 139. Background processes on c3code-server, the remote page and c3 tui: a dev server, a watcher or a long build started in a thread's folder, its output kept and shown, stopped or started again, and its output sent to the agent with your next message | 138 |
 | 141 | v3.05 | 140. GitHub and Linear on c3code-server, the remote page and c3 tui: a repository's open GitHub issues copied into a Linear team, each once and linked back; a Linear issue copied to GitHub, linked both ways | 139 |
 | 142 | v3.06 | 141. Ralph and triage loops on c3code-server, the remote page and c3 tui: Ralph (the same prompt, a fresh session each time), and ticket triage (pasted tickets or the repository's GitHub issues, in batches; the results most urgent first, as Markdown, into the board's backlog) | 140 |
@@ -652,7 +652,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 135. Project settings, beyond the desktop (part 1) | Done (v3.00): c3code-server, so the remote page and c3 tui. Part 2 (the webhook, the daily budget) next. |
 | 136. Project settings, beyond the desktop (part 2) | Done (v3.01): c3code-server, so the remote page and c3 tui. |
 | 137. A thread as a web page, beyond the desktop | Done (v3.02): work/share_page (portable) and c3code-server, so the remote page and c3 tui. |
-| 138. Replay the last turn, beyond the desktop | Planned (v3.03): c3code-server, so the remote page and c3 tui. |
+| 138. Replay the last turn, beyond the desktop | Done (v3.03): c3code-server, so the remote page and c3 tui. |
 | 139. Background processes, beyond the desktop | Planned (v3.04): c3code-server, so the remote page and c3 tui. |
 | 140. GitHub and Linear, beyond the desktop | Planned (v3.05): c3code-server, so the remote page and c3 tui. |
 | 141. Ralph and triage loops, beyond the desktop | Planned (v3.06): c3code-server, so the remote page and c3 tui. A triage's fix batch and GitHub labels after. |
@@ -3459,6 +3459,8 @@ src/app.js"), its diff or command and output, Previous, Next and Play (a step a 
 this turn…" through the existing undo when it can. c3 tui: "Replay the last turn" in Ctrl+K: the document view, a step
 at a time (← and → between them, Esc back). Server checks (with the page) and c3 tui's TUI check. It ships whole at
 v3.03.
+
+*138 done at v3.03.* c3code-server keeps each thread's last turn as work/turn_steps reads it (`rp_lines`, 8 MB a turn at most, from its first message while idle): Claude Code's tool_use and tool_result lines from its stream; Codex's and the ACP agents' steps from `sk_step` as c3's tool events (a command's text as its body, an edit's file as its path, what came back as its result). `GET /api/replay?id=` {title, steps [{kind, word, name, path, body, lang, result, subagent}], undo, busy}, in the desktop's words when there's none; after a restart, from the thread's tool lines and diffs. The page's "Replay the last turn" (Previous, Next, Play a step a second, "Undo this turn…" asked twice, through `/api/undo`); c3 tui's "Replay the last turn" (the document view; ← and →). The stand-in Claude gained a turn to replay and a turn that only answers. Server checks (Claude Code and Codex; with the page), c3 tui's TUI check, and the desktop suite.
 
 ## Round 85: background processes, beyond the desktop (written during v3.03's checks, before its work)
 
