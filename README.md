@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.08: Reviewing the changes on the remote page (round 89, feature 143; plan of record step 144). Feature 143 is done.
+- The remote page now has "Review changes" in a thread, as c3
+  tui and the desktop do: the changed files with their counts,
+  each one's diff (added and removed lines coloured), "What
+  changed" (the explanation, nothing invented), a file reverted
+  or a new file removed (asked twice), and the commit: a
+  drafted message, Commit, Commit and push, or Open a pull
+  request.
+- Nothing new on c3code-server: the page uses what c3 tui
+  already does.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.07: A triage's tickets fixed and labelled, beyond the desktop (round 88, feature 142; plan of record step 143). Feature 142 is done, and with it the desktop's ticket triage on c3code-server.
 - From a triage's results on c3code-server: "Fix the selected"
   makes the chosen tickets a task batch, as the desktop does

@@ -476,7 +476,7 @@ stages M and N.
 | 141 | v3.05 | *Done.* 140. GitHub and Linear on c3code-server, the remote page and c3 tui: a repository's open GitHub issues copied into a Linear team, each once and linked back; a Linear issue copied to GitHub, linked both ways | 139 |
 | 142 | v3.06 | *Done.* 141. Ralph and triage loops on c3code-server, the remote page and c3 tui: Ralph (the same prompt, a fresh session each time), and ticket triage (pasted tickets or the repository's GitHub issues, in batches; the results most urgent first, as Markdown, into the board's backlog) | 140 |
 | 143 | v3.07 | *Done.* 142. A triage's tickets fixed and labelled on c3code-server, the remote page and c3 tui: the chosen tickets as a task batch, each in its own worktree; type and priority labels on their GitHub issues | 141 |
-| 144 | v3.08 | 143. Reviewing the changes on the remote page: the thread's changed files, each one's diff (coloured), what changed explained, a file put back, and a commit (with push and a pull request), as c3 tui and the desktop review them | 142 |
+| 144 | v3.08 | *Done.* 143. Reviewing the changes on the remote page: the thread's changed files, each one's diff (coloured), what changed explained, a file put back, and a commit (with push and a pull request), as c3 tui and the desktop review them | 142 |
 | 145 | v3.09 | 144. Loops on the remote page: a thread's loops (their kind, state, iteration, why they stopped), paused, resumed, stopped, a goal's report, and a loop started (custom, Understand → Plan → Execute → Reflect, QA, the spec, a goal), as c3 tui's Loops | 143 |
 | 146 | v3.10 | 145. The board and task batches on the remote page: the backlog, queued, working, needs-you, review and done columns, one project or all; a card added, edited, removed and moved (a backlog card started in its own worktree); a task batch started, stopped and resumed, with its counts | 145 |
 | 147 | v3.11 | 146. Races on the remote page: agents raced on a task from a thread, each in its own worktree; every race with its attempts (agent, state, files and lines, time, cost); the judge asked, its pick and why; one kept (merged), the others discarded or left | 146 |
@@ -658,7 +658,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 140. GitHub and Linear, beyond the desktop | Done (v3.05): c3code-server, so the remote page and c3 tui. |
 | 141. Ralph and triage loops, beyond the desktop | Done (v3.06): c3code-server, so the remote page and c3 tui. A triage's fix batch and GitHub labels after. |
 | 142. A triage's fix batch and GitHub labels, beyond the desktop | Done (v3.07): c3code-server, so the remote page and c3 tui. |
-| 143. Reviewing the changes on the remote page | Planned (v3.08): the remote page; c3code-server and c3 tui have it. |
+| 143. Reviewing the changes on the remote page | Done (v3.08): the remote page; c3code-server and c3 tui have it. |
 | 144. Loops on the remote page | Planned (v3.09): the remote page; c3code-server and c3 tui have them. |
 | 145. The board and task batches on the remote page | Planned (v3.10): the remote page; c3code-server and c3 tui have them. |
 | 146. Races on the remote page | Planned (v3.11): the remote page; c3code-server and c3 tui have them. |
@@ -3566,6 +3566,8 @@ changed" (the explanation, as Markdown); "Revert this file…" (asked twice; a n
 commit message (drafted on asking) and Commit, Commit and push, Open a pull request (the project's before-commit command
 applies, roadmap 135). Nothing new on the server. Server checks with the page (a repository with an edit and a new file:
 both listed, a diff shown, one reverted, the explanation, a commit made). It ships whole at v3.08.
+
+*143 done at v3.08.* The remote page's "Review changes" (chShow): `/api/changes` (not a repository: said), the first file's diff from `/api/diff` (lines coloured as the replay's), "What changed" from `/api/explain` rendered as Markdown, "Revert this file…" or "Remove this new file…" asked twice through `/api/revert`, "Draft a message" from `/api/commit/draft`, and Commit, Commit and push, Open a pull request through `/api/commit`'s actions (what happens said in the thread; the project's before-commit command applies). A server check with the page, the TUI checks, and the desktop suite.
 
 ## Round 90: loops on the remote page (written during v3.08's checks, before its work)
 

@@ -3102,6 +3102,26 @@ with sync_playwright() as p:
 PY
 python3 "$T/tripage.py" > "$T/tripage.txt" 2>&1
 ok "the remote page: ticket triage: the results most urgent first; one onto the board; a triage started from pasted tickets" "grep -q 'FIRST *P0 #T3 Ticket 3: server crash at boot' '$T/tripage.txt' && grep -q ADDED '$T/tripage.txt' && grep -q STARTED '$T/tripage.txt' && api /api/board | grep -q 'Fix ticket T6'"
+# --- reviewing the changes on the remote page (roadmap 143): the files, a diff, what changed, a file put back, a commit ---
+mkdir -p "$T/rv" && (cd "$T/rv" && git init -q && printf 'const port = 3000;\nmodule.exports = port;\n' > app.js && git add . && git -c user.email=t@t -c user.name=t commit -qm one && git config user.email t@t && git config user.name t && printf 'const port = 8080;\nmodule.exports = port;\n' > app.js && echo scratch > scratch.txt)
+RV=$(api /api/new "{\"folder\":\"$T/rv\"}" | num id)
+cat > "$T/rvpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$RV']", timeout=8000); pg.click("[data-id='$RV']"); pg.wait_for_selector("#chbtn", timeout=8000)
+    pg.click("#chbtn"); pg.wait_for_selector("#chbox", timeout=5000)
+    print("FILES", pg.locator("[data-chf]").count(), pg.inner_text("#chbox p.s"))
+    print("DIFF", pg.locator("#chdiff .a").count(), pg.locator("#chdiff .d").count(), "8080" in pg.inner_text("#chdiff"))
+    pg.click("#chwhy"); pg.wait_for_function("document.getElementById('chexp').textContent.length>10", timeout=5000); print("EXPLAINED")
+    pg.click("[data-chf='scratch.txt']"); pg.wait_for_function("document.getElementById('chrev') && document.getElementById('chrev').textContent.startsWith('Remove this new file')", timeout=5000)
+    pg.click("#chrev"); pg.click("#chrev"); pg.wait_for_function("document.querySelectorAll('[data-chf]').length===1", timeout=5000); print("REMOVED")
+    pg.click("#chdraft"); pg.wait_for_function("document.getElementById('chmsg').value.length>0", timeout=5000); print("DRAFTED")
+    pg.fill("#chmsg", "Make the port 8080"); pg.click("[data-cha='commit']")
+    pg.wait_for_function("document.getElementById('chbox') && document.getElementById('chbox').textContent.includes('Nothing changed: everything is committed.')", timeout=10000); print("COMMITTED"); b.close()
+PY
+python3 "$T/rvpage.py" > "$T/rvpage.txt" 2>&1
+ok "the remote page: Review changes: the changed files, a diff coloured, what changed, a new file removed, a message drafted, a commit made" "grep -q 'FILES 2 2 files changed' '$T/rvpage.txt' && grep -q 'DIFF 1 1 True' '$T/rvpage.txt' && grep -q EXPLAINED '$T/rvpage.txt' && grep -q REMOVED '$T/rvpage.txt' && grep -q DRAFTED '$T/rvpage.txt' && grep -q COMMITTED '$T/rvpage.txt' && [ ! -e '$T/rv/scratch.txt' ] && git -C '$T/rv' log -1 --format=%s | grep -qx 'Make the port 8080'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
