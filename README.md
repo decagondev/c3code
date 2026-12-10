@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.02: A thread as a web page, beyond the desktop (round 83, feature 137; plan of record step 138). Feature 137 is done.
+- The remote page has "Download as a web page" beside "Download
+  as Markdown": the desktop's one self-contained HTML file (code
+  coloured, the agent's HTML shown but never run, no scripts,
+  light and dark, only the project folder's name).
+- c3 tui has "Export this thread as a web page…" in Ctrl+K (its
+  file's name asked, as the Markdown export).
+- The page is now built in one portable place the desktop shares
+  (work/share_page). Fixed on the way, for the desktop too: the
+  page no longer repeats the export's own heading, which held the
+  folder's whole path.
+- c3code-server: `GET /api/share_page?id=` {file, html}.
+- Tests: unit tests; server checks; a TUI check; the desktop suite.
+
 v3.01: Project settings, beyond the desktop, part 2 (round 82, feature 136; plan of record step 137). Feature 136 is done, and with it the desktop's project settings on c3code-server.
 - A project's webhook: when a turn there ends, c3code-server
   posts the desktop's Slack-style message ({"text": "c3code:

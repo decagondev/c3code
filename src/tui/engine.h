@@ -273,6 +273,7 @@ struct Engine {
     char *(*doctor)(Engine *e, char *err, unsigned errcap);   /* the agent doctor (roadmap 129): run, waited for; its report (Markdown), NULL if it couldn't ask */
     int (*resend)(Engine *e, int thread, const char *model, char *err, unsigned errcap);   /* your last message again with another model, that turn only (roadmap 128) */
     int (*after)(Engine *e, int thread, int after, const char *text, char *back, unsigned bcap, char *err, unsigned errcap);   /* a message that waits for another thread's turn (roadmap 127); after < 0: cancelled, its text in back */
+    char *(*share_page)(Engine *e, int thread, char *file, unsigned fcap);   /* the conversation as one web page (roadmap 137), its file name in file; NULL if it couldn't ask */
     char *(*export_md)(Engine *e, int thread, char *file, unsigned fcap);   /* the whole conversation as Markdown (roadmap 126), its file name in file; NULL if it couldn't ask */
     int (*overview)(Engine *e, EngOvRow *out, int max, char *err, unsigned errcap);   /* the changes across projects (roadmap 125): how many folders, most recent first; -1 if it couldn't ask */
     int (*search)(Engine *e, const char *q, EngHit *out, int max, char *err, unsigned errcap);   /* search inside conversations (roadmap 124): how many found, newest first; -1 refused (err says why) */

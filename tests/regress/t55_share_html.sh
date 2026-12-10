@@ -16,4 +16,4 @@ finish
 check "a web page was written" 'read(W + "/proj/share.html").startswith("<!doctype html>") and "<title>Port work</title>" in read(W + "/proj/share.html")'
 check "the conversation is in it, the code coloured" '"make the port configurable" in read(W + "/proj/share.html") and "<span class=\"kw\">const</span>" in read(W + "/proj/share.html")'
 check "no scripts: the agent's HTML is shown, not run" '"<script>" not in read(W + "/proj/share.html") and "&lt;script&gt;" in read(W + "/proj/share.html")'
-check "the folder's name only, not its path" '"C:\\\\proj" not in read(W + "/proj/share.html") and "proj" in read(W + "/proj/share.html")'
+check "the folder's name only, not its path (the export's own header, with it, left out)" '"C:\\proj" not in read(W + "/proj/share.html") and "C:\\\\proj" not in read(W + "/proj/share.html") and "exported" not in read(W + "/proj/share.html") and read(W + "/proj/share.html").count("<h1>") == 1 and "proj" in read(W + "/proj/share.html")'

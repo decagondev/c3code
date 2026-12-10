@@ -2946,6 +2946,22 @@ ok "the remote page: Project settings: the webhook, the daily budget and what's 
 api /api/project_settings "{\"id\":$PB2,\"webhook\":\"\",\"budget\":0}" >/dev/null
 ok "project settings: the webhook and the budget taken off" "api '/api/project_settings?id=$PB2' | psj 'j[\"webhook\"]==\"\" and j[\"budget\"]==\"\"'"
 kill $HOOKPID 2>/dev/null
+# --- a thread as a web page (roadmap 137): the desktop's page, from the export's Markdown; the page downloads it ---
+api "/api/share_page?id=$EX" > "$T/sp.json"
+spj() { python3 -c "import json,sys; j=json.load(open(sys.argv[2])); h=j['html']; sys.exit(0 if eval(sys.argv[1]) else 1)" "$1" "$2"; }
+ok "web page: named from the title; the desktop's header (agent, model, the folder's name only, the day); the conversation; no script" "spj 'j[\"file\"]==\"explain_ the port_host_.html\" and h.startswith(\"<!doctype html>\") and \"<title>explain: the port/host?</title>\" in h and \"<p>Claude · default model · ex · 20\" in h and \"$T\" not in h and \"exported\" not in h and h.count(\"<h1>\")==1 and \"The port is set\" in h and \"<script\" not in h and \"Shared from c3code.\" in h' '$T/sp.json'"
+ok "web page: no such thread: refused" "api '/api/share_page?id=99999' | grep -q 'no such thread'"
+cat > "$T/sppage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 900}, accept_downloads=True)
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$EX']", timeout=8000); pg.click("[data-id='$EX']"); pg.wait_for_selector("#sharepgbtn", timeout=8000)
+    with pg.expect_download(timeout=8000) as d: pg.click("#sharepgbtn")
+    dl = d.value; dl.save_as("$T/sp-dl.html"); print("NAME", dl.suggested_filename)
+    v = b.new_page(); v.goto("file://$T/sp-dl.html"); print("H1", v.inner_text("h1")); print("SCRIPTS", v.locator("script").count()); b.close()
+PY
+python3 "$T/sppage.py" > "$T/sppage.txt" 2>&1
+ok "the remote page: Download as a web page: the file, named from the title; it opens as the conversation's page, with no scripts" "grep -q 'NAME explain_ the port_host_.html' '$T/sppage.txt' && grep -q 'H1 explain: the port/host?' '$T/sppage.txt' && grep -q 'SCRIPTS 0' '$T/sppage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

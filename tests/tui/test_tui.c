@@ -2316,6 +2316,21 @@ int main(void)
         if (!(ok136[0] && ok136[1] && ok136[2] && ok136[3] && ok136[4])) { printf("    (136: %d %d %d %d %d)\n", ok136[0], ok136[1], ok136[2], ok136[3], ok136[4]); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("project settings, part 2, in c3 tui's Ctrl+K: the daily budget (shown with what's spent today) and the webhook, set and taken off", ok136[0] && ok136[1] && ok136[2] && ok136[3] && ok136[4]);
     }
+    {   /* a thread as a web page (roadmap 137): Ctrl+K asks the file's name (the server's, from the title); written where c3 tui runs */
+        pl_pty_write(p, "\x0b", 1); pump();
+        pl_pty_write(p, "export this thread as a web", 27); pump();
+        pl_pty_write(p, "\r", 1);
+        int asked = wait_for("Export this thread as a web page", 4000) && screen_has(".html");
+        for (int k = 0; k < 90; k++) pl_pty_write(p, "\x7f", 1);
+        pl_pty_write(p, "c3-share-check.html\r", 20);
+        int said = asked && wait_for("Exported to ", 4000) && screen_has("c3-share-check.html");
+        char ec[1200];
+        snprintf(ec, sizeof ec, "F=$(find %s -name c3-share-check.html | head -1); [ -n \"$F\" ] && head -1 \"$F\" | grep -q '^<!doctype html>' && grep -q 'Shared from c3code.' \"$F\" && ! grep -q '<script' \"$F\" && rm -f \"$F\"", dir);
+        int written = said && !system(ec);
+        if (!(asked && said && written)) { printf("    (137: asked %d said %d written %d)\n", asked, said, written); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("a thread as a web page, in c3 tui's Ctrl+K: its file's name asked; written, the page in it, no scripts; said where", asked && said && written);
+        wait_for("Message", 3000);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);

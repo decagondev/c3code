@@ -39,6 +39,7 @@
 #include "work/convo_search.h"
 #include "work/agent_doctor.h"
 #include "work/cross_review.h"
+#include "work/share_page.h"
 #include "work/focus.h"
 #include "work/pull_reqs.h"
 #include "work/thread_budget.h"
@@ -5462,6 +5463,22 @@ static void api_main(void *arg)
         } else { code = 404; snprintf(m, sizeof m, "no such endpoint"); }
         if (code != 200) j->resp = err_reply(code, m, &j->resp_len);
         else { cJSON *o = spacks_json(); if (m[0]) cJSON_AddStringToObject(o, "said", m); j->resp = reply(200, o, &j->resp_len); }
+    } else if (!strcmp(r->path, "/api/share_page")) {   /* the conversation as one web page (roadmap 137): the desktop's, from the export's Markdown */
+        if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
+        else {
+            char *md = thread_export_md(t, 0), file[400];
+            char *html = share_page_html(t->title, agent_name(t), t->model, t->folder, md, NULL);
+            free(md);
+            share_page_file(t->title, file, sizeof file);
+            if (!html) j->resp = err_reply(500, "couldn't make the page", &j->resp_len);
+            else {
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddStringToObject(o, "file", file);
+                cJSON_AddStringToObject(o, "html", html);
+                free(html);
+                j->resp = reply(200, o, &j->resp_len);
+            }
+        }
     } else if (!strcmp(r->path, "/api/export")) {   /* the whole conversation as Markdown (roadmap 126): its file name and the text */
         char th[8] = "";
         if (!t) j->resp = err_reply(404, "no such thread", &j->resp_len);
