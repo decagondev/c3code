@@ -3191,6 +3191,29 @@ with sync_playwright() as p:
 PY
 python3 "$T/rcpage.py" > "$T/rcpage.txt" 2>&1
 ok "the remote page: a race of Claude Code and Codex started from a thread; both finished, compared; the judge asked; the first kept, the other discarded" "grep -q ASKED '$T/rcpage.txt' && grep -q STARTED '$T/rcpage.txt' && grep -q 'DONE 1. Claude' '$T/rcpage.txt' && grep -q 'file, +' '$T/rcpage.txt' && grep -q JUDGED '$T/rcpage.txt' && grep -q 'KEPT Merged' '$T/rcpage.txt' && [ -f '$T/rcp/touched.txt' ] && [ -z \"\$(ls '$T/rcp.worktrees' 2>/dev/null)\" ]"
+# --- sharing and comments on the remote page (roadmap 147): a teammate added, a thread shared, their comment, passed on; removed ---
+mkdir -p "$T/shp"
+SHP=$(api /api/new "{\"folder\":\"$T/shp\"}" | num id)
+cat > "$T/shpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1100})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#pp:not(.hide)", timeout=8000); pg.click("#pp"); pg.wait_for_selector("#ppadd", timeout=5000)
+    pg.fill("#ppname", "Rin"); pg.click("#ppadd"); pg.wait_for_selector("#pplink", timeout=5000); link = pg.input_value("#pplink"); print("ADDED", pg.inner_text("#ppsaid"), "|", "Rin" in pg.inner_text("#pplist").split())
+    open("$T/shp_link.txt", "w").write(link)
+    pg.click("#back"); pg.wait_for_selector("[data-id='$SHP']", timeout=8000); pg.click("[data-id='$SHP']"); pg.wait_for_selector("#shrbtn", timeout=8000)
+    pg.click("#shrbtn"); pg.check("[name=shrlv][value=comment]"); pg.click("#shrsave"); pg.wait_for_function("document.getElementById('conv').textContent.includes('Shared: the team can watch and comment.')", timeout=8000); print("SHARED")
+    q = b.new_page(viewport={"width": 420, "height": 1100}); q.goto(link); q.wait_for_selector("[data-id='$SHP']", timeout=8000); q.click("[data-id='$SHP']"); q.wait_for_selector("#cmtbtn", timeout=8000)
+    print("TEAMMATE", q.locator("#shrbtn").count(), q.locator("#cmtsend").count(), q.locator("#pp:not(.hide)").count())
+    q.click("#cmtbtn"); q.fill("#cmttext", "Use port 8080, not 3000."); q.click("#cmtgo"); q.wait_for_function("document.getElementById('conv').textContent.includes('Use port 8080, not 3000.')", timeout=8000); print("COMMENTED")
+    pg.wait_for_function("document.getElementById('conv').textContent.includes('Use port 8080, not 3000.')", timeout=10000); pg.click("#cmtsend"); pg.wait_for_function("document.getElementById('conv').textContent.includes('A comment from Rin')", timeout=10000); print("PASSED")
+    pg.click("#back"); pg.wait_for_selector("#pp:not(.hide)", timeout=8000); pg.click("#pp"); pg.wait_for_selector("[data-pprm='Rin']", timeout=5000); pg.click("[data-pprm='Rin']"); pg.click("[data-pprm='Rin']")
+    pg.wait_for_function("((document.getElementById('ppsaid')||{}).textContent||'').startsWith('Removed Rin')", timeout=5000); print("REMOVED", "Rin" in pg.inner_text("#pplist").split()); b.close()
+PY
+python3 "$T/shpage.py" > "$T/shpage.txt" 2>&1
+RINTOK=$(sed -n 's/.*[?&]t=\([^&]*\).*/\1/p' "$T/shp_link.txt" 2>/dev/null)
+ok "the remote page: People: a teammate added, their own link shown once; removed (asked twice), their link refused" "grep -q 'ADDED Added Rin. | True' '$T/shpage.txt' && grep -q 'REMOVED False' '$T/shpage.txt' && [ -n '$RINTOK' ] && [ \"\$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $RINTOK' http://127.0.0.1:$PORT/api/threads)\" = 401 ]"
+ok "the remote page: a thread shared to comment; the teammate comments from their link (no sharing, no sending, no People); the owner passes it to the agent" "grep -q SHARED '$T/shpage.txt' && grep -q 'TEAMMATE 0 0 0' '$T/shpage.txt' && grep -q COMMENTED '$T/shpage.txt' && grep -q PASSED '$T/shpage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

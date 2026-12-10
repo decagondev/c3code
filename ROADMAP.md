@@ -480,7 +480,7 @@ stages M and N.
 | 145 | v3.09 | *Done.* 144. Loops on the remote page: a thread's loops (their kind, state, iteration, why they stopped), paused, resumed, stopped, a goal's report, and a loop started (custom, Understand → Plan → Execute → Reflect, QA, the spec, a goal), as c3 tui's Loops | 143 |
 | 146 | v3.10 | *Done.* 145. The board and task batches on the remote page: the backlog, queued, working, needs-you, review and done columns, one project or all; a card added, edited, removed and moved (a backlog card started in its own worktree); a task batch started, stopped and resumed, with its counts | 145 |
 | 147 | v3.11 | *Done.* 146. Races on the remote page: agents raced on a task from a thread, each in its own worktree; every race with its attempts (agent, state, files and lines, time, cost); the judge asked, its pick and why; one kept (merged), the others discarded or left | 146 |
-| 148 | v3.12 | 147. Sharing and comments on the remote page: a thread shared (only you, watch, comment, answer approvals, everything but sharing), a comment written (in the thread, not to the agent) and passed to the agent; the server's people listed, added (their link shown once) and removed | 147 |
+| 148 | v3.12 | *Done.* 147. Sharing and comments on the remote page: a thread shared (only you, watch, comment, answer approvals, everything but sharing), a comment written (in the thread, not to the agent) and passed to the agent; the server's people listed, added (their link shown once) and removed | 147 |
 | 149 | v3.13 | 148. Handoffs on the remote page: one written from a thread (for whom; the agent writes its four parts, read-only), the handoffs you may read, each read as Markdown, its thread opened, one taken out by its author or the owner | 148 |
 | 150 | v3.14 | 149. Rewind, undo and redo on the remote page: back to before one of your requests (what happens to the files said first, Claude Code's own checkpoints offered), a new thread from there with that request back in the message box; the last turn's files undone, and the undo undone | 149 |
 | 151 | v3.15 | 150. The spec, project memory and worktrees on the remote page: SPEC.md's progress, made, its next item sent; the project's past threads searched, what one found given to the agent; a worktree merged or discarded | 150 |
@@ -662,7 +662,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 144. Loops on the remote page | Done (v3.09): the remote page; c3code-server and c3 tui have them. |
 | 145. The board and task batches on the remote page | Done (v3.10): the remote page; c3code-server and c3 tui have them. |
 | 146. Races on the remote page | Done (v3.11): the remote page; c3code-server and c3 tui have them. |
-| 147. Sharing and comments on the remote page | Planned (v3.12): the remote page; c3code-server and c3 tui have them. |
+| 147. Sharing and comments on the remote page | Done (v3.12): the remote page; c3code-server and c3 tui have them. |
 | 148. Handoffs on the remote page | Planned (v3.13): the remote page; c3code-server and c3 tui have them. |
 | 149. Rewind, undo and redo on the remote page | Planned (v3.14): the remote page; c3code-server and c3 tui have them. |
 | 150. The spec, project memory and worktrees on the remote page | Planned (v3.15): the remote page; c3code-server and c3 tui have them. |
@@ -3646,6 +3646,8 @@ link, a teammate added (their link shown once, to copy: it isn't kept anywhere y
 twice: their link stops working). Nothing new on the server. Server checks with the page (a teammate added, a thread
 shared with them to comment; they comment from their link and can't send; the owner passes it on; the teammate removed
 and their link refused). It ships whole at v3.12.
+
+*147 done at v3.12.* The remote page's "Share…" (shareShow, when `can.share`: `POST /api/share`), "Comment…" (commentShow, when `can.comment`: `POST /api/comment`), "Pass the last comment to the agent" (when `can.send`: `POST /api/comment/send`), and "People" (peopleView, owner only: `GET /api/people`, `/api/people/add` with the link built from the page's own address and shown once, `/api/people/remove` asked twice). A server check with the page and a teammate's page, the TUI checks, and the desktop suite.
 
 ## Round 94: handoffs on the remote page (written during v2.99's desktop suite, before its work)
 

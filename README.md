@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.12: Sharing and comments on the remote page (round 93, feature 147; plan of record step 148). Feature 147 is done.
+- The remote page now has "Share…" in a thread you own: only
+  you, the team can watch, watch and comment, also answer
+  approvals, or do everything but share it.
+- "Comment…" for whoever may comment (in the thread, not to the
+  agent), and "Pass the last comment to the agent" for whoever
+  may send, as c3 tui has them.
+- "People" at the top (the server's owner): who else has a
+  link; a teammate added, their own link shown once to copy (it
+  isn't kept anywhere you can see again); one removed (asked
+  twice: their link stops working).
+- Nothing new on c3code-server.
+- Tests: server checks with the page (a teammate's link in a
+  second page); the TUI checks; the desktop suite.
+
 v3.11: Races on the remote page (round 92, feature 146; plan of record step 147). Feature 146 is done.
 - The remote page now has "Race agents on a task…" in a thread
   (for the server's owner), as c3 tui's: the task and the
