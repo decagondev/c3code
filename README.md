@@ -2,6 +2,22 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.14: Rewind, undo and redo on the remote page (round 95, feature 149; plan of record step 150). Feature 149 is done.
+- The remote page now has "Rewind to before…" in a thread, for
+  whoever may send: your requests, newest first; one picked
+  says first what happens to the files (Claude Code's own
+  checkpoints offered when it can put its changes back), and
+  Rewind opens the new thread with that request back in the
+  message box.
+- "Undo the last turn…" (asked twice) and "Redo", shown only
+  when they can be done.
+- c3code-server: a thread says `undo` and `redo` when they can
+  be done.
+- The page's thread menu now changes as soon as what you may do
+  there changes (it waited for a mode or model change before).
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.13: Handoffs on the remote page (round 94, feature 148; plan of record step 149). Feature 148 is done.
 - The remote page now has "Write a handoff…" in a thread, for
   whoever may comment: for whom (or no one in particular); the

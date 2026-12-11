@@ -7167,6 +7167,8 @@ static void api_main(void *arg)
             cJSON_AddStringToObject(gq, "words", gw);
         }
         if (t->declined > 0 && t->declined <= t->ne) { cJSON *dq = cJSON_AddObjectToObject(o, "declined"); cJSON_AddNumberToObject(dq, "entry", t->declined - 1); cJSON_AddStringToObject(dq, "text", t->e[t->declined - 1].text); }   /* (roadmap 72b: back in the message box) */
+        if (t->turn_ckpt[0] && !t->tn.busy) cJSON_AddBoolToObject(o, "undo", 1);   /* the last turn's files can go back (roadmap 149) */
+        if (t->redo[0] && !t->tn.busy) cJSON_AddBoolToObject(o, "redo", 1);   /* ...and an undo be undone */
         cJSON *rq = cJSON_AddArrayToObject(o, "requests");   /* your requests, for rewinding to before one */
         for (int i = 0; i < t->ne; i++) if (!strcmp(t->e[i].role, "user")) {
             cJSON *req = cJSON_CreateObject();

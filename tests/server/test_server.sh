@@ -3236,6 +3236,32 @@ PY
 python3 "$T/hopage.py" > "$T/hopage.txt" 2>&1
 api /api/people/remove '{"name":"Kai"}' >/dev/null
 ok "the remote page: a handoff written from a thread for Kai; on Kai's link: listed (From owner to Kai), read, not theirs to take out; taken out by the owner" "grep -q ASKED '$T/hopage.txt' && grep -q WRITTEN '$T/hopage.txt' && grep -q 'LISTED 1 0 From owner to Kai' '$T/hopage.txt' && grep -q READ '$T/hopage.txt' && grep -q 'REMOVED 1' '$T/hopage.txt'"
+# --- rewind, undo and redo on the remote page (roadmap 149): back to before a request; a turn's files undone and redone ---
+mkdir -p "$T/rwp" && (cd "$T/rwp" && git init -q && git config user.email t@t && git config user.name T && echo 'v0' > app.js && git add -A && git commit -qm init)
+RWP=$(api /api/new "{\"folder\":\"$T/rwp\"}" | num id)
+api /api/send "{\"id\":$RWP,\"text\":\"first page request\"}" > /dev/null; wait_idle $RWP; echo 'version A' > "$T/rwp/app.js"
+api /api/send "{\"id\":$RWP,\"text\":\"second page request\"}" > /dev/null; wait_idle $RWP; echo 'version B' > "$T/rwp/app.js"
+mkdir -p "$T/udp" && (cd "$T/udp" && git init -q && git config user.email t@t && git config user.name T && echo 'v0' > app.js && git add -A && git commit -qm init)
+UDP=$(api /api/new "{\"folder\":\"$T/udp\"}" | num id)
+api /api/send "{\"id\":$UDP,\"text\":\"change the app\"}" > /dev/null; wait_idle $UDP; echo 'changed' > "$T/udp/app.js"
+cat > "$T/rwpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1100})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$RWP']", timeout=8000); pg.click("[data-id='$RWP']")
+    try: pg.wait_for_selector("#rwbtn", timeout=8000)
+    except Exception: print("MODEBOX", pg.evaluate("[...document.querySelectorAll('#modebox button')].map(b=>b.id).join(' ')")); raise
+    pg.click("#rwbtn"); pg.wait_for_selector("[data-rwe]", timeout=5000); print("LISTED", " | ".join(pg.locator("[data-rwe]").all_inner_texts()))
+    pg.click("[data-rwe] >> text=second page request"); pg.wait_for_selector("#rwgo", timeout=12000); print("WORDS", pg.inner_text("#rwwords"))
+    pg.click("#rwgo"); pg.wait_for_function("document.getElementById('title').textContent.startsWith('Rewound')", timeout=8000); print("REWOUND", pg.input_value("#box"))
+    open("$T/rwp_after.txt", "w").write(open("$T/rwp/app.js").read())
+    pg.click("#back"); pg.wait_for_selector("[data-id='$UDP']", timeout=8000); pg.click("[data-id='$UDP']"); pg.wait_for_selector("#undobtn", timeout=8000); print("REDO BEFORE", pg.locator("#redobtn").count())
+    pg.click("#undobtn"); pg.click("#undobtn"); pg.wait_for_selector("#redobtn", timeout=8000); open("$T/udp_undone.txt", "w").write(open("$T/udp/app.js").read()); print("UNDONE")
+    pg.click("#redobtn"); pg.wait_for_function("!document.getElementById('redobtn')", timeout=8000); open("$T/udp_redone.txt", "w").write(open("$T/udp/app.js").read()); print("REDONE"); b.close()
+PY
+python3 "$T/rwpage.py" > "$T/rwpage.txt" 2>&1
+ok "the remote page: rewind: your requests, newest first; what happens to the files said; a new thread, the request back in the box, the files as they were" "grep -q 'LISTED second page request | first page request' '$T/rwpage.txt' && grep -q \"WORDS The folder's files go back to how they were then.\" '$T/rwpage.txt' && grep -q 'REWOUND second page request' '$T/rwpage.txt' && [ \"\$(cat '$T/rwp_after.txt')\" = 'version A' ]"
+ok "the remote page: the last turn's files undone (asked twice), then redone; Redo only after an undo" "grep -q 'REDO BEFORE 0' '$T/rwpage.txt' && grep -q UNDONE '$T/rwpage.txt' && grep -q REDONE '$T/rwpage.txt' && [ \"\$(cat '$T/udp_undone.txt')\" = 'v0' ] && [ \"\$(cat '$T/udp_redone.txt')\" = 'changed' ] && said $UDP 'Undone: files are back' && said $UDP 'Redone: files are back'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
