@@ -489,7 +489,7 @@ stages M and N.
 | 154 | v3.18 | *Done.* 153. Trace settings on the remote page: turns recorded or not, with their prompts and replies or not; where traces go (Langfuse, LangSmith, a collector; for everything or one project; the key sealed or from the environment), a test trace; a tracing tool on the server's machine checked and used | 153 |
 | 155 | v3.19 | *Done.* 154. Local models on the remote page: the server's endpoints (Ollama, LM Studio, OpenAI-compatible), running or not, their models; one added or removed; a thread put on one of their models, or back on the agent's own | 154 |
 | 156 | v3.20 | *Done.* 155. Team packs on the remote page: the server's packs (what each brings, how many projects use its rules); one fetched, what it brings read, added or not; newer versions looked for; one removed; a pack's rules taken into a thread's project | 155 |
-| 157 | v3.21 | 156. Plain language on the remote page: where a thread's mode stands (its own level, or its project's) and set for it or its project; the last reply checked (the score, each marked sentence and why); a trial started (the mode off and on, the same task) and its report; the owner's: the worst sentences handed back or not, a dictionary | 156 |
+| 157 | v3.21 | *Done.* 156. Plain language on the remote page: where a thread's mode stands (its own level, or its project's) and set for it or its project; the last reply checked (the score, each marked sentence and why); a trial started (the mode off and on, the same task) and its report; the owner's: the worst sentences handed back or not, a dictionary | 156 |
 | 158 | v3.22 | 157. The outline and taking over a desktop's thread on the remote page: a thread's outline (each request, what came of it); a desktop's published thread continued on the server, in a project folder there, with the agent picked, and opened | 157 |
 | 159 | v3.23 | 158. A goal's checkpoints and the agents' limits on the remote page: a stopped or paused goal's checkpoints listed (the turn, the checks, what it was), one gone back to (asked twice: what came after is dropped); every usage limit an agent has warned of or reached on the home page, the sign-in checked again | 158 |
 | 160 | v3.24 | 159. c3 tui catches up (1): a worktree merged into its project or discarded; the server's people listed, one removed; a handoff removed; a local model endpoint added or removed | 159 |
@@ -671,7 +671,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 153. Trace settings on the remote page | Done (v3.18): the remote page; c3code-server and c3 tui have them. |
 | 154. Local models on the remote page | Done (v3.19): the remote page; c3code-server and c3 tui have them. |
 | 155. Team packs on the remote page | Done (v3.20): the remote page; c3code-server and c3 tui have them. |
-| 156. Plain language on the remote page | Planned (v3.21): the remote page; c3code-server and c3 tui have it. |
+| 156. Plain language on the remote page | Done (v3.21): the remote page; c3code-server and c3 tui have it. |
 | 157. The outline and taking over a desktop's thread on the remote page | Planned (v3.22): the remote page; c3code-server and c3 tui have them. |
 | 158. A goal's checkpoints and the agents' limits on the remote page | Planned (v3.23): the remote page; the server lists a goal's checkpoints. |
 | 159. c3 tui catches up (1) | Planned (v3.24): c3 tui; c3code-server and the remote page have them. |
@@ -3821,6 +3821,8 @@ level): its two threads named, then "The trial's report" when it's done; the ser
 sentences" on or off, a dictionary (a file on the server, its word count; none). Nothing new on the server. Server
 checks with the page (a thread's level set and back to the project's; the project's set; a reply checked; a trial
 started and its threads; hand back turned on and off). It ships whole at v3.21.
+
+*156 done at v3.21.* The remote page's "Plain language…" in a thread (plShow: `GET/POST /api/plain` for the thread's level or, with scope, the project's; `POST /api/plain/check` {id}, its marked sentences listed; `POST /api/plain/trial` then `GET /api/plain/trial?trial=`, polled while it runs, its report and a button for each side; the owner's `GET/POST /api/plain/settings`, hand back and a dictionary). Fixed with it: work/ste_check looped for ever on a hyphen or an apostrophe standing alone (a word trimmed to nothing; since v1.41), found by its server check; a unit test. A server check with the page, the TUI checks, and the desktop suite.
 
 ## Round 103: the outline and taking over on the remote page (written during v3.01's desktop suite, before its work)
 

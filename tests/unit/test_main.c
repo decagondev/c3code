@@ -3050,6 +3050,12 @@ static void test_ste_check(void)
     ste_check(t1, PL_STANDARD, NULL, &r);
     CHECK(r.ns == 3 && r.s[0].words == 11 && r.s[0].instruction && !r.s[1].instruction && r.s[2].instruction && r.nm == 0 && r.score == 100 && r.paragraphs == 2);
     ste_report_free(&r);
+    /* a hyphen or an apostrophe standing alone isn't a word, and the checker goes past it (it looped for ever on these: v3.21) */
+    static const char *const lone[] = { "Do it - then stop.", "after: -", "a- b", "-", "'", "Keep it ' now." };
+    for (unsigned i = 0; i < sizeof lone / sizeof lone[0]; i++) { ste_check(lone[i], PL_STANDARD, NULL, &r); CHECK(r.score >= 0 && r.ns <= 1); ste_report_free(&r); }
+    ste_check("Do it - then stop.", PL_STANDARD, NULL, &r);
+    CHECK(r.ns == 1 && r.s[0].words == 4);
+    ste_report_free(&r);
     /* too long, by kind */
     ste_check("Run the build with the flags from the file in the folder at the top of the tree before you open the pull request for review today.", PL_LIGHT, NULL, &r);
     CHECK(ste_has(&r, STE_LENGTH, "27 words (an instruction: at most 20)") && r.score == 0);

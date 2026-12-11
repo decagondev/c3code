@@ -308,6 +308,7 @@ void ste_check(const char *text, int level, const SteDict *dict, SteReport *r)
                 size_t e = k;
                 while (e < le && (wordch((const unsigned char *)text + e) || (text[e] == '.' && e + 1 < le && wordch((const unsigned char *)text + e + 1)) || text[e] == '/')) e++;
                 while (e > k && (text[e - 1] == '-' || text[e - 1] == '\'')) e--;
+                if (e == k) { k++; continue; }   /* a hyphen or an apostrophe standing alone ("a - b", "after: -"): not a word; past it (it looped here for ever) */
                 if (sent_start == (size_t)-1) sent_start = k;
                 if (nt < 512) {
                     Tok x = { k, e, 0, 0, "" };

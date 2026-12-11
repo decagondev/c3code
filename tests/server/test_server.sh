@@ -3419,6 +3419,30 @@ with sync_playwright() as p:
 PY
 python3 "$T/pkpage.py" > "$T/pkpage.txt" 2>&1
 ok "the remote page: team packs: fetched, what it brings and its description read, added; its rules in a thread's project; a newer version found and applied; removed (asked twice)" "grep -q \"FETCHED Pagepack 1.0.0 brings: the team's rules (AGENTS.md). | True\" '$T/pkpage.txt' && grep -q ADDED '$T/pkpage.txt' && grep -q RULES '$T/pkpage.txt' && grep -q 'UPDATED Pagepack 1.1.0' '$T/pkpage.txt' && grep -q 'REMOVED 0' '$T/pkpage.txt' && ! grep -q 'Name things plainly' '$T/pgpackp/AGENTS.md' 2>/dev/null"
+# --- plain language on the remote page (roadmap 156): a thread's level and back; the project's; a reply checked; a trial; hand back ---
+mkdir -p "$T/pgplain" && (cd "$T/pgplain" && git init -q -b main && git config user.email t@t && git config user.name T && echo app > app.txt && git add -A && git commit -qm one)
+PLP=$(api /api/new "{\"folder\":\"$T/pgplain\"}" | num id)
+api /api/send "{\"id\":$PLP,\"text\":\"plain page first message\"}" >/dev/null; wait_idle $PLP >/dev/null
+cat > "$T/plpage.py" <<PY
+from playwright.sync_api import sync_playwright
+said = "((document.getElementById('plsaid')||{}).textContent||'')"
+now = "((document.getElementById('plnow')||{}).textContent||'')"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1600})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PLP']", timeout=8000); pg.click("[data-id='$PLP']"); pg.wait_for_selector("#plbtn", timeout=8000); pg.click("#plbtn")
+    pg.wait_for_selector("#plnow", timeout=8000); print("START", pg.inner_text("#plnow"))
+    pg.click("[data-plt='strict']"); pg.wait_for_function(now + ".includes('strict') && " + now + ".includes('own')", timeout=8000); print("THREAD", pg.inner_text("#plsaid"))
+    pg.click("[data-plt='project']"); pg.wait_for_function(now + ".includes('as the project')", timeout=8000); print("BACK", pg.inner_text("#plnow").split(" — ")[0])
+    pg.click("[data-plp='standard']"); pg.wait_for_function(said + ".includes('language.json')", timeout=8000); print("PROJECT", pg.inner_text("#plnow").split(" — ")[0])
+    pg.click("#plchk"); pg.wait_for_selector("#plscore", timeout=8000); print("CHECKED", pg.inner_text("#plscore"))
+    pg.click("#plhb"); pg.wait_for_function(said + ".startsWith('The worst sentences go back')", timeout=8000); print("HANDBACK on")
+    pg.click("#plhb"); pg.wait_for_function(said + "==='Nothing is handed back.'", timeout=8000); print("HANDBACK off")
+    pg.click("#pltry"); pg.fill("#pltask", "make the page trial port configurable"); pg.select_option("#pllv", "light"); pg.click("#plgo")
+    pg.wait_for_selector("#plrep", timeout=60000); print("TRIAL", pg.locator("[data-plo]").count(), "| without the mode | with it (light) |" in pg.inner_text("#plrep"))
+    pg.locator("[data-plo]").nth(1).click(); pg.wait_for_function("document.getElementById('title').textContent.startsWith('Plain trial')", timeout=8000); print("OPENED", pg.inner_text("#title")[:30]); b.close()
+PY
+python3 "$T/plpage.py" > "$T/plpage.txt" 2>&1
+ok "the remote page: plain language: a thread's level set and back to its project's; the project's set; the last reply checked; hand back turned on and off; a trial started, its report, its threads" "grep -q 'START In force: off (as the project)' '$T/plpage.txt' && grep -q 'THREAD Plain-language mode for this thread: strict' '$T/plpage.txt' && grep -q 'BACK In force: off (as the project)' '$T/plpage.txt' && grep -q 'PROJECT In force: standard (as the project)' '$T/plpage.txt' && grep -q '\"plain\": \"standard\"' '$T/pgplain/.c3code/language.json' && grep -q 'CHECKED .*% plain at standard' '$T/plpage.txt' && grep -q 'HANDBACK off' '$T/plpage.txt' && api /api/plain/settings | grep -q '\"handback\":false' && grep -q 'TRIAL 2 True' '$T/plpage.txt' && grep -q 'OPENED Plain trial' '$T/plpage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

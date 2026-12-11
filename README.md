@@ -2,6 +2,28 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.21: Plain language on the remote page (round 102, feature 156; plan of record step 157). Feature 156 is done.
+- A thread on the remote page (not a desktop's published
+  thread) now has "Plain language…": the
+  level in force (the thread's own, or as its project), what
+  it means, the project's level and the last reply's score.
+- Set the level for this thread (off, light, standard, strict,
+  or as the project) or for the project (kept in
+  .c3code/language.json, to commit and share).
+- "Check the last reply": the score and each marked sentence
+  with what's wrong in it.
+- "Try it on a task…": the same task twice on the thread's
+  agent, the mode off and on, each in its own worktree; the
+  report when both are done, and a button for each thread.
+- The server's owner also sees its settings there: hand the
+  worst sentences back to the agent to rewrite (or not), and a
+  dictionary (a word list on the server).
+- Fixed: the plain-language checker (each reply's score in the
+  mode, and "Check the last reply") looped for ever on a hyphen
+  or an apostrophe standing alone ("a - b", "after: -"), and
+  c3code-server or the desktop app stopped answering. It was so
+  since v1.41; the remote page's new check found it.
+
 v3.20: Team packs on the remote page (round 101, feature 155; plan of record step 156). Feature 155 is done.
 - The remote page now has "Packs" at the top (the server's
   owner): each team pack (its version, where it comes from,
