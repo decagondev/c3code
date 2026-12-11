@@ -2,6 +2,23 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.18: Trace settings on the remote page (round 99, feature 153; plan of record step 154). Feature 153 is done.
+- The remote page's Traces now has "Trace settings…" (for the
+  server's owner): record each turn, with its prompts and
+  replies or not.
+- Where traces go, for everything or one project (its own, or
+  as for everything): Langfuse, LangSmith or an OpenTelemetry
+  collector, each with only its own fields; the secret key kept
+  sealed on the server or taken from an environment variable,
+  never shown back; what's set now and how sending goes; "Send
+  a test trace".
+- A tracing tool on the server's machine (Langfuse, Jaeger,
+  Phoenix): how to run it, "Is it running?" and "Send traces
+  there".
+- Nothing new on c3code-server.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.17: Agent teams on the remote page (round 98, feature 152; plan of record step 153). Feature 152 is done.
 - The remote page now has "Team" at the top (for the server's
   owner): a goal and the repository, "Plan it" (the planner

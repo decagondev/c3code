@@ -3335,6 +3335,33 @@ with sync_playwright() as p:
 PY
 python3 "$T/tmpage.py" > "$T/tmpage.txt" 2>&1
 ok "the remote page: an agent team: the goal planned by the planner, the plan read, started one at a time; both tasks done and merged; discarded (asked twice)" "grep -q 'PLANNED ## core: Write the core' '$T/tmpage.txt' && grep -q 'FINISHED finished · Merged c3/team-split-the-page-work into main. 2 of 2 tasks landed.' '$T/tmpage.txt' && grep -q 'core: Write the core · claude · done | tests: Test the core · codex · after core · done' '$T/tmpage.txt' && grep -q DISCARDED '$T/tmpage.txt' && (cd '$T/tmp_team' && git log --format=%s | grep -q 'Test the core')"
+# --- trace settings on the remote page (roadmap 153): content on; a collector and its test; a project's own and back; Jaeger checked ---
+api /api/traces > "$T/tx_before.json"; api /api/trace_export > "$T/txe_before.json"
+cat > "$T/txpage.py" <<PY
+from playwright.sync_api import sync_playwright
+said = "((document.getElementById('txsaid')||{}).textContent||'')"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1600})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#tr:not(.hide)", timeout=8000); pg.click("#tr"); pg.wait_for_selector("#txset", timeout=8000); pg.click("#txset"); pg.wait_for_selector("#txbox", timeout=5000)
+    pg.check("#txrec"); pg.check("#txcon"); pg.click("#txrsave"); pg.wait_for_function(said + ".startsWith('Saved: from each')", timeout=5000); print("CONTENT")
+    pg.select_option("#txkind", "collector"); print("FIELDS", pg.locator("#txurl:not(.hide)").count(), pg.locator("#txpk.hide").count(), pg.locator("#txkey.hide").count())
+    pg.fill("#txurl", "http://127.0.0.1:38890/"); pg.fill("#txhead", "x-team: page"); pg.click("#txsave"); pg.wait_for_function(said + ".startsWith('Saved: traces go there')", timeout=5000); print("WHERE", pg.inner_text("#txwhere"))
+    pg.click("#txtest"); pg.wait_for_function("document.getElementById('txtestsaid').textContent && document.getElementById('txtestsaid').textContent!=='Sending…'", timeout=15000); print("TESTED", len(pg.inner_text("#txtestsaid")) > 10)
+    pg.fill("#txfor", "$T/txpg"); pg.click("#txforgo"); pg.wait_for_function("document.getElementById('txwhere').textContent.includes('(as for everything)')", timeout=5000)
+    pg.select_option("#txkind", "off"); pg.click("#txsave"); pg.wait_for_function("document.getElementById('txwhere').textContent.includes('(its own)')", timeout=5000); print("OWN", pg.inner_text("#txwhere"))
+    pg.click("#txinherit"); pg.wait_for_function("document.getElementById('txwhere').textContent.includes('(as for everything)')", timeout=5000); print("INHERIT")
+    pg.fill("#txlujaeger", "http://127.0.0.1:38890"); pg.click("[data-txck='jaeger']"); pg.wait_for_function("document.getElementById('txlsjaeger').textContent && document.getElementById('txlsjaeger').textContent!=='Checking…'", timeout=15000); print("JAEGER", len(pg.inner_text("#txlsjaeger")) > 10); b.close()
+PY
+mkdir -p "$T/txpg"; python3 "$T/txpage.py" > "$T/txpage.txt" 2>&1
+ok "the remote page: trace settings: prompts and replies recorded; a collector for everything (its fields only), its test said; a project's own setting, then as for everything; Jaeger checked" "grep -q CONTENT '$T/txpage.txt' && grep -q 'FIELDS 1 1 1' '$T/txpage.txt' && grep -q 'WHERE Now: the collector at http://127.0.0.1:38890' '$T/txpage.txt' && grep -q 'TESTED True' '$T/txpage.txt' && grep -q 'OWN Now: .* (its own)' '$T/txpage.txt' && grep -q INHERIT '$T/txpage.txt' && grep -q 'JAEGER True' '$T/txpage.txt' && api /api/traces | grep -q '\"content\":true' && api /api/trace_export | grep -q 'x-team: page'"
+python3 - "$T/tx_before.json" "$T/txe_before.json" > "$T/tx_restore.sh" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1])); x = json.load(open(sys.argv[2]))["all"]
+print("api /api/traces '%s' >/dev/null" % json.dumps({"record": r["record"], "content": r["content"]}))
+keep = {k: x[k] for k in ("kind", "region", "url", "public_key", "project", "headers") if k in x}
+print("api /api/trace_export '%s' >/dev/null" % json.dumps(keep))
+PY
+. "$T/tx_restore.sh"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

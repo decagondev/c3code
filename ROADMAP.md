@@ -486,7 +486,7 @@ stages M and N.
 | 151 | v3.15 | *Done.* 150. The spec, project memory and worktrees on the remote page: SPEC.md's progress, made, its next item sent; the project's past threads searched, what one found given to the agent; a worktree merged or discarded | 150 |
 | 152 | v3.16 | *Done.* 151. Plugins on the remote page: the server's plugins and their commands, a broken one with why; a command run in a thread, its trust asked first (what it runs, where), its output in the thread; the plugins loaded again | 151 |
 | 153 | v3.17 | *Done.* 152. Agent teams on the remote page: a goal planned by the planner (or your own plan), the plan read and changed, the team started; its tasks with their agents, states and threads, the graph; stopped, resumed, finished, discarded | 152 |
-| 154 | v3.18 | 153. Trace settings on the remote page: turns recorded or not, with their prompts and replies or not; where traces go (Langfuse, LangSmith, a collector; for everything or one project; the key sealed or from the environment), a test trace; a tracing tool on the server's machine checked and used | 153 |
+| 154 | v3.18 | *Done.* 153. Trace settings on the remote page: turns recorded or not, with their prompts and replies or not; where traces go (Langfuse, LangSmith, a collector; for everything or one project; the key sealed or from the environment), a test trace; a tracing tool on the server's machine checked and used | 153 |
 | 155 | v3.19 | 154. Local models on the remote page: the server's endpoints (Ollama, LM Studio, OpenAI-compatible), running or not, their models; one added or removed; a thread put on one of their models, or back on the agent's own | 154 |
 | 156 | v3.20 | 155. Team packs on the remote page: the server's packs (what each brings, how many projects use its rules); one fetched, what it brings read, added or not; newer versions looked for; one removed; a pack's rules taken into a thread's project | 155 |
 | 157 | v3.21 | 156. Plain language on the remote page: where a thread's mode stands (its own level, or its project's) and set for it or its project; the last reply checked (the score, each marked sentence and why); a trial started (the mode off and on, the same task) and its report; the owner's: the worst sentences handed back or not, a dictionary | 156 |
@@ -668,7 +668,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 150. The spec, project memory and worktrees on the remote page | Done (v3.15): the remote page; c3code-server and c3 tui have them. |
 | 151. Plugins on the remote page | Done (v3.16): the remote page; c3code-server and c3 tui have them. |
 | 152. Agent teams on the remote page | Done (v3.17): the remote page; c3code-server and c3 tui have them. |
-| 153. Trace settings on the remote page | Planned (v3.18): the remote page; c3code-server and c3 tui have them. |
+| 153. Trace settings on the remote page | Done (v3.18): the remote page; c3code-server and c3 tui have them. |
 | 154. Local models on the remote page | Planned (v3.19): the remote page; c3code-server and c3 tui have them. |
 | 155. Team packs on the remote page | Planned (v3.20): the remote page; c3code-server and c3 tui have them. |
 | 156. Plain language on the remote page | Planned (v3.21): the remote page; c3code-server and c3 tui have it. |
@@ -3760,6 +3760,8 @@ and the key (kept sealed, or an environment variable's name; never shown back), 
 "Send a test trace"; each tracing tool on the server's machine with its guide, "Is it running?" and "Send traces there".
 Nothing new on the server. Server checks with the page (content turned on; a collector set and its test said; a
 project's own setting and back to everything's; Jaeger checked; everything as it was). It ships whole at v3.18.
+
+*153 done at v3.18.* The remote page's "Trace settings…" in Traces (txShow): `/api/traces` {record, content}; `/api/trace_export` for everything or a folder (its own or `inherit`), each kind's fields only, `key` or `key_env` sent only when given; its status; `/api/trace_export/test`; `/api/trace_local` with each tool's guide, `/check` and `/use`. A server check with the page (the settings put back as they were after it), the TUI checks, and the desktop suite. Round 90's list of what c3 tui does on c3code-server that the page didn't is done.
 
 ## Round 100: local models on the remote page (written during v3.01's desktop suite, before its work)
 
