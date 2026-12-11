@@ -3262,6 +3262,39 @@ PY
 python3 "$T/rwpage.py" > "$T/rwpage.txt" 2>&1
 ok "the remote page: rewind: your requests, newest first; what happens to the files said; a new thread, the request back in the box, the files as they were" "grep -q 'LISTED second page request | first page request' '$T/rwpage.txt' && grep -q \"WORDS The folder's files go back to how they were then.\" '$T/rwpage.txt' && grep -q 'REWOUND second page request' '$T/rwpage.txt' && [ \"\$(cat '$T/rwp_after.txt')\" = 'version A' ]"
 ok "the remote page: the last turn's files undone (asked twice), then redone; Redo only after an undo" "grep -q 'REDO BEFORE 0' '$T/rwpage.txt' && grep -q UNDONE '$T/rwpage.txt' && grep -q REDONE '$T/rwpage.txt' && [ \"\$(cat '$T/udp_undone.txt')\" = 'v0' ] && [ \"\$(cat '$T/udp_redone.txt')\" = 'changed' ] && said $UDP 'Undone: files are back' && said $UDP 'Redone: files are back'"
+# --- the spec, project memory and worktrees on the remote page (roadmap 150) ---
+mkdir -p "$T/smp" && (cd "$T/smp" && git init -q -b main && git config user.email t@t && git config user.name T && printf 'fake_*\n' > .gitignore && echo v0 > a.txt && git add -A && git commit -qm init)
+SMA=$(api /api/new "{\"folder\":\"$T/smp\"}" | num id); api /api/send "{\"id\":$SMA,\"text\":\"tidy the readme\"}" > /dev/null; wait_idle "$SMA"
+SMB=$(api /api/new "{\"folder\":\"$T/smp\"}" | num id)
+WM=$(api /api/new "{\"folder\":\"$T/smp\",\"worktree\":\"merge me\"}" | num id); WMF=$(api "/api/thread?id=$WM" | num folder)
+(cd "$WMF" && echo merged > m.txt && git add m.txt && git -c user.email=t@t -c user.name=T commit -qm "Add m")
+WX=$(api /api/new "{\"folder\":\"$T/smp\",\"worktree\":\"throw away\"}" | num id); WXF=$(api "/api/thread?id=$WX" | num folder)
+cat > "$T/smpage.py" <<PY
+import json, time, urllib.request
+from playwright.sync_api import sync_playwright
+def idle(i):
+    for _ in range(80):
+        rq = urllib.request.Request("http://127.0.0.1:$PORT/api/thread?id=%d" % i, headers={"Authorization": "Bearer $TOK"})
+        if not json.load(urllib.request.urlopen(rq))["busy"]: return
+        time.sleep(0.25)
+conv = "document.getElementById('conv').textContent"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1100})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$SMB']", timeout=8000); pg.click("[data-id='$SMB']"); pg.wait_for_selector("#specbtn", timeout=8000)
+    print("NOWT", pg.locator("#wtmerge").count())
+    pg.click("#specbtn"); pg.wait_for_selector("#spmake", timeout=5000); pg.click("#spmake"); pg.wait_for_selector("#spnext", timeout=5000); print("SPEC", pg.inner_text("#spprog"))
+    pg.click("#spnext"); pg.wait_for_function(conv + ".includes('Work on the next item of the project spec')", timeout=10000); idle($SMB); print("NEXT")
+    pg.click("#membtn"); pg.fill("#mmq", "tidy the readme"); pg.click("#mmgo"); pg.wait_for_selector("[data-mmg]", timeout=8000); print("FOUND", pg.inner_text("#mmres").split("\n")[0])
+    pg.click("[data-mmg]"); pg.wait_for_function(conv + ".includes('For context: an earlier thread in this project')", timeout=10000); idle($SMB); print("GIVEN")
+    pg.click("#back"); pg.wait_for_selector("[data-id='$WM']", timeout=8000); pg.click("[data-id='$WM']"); pg.wait_for_selector("#wtmerge", timeout=8000); pg.click("#wtmerge"); pg.click("#wtmerge")
+    pg.wait_for_function(conv + ".includes('The worktree and its branch are removed')", timeout=10000); print("MERGED")
+    pg.click("#back"); pg.wait_for_selector("[data-id='$WX']", timeout=8000); pg.click("[data-id='$WX']"); pg.wait_for_selector("#wtdiscard", timeout=8000); pg.click("#wtdiscard"); pg.click("#wtdiscard")
+    pg.wait_for_function(conv + ".includes('Discarded: the worktree and its branch are deleted.')", timeout=10000); print("DISCARDED"); b.close()
+PY
+python3 "$T/smpage.py" > "$T/smpage.txt" 2>&1
+ok "the remote page: the spec: SPEC.md made, its progress, its next item sent" "grep -q 'NOWT 0' '$T/smpage.txt' && grep -q 'SPEC SPEC.md: 0 of 2 done. Next: The first thing it must do' '$T/smpage.txt' && grep -q NEXT '$T/smpage.txt' && [ -f '$T/smp/SPEC.md' ]"
+ok "the remote page: the project's past threads searched; what one found given to the agent" "grep -q 'FOUND 1. tidy the readme' '$T/smpage.txt' && grep -q GIVEN '$T/smpage.txt'"
+ok "the remote page: a worktree merged into the main copy (asked twice), another discarded" "grep -q MERGED '$T/smpage.txt' && grep -q DISCARDED '$T/smpage.txt' && [ \"\$(cat '$T/smp/m.txt' 2>/dev/null)\" = merged ] && [ ! -d '$WXF' ] && [ ! -d '$WMF' ]"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

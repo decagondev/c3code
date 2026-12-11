@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.15: The spec, project memory and worktrees on the remote page (round 96, feature 150; plan of record step 151). Feature 150 is done.
+- The remote page now has "The spec" in a thread: SPEC.md's
+  progress (done of total, the next item), or "Create SPEC.md";
+  and "Work on the next item".
+- "Search this project's past threads…": the earlier threads
+  that match, best first, each opened or given to the agent
+  ("Give the agent what it found").
+- In a thread in its own worktree: "Merge into the main copy…"
+  and "Discard this worktree…", each asked twice.
+- c3code-server: a thread says its worktree's `branch`.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.14: Rewind, undo and redo on the remote page (round 95, feature 149; plan of record step 150). Feature 149 is done.
 - The remote page now has "Rewind to before…" in a thread, for
   whoever may send: your requests, newest first; one picked

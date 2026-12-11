@@ -483,7 +483,7 @@ stages M and N.
 | 148 | v3.12 | *Done.* 147. Sharing and comments on the remote page: a thread shared (only you, watch, comment, answer approvals, everything but sharing), a comment written (in the thread, not to the agent) and passed to the agent; the server's people listed, added (their link shown once) and removed | 147 |
 | 149 | v3.13 | *Done.* 148. Handoffs on the remote page: one written from a thread (for whom; the agent writes its four parts, read-only), the handoffs you may read, each read as Markdown, its thread opened, one taken out by its author or the owner | 148 |
 | 150 | v3.14 | *Done.* 149. Rewind, undo and redo on the remote page: back to before one of your requests (what happens to the files said first, Claude Code's own checkpoints offered), a new thread from there with that request back in the message box; the last turn's files undone, and the undo undone | 149 |
-| 151 | v3.15 | 150. The spec, project memory and worktrees on the remote page: SPEC.md's progress, made, its next item sent; the project's past threads searched, what one found given to the agent; a worktree merged or discarded | 150 |
+| 151 | v3.15 | *Done.* 150. The spec, project memory and worktrees on the remote page: SPEC.md's progress, made, its next item sent; the project's past threads searched, what one found given to the agent; a worktree merged or discarded | 150 |
 | 152 | v3.16 | 151. Plugins on the remote page: the server's plugins and their commands, a broken one with why; a command run in a thread, its trust asked first (what it runs, where), its output in the thread; the plugins loaded again | 151 |
 | 153 | v3.17 | 152. Agent teams on the remote page: a goal planned by the planner (or your own plan), the plan read and changed, the team started; its tasks with their agents, states and threads, the graph; stopped, resumed, finished, discarded | 152 |
 | 154 | v3.18 | 153. Trace settings on the remote page: turns recorded or not, with their prompts and replies or not; where traces go (Langfuse, LangSmith, a collector; for everything or one project; the key sealed or from the environment), a test trace; a tracing tool on the server's machine checked and used | 153 |
@@ -665,7 +665,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 147. Sharing and comments on the remote page | Done (v3.12): the remote page; c3code-server and c3 tui have them. |
 | 148. Handoffs on the remote page | Done (v3.13): the remote page; c3code-server and c3 tui have them. |
 | 149. Rewind, undo and redo on the remote page | Done (v3.14): the remote page; c3code-server and c3 tui have them. |
-| 150. The spec, project memory and worktrees on the remote page | Planned (v3.15): the remote page; c3code-server and c3 tui have them. |
+| 150. The spec, project memory and worktrees on the remote page | Done (v3.15): the remote page; c3code-server and c3 tui have them. |
 | 151. Plugins on the remote page | Planned (v3.16): the remote page; c3code-server and c3 tui have them. |
 | 152. Agent teams on the remote page | Planned (v3.17): the remote page; c3code-server and c3 tui have them. |
 | 153. Trace settings on the remote page | Planned (v3.18): the remote page; c3code-server and c3 tui have them. |
@@ -3702,6 +3702,8 @@ threads…": the matches, best first, each opened, and "Give the agent what it f
 copy…" and "Discard this worktree…" (each asked twice; the server's words when it can't). On the server, the thread says
 its worktree's `branch` (nothing else new). Server checks with the page (SPEC.md made, its next item sent; an earlier
 thread found and given; a worktree thread merged, another discarded). It ships whole at v3.15.
+
+*150 done at v3.15.* The remote page's "The spec" (specShow: `GET /api/spec`, `/api/spec/create`, `/api/spec/next`), "Search this project's past threads…" (memShow: `/api/memory/search`, each match opened or given with `/api/memory/give` {from}), and in a worktree "Merge into the main copy…" and "Discard this worktree…" (wtAct, asked twice: `/api/worktree/merge`, `/api/worktree/discard`), from the thread's new `branch`. A server check with the page, the TUI checks, and the desktop suite.
 
 ## Round 97: plugins on the remote page (written during v3.00's desktop suite, before its work)
 
