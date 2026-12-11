@@ -485,7 +485,7 @@ stages M and N.
 | 150 | v3.14 | *Done.* 149. Rewind, undo and redo on the remote page: back to before one of your requests (what happens to the files said first, Claude Code's own checkpoints offered), a new thread from there with that request back in the message box; the last turn's files undone, and the undo undone | 149 |
 | 151 | v3.15 | *Done.* 150. The spec, project memory and worktrees on the remote page: SPEC.md's progress, made, its next item sent; the project's past threads searched, what one found given to the agent; a worktree merged or discarded | 150 |
 | 152 | v3.16 | *Done.* 151. Plugins on the remote page: the server's plugins and their commands, a broken one with why; a command run in a thread, its trust asked first (what it runs, where), its output in the thread; the plugins loaded again | 151 |
-| 153 | v3.17 | 152. Agent teams on the remote page: a goal planned by the planner (or your own plan), the plan read and changed, the team started; its tasks with their agents, states and threads, the graph; stopped, resumed, finished, discarded | 152 |
+| 153 | v3.17 | *Done.* 152. Agent teams on the remote page: a goal planned by the planner (or your own plan), the plan read and changed, the team started; its tasks with their agents, states and threads, the graph; stopped, resumed, finished, discarded | 152 |
 | 154 | v3.18 | 153. Trace settings on the remote page: turns recorded or not, with their prompts and replies or not; where traces go (Langfuse, LangSmith, a collector; for everything or one project; the key sealed or from the environment), a test trace; a tracing tool on the server's machine checked and used | 153 |
 | 155 | v3.19 | 154. Local models on the remote page: the server's endpoints (Ollama, LM Studio, OpenAI-compatible), running or not, their models; one added or removed; a thread put on one of their models, or back on the agent's own | 154 |
 | 156 | v3.20 | 155. Team packs on the remote page: the server's packs (what each brings, how many projects use its rules); one fetched, what it brings read, added or not; newer versions looked for; one removed; a pack's rules taken into a thread's project | 155 |
@@ -667,7 +667,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 149. Rewind, undo and redo on the remote page | Done (v3.14): the remote page; c3code-server and c3 tui have them. |
 | 150. The spec, project memory and worktrees on the remote page | Done (v3.15): the remote page; c3code-server and c3 tui have them. |
 | 151. Plugins on the remote page | Done (v3.16): the remote page; c3code-server and c3 tui have them. |
-| 152. Agent teams on the remote page | Planned (v3.17): the remote page; c3code-server and c3 tui have them. |
+| 152. Agent teams on the remote page | Done (v3.17): the remote page; c3code-server and c3 tui have them. |
 | 153. Trace settings on the remote page | Planned (v3.18): the remote page; c3code-server and c3 tui have them. |
 | 154. Local models on the remote page | Planned (v3.19): the remote page; c3code-server and c3 tui have them. |
 | 155. Team packs on the remote page | Planned (v3.20): the remote page; c3code-server and c3 tui have them. |
@@ -3740,6 +3740,8 @@ read and changed in place, how many at a time, "Start the team", "Discard"; a te
 graph, each task (key, title, agent, what it waits for, state; its thread opened), Stop, Resume, Finish (merge what
 landed), Discard (asked twice), refreshed while it runs. Nothing new on the server. Server checks with the page (a goal
 planned by the planner, the plan started, both tasks done and merged, the team discarded). It ships whole at v3.17.
+
+*152 done at v3.17.* The remote page's "Team" (teamView, owner only): `POST /api/team/plan` with the goal and folder (or your own plan), `GET /api/team` refreshed while the planner works or the team runs, the plan edited and posted to `/api/team/start` with `parallel`; the tasks, the graph and the note; `/stop`, `/resume`, `/finish`, `/discard` asked twice. A server check with the page (the planner's plan, both tasks merged), the TUI checks, and the desktop suite.
 
 ## Round 99: trace settings on the remote page (written during v3.00's desktop suite, before its work)
 

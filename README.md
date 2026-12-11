@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.17: Agent teams on the remote page (round 98, feature 152; plan of record step 153). Feature 152 is done.
+- The remote page now has "Team" at the top (for the server's
+  owner): a goal and the repository, "Plan it" (the planner
+  said at work) or your own plan; the plan read and changed in
+  place, how many at a time, "Start the team".
+- A team: its goal, status and note, the graph, each task with
+  its agent, what it waits for and its state (its thread a tap
+  away), refreshed while it runs; Stop, Resume, Finish (merge
+  what landed) and Discard (asked twice).
+- Nothing new on c3code-server.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.16: Plugins on the remote page (round 97, feature 151; plan of record step 152). Feature 151 is done.
 - The remote page now has "Plugin commands…" in a thread: the
   server's plugins with their versions and commands (a broken

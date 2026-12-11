@@ -3314,6 +3314,27 @@ with sync_playwright() as p:
 PY
 python3 "$T/plpage.py" > "$T/plpage.txt" 2>&1
 ok "the remote page: plugins: loaded again, listed (a broken one with why); the first run asks the owner's trust, then runs, its output in the thread; the next runs without asking" "grep -q 'LISTED True True' '$T/plpage.txt' && grep -q 'ASKED True' '$T/plpage.txt' && grep -q RAN '$T/plpage.txt' && grep -q 'AGAIN 0' '$T/plpage.txt'"
+# --- agent teams on the remote page (roadmap 152): planned by the planner, started, both tasks merged, discarded ---
+api /api/team/discard '{}' >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
+mkdir -p "$T/tmp_team"; (cd "$T/tmp_team" && git init -q -b main && git config user.name t && git config user.email t@t && printf 'fake_*\n' > .gitignore && echo start > README.md && git add -A && git commit -qm init)
+printf 'The plan:\n\n## core: Write the core\nagent: claude\nafter: -\nWrite it.\n\n## tests: Test the core\nagent: codex\nafter: core\nTest it.\n' > "$T/tmp_plan.txt"
+export FAKE_WRITE=1 FAKE_REPLY_FILE="$T/tmp_plan.txt"; start; unset FAKE_WRITE FAKE_REPLY_FILE
+cat > "$T/tmpage.py" <<PY
+from playwright.sync_api import sync_playwright
+conv = "document.getElementById('conv').textContent"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1400})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#tm:not(.hide)", timeout=8000); pg.click("#tm"); pg.wait_for_selector("#tmplanbtn", timeout=5000)
+    pg.fill("#tmgoal", "Split the page work"); pg.fill("#tmfolder", "$T/tmp_team"); pg.click("#tmplanbtn")
+    pg.wait_for_selector("#tmplan", timeout=20000); print("PLANNED", pg.input_value("#tmplan").split("\n")[0])
+    pg.fill("#tmpar", "1"); pg.click("#tmstart")
+    pg.wait_for_function("document.getElementById('tmstatus') && document.getElementById('tmstatus').textContent.startsWith('finished')", timeout=60000)
+    print("FINISHED", pg.inner_text("#tmstatus")); print("TASKS", " | ".join(pg.locator("#tmbox .lpr span").all_inner_texts()))
+    pg.click("#tmdiscard"); pg.click("#tmdiscard"); pg.wait_for_selector("#tmplanbtn", timeout=8000); print("DISCARDED"); b.close()
+PY
+python3 "$T/tmpage.py" > "$T/tmpage.txt" 2>&1
+ok "the remote page: an agent team: the goal planned by the planner, the plan read, started one at a time; both tasks done and merged; discarded (asked twice)" "grep -q 'PLANNED ## core: Write the core' '$T/tmpage.txt' && grep -q 'FINISHED finished · Merged c3/team-split-the-page-work into main. 2 of 2 tasks landed.' '$T/tmpage.txt' && grep -q 'core: Write the core · claude · done | tests: Test the core · codex · after core · done' '$T/tmpage.txt' && grep -q DISCARDED '$T/tmpage.txt' && (cd '$T/tmp_team' && git log --format=%s | grep -q 'Test the core')"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
