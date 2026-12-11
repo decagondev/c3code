@@ -3395,6 +3395,30 @@ PY
 python3 "$T/lmpage.py" > "$T/lmpage.txt" 2>&1
 kill $LMPID 2>/dev/null; wait $LMPID 2>/dev/null
 ok "the remote page: local models: a stand-in Ollama added (on this network, running, its models); a thread put on one and back on its agent's own; removed (asked twice)" "grep -q 'ADDED pagebox · Ollama | http://127.0.0.1:$LMPORT · on this network · running .*page-coder:7b, page-chat:3b' '$T/lmpage.txt' && grep -q ON '$T/lmpage.txt' && grep -q 'NOW Now: page-coder:7b on pagebox' '$T/lmpage.txt' && grep -q BACK '$T/lmpage.txt' && grep -q 'REMOVED 0' '$T/lmpage.txt'"
+# --- team packs on the remote page (roadmap 155): fetched, read, added; its rules in a project; a newer version; removed ---
+mkdir -p "$T/pgpack" "$T/pgpackp" && (cd "$T/pgpack" && git init -q -b main && git config user.email t@t && git config user.name T \
+  && printf '{"name":"Pagepack","version":"1.0.0","description":"How the page team works"}' > pack.json && printf -- '- Name things plainly.\n' > AGENTS.md && git add -A && git commit -qm v1)
+(cd "$T/pgpackp" && git init -q)
+PKP=$(api /api/new "{\"folder\":\"$T/pgpackp\"}" | num id)
+cat > "$T/pkpage.py" <<PY
+import subprocess
+from playwright.sync_api import sync_playwright
+said = "((document.getElementById('pksaid')||{}).textContent||'')"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1400})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#pk:not(.hide)", timeout=8000); pg.click("#pk"); pg.wait_for_selector("#pkfetch", timeout=8000)
+    pg.fill("#pksrc", "$T/pgpack"); pg.click("#pkfetch"); pg.wait_for_selector("#pkwait", timeout=15000); print("FETCHED", pg.inner_text("#pkbrings"), "|", "How the page team works" in pg.inner_text("#pkwait"))
+    pg.click("#pkyes"); pg.wait_for_function(said + ".startsWith('Team pack added: Pagepack 1.0.0')", timeout=8000); print("ADDED")
+    pg.click("#back"); pg.wait_for_selector("[data-id='$PKP']", timeout=8000); pg.click("[data-id='$PKP']"); pg.wait_for_selector("#pkrbtn", timeout=8000); pg.click("#pkrbtn")
+    pg.wait_for_function("document.getElementById('conv').textContent.includes('Pagepack team pack' + String.fromCharCode(39) + 's rules are in this project')", timeout=8000); print("RULES")
+    subprocess.run("cd '$T/pgpack' && printf '{\"name\":\"Pagepack\",\"version\":\"1.1.0\"}' > pack.json && git commit -qam v1.1", shell=True)
+    pg.click("#back"); pg.wait_for_selector("#pk:not(.hide)", timeout=8000); pg.click("#pk"); pg.wait_for_selector("#pkupd", timeout=8000); pg.click("#pkupd")
+    pg.wait_for_function("document.getElementById('pkmsg') && document.getElementById('pkmsg').textContent.includes('Pagepack 1.0.0 → 1.1.0')", timeout=20000); print("UPDATED", pg.locator("[data-pk='Pagepack']").inner_text().split("\n")[0])
+    r = pg.locator("[data-pkrm='Pagepack']"); r.click(); r = pg.locator("[data-pkrm='Pagepack']"); r.click()
+    pg.wait_for_function(said + "==='Team pack removed: Pagepack.'", timeout=8000); print("REMOVED", pg.locator("[data-pk='Pagepack']").count()); b.close()
+PY
+python3 "$T/pkpage.py" > "$T/pkpage.txt" 2>&1
+ok "the remote page: team packs: fetched, what it brings and its description read, added; its rules in a thread's project; a newer version found and applied; removed (asked twice)" "grep -q \"FETCHED Pagepack 1.0.0 brings: the team's rules (AGENTS.md). | True\" '$T/pkpage.txt' && grep -q ADDED '$T/pkpage.txt' && grep -q RULES '$T/pkpage.txt' && grep -q 'UPDATED Pagepack 1.1.0' '$T/pkpage.txt' && grep -q 'REMOVED 0' '$T/pkpage.txt' && ! grep -q 'Name things plainly' '$T/pgpackp/AGENTS.md' 2>/dev/null"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

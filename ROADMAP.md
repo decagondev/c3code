@@ -488,7 +488,7 @@ stages M and N.
 | 153 | v3.17 | *Done.* 152. Agent teams on the remote page: a goal planned by the planner (or your own plan), the plan read and changed, the team started; its tasks with their agents, states and threads, the graph; stopped, resumed, finished, discarded | 152 |
 | 154 | v3.18 | *Done.* 153. Trace settings on the remote page: turns recorded or not, with their prompts and replies or not; where traces go (Langfuse, LangSmith, a collector; for everything or one project; the key sealed or from the environment), a test trace; a tracing tool on the server's machine checked and used | 153 |
 | 155 | v3.19 | *Done.* 154. Local models on the remote page: the server's endpoints (Ollama, LM Studio, OpenAI-compatible), running or not, their models; one added or removed; a thread put on one of their models, or back on the agent's own | 154 |
-| 156 | v3.20 | 155. Team packs on the remote page: the server's packs (what each brings, how many projects use its rules); one fetched, what it brings read, added or not; newer versions looked for; one removed; a pack's rules taken into a thread's project | 155 |
+| 156 | v3.20 | *Done.* 155. Team packs on the remote page: the server's packs (what each brings, how many projects use its rules); one fetched, what it brings read, added or not; newer versions looked for; one removed; a pack's rules taken into a thread's project | 155 |
 | 157 | v3.21 | 156. Plain language on the remote page: where a thread's mode stands (its own level, or its project's) and set for it or its project; the last reply checked (the score, each marked sentence and why); a trial started (the mode off and on, the same task) and its report; the owner's: the worst sentences handed back or not, a dictionary | 156 |
 | 158 | v3.22 | 157. The outline and taking over a desktop's thread on the remote page: a thread's outline (each request, what came of it); a desktop's published thread continued on the server, in a project folder there, with the agent picked, and opened | 157 |
 | 159 | v3.23 | 158. A goal's checkpoints and the agents' limits on the remote page: a stopped or paused goal's checkpoints listed (the turn, the checks, what it was), one gone back to (asked twice: what came after is dropped); every usage limit an agent has warned of or reached on the home page, the sign-in checked again | 158 |
@@ -670,7 +670,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 152. Agent teams on the remote page | Done (v3.17): the remote page; c3code-server and c3 tui have them. |
 | 153. Trace settings on the remote page | Done (v3.18): the remote page; c3code-server and c3 tui have them. |
 | 154. Local models on the remote page | Done (v3.19): the remote page; c3code-server and c3 tui have them. |
-| 155. Team packs on the remote page | Planned (v3.20): the remote page; c3code-server and c3 tui have them. |
+| 155. Team packs on the remote page | Done (v3.20): the remote page; c3code-server and c3 tui have them. |
 | 156. Plain language on the remote page | Planned (v3.21): the remote page; c3code-server and c3 tui have it. |
 | 157. The outline and taking over a desktop's thread on the remote page | Planned (v3.22): the remote page; c3code-server and c3 tui have them. |
 | 158. A goal's checkpoints and the agents' limits on the remote page | Planned (v3.23): the remote page; the server lists a goal's checkpoints. |
@@ -3798,6 +3798,8 @@ said), Remove (asked twice: its rules leave the projects that took them); "Add a
 fetched, what it brings and its description read before "Add it" or "Don't add it". In a thread: "Take a team pack's
 rules here" (the server's words). Nothing new on the server. Server checks with the page (a pack fetched, read, added;
 its rules taken in a thread's project; a newer version found; removed). It ships whole at v3.20.
+
+*155 done at v3.20.* The remote page's "Packs" (pkView, owner only: `GET /api/packs`, refreshed while it looks for newer versions; `/api/packs/fetch` then `/accept` or `/reject` with what it brings shown; `/update`; `/remove` asked twice) and, in a thread, "Take a team pack's rules here" (`/api/packs/rules`). A server check with the page, the TUI checks, and the desktop suite.
 
 ## Round 102: plain language on the remote page (written during v3.01's desktop suite, before its work)
 

@@ -2,6 +2,20 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.20: Team packs on the remote page (round 101, feature 155; plan of record step 156). Feature 155 is done.
+- The remote page now has "Packs" at the top (the server's
+  owner): each team pack (its version, where it comes from,
+  what it brings, how many projects took its rules), "Look for
+  newer versions" (what changed said), Remove (asked twice: its
+  rules leave the projects that took them).
+- "Add a team pack": its git address or a folder on the server,
+  fetched, what it brings and its description read before
+  "Add it" or "Don't add it".
+- In a thread: "Take a team pack's rules here".
+- Nothing new on c3code-server.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.19: Local models on the remote page (round 100, feature 154; plan of record step 155). Feature 154 is done.
 - The remote page now has "Local" at the top (the server's
   owner): each local model endpoint (Ollama, LM Studio or
