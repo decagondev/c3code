@@ -322,6 +322,10 @@ struct Engine {
     int (*race_pick)(Engine *e, int race, int attempt, int discard_others, char *msg, unsigned msgcap);   /* 1 if merged; msg says what happened */
     int (*rewind)(Engine *e, int id, int entry, int files, int *new_id, char *request, unsigned reqcap, char *err, unsigned errcap);   /* files: Claude Code puts back the files it changed (roadmap 71b) */
     int (*rewind_files)(Engine *e, int id, int entry, char *words, unsigned cap, int *can);   /* which files a rewind there puts back, said for the question (roadmap 71b): can, if Claude Code would put some back; 0 if it couldn't be asked */
+    /* one general call (roadmap 159): POST path with body (JSON text); 1 if it worked; said: the server's words (its
+     * "said" or "message", or its error) */
+    int (*act)(Engine *e, const char *path, const char *body, char *said, unsigned cap);
+    int (*people)(Engine *e, char names[][40], int max);   /* the server's people (the owner's): how many, -1 couldn't */
     /* what changed since the last poll (ENG_* bits); *thread: which thread, when it's one */
     int (*poll)(Engine *e, int *thread);
     void (*close)(Engine *e);

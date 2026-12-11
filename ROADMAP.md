@@ -492,7 +492,7 @@ stages M and N.
 | 157 | v3.21 | *Done.* 156. Plain language on the remote page: where a thread's mode stands (its own level, or its project's) and set for it or its project; the last reply checked (the score, each marked sentence and why); a trial started (the mode off and on, the same task) and its report; the owner's: the worst sentences handed back or not, a dictionary | 156 |
 | 158 | v3.22 | *Done.* 157. The outline and taking over a desktop's thread on the remote page: a thread's outline (each request, what came of it); a desktop's published thread continued on the server, in a project folder there, with the agent picked, and opened | 157 |
 | 159 | v3.23 | *Done.* 158. A goal's checkpoints and the agents' limits on the remote page: a stopped or paused goal's checkpoints listed (the turn, the checks, what it was), one gone back to (asked twice: what came after is dropped); every usage limit an agent has warned of or reached on the home page, the sign-in checked again | 158 |
-| 160 | v3.24 | 159. c3 tui catches up (1): a worktree merged into its project or discarded; the server's people listed, one removed; a handoff removed; a local model endpoint added or removed | 159 |
+| 160 | v3.24 | *Done.* 159. c3 tui catches up (1): a worktree merged into its project or discarded; the server's people listed, one removed; a handoff removed; a local model endpoint added or removed | 159 |
 | 161 | v3.25 | 160. c3 tui catches up (2): a goal gone back to one of its checkpoints; the usage limits agents have warned of, with Claude Code's sign-in checked again; a backlog card edited | 160 |
 | 162 | v3.26 | 161. Codex without -c: a project's sandbox policy and a local model given to Codex in thread/start (its sandbox, its config), not as -c overrides, which Codex 0.175 deprecates | 161 |
 | 163 | v3.27 | 162. The parsers fuzzed: every text parser (the plain-language checker, the spec, triage, recipes, project notes, a race's verdict, Markdown, the code colouring) and the agents' stream parsers run on random and broken input under the sanitizers, in make test | 162 |
@@ -674,7 +674,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 156. Plain language on the remote page | Done (v3.21): the remote page; c3code-server and c3 tui have it. |
 | 157. The outline and taking over a desktop's thread on the remote page | Done (v3.22): the remote page; c3code-server and c3 tui have them. |
 | 158. A goal's checkpoints and the agents' limits on the remote page | Done (v3.23): the remote page; the server lists a goal's checkpoints. |
-| 159. c3 tui catches up (1) | Planned (v3.24): c3 tui; c3code-server and the remote page have them. |
+| 159. c3 tui catches up (1) | Done (v3.24): c3 tui; c3code-server and the remote page have them. |
 | 160. c3 tui catches up (2) | Planned (v3.25): c3 tui; c3code-server and the remote page have them. |
 | 161. Codex without -c | Planned (v3.26): the desktop, c3code-server (so the remote page and c3 tui). |
 | 162. The parsers fuzzed | Planned (v3.27): the portable modules (all of c3code's clients); make test. |
@@ -3883,6 +3883,8 @@ endpoint…" (its name, kind and address on one line, a key after if it needs on
 endpoint…" (the endpoints; one chosen, asked). The engine gets one general call (a path and its JSON, the server's
 words back) and the people's names. Nothing new on the server. TUI checks (a worktree thread merged; a person added and
 removed; a handoff written and removed; an endpoint added and removed). It ships whole at v3.24.
+
+*159 done at v3.24.* c3 tui: the engine's `act` (a POST of a path and its JSON; the server's "said" or "message", or its error) and `people`; one question then one call (`yn_ask`) for "Merge this worktree into its project", "Discard this worktree…", "People on this server…" (removed), "Remove a handoff…" and "Local models: remove an endpoint…"; "Local models: add an endpoint…" asks one line. A TUI check, the server checks, and the desktop suite.
 
 ## Round 106: c3 tui catches up, the rest (written during v3.02's desktop suite, before its work)
 

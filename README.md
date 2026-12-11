@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.24: c3 tui catches up (1) (round 105, feature 159; plan of record step 160). Feature 159 is done.
+- c3 tui's Ctrl+K now has "Merge this worktree into its
+  project" and "Discard this worktree…", each asked first; the
+  thread says what happened.
+- "People on this server…" (the server's owner): each person;
+  the one you choose is removed after you're asked, and their
+  link stops working.
+- "Remove a handoff…": the handoffs you may read; the one you
+  choose is removed after you're asked.
+- "Local models: add an endpoint…" (its name, kind and address
+  on one line, its key after if it needs one) and "Local
+  models: remove an endpoint…" (asked first).
+
 v3.23: A goal's checkpoints and the agents' limits on the remote page (round 104, feature 158; plan of record step 159). Feature 158 is done.
 - In Loops on the remote page, a goal that isn't running now
   lists its checkpoints (the turn, the commit, how many checks

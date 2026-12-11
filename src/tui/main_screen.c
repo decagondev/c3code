@@ -14,14 +14,14 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_LINEAR, C_NOTES, C_LIN_IMPORT, C_SP_SAVE, C_BM_LAST, C_BM_LIST, C_LIN_SPEC_SEND, C_LIN_SPEC_ADD, C_LIN_DONE, C_AWAY, C_SEARCH, C_OVERVIEW, C_EXPORT, C_AFTER, C_AFTER_CANCEL, C_RESEND, C_DOCTOR, C_SPEND_CSV, C_XREVIEW, C_XREVIEW_BACK, C_PCTX, C_PCTX_DRAFT, C_HISTORY, C_NEW_LIKE, C_WALK, C_ROUTING, C_PSET, C_SHARE_PAGE, C_REPLAY, C_BP_START, C_BP_LIST, C_GH2LIN, C_LIN2GH, C_TRIAGE, C_RALPH, C_TRIAGE_START, C_TRI_FIX, C_TRI_LABEL, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_LINEAR, C_NOTES, C_LIN_IMPORT, C_SP_SAVE, C_BM_LAST, C_BM_LIST, C_LIN_SPEC_SEND, C_LIN_SPEC_ADD, C_LIN_DONE, C_AWAY, C_SEARCH, C_OVERVIEW, C_EXPORT, C_AFTER, C_AFTER_CANCEL, C_RESEND, C_DOCTOR, C_SPEND_CSV, C_XREVIEW, C_XREVIEW_BACK, C_PCTX, C_PCTX_DRAFT, C_HISTORY, C_NEW_LIKE, C_WALK, C_ROUTING, C_PSET, C_SHARE_PAGE, C_REPLAY, C_BP_START, C_BP_LIST, C_GH2LIN, C_LIN2GH, C_TRIAGE, C_RALPH, C_TRIAGE_START, C_TRI_FIX, C_TRI_LABEL, C_WT_MERGE, C_WT_DISCARD, C_PEOPLE, C_HO_REMOVE, C_LOCAL_ADD, C_LOCAL_REMOVE, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
     { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Another model when Claude's fails\xE2\x80\xA6", C_FALLBACK, -1 }, { "Send to background (what Claude Code runs now)", C_TO_BG, -1 }, { "Claude Code's status", C_CL_STATUS, -1 }, { "Move this thread to another folder\xE2\x80\xA6", C_CD, -1 }, { "Trust the folder Claude Code asked about", C_CD_TRUST, -1 }, { "Work in another repository too\xE2\x80\xA6", C_REPO_ADD, -1 }, { "Remove one of this thread's other repositories\xE2\x80\xA6", C_REPO_REMOVE, -1 }, { "Show or hide the agent's reasoning", C_REASONING, -1 }, { "Check CI for this branch", C_CI, -1 }, { "Ask the agent to fix the failing checks", C_CI_FIX, -1 }, { "Pull requests\xE2\x80\xA6", C_PRS, -1 }, { "Limit this thread's spending\xE2\x80\xA6", C_BUDGET, -1 }, { "Ask the agent to fix the last error", C_FIX, -1 }, { "Cost and cache for this thread", C_INSIGHTS, -1 }, { "What to do next\xE2\x80\xA6", C_NEXT, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
-    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 }, { "Phone notifications\xE2\x80\xA6", C_NOTIFY, -1 }, { "Linear issues\xE2\x80\xA6", C_LINEAR, -1 }, { "Import Linear issues to the board\xE2\x80\xA6", C_LIN_IMPORT, -1 }, { "Suggest project notes from this thread", C_NOTES, -1 }, { "Save this thread as a prompt\xE2\x80\xA6", C_SP_SAVE, -1 }, { "Bookmark the last reply", C_BM_LAST, -1 }, { "Bookmarks\xE2\x80\xA6", C_BM_LIST, -1 }, { "Send the spec's open items to Linear\xE2\x80\xA6", C_LIN_SPEC_SEND, -1 }, { "Add a Linear issue's sub-issues to the spec\xE2\x80\xA6", C_LIN_SPEC_ADD, -1 }, { "Mark the Linear issue Done", C_LIN_DONE, -1 }, { "What happened while I was away", C_AWAY, -1 }, { "Search inside conversations\xE2\x80\xA6", C_SEARCH, -1 }, { "Changes across projects\xE2\x80\xA6", C_OVERVIEW, -1 }, { "Export this thread to Markdown\xE2\x80\xA6", C_EXPORT, -1 }, { "Send this after another thread's turn\xE2\x80\xA6", C_AFTER, -1 }, { "Cancel the queued message", C_AFTER_CANCEL, -1 }, { "Resend my last message with another model\xE2\x80\xA6", C_RESEND, -1 }, { "Agent doctor", C_DOCTOR, -1 }, { "Export the spending as CSV\xE2\x80\xA6", C_SPEND_CSV, -1 }, { "Ask another agent to review the last turn\xE2\x80\xA6", C_XREVIEW, -1 }, { "Send the review back", C_XREVIEW_BACK, -1 }, { "Project context (AGENTS.md)", C_PCTX, -1 }, { "Have the agent draft AGENTS.md", C_PCTX_DRAFT, -1 }, { "Search your past messages\xE2\x80\xA6", C_HISTORY, -1 }, { "New thread like this one", C_NEW_LIKE, -1 }, { "Ask the agent to walk me through its changes", C_WALK, -1 }, { "Model routing\xE2\x80\xA6", C_ROUTING, -1 }, { "Project settings\xE2\x80\xA6", C_PSET, -1 }, { "Export this thread as a web page\xE2\x80\xA6", C_SHARE_PAGE, -1 }, { "Replay the last turn", C_REPLAY, -1 }, { "Start a background process\xE2\x80\xA6", C_BP_START, -1 }, { "Background processes", C_BP_LIST, -1 }, { "Copy GitHub issues to Linear\xE2\x80\xA6", C_GH2LIN, -1 }, { "Copy a Linear issue to GitHub\xE2\x80\xA6", C_LIN2GH, -1 }, { "Ticket triage results", C_TRIAGE, -1 }, { "Start a Ralph loop\xE2\x80\xA6", C_RALPH, -1 }, { "Triage tickets\xE2\x80\xA6", C_TRIAGE_START, -1 }, { "Fix triaged tickets\xE2\x80\xA6", C_TRI_FIX, -1 }, { "Label triaged tickets on GitHub\xE2\x80\xA6", C_TRI_LABEL, -1 },
+    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 }, { "Phone notifications\xE2\x80\xA6", C_NOTIFY, -1 }, { "Linear issues\xE2\x80\xA6", C_LINEAR, -1 }, { "Import Linear issues to the board\xE2\x80\xA6", C_LIN_IMPORT, -1 }, { "Suggest project notes from this thread", C_NOTES, -1 }, { "Save this thread as a prompt\xE2\x80\xA6", C_SP_SAVE, -1 }, { "Bookmark the last reply", C_BM_LAST, -1 }, { "Bookmarks\xE2\x80\xA6", C_BM_LIST, -1 }, { "Send the spec's open items to Linear\xE2\x80\xA6", C_LIN_SPEC_SEND, -1 }, { "Add a Linear issue's sub-issues to the spec\xE2\x80\xA6", C_LIN_SPEC_ADD, -1 }, { "Mark the Linear issue Done", C_LIN_DONE, -1 }, { "What happened while I was away", C_AWAY, -1 }, { "Search inside conversations\xE2\x80\xA6", C_SEARCH, -1 }, { "Changes across projects\xE2\x80\xA6", C_OVERVIEW, -1 }, { "Export this thread to Markdown\xE2\x80\xA6", C_EXPORT, -1 }, { "Send this after another thread's turn\xE2\x80\xA6", C_AFTER, -1 }, { "Cancel the queued message", C_AFTER_CANCEL, -1 }, { "Resend my last message with another model\xE2\x80\xA6", C_RESEND, -1 }, { "Agent doctor", C_DOCTOR, -1 }, { "Export the spending as CSV\xE2\x80\xA6", C_SPEND_CSV, -1 }, { "Ask another agent to review the last turn\xE2\x80\xA6", C_XREVIEW, -1 }, { "Send the review back", C_XREVIEW_BACK, -1 }, { "Project context (AGENTS.md)", C_PCTX, -1 }, { "Have the agent draft AGENTS.md", C_PCTX_DRAFT, -1 }, { "Search your past messages\xE2\x80\xA6", C_HISTORY, -1 }, { "New thread like this one", C_NEW_LIKE, -1 }, { "Ask the agent to walk me through its changes", C_WALK, -1 }, { "Model routing\xE2\x80\xA6", C_ROUTING, -1 }, { "Project settings\xE2\x80\xA6", C_PSET, -1 }, { "Export this thread as a web page\xE2\x80\xA6", C_SHARE_PAGE, -1 }, { "Replay the last turn", C_REPLAY, -1 }, { "Start a background process\xE2\x80\xA6", C_BP_START, -1 }, { "Background processes", C_BP_LIST, -1 }, { "Copy GitHub issues to Linear\xE2\x80\xA6", C_GH2LIN, -1 }, { "Copy a Linear issue to GitHub\xE2\x80\xA6", C_LIN2GH, -1 }, { "Ticket triage results", C_TRIAGE, -1 }, { "Start a Ralph loop\xE2\x80\xA6", C_RALPH, -1 }, { "Triage tickets\xE2\x80\xA6", C_TRIAGE_START, -1 }, { "Fix triaged tickets\xE2\x80\xA6", C_TRI_FIX, -1 }, { "Label triaged tickets on GitHub\xE2\x80\xA6", C_TRI_LABEL, -1 }, { "Merge this worktree into its project", C_WT_MERGE, -1 }, { "Discard this worktree\xE2\x80\xA6", C_WT_DISCARD, -1 }, { "People on this server\xE2\x80\xA6", C_PEOPLE, -1 }, { "Remove a handoff\xE2\x80\xA6", C_HO_REMOVE, -1 }, { "Local models: add an endpoint\xE2\x80\xA6", C_LOCAL_ADD, -1 }, { "Local models: remove an endpoint\xE2\x80\xA6", C_LOCAL_REMOVE, -1 },
     { "Plain language: check the last reply", C_PL_CHECK, -1 }, { "Plain language: hand back the worst sentences (or not)", C_PL_HANDBACK, -1 },
     { "Plain language: does it help? Try what you typed both ways", C_PL_TRIAL, -1 }, { "Plain language: the trial's report", C_PL_TRIAL_REPORT, -1 },
     { "Review gate: on or off for this project", C_GATE, -1 }, { "Review gate: answer it (commit anyway, send the findings, or neither)\xE2\x80\xA6", C_GATE_ANSWER, -1 },
@@ -65,7 +65,7 @@ struct MainScreen {
     char *diff; TLines dlines; TextView dview; TextInput commitmsg; Modal confirm; char confirm_body[700];
     int spending; EngSpending sp; int sp_ok;   /* the spending view */
     int explaining; TLines elines; int elines_w; char *explain_md;   /* the review's right pane: the explanation, not the diff */
-    Keymap km; PalItem cmds[140 + 40]; int help; char sugg[3][220]; int ncmds;
+    Keymap km; PalItem cmds[160 + 40]; int help; char sugg[3][220]; int ncmds;
     Intent intent; char intent_label[340];   /* a request in plain words (work/intent), pinned first in the palette */
     EngRequest *reqs; int nreqs; PalItem req_items[64]; char req_labels[64][90];   /* rewind: your requests, newest first */
     int team_view, team_tick; EngTeam tm;   /* the agent team (work/team_core): its plan or its graph, in the document view */
@@ -123,6 +123,8 @@ struct MainScreen {
     char person_msg[300]; Modal person_modal; int person_shown;
     int si_poll, si_tick, si_shown; EngSignin si; char si_body[3200]; Modal si_modal;   /* signing an agent in on the server (roadmap 52b): its link, its code */
     int asking_mem; TextInput memin;   /* a search of the project's past threads (work/memory_rank, on the server) */
+    int yn_on; Modal yn; char yn_title[80], yn_body[700], yn_yes[40], yn_path[64], yn_json[600], yn_done[200];   /* one question, then one call (roadmap 159) */
+    char pp_names[64][40]; PalItem pp_items[64]; int npp; char lr_names[16][40]; PalItem lr_items[16]; int nlr;   /* the server's people; local endpoints, to remove */
     EngPlugCmd *pcmd; int npcmd, plug_asking; Modal pg_modal; char pg_q[2400];   /* plugins' commands (on the server), the trust question */
     int asking_flow; TextInput flowin;   /* the commit message for commit + push (+ a pull request): 1 push, 2 pr */
     /* the board (work/board_core, on the server): the cards, the chosen column and card, adding a card, a batch */
@@ -185,6 +187,30 @@ static void ps_split(const char *in, char *out, size_t cap)   /* back to lines: 
 }
 
 static void say(MainScreen *m, const char *msg) { snprintf(m->status, sizeof m->status, "%.*s", (int)sizeof m->status - 1, msg); m->status_at = time(NULL); }   /* one line */
+static void jstr(char *d, size_t cap, const char *v)   /* v as a JSON string, quoted */
+{
+    size_t k = 0;
+    if (cap < 3) { if (cap) d[0] = 0; return; }
+    d[k++] = '"';
+    for (; v && *v && k + 3 < cap; v++) {
+        unsigned char ch = (unsigned char)*v;
+        if (ch == '"' || ch == '\\') { d[k++] = '\\'; d[k++] = (char)ch; }
+        else if (ch >= 0x20) d[k++] = (char)ch;
+    }
+    d[k++] = '"';
+    d[k] = 0;
+}
+static void yn_ask(MainScreen *m, const char *title, const char *body, const char *yes, const char *path, const char *json, const char *done)   /* asked; Yes makes the call */
+{
+    snprintf(m->yn_title, sizeof m->yn_title, "%s", title);
+    snprintf(m->yn_body, sizeof m->yn_body, "%s", body);
+    snprintf(m->yn_yes, sizeof m->yn_yes, "%s", yes);
+    snprintf(m->yn_path, sizeof m->yn_path, "%s", path);
+    snprintf(m->yn_json, sizeof m->yn_json, "%s", json);
+    snprintf(m->yn_done, sizeof m->yn_done, "%s", done);
+    m->yn = (Modal){ m->yn_title, m->yn_body, { m->yn_yes, "Cancel" }, 2, 1 };
+    m->yn_on = 1;
+}
 static void bp_doc(MainScreen *m)   /* a background process in the document view (roadmap 139): its command, how it is, its last 300 lines */
 {
     char err[200] = "", *out = NULL;
@@ -1006,8 +1032,46 @@ static void run_command(MainScreen *m, int c, int *quit)
         input_set(&m->notein, "");
         m->asking_note = 5;
         break;
-    case C_HANDOFFS: {   /* the ones you may read: pick one to read it */
-        if (!m->e->handoffs) { say(m, "Handoffs need c3code-server."); break; }
+    case C_WT_MERGE: case C_WT_DISCARD: {   /* a worktree thread, merged into its project or discarded (roadmap 159) */
+        char js[40];
+        if (!m->cur || !m->e->act) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); break; }
+        snprintf(js, sizeof js, "{\"id\":%d}", m->cur);
+        if (c == C_WT_MERGE) yn_ask(m, "Merge this worktree", "Its branch is merged into the project; then the worktree and its branch are removed. This thread's history stays.", "Merge it", "/api/worktree/merge", js, "Merged: the thread says what happened.");
+        else yn_ask(m, "Discard this worktree", "Its changes and its branch are deleted. This thread's history stays.", "Discard it", "/api/worktree/discard", js, "Discarded: the worktree and its branch are deleted.");
+        break;
+    }
+    case C_PEOPLE: {   /* the server's people (the owner's): one chosen, removed (roadmap 159) */
+        if (!m->e->people || !m->e->act) { say(m, "That needs c3code-server."); break; }
+        int n = m->e->people(m->e, m->pp_names, 64);
+        if (n < 0) { say(m, "Only the server's owner sees its people."); break; }
+        if (!n) { say(m, "No one else yet. Ctrl+K > Add a teammate to this server"); break; }
+        for (int i = 0; i < n; i++) m->pp_items[i] = (PalItem){ m->pp_names[i], NULL, i + 1 };
+        m->npp = n;
+        palette_open(&m->pal, m->pp_items, n);
+        m->pal.title = "People on this server: remove whom?";
+        m->pal_mode = 61;
+        break;
+    }
+    case C_LOCAL_ADD:   /* a local model endpoint (roadmap 159): its name, kind and address, a key if it needs one */
+        if (!m->e->act) { say(m, "Local models need c3code-server."); break; }
+        input_set(&m->notein, "");
+        m->asking_note = 36;
+        break;
+    case C_LOCAL_REMOVE: {
+        if (!m->e->local_list || !m->e->act) { say(m, "Local models need c3code-server."); break; }
+        EngLocal *ls = NULL;
+        int n = m->e->local_list(m->e, &ls);
+        m->nlr = 0;
+        for (int i = 0; i < n && m->nlr < 16; i++, m->nlr++) { snprintf(m->lr_names[m->nlr], sizeof m->lr_names[0], "%s", ls[i].name); m->lr_items[m->nlr] = (PalItem){ m->lr_names[m->nlr], NULL, m->nlr + 1 }; }
+        free(ls);
+        if (!m->nlr) { say(m, "No local model endpoints."); break; }
+        palette_open(&m->pal, m->lr_items, m->nlr);
+        m->pal.title = "Remove which endpoint?";
+        m->pal_mode = 63;
+        break;
+    }
+    case C_HANDOFFS: case C_HO_REMOVE: {   /* the ones you may read: pick one to read it (or to remove it, roadmap 159) */
+        if (!m->e->handoffs || (c == C_HO_REMOVE && !m->e->act)) { say(m, "Handoffs need c3code-server."); break; }
         free(m->hos);
         m->hos = NULL;
         m->nhos = m->e->handoffs(m->e, &m->hos);
@@ -1020,8 +1084,8 @@ static void run_command(MainScreen *m, int c, int *quit)
             m->ho_items[k] = (PalItem){ m->ho_labels[k], NULL, i + 1 };
         }
         palette_open(&m->pal, m->ho_items, k);
-        m->pal.title = "Read which handoff?";
-        m->pal_mode = 5;
+        m->pal.title = c == C_HO_REMOVE ? "Remove which handoff?" : "Read which handoff?";
+        m->pal_mode = c == C_HO_REMOVE ? 62 : 5;
         break;
     }
     case C_COMMENT_SEND:
@@ -2064,6 +2128,16 @@ int ms_key(MainScreen *m, const TermKey *k)
         }
         return 1;
     }
+    if (m->yn_on) {   /* one question, then one call (roadmap 159) */
+        int r = modal_key(&m->yn, k);
+        if (r == 0) {
+            char w[400] = "";
+            int ok = m->e->act(m->e, m->yn_path, m->yn_json, w, sizeof w);
+            say(m, ok ? (w[0] ? w : m->yn_done) : (w[0] ? w : "Couldn't ask the server."));
+        }
+        if (r != -1) m->yn_on = 0;
+        return 1;
+    }
     if (m->plug_asking) {   /* "Run the plugin ...? It runs this on ..." */
         int r = modal_key(&m->pg_modal, k);
         if (r == 0 && m->plug_asking > 0 && m->plug_asking - 1 < m->npcmd) {
@@ -2120,6 +2194,19 @@ int ms_key(MainScreen *m, const TermKey *k)
     if (m->asking_note) {   /* a comment; a teammate's name */
         if (k->key == K_ESC) { m->asking_note = 0; memset(m->nf_tok, 0, sizeof m->nf_tok); return 1; }
         if (input_key(&m->notein, k) == 2 && (m->asking_note == 4 || m->asking_note == 12 || m->asking_note == 17 || m->asking_note == 19 || m->asking_note == 28 || m->asking_note == 29 || (m->notein.buf && *m->notein.buf))) {
+            if (m->asking_note == 36) {   /* a local model endpoint (roadmap 159): "name kind address [key]" */
+                char nm[48] = "", kd[24] = "", url[300] = "", key[200] = "", js[1300], jn[120], ju[640], jk[420];
+                int got = sscanf(m->notein.buf ? m->notein.buf : "", "%47s %23s %299s %199s", nm, kd, url, key);
+                if (got < 3) say(m, "Its name, kind and address, with spaces between: as box ollama http://192.168.1.5:11434");
+                else if (strcmp(kd, "ollama") && strcmp(kd, "lmstudio") && strcmp(kd, "openai")) say(m, "The kind: ollama, lmstudio or openai.");
+                else {
+                    char w[400] = "";
+                    jstr(jn, sizeof jn, nm); jstr(ju, sizeof ju, url); jstr(jk, sizeof jk, key);
+                    snprintf(js, sizeof js, "{\"name\":%s,\"kind\":\"%s\",\"url\":%s%s%s}", jn, kd, ju, got > 3 ? ",\"key\":" : "", got > 3 ? jk : "");
+                    if (m->e->act(m->e, "/api/local/add", js, w, sizeof w)) { char d[200]; snprintf(d, sizeof d, "Added %s: Ctrl+K > Local models: use one on this thread", nm); say(m, d); m->asking_note = 0; }
+                    else say(m, w[0] ? w : "Couldn't ask the server.");
+                }
+            } else
             if (m->asking_note == 21) {   /* the thread as a saved prompt (roadmap 120) */
                 char saved[80] = "";
                 if (m->e->prompts_save(m->e, m->cur, m->notein.buf ? m->notein.buf : "", saved, sizeof saved, err, sizeof err)) { char w[200]; m->asking_note = 0; snprintf(w, sizeof w, "Saved as the prompt \xE2\x80\x9C%s\xE2\x80\x9D: type / to use it.", saved); say(m, w); }
@@ -2870,6 +2957,28 @@ int ms_key(MainScreen *m, const TermKey *k)
             m->pal_mode = 0;
             return 1;
         }
+        if (r >= 1 && (m->pal_mode == 61 || m->pal_mode == 62 || m->pal_mode == 63)) {   /* someone, a handoff, an endpoint: asked, then removed (roadmap 159) */
+            char q[400], js[200], nm[120], done[200];
+            if (m->pal_mode == 61 && r - 1 < m->npp) {
+                jstr(nm, sizeof nm, m->pp_names[r - 1]);
+                snprintf(q, sizeof q, "Remove %s? Their link stops working.", m->pp_names[r - 1]);
+                snprintf(js, sizeof js, "{\"name\":%s}", nm);
+                snprintf(done, sizeof done, "Removed %s: their link no longer works.", m->pp_names[r - 1]);
+                yn_ask(m, "Remove a person", q, "Remove them", "/api/people/remove", js, done);
+            } else if (m->pal_mode == 62 && r - 1 < m->nhos) {
+                snprintf(q, sizeof q, "Remove the handoff \"%.200s\"? It's gone for everyone.", m->hos[r - 1].title);
+                snprintf(js, sizeof js, "{\"h\":%d}", m->hos[r - 1].id);
+                yn_ask(m, "Remove a handoff", q, "Remove it", "/api/handoffs/remove", js, "Handoff removed.");
+            } else if (m->pal_mode == 63 && r - 1 < m->nlr) {
+                jstr(nm, sizeof nm, m->lr_names[r - 1]);
+                snprintf(q, sizeof q, "Remove %s? Threads on it go back to their agent's own model.", m->lr_names[r - 1]);
+                snprintf(js, sizeof js, "{\"name\":%s}", nm);
+                snprintf(done, sizeof done, "Removed %s.", m->lr_names[r - 1]);
+                yn_ask(m, "Remove an endpoint", q, "Remove it", "/api/local/remove", js, done);
+            }
+            m->pal_mode = 0;
+            return 1;
+        }
         if (r >= 1 && m->pal_mode == 5 && r - 1 < m->nhos) {   /* a handoff chosen: read it, in the document view */
             free(m->ctx_md);
             m->ctx_md = m->e->handoff_get(m->e, m->hos[r - 1].id);
@@ -3455,6 +3564,7 @@ void ms_draw(MainScreen *m, Screen *s)
     if (m->rewinding) modal_draw(&m->rw_modal, s, th);
     if (m->undoing) modal_draw(&m->ud_modal, s, th);
     if (m->plug_asking) modal_draw(&m->pg_modal, s, th);
+    if (m->yn_on) modal_draw(&m->yn, s, th);
     if (m->help) {   /* every action and its key */
         int w = W > 64 ? 56 : W - 4, h = A_COUNT + 4;
         Rect r = { (W - w) / 2, (H - h) / 2 > 0 ? (H - h) / 2 : 0, w, h };
@@ -3524,8 +3634,8 @@ void ms_draw(MainScreen *m, Screen *s)
         input_draw(&m->flowin, s, fr, th, 1, NULL);
     }
     if (m->asking_note) {   /* a comment, a teammate's name */
-        Modal q = { m->asking_note == 34 ? "Fix triaged tickets" : m->asking_note == 35 ? "Label triaged tickets on GitHub" : m->asking_note == 32 ? "Copy GitHub issues to Linear" : m->asking_note == 33 ? "Copy a Linear issue to GitHub" : m->asking_note == 31 ? "Start a background process" : m->asking_note == 30 ? "Export this thread as a web page" : m->asking_note == 29 ? "Project settings" : m->asking_note == 28 ? "Model routing" : m->asking_note == 27 ? "Export the spending as CSV" : m->asking_note == 26 ? "Resend with another model" : m->asking_note == 25 ? "Export this thread to Markdown" : m->asking_note == 24 ? "Search inside conversations" : m->asking_note == 22 ? "Send the spec to Linear" : m->asking_note == 23 ? "Linear sub-issues into the spec" : m->asking_note == 21 ? "Save this thread as a prompt" : m->asking_note == 19 ? "Import Linear issues to the board" : m->asking_note == 18 ? "Remember this for the project" : m->asking_note == 17 ? "Phone notifications: quiet hours" : m->asking_note == 16 ? "Connect to Linear" : m->asking_note == 13 ? "Phone notifications: ntfy" : m->asking_note == 14 || m->asking_note == 15 ? "Phone notifications: Telegram" : m->asking_note == 12 ? "Test command for this project" : m->asking_note == 11 ? "Spending limit for this thread" : m->asking_note == 9 ? "Work in another repository too" : m->asking_note == 10 ? "Remove one of this thread's other repositories" : m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : m->asking_note == 7 ? "Use another model" : m->asking_note == 8 ? "Sign in to an MCP server" : "Take over this thread here",
-                    m->asking_note == 18 || m->asking_note == 21 ? m->nt_body : m->asking_note == 34 ? "Which tickets: their ids (as 12, 15), or all. Each a task in a batch, two at a time, each in its own worktree. Enter to start, Esc to cancel" : m->asking_note == 35 ? "Which tickets: their GitHub issue numbers (as 12, 15), or all. Each gets its type and priority as labels, with gh. Enter to label them, Esc to cancel" : m->asking_note == 31 ? "A dev server, a watcher or a long build, in this thread's folder: its command (as npm run dev). It keeps running until you stop it, or c3code-server stops. Enter to start it, Esc to cancel" : m->asking_note == 30 ? "One web page to share (code coloured, no scripts, light and dark, only the folder's name), written where c3 tui runs: its name. Enter to write it, Esc to cancel" : m->asking_note == 29 ? m->ps_body : m->asking_note == 28 ? m->rt_body : m->asking_note == 27 ? "The last 30 days, by day, agent and project (the desktop's columns), written where c3 tui runs: its name. Enter to write it, Esc to cancel" : m->asking_note == 26 ? "Your last message again with another model, for this turn only: its name (as sonnet). Enter to send, Esc to cancel" : m->asking_note == 25 ? "The whole conversation as a Markdown file, written where c3 tui runs: its name. Enter to write it, Esc to cancel" : m->asking_note == 24 ? "The words to find in every thread's conversation (three or more characters). Enter to search, Esc to cancel" : m->asking_note == 16 || m->asking_note == 19 || m->asking_note == 22 || m->asking_note == 23 || m->asking_note == 32 || m->asking_note == 33 ? m->lin_body : (m->asking_note >= 13 && m->asking_note <= 15) || m->asking_note == 17 ? m->nf_body : m->asking_note == 12 ? m->tests_body : m->asking_note == 11 ? m->budget_body
+        Modal q = { m->asking_note == 36 ? "Add a local model endpoint" : m->asking_note == 34 ? "Fix triaged tickets" : m->asking_note == 35 ? "Label triaged tickets on GitHub" : m->asking_note == 32 ? "Copy GitHub issues to Linear" : m->asking_note == 33 ? "Copy a Linear issue to GitHub" : m->asking_note == 31 ? "Start a background process" : m->asking_note == 30 ? "Export this thread as a web page" : m->asking_note == 29 ? "Project settings" : m->asking_note == 28 ? "Model routing" : m->asking_note == 27 ? "Export the spending as CSV" : m->asking_note == 26 ? "Resend with another model" : m->asking_note == 25 ? "Export this thread to Markdown" : m->asking_note == 24 ? "Search inside conversations" : m->asking_note == 22 ? "Send the spec to Linear" : m->asking_note == 23 ? "Linear sub-issues into the spec" : m->asking_note == 21 ? "Save this thread as a prompt" : m->asking_note == 19 ? "Import Linear issues to the board" : m->asking_note == 18 ? "Remember this for the project" : m->asking_note == 17 ? "Phone notifications: quiet hours" : m->asking_note == 16 ? "Connect to Linear" : m->asking_note == 13 ? "Phone notifications: ntfy" : m->asking_note == 14 || m->asking_note == 15 ? "Phone notifications: Telegram" : m->asking_note == 12 ? "Test command for this project" : m->asking_note == 11 ? "Spending limit for this thread" : m->asking_note == 9 ? "Work in another repository too" : m->asking_note == 10 ? "Remove one of this thread's other repositories" : m->asking_note == 1 ? "Comment on this thread" : m->asking_note == 2 ? "Add a teammate to this server" : m->asking_note == 4 ? "Write a handoff" : m->asking_note == 5 ? "Agent team" : m->asking_note == 6 ? "Sign in to Claude Code" : m->asking_note == 7 ? "Use another model" : m->asking_note == 8 ? "Sign in to an MCP server" : "Take over this thread here",
+                    m->asking_note == 18 || m->asking_note == 21 ? m->nt_body : m->asking_note == 36 ? "Its name, kind (ollama, lmstudio or openai) and address, with spaces between, and its key after if it needs one: as box ollama http://192.168.1.5:11434. Enter to add it, Esc to cancel" : m->asking_note == 34 ? "Which tickets: their ids (as 12, 15), or all. Each a task in a batch, two at a time, each in its own worktree. Enter to start, Esc to cancel" : m->asking_note == 35 ? "Which tickets: their GitHub issue numbers (as 12, 15), or all. Each gets its type and priority as labels, with gh. Enter to label them, Esc to cancel" : m->asking_note == 31 ? "A dev server, a watcher or a long build, in this thread's folder: its command (as npm run dev). It keeps running until you stop it, or c3code-server stops. Enter to start it, Esc to cancel" : m->asking_note == 30 ? "One web page to share (code coloured, no scripts, light and dark, only the folder's name), written where c3 tui runs: its name. Enter to write it, Esc to cancel" : m->asking_note == 29 ? m->ps_body : m->asking_note == 28 ? m->rt_body : m->asking_note == 27 ? "The last 30 days, by day, agent and project (the desktop's columns), written where c3 tui runs: its name. Enter to write it, Esc to cancel" : m->asking_note == 26 ? "Your last message again with another model, for this turn only: its name (as sonnet). Enter to send, Esc to cancel" : m->asking_note == 25 ? "The whole conversation as a Markdown file, written where c3 tui runs: its name. Enter to write it, Esc to cancel" : m->asking_note == 24 ? "The words to find in every thread's conversation (three or more characters). Enter to search, Esc to cancel" : m->asking_note == 16 || m->asking_note == 19 || m->asking_note == 22 || m->asking_note == 23 || m->asking_note == 32 || m->asking_note == 33 ? m->lin_body : (m->asking_note >= 13 && m->asking_note <= 15) || m->asking_note == 17 ? m->nf_body : m->asking_note == 12 ? m->tests_body : m->asking_note == 11 ? m->budget_body
                     : m->asking_note == 9 || m->asking_note == 10 ? m->repos_body
                     : m->asking_note == 6 ? m->si_body
                     : m->asking_note == 8 ? m->mf_body

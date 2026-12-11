@@ -2456,6 +2456,67 @@ int main(void)
         if (!(r_asked && t_asked && started && shown)) { printf("    (141: ralph asked %d; triage asked %d started %d shown %d)\n", r_asked, t_asked, started, shown); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("Ralph and triage loops in c3 tui's Ctrl+K: a Ralph loop's prompt asked; tickets triaged; the results, most urgent first", r_asked && t_asked && started && shown);
     }
+    {   /* c3 tui catches up (roadmap 159): a worktree merged; a person removed; a handoff removed; an endpoint added and removed */
+        char srv[2400];
+        snprintf(srv, sizeof srv, "mkdir -p %s/wtp && cd %s/wtp && git init -q -b main && git config user.email t@t && git config user.name T && echo one > a.txt && git add -A && git commit -qm one && cd - >/dev/null && "
+                 "T=$(curl -s -H 'Authorization: Bearer tk' -d '{\"folder\":\"%s/wtp\",\"worktree\":\"tuiwt\"}' http://127.0.0.1:8783/api/new | python3 -c \"import json,sys; print(json.load(sys.stdin)['id'])\") && "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"text\\\":\\\"worktree merge me\\\"}\" http://127.0.0.1:8783/api/send > /dev/null; sleep 2; "
+                 "F=$(curl -s -H 'Authorization: Bearer tk' \"http://127.0.0.1:8783/api/thread?id=$T\" | python3 -c \"import json,sys; print(json.load(sys.stdin)['folder'])\") && cd \"$F\" && git add -A && git commit -qm work; cd - >/dev/null", dir, dir, dir);
+        if (system(srv)) {}
+        pump();
+        int on = 0;
+        for (int tries = 0; tries < 40 && !on; tries++) {   /* to it: Alt+Up, then Alt+Down */
+            pl_pty_write(p, tries < 20 ? "\x1b[1;3A" : "\x1b[1;3B", 6);
+            on = wait_for("worktree merge me", 500);
+        }
+        pl_pty_write(p, "\x0b", 1); wait_for("Commands", 2000);
+        pl_pty_write(p, "merge this worktree", 19); wait_for("Merge this worktree into its project", 2000);
+        pl_pty_write(p, "\r", 1);
+        int wt_asked = on && wait_for("Its branch is merged into the project", 3000);
+        pl_pty_write(p, "m", 1);
+        int merged = wt_asked && wait_for("Merged: the thread says what happened.", 4000) && wait_for("The worktree and its branch are removed", 4000);
+        pl_pty_write(p, "\x0b", 1); wait_for("Commands", 2000);
+        pl_pty_write(p, "people on this server", 21); wait_for("People on this server", 2000);
+        pl_pty_write(p, "\r", 1);
+        int pp_list = wait_for("remove whom?", 3000) && screen_has("Ana");
+        pl_pty_write(p, "Ana", 3); pump();
+        pl_pty_write(p, "\r", 1);
+        int pp_asked = pp_list && wait_for("Remove Ana? Their link stops working.", 3000);
+        pl_pty_write(p, "r", 1);
+        int pp_gone = pp_asked && wait_for("Removed Ana: their link no longer works.", 4000);
+        pl_pty_write(p, "\x0b", 1); wait_for("Commands", 2000);
+        snprintf(srv, sizeof srv, "curl -s -H 'Authorization: Bearer tk' -d '{\"title\":\"TUI handoff to remove\",\"markdown\":\"# TUI handoff\\\\n\\\\nDone so far.\"}' http://127.0.0.1:8783/api/handoffs/add > %s/hoadd.txt", dir);
+        if (system(srv)) {}
+        pl_pty_write(p, "remove a handoff", 16); wait_for("Remove a handoff", 2000);
+        pl_pty_write(p, "\r", 1);
+        int ho_list = wait_for("Remove which handoff?", 3000) && screen_has("TUI handoff to remove");
+        pl_pty_write(p, "TUI handoff to remove", 21); pump();
+        if (!ho_list) { snprintf(srv, sizeof srv, "echo '    (the handoff added:)'; cat %s/hoadd.txt; echo; curl -s -H 'Authorization: Bearer tk' http://127.0.0.1:8783/api/handoffs; echo", dir); if (system(srv)) {} }
+        if (!ho_list) { char row[2048]; printf("    (159: no handoff list; the screen:)\n"); for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "\r", 1);
+        int ho_asked = ho_list && wait_for("Remove the handoff", 3000) && screen_has("Remove it");
+        if (ho_list && !ho_asked) { char row[2048]; printf("    (159: the handoff chosen; the screen:)\n"); for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "r", 1);
+        int ho_gone = ho_asked && wait_for("Handoff removed.", 4000);
+        pl_pty_write(p, "\x0b", 1); wait_for("Commands", 2000);
+        pl_pty_write(p, "add an endpoint", 15); wait_for("Local models: add an endpoint", 2000);
+        pl_pty_write(p, "\r", 1);
+        int lm_asked = wait_for("Add a local model endpoint", 3000);
+        pl_pty_write(p, "tuibox ollama http://127.0.0.1:8799\r", 36);
+        int lm_added = lm_asked && wait_for("Added tuibox", 4000);
+        pl_pty_write(p, "\x0b", 1); wait_for("Commands", 2000);
+        pl_pty_write(p, "remove an endpoint", 18); wait_for("Local models: remove an endpoint", 2000);
+        pl_pty_write(p, "\r", 1);
+        int lr_list = wait_for("Remove which endpoint?", 3000) && screen_has("tuibox");
+        pl_pty_write(p, "tuibox", 6); pump();
+        pl_pty_write(p, "\r", 1);
+        int lr_asked = lr_list && wait_for("Remove tuibox? Threads on it go back", 3000);
+        pl_pty_write(p, "r", 1);
+        int lr_gone = lr_asked && wait_for("Removed tuibox.", 4000);
+        wait_for("Message", 2000);
+        if (!(merged && pp_gone && ho_gone && lm_added && lr_gone)) { printf("    (159: wt on %d asked %d merged %d; people listed %d asked %d gone %d; handoff listed %d asked %d gone %d; endpoint asked %d added %d listed %d asked %d gone %d)\n", on, wt_asked, merged, pp_list, pp_asked, pp_gone, ho_list, ho_asked, ho_gone, lm_asked, lm_added, lr_list, lr_asked, lr_gone); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("c3 tui catches up: a worktree merged into its project (asked); a person removed (asked); a handoff removed (asked); an endpoint added, then removed (asked)", merged && pp_gone && ho_gone && lm_added && lr_gone);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
