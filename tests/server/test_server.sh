@@ -3443,6 +3443,26 @@ with sync_playwright() as p:
 PY
 python3 "$T/plpage.py" > "$T/plpage.txt" 2>&1
 ok "the remote page: plain language: a thread's level set and back to its project's; the project's set; the last reply checked; hand back turned on and off; a trial started, its report, its threads" "grep -q 'START In force: off (as the project)' '$T/plpage.txt' && grep -q 'THREAD Plain-language mode for this thread: strict' '$T/plpage.txt' && grep -q 'BACK In force: off (as the project)' '$T/plpage.txt' && grep -q 'PROJECT In force: standard (as the project)' '$T/plpage.txt' && grep -q '\"plain\": \"standard\"' '$T/pgplain/.c3code/language.json' && grep -q 'CHECKED .*% plain at standard' '$T/plpage.txt' && grep -q 'HANDBACK off' '$T/plpage.txt' && api /api/plain/settings | grep -q '\"handback\":false' && grep -q 'TRIAL 2 True' '$T/plpage.txt' && grep -q 'OPENED Plain trial' '$T/plpage.txt'"
+# --- the outline and taking over on the remote page (roadmap 157): an outline read; a desktop's thread continued here; a folder that isn't there ---
+mkdir -p "$T/pgto"
+OLT=$(api /api/new "{\"folder\":\"$T/pgto\"}" | num id)
+api /api/send "{\"id\":$OLT,\"text\":\"outline page request\"}" >/dev/null; wait_idle $OLT >/dev/null
+TOM=$(api /api/mirror/new '{"title":"Desk page thread","folder":"C:\\\\deskproj","agent":"codex"}' | num id)
+api /api/mirror/push "{\"id\":$TOM,\"markdown\":\"**You**\\n\\nrename the page helper\\n\\nOK, renaming it.\",\"busy\":false}" > /dev/null
+cat > "$T/topage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1400})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$OLT']", timeout=8000); pg.click("[data-id='$OLT']"); pg.wait_for_selector("#olbtn", timeout=8000)
+    print("NOTO", pg.locator("#tobtn").count(), pg.locator("#plbtn").count()); pg.click("#olbtn"); pg.wait_for_selector("#olmd", timeout=8000); print("OUTLINE", "outline page request" in pg.inner_text("#olmd")); pg.click("#olx")
+    pg.click("#back"); pg.wait_for_selector("[data-id='$TOM']", timeout=8000); pg.click("[data-id='$TOM']"); pg.wait_for_selector("#tobtn", timeout=8000); print("MIRROR", pg.locator("#plbtn").count()); pg.click("#tobtn")
+    print("AGENT", pg.input_value("#toagent")); pg.fill("#tofolder", "$T/nowhere"); pg.click("#togo"); pg.wait_for_function("document.getElementById('tosaid').textContent.startsWith('Where?')", timeout=8000); print("REFUSED")
+    pg.fill("#tofolder", "$T/pgto"); pg.click("#togo"); pg.wait_for_function("document.getElementById('title').textContent==='Desk page thread' && !document.getElementById('tobtn') && !!document.getElementById('olbtn')", timeout=8000); print("TAKEN"); b.close()
+PY
+python3 "$T/topage.py" > "$T/topage.txt" 2>&1
+TON=$(api /api/threads | python3 -c "import json,sys; T=[t for t in json.load(sys.stdin) if t['title']=='Desk page thread' and t['id']!=$TOM]; print(T[0]['id'] if T else 0)")
+wait_idle $TON >/dev/null
+ok "the remote page: a thread's outline; a desktop's thread continued here (its agent offered; a folder that isn't there refused), the new thread opened with what happened so far, the desktop told" "grep -q 'NOTO 0 1' '$T/topage.txt' && grep -q 'OUTLINE True' '$T/topage.txt' && grep -q 'MIRROR 0' '$T/topage.txt' && grep -q 'AGENT codex' '$T/topage.txt' && grep -q REFUSED '$T/topage.txt' && grep -q TAKEN '$T/topage.txt' && [ $TON -gt 0 ] && api '/api/thread?id=$TON' | grep -q 'rename the page helper' && api '/api/mirror/pull?id=$TOM' | grep -q '\"takeover\":{\"who\":'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

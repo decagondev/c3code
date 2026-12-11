@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.22: The outline and taking over a desktop's thread on the remote page (round 103, feature 157; plan of record step 158). Feature 157 is done.
+- A thread on the remote page now has "Outline": each request
+  in the thread and what came of it.
+- A desktop's published thread has "Continue it here…" for
+  whoever may send in it: the project's folder on the server
+  and the agent (the desktop's own first). A new thread on the
+  server goes on with it, its agent given what happened so
+  far, and opens; the desktop's thread says who took it over.
+  A folder that isn't there is refused, said why.
+
 v3.21: Plain language on the remote page (round 102, feature 156; plan of record step 157). Feature 156 is done.
 - A thread on the remote page (not a desktop's published
   thread) now has "Plain language…": the

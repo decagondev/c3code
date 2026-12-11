@@ -490,7 +490,7 @@ stages M and N.
 | 155 | v3.19 | *Done.* 154. Local models on the remote page: the server's endpoints (Ollama, LM Studio, OpenAI-compatible), running or not, their models; one added or removed; a thread put on one of their models, or back on the agent's own | 154 |
 | 156 | v3.20 | *Done.* 155. Team packs on the remote page: the server's packs (what each brings, how many projects use its rules); one fetched, what it brings read, added or not; newer versions looked for; one removed; a pack's rules taken into a thread's project | 155 |
 | 157 | v3.21 | *Done.* 156. Plain language on the remote page: where a thread's mode stands (its own level, or its project's) and set for it or its project; the last reply checked (the score, each marked sentence and why); a trial started (the mode off and on, the same task) and its report; the owner's: the worst sentences handed back or not, a dictionary | 156 |
-| 158 | v3.22 | 157. The outline and taking over a desktop's thread on the remote page: a thread's outline (each request, what came of it); a desktop's published thread continued on the server, in a project folder there, with the agent picked, and opened | 157 |
+| 158 | v3.22 | *Done.* 157. The outline and taking over a desktop's thread on the remote page: a thread's outline (each request, what came of it); a desktop's published thread continued on the server, in a project folder there, with the agent picked, and opened | 157 |
 | 159 | v3.23 | 158. A goal's checkpoints and the agents' limits on the remote page: a stopped or paused goal's checkpoints listed (the turn, the checks, what it was), one gone back to (asked twice: what came after is dropped); every usage limit an agent has warned of or reached on the home page, the sign-in checked again | 158 |
 | 160 | v3.24 | 159. c3 tui catches up (1): a worktree merged into its project or discarded; the server's people listed, one removed; a handoff removed; a local model endpoint added or removed | 159 |
 | 161 | v3.25 | 160. c3 tui catches up (2): a goal gone back to one of its checkpoints; the usage limits agents have warned of, with Claude Code's sign-in checked again; a backlog card edited | 160 |
@@ -672,7 +672,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 154. Local models on the remote page | Done (v3.19): the remote page; c3code-server and c3 tui have them. |
 | 155. Team packs on the remote page | Done (v3.20): the remote page; c3code-server and c3 tui have them. |
 | 156. Plain language on the remote page | Done (v3.21): the remote page; c3code-server and c3 tui have it. |
-| 157. The outline and taking over a desktop's thread on the remote page | Planned (v3.22): the remote page; c3code-server and c3 tui have them. |
+| 157. The outline and taking over a desktop's thread on the remote page | Done (v3.22): the remote page; c3code-server and c3 tui have them. |
 | 158. A goal's checkpoints and the agents' limits on the remote page | Planned (v3.23): the remote page; the server lists a goal's checkpoints. |
 | 159. c3 tui catches up (1) | Planned (v3.24): c3 tui; c3code-server and the remote page have them. |
 | 160. c3 tui catches up (2) | Planned (v3.25): c3 tui; c3code-server and the remote page have them. |
@@ -3841,6 +3841,8 @@ in it): "Continue it here…": the project's folder on the server and the agent 
 opened; the server's refusal said (not a desktop's thread; no such folder). Nothing new on the server. Server checks
 with the page (an outline read; a mirror taken over into a folder, the new thread opened with what happened so far,
 the mirror saying who took it; a folder that isn't there refused). It ships whole at v3.22.
+
+*157 done at v3.22.* The remote page's "Outline" in a thread (olShow: `GET /api/outline?id=`, its Markdown) and, in a desktop's published thread, "Continue it here…" (toShow: the folder and the agent, the desktop's first; `POST /api/takeover`, its refusal said, the new thread opened). A server check with the page, the TUI checks, and the desktop suite.
 
 ## Round 104: a goal's checkpoints and the agents' limits on the remote page (written during v3.02's desktop suite, before its work)
 
