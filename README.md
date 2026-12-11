@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.16: Plugins on the remote page (round 97, feature 151; plan of record step 152). Feature 151 is done.
+- The remote page now has "Plugin commands…" in a thread: the
+  server's plugins with their versions and commands (a broken
+  one with why), each command run from there, its output in
+  the thread or to the agent as before.
+- A plugin's first run shows its trust question in full (what
+  it runs, where) with "Trust it and run" for the server's
+  owner; others are told the owner must trust it first.
+- "Load the plugins again" for the owner.
+- Nothing new on c3code-server.
+- Tests: server checks with the page; the TUI checks; the
+  desktop suite.
+
 v3.15: The spec, project memory and worktrees on the remote page (round 96, feature 150; plan of record step 151). Feature 150 is done.
 - The remote page now has "The spec" in a thread: SPEC.md's
   progress (done of total, the next item), or "Create SPEC.md";

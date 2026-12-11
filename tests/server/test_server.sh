@@ -3295,6 +3295,25 @@ python3 "$T/smpage.py" > "$T/smpage.txt" 2>&1
 ok "the remote page: the spec: SPEC.md made, its progress, its next item sent" "grep -q 'NOWT 0' '$T/smpage.txt' && grep -q 'SPEC SPEC.md: 0 of 2 done. Next: The first thing it must do' '$T/smpage.txt' && grep -q NEXT '$T/smpage.txt' && [ -f '$T/smp/SPEC.md' ]"
 ok "the remote page: the project's past threads searched; what one found given to the agent" "grep -q 'FOUND 1. tidy the readme' '$T/smpage.txt' && grep -q GIVEN '$T/smpage.txt'"
 ok "the remote page: a worktree merged into the main copy (asked twice), another discarded" "grep -q MERGED '$T/smpage.txt' && grep -q DISCARDED '$T/smpage.txt' && [ \"\$(cat '$T/smp/m.txt' 2>/dev/null)\" = merged ] && [ ! -d '$WXF' ] && [ ! -d '$WMF' ]"
+# --- plugins on the remote page (roadmap 151): listed, loaded again, trust asked and given, the output in the thread ---
+mkdir -p "$T/data/plugins/pager" "$T/data/plugins/pagerbroken" "$T/plp"
+printf '{"name":"Pager","version":"2.1","commands":[\n {"title":"Say it ran","run":"echo page-plugin-ran","when":"thread"},\n {"title":"Say it again","run":"echo page-plugin-second","when":"thread"}]}\n' > "$T/data/plugins/pager/plugin.json"
+echo '{"name": "PagerBroken", "commands": [' > "$T/data/plugins/pagerbroken/plugin.json"
+PLP=$(api /api/new "{\"folder\":\"$T/plp\"}" | num id)
+cat > "$T/plpage.py" <<PY
+from playwright.sync_api import sync_playwright
+conv = "document.getElementById('conv').textContent"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1300})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$PLP']", timeout=8000); pg.click("[data-id='$PLP']"); pg.wait_for_selector("#plugbtn", timeout=8000)
+    pg.click("#plugbtn"); pg.wait_for_selector("#plreload", timeout=5000); pg.click("#plreload"); pg.wait_for_function("document.getElementById('plsaid').textContent==='Loaded again.'", timeout=5000)
+    box = pg.inner_text("#plbox"); print("LISTED", "Pager 2.1 · not trusted yet" in box, "Not loaded:" in box)
+    pg.click("[data-plr='Pager'][data-plk='0']"); pg.wait_for_selector("#pltrust", timeout=5000); print("ASKED", "It runs this on the computer running c3code-server" in pg.inner_text("#pltrust"))
+    pg.click("#plyes"); pg.wait_for_function(conv + ".includes('page-plugin-ran')", timeout=10000); print("RAN")
+    pg.click("[data-plr='Pager'][data-plk='1']"); pg.wait_for_function(conv + ".includes('page-plugin-second')", timeout=10000); print("AGAIN", pg.locator("#pltrust").count()); b.close()
+PY
+python3 "$T/plpage.py" > "$T/plpage.txt" 2>&1
+ok "the remote page: plugins: loaded again, listed (a broken one with why); the first run asks the owner's trust, then runs, its output in the thread; the next runs without asking" "grep -q 'LISTED True True' '$T/plpage.txt' && grep -q 'ASKED True' '$T/plpage.txt' && grep -q RAN '$T/plpage.txt' && grep -q 'AGAIN 0' '$T/plpage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
