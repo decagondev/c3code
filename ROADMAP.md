@@ -491,7 +491,7 @@ stages M and N.
 | 156 | v3.20 | *Done.* 155. Team packs on the remote page: the server's packs (what each brings, how many projects use its rules); one fetched, what it brings read, added or not; newer versions looked for; one removed; a pack's rules taken into a thread's project | 155 |
 | 157 | v3.21 | *Done.* 156. Plain language on the remote page: where a thread's mode stands (its own level, or its project's) and set for it or its project; the last reply checked (the score, each marked sentence and why); a trial started (the mode off and on, the same task) and its report; the owner's: the worst sentences handed back or not, a dictionary | 156 |
 | 158 | v3.22 | *Done.* 157. The outline and taking over a desktop's thread on the remote page: a thread's outline (each request, what came of it); a desktop's published thread continued on the server, in a project folder there, with the agent picked, and opened | 157 |
-| 159 | v3.23 | 158. A goal's checkpoints and the agents' limits on the remote page: a stopped or paused goal's checkpoints listed (the turn, the checks, what it was), one gone back to (asked twice: what came after is dropped); every usage limit an agent has warned of or reached on the home page, the sign-in checked again | 158 |
+| 159 | v3.23 | *Done.* 158. A goal's checkpoints and the agents' limits on the remote page: a stopped or paused goal's checkpoints listed (the turn, the checks, what it was), one gone back to (asked twice: what came after is dropped); every usage limit an agent has warned of or reached on the home page, the sign-in checked again | 158 |
 | 160 | v3.24 | 159. c3 tui catches up (1): a worktree merged into its project or discarded; the server's people listed, one removed; a handoff removed; a local model endpoint added or removed | 159 |
 | 161 | v3.25 | 160. c3 tui catches up (2): a goal gone back to one of its checkpoints; the usage limits agents have warned of, with Claude Code's sign-in checked again; a backlog card edited | 160 |
 | 162 | v3.26 | 161. Codex without -c: a project's sandbox policy and a local model given to Codex in thread/start (its sandbox, its config), not as -c overrides, which Codex 0.175 deprecates | 161 |
@@ -673,7 +673,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 155. Team packs on the remote page | Done (v3.20): the remote page; c3code-server and c3 tui have them. |
 | 156. Plain language on the remote page | Done (v3.21): the remote page; c3code-server and c3 tui have it. |
 | 157. The outline and taking over a desktop's thread on the remote page | Done (v3.22): the remote page; c3code-server and c3 tui have them. |
-| 158. A goal's checkpoints and the agents' limits on the remote page | Planned (v3.23): the remote page; the server lists a goal's checkpoints. |
+| 158. A goal's checkpoints and the agents' limits on the remote page | Done (v3.23): the remote page; the server lists a goal's checkpoints. |
 | 159. c3 tui catches up (1) | Planned (v3.24): c3 tui; c3code-server and the remote page have them. |
 | 160. c3 tui catches up (2) | Planned (v3.25): c3 tui; c3code-server and the remote page have them. |
 | 161. Codex without -c | Planned (v3.26): the desktop, c3code-server (so the remote page and c3 tui). |
@@ -3862,6 +3862,8 @@ it is dropped, the goal's thread says so; then resume to go on); on the home, ea
 reached (the agent's words) and "Check the sign-in again" (the server asks Claude Code now). Server checks (the list;
 with the page: a goal gone back to checkpoint 1, its list and its thread; a limit warned of shown on the home). It ships
 whole at v3.23.
+
+*158 done at v3.23.* c3code-server: a goal's JSON has `checkpoint_list` (n, turn, sha, passed, total, text). The remote page's Loops: a goal not running lists them, "Go back here" asked twice (`POST /api/loops/back`); the home: the limits warned of (`GET /api/agent_health`) and "Check the sign-in again" beside an ending sign-in (`POST /api/agent_health`, the home again after 3 s). Server checks (the list; with the page), the TUI checks, and the desktop suite.
 
 ## Round 105: c3 tui catches up with the remote page (written during v3.02's desktop suite, before its work)
 

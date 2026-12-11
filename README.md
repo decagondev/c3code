@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.23: A goal's checkpoints and the agents' limits on the remote page (round 104, feature 158; plan of record step 159). Feature 158 is done.
+- In Loops on the remote page, a goal that isn't running now
+  lists its checkpoints (the turn, the commit, how many checks
+  passed, what it was), each with "Go back here". It asks
+  twice: what came after it is dropped. The goal's thread says
+  so; resume the goal to go on from there.
+- The home page shows each usage limit an agent has warned of
+  (as well as one reached), in the agent's words.
+- A sign-in that is ending has "Check the sign-in again" beside
+  it, for after you've signed in.
+- c3code-server: a goal's JSON lists its checkpoints
+  (`checkpoint_list`).
+
 v3.22: The outline and taking over a desktop's thread on the remote page (round 103, feature 157; plan of record step 158). Feature 157 is done.
 - A thread on the remote page now has "Outline": each request
   in the thread and what came of it.

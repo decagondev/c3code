@@ -1468,6 +1468,18 @@ static cJSON *sloop_json(const SLoop *L)
         cJSON_AddStringToObject(g, "progress", L->gc->progress);
         cJSON_AddNumberToObject(g, "milestones", L->gc->nm);
         cJSON_AddNumberToObject(g, "checkpoints", L->gc->ncp);
+        cJSON *cl = cJSON_AddArrayToObject(g, "checkpoint_list");   /* each one, to go back to (roadmap 158) */
+        for (int k = 0; k < L->gc->ncp; k++) {
+            const GoalCheckpoint *c = &L->gc->cp[k];
+            cJSON *x = cJSON_CreateObject();
+            cJSON_AddNumberToObject(x, "n", k + 1);
+            cJSON_AddNumberToObject(x, "turn", c->iter);
+            cJSON_AddStringToObject(x, "sha", c->sha);
+            cJSON_AddNumberToObject(x, "passed", c->passed);
+            cJSON_AddNumberToObject(x, "total", c->total);
+            cJSON_AddStringToObject(x, "text", c->text);
+            cJSON_AddItemToArray(cl, x);
+        }
         cJSON_AddNumberToObject(g, "passed", L->gc->last_passed);
         cJSON_AddNumberToObject(g, "total", L->gc->last_total);
         cJSON_AddNumberToObject(g, "spent", t ? t->cost - L->cost_at_start : 0);

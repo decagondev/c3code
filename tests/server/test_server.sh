@@ -3463,6 +3463,30 @@ python3 "$T/topage.py" > "$T/topage.txt" 2>&1
 TON=$(api /api/threads | python3 -c "import json,sys; T=[t for t in json.load(sys.stdin) if t['title']=='Desk page thread' and t['id']!=$TOM]; print(T[0]['id'] if T else 0)")
 wait_idle $TON >/dev/null
 ok "the remote page: a thread's outline; a desktop's thread continued here (its agent offered; a folder that isn't there refused), the new thread opened with what happened so far, the desktop told" "grep -q 'NOTO 0 1' '$T/topage.txt' && grep -q 'OUTLINE True' '$T/topage.txt' && grep -q 'MIRROR 0' '$T/topage.txt' && grep -q 'AGENT codex' '$T/topage.txt' && grep -q REFUSED '$T/topage.txt' && grep -q TAKEN '$T/topage.txt' && [ $TON -gt 0 ] && api '/api/thread?id=$TON' | grep -q 'rename the page helper' && api '/api/mirror/pull?id=$TOM' | grep -q '\"takeover\":{\"who\":'"
+# --- a goal's checkpoints and the agents' limits on the remote page (roadmap 158): the list; back to checkpoint 1; a limit warned of on the home ---
+kill -TERM $SPID; wait $SPID 2>/dev/null
+mkdir -p "$T/pggoal/.c3code"; (cd "$T/pggoal" && git init -q -b main && git config user.name t && git config user.email t@t && printf 'fake_*\n' > .gitignore && printf '{"checks":[{"name":"two-turns","run":"test $(ls work_claude_*.txt | wc -l) -ge 2"}]}\n' > .c3code/done.json && git add -A && git commit -qm init)
+printf 'Worked on it.\nPROGRESS: wrote a part of the page importer\nMILESTONE: a page part works\nGOAL DONE\n' > "$T/pggoal_reply.txt"
+export FAKE_WRITE=1 FAKE_REPLY_FILE="$T/pggoal_reply.txt" FAKE_LIMIT=warning; start; unset FAKE_WRITE FAKE_REPLY_FILE FAKE_LIMIT
+PGB=$(api /api/new "{\"folder\":\"$T/pggoal\"}" | num id)
+PGL=$(api /api/loops "{\"id\":$PGB,\"kind\":\"goal\",\"name\":\"Page importer\",\"goal\":\"Make the page importer work\"}" | num id)
+for i in $(seq 1 120); do api /api/loops | python3 -c "import json,sys; sys.exit(0 if [l for l in json.load(sys.stdin)['loops'] if l['id']==$PGL and l['state']=='done'] else 1)" && break; sleep 0.25; done
+api /api/loops > "$T/pggoal.json"
+PGT=$(python3 -c "import json; print([l['thread'] for l in json.load(open('$T/pggoal.json'))['loops'] if l['id']==$PGL][0])")
+ok "a goal's checkpoints listed: each one's number, turn, commit, checks and what it was" "python3 -c \"import json,sys; g=[l for l in json.load(open('$T/pggoal.json'))['loops'] if l['id']==$PGL][0]['goal']; c=g['checkpoint_list']; sys.exit(0 if g['checkpoints']==2 and [x['n'] for x in c]==[1,2] and [x['turn'] for x in c]==[1,2] and all(len(x['sha'])>=7 for x in c) and c[1]['passed']==1 and c[1]['total']==1 else 1)\""
+cat > "$T/gcpage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1600})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#limits", timeout=8000); print("LIMITS", pg.inner_text("#limits").replace("\n", " | "))
+    pg.evaluate("open_($PGT)"); pg.wait_for_selector("#loopsbtn", timeout=8000); pg.click("#loopsbtn"); pg.wait_for_selector("[data-lpcp='$PGL'][data-lpk='1']", timeout=8000)
+    print("LIST", pg.locator("[data-lpcp='$PGL']").count())
+    k = pg.locator("[data-lpcp='$PGL'][data-lpk='1']"); k.click(); print("ASK", k.inner_text()); k.click()
+    pg.wait_for_function("document.querySelectorAll(\"[data-lpcp='$PGL']\").length === 1", timeout=8000); print("BACK", pg.locator("[data-lpcp='$PGL']").count())
+    pg.wait_for_function("document.getElementById('conv').textContent.includes('Back at checkpoint 1')", timeout=8000); print("SAID"); b.close()
+PY
+python3 "$T/gcpage.py" > "$T/gcpage.txt" 2>&1
+ok "the remote page: a goal's checkpoints, one gone back to (asked twice), its thread says so; a limit warned of on the home" "grep -q 'LIMITS Usage limits .*Claude has used 86% of its 5-hour limit' '$T/gcpage.txt' && grep -q 'LIST 2' '$T/gcpage.txt' && grep -q 'ASK Go back to checkpoint 1? What came after it is dropped.' '$T/gcpage.txt' && grep -q 'BACK 1' '$T/gcpage.txt' && grep -q SAID '$T/gcpage.txt' && api /api/loops | python3 -c \"import json,sys; g=[l for l in json.load(sys.stdin)['loops'] if l['id']==$PGL][0]['goal']; sys.exit(0 if g['checkpoints']==1 else 1)\""
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
