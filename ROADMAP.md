@@ -487,7 +487,7 @@ stages M and N.
 | 152 | v3.16 | *Done.* 151. Plugins on the remote page: the server's plugins and their commands, a broken one with why; a command run in a thread, its trust asked first (what it runs, where), its output in the thread; the plugins loaded again | 151 |
 | 153 | v3.17 | *Done.* 152. Agent teams on the remote page: a goal planned by the planner (or your own plan), the plan read and changed, the team started; its tasks with their agents, states and threads, the graph; stopped, resumed, finished, discarded | 152 |
 | 154 | v3.18 | *Done.* 153. Trace settings on the remote page: turns recorded or not, with their prompts and replies or not; where traces go (Langfuse, LangSmith, a collector; for everything or one project; the key sealed or from the environment), a test trace; a tracing tool on the server's machine checked and used | 153 |
-| 155 | v3.19 | 154. Local models on the remote page: the server's endpoints (Ollama, LM Studio, OpenAI-compatible), running or not, their models; one added or removed; a thread put on one of their models, or back on the agent's own | 154 |
+| 155 | v3.19 | *Done.* 154. Local models on the remote page: the server's endpoints (Ollama, LM Studio, OpenAI-compatible), running or not, their models; one added or removed; a thread put on one of their models, or back on the agent's own | 154 |
 | 156 | v3.20 | 155. Team packs on the remote page: the server's packs (what each brings, how many projects use its rules); one fetched, what it brings read, added or not; newer versions looked for; one removed; a pack's rules taken into a thread's project | 155 |
 | 157 | v3.21 | 156. Plain language on the remote page: where a thread's mode stands (its own level, or its project's) and set for it or its project; the last reply checked (the score, each marked sentence and why); a trial started (the mode off and on, the same task) and its report; the owner's: the worst sentences handed back or not, a dictionary | 156 |
 | 158 | v3.22 | 157. The outline and taking over a desktop's thread on the remote page: a thread's outline (each request, what came of it); a desktop's published thread continued on the server, in a project folder there, with the agent picked, and opened | 157 |
@@ -669,7 +669,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 151. Plugins on the remote page | Done (v3.16): the remote page; c3code-server and c3 tui have them. |
 | 152. Agent teams on the remote page | Done (v3.17): the remote page; c3code-server and c3 tui have them. |
 | 153. Trace settings on the remote page | Done (v3.18): the remote page; c3code-server and c3 tui have them. |
-| 154. Local models on the remote page | Planned (v3.19): the remote page; c3code-server and c3 tui have them. |
+| 154. Local models on the remote page | Done (v3.19): the remote page; c3code-server and c3 tui have them. |
 | 155. Team packs on the remote page | Planned (v3.20): the remote page; c3code-server and c3 tui have them. |
 | 156. Plain language on the remote page | Planned (v3.21): the remote page; c3code-server and c3 tui have it. |
 | 157. The outline and taking over a desktop's thread on the remote page | Planned (v3.22): the remote page; c3code-server and c3 tui have them. |
@@ -3780,6 +3780,8 @@ through its Anthropic-compatible API), one removed (asked twice; a default comes
 local model…": the running endpoints' models, picked; "Back to the agent's own model"; the policy's refusal said. On
 the server, the thread says its `local` endpoint (nothing else new). Server checks with the page (a stand-in Ollama
 added, its models listed, a thread put on one and back, the endpoint removed). It ships whole at v3.19.
+
+*154 done at v3.19.* The remote page's "Local" (lmView, owner only: `GET /api/local`, `/api/local/add`, `/api/local/remove` asked twice) and, in a thread, "Use a local model…" (lmUse: the running endpoints' models; `POST /api/thread/model` {local, model}, or both empty for the agent's own), from the thread's new `local`. A server check with the page and a stand-in Ollama, the TUI checks, and the desktop suite.
 
 ## Round 101: team packs on the remote page (written during v3.01's desktop suite, before its work)
 

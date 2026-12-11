@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.19: Local models on the remote page (round 100, feature 154; plan of record step 155). Feature 154 is done.
+- The remote page now has "Local" at the top (the server's
+  owner): each local model endpoint (Ollama, LM Studio or
+  OpenAI-compatible), its address, whether it's on this
+  network and running, and its models, asked as you look; one
+  added (its key if it needs one; Claude Code through its
+  Anthropic-compatible API), one removed (asked twice).
+- In a thread: "Use a local model…": the running endpoints'
+  models, one picked, from the next message; "Back to the
+  agent's own model"; a project's privacy policy's refusal
+  said there.
+- c3code-server: a thread says the `local` endpoint it's on.
+- Tests: server checks with the page (a stand-in Ollama); the
+  TUI checks; the desktop suite.
+
 v3.18: Trace settings on the remote page (round 99, feature 153; plan of record step 154). Feature 153 is done.
 - The remote page's Traces now has "Trace settings…" (for the
   server's owner): record each turn, with its prompts and

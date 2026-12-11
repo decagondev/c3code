@@ -3362,6 +3362,39 @@ keep = {k: x[k] for k in ("kind", "region", "url", "public_key", "project", "hea
 print("api /api/trace_export '%s' >/dev/null" % json.dumps(keep))
 PY
 . "$T/tx_restore.sh"
+# --- local models on the remote page (roadmap 154): a stand-in Ollama added, its models, a thread on one and back, removed ---
+LMPORT=$((PORT + 41))
+python3 -c "
+import http.server, json
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = json.dumps({'models': [{'name': 'page-coder:7b'}, {'name': 'page-chat:3b'}]}).encode() if self.path == '/api/tags' else b'{}'
+        self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', $LMPORT), H).serve_forever()" > /dev/null 2>&1 &
+LMPID=$!
+sleep 0.8
+mkdir -p "$T/lmpg"; LMT=$(api /api/new "{\"folder\":\"$T/lmpg\"}" | num id)
+cat > "$T/lmpage.py" <<PY
+from playwright.sync_api import sync_playwright
+said = "((document.getElementById('lmsaid')||{}).textContent||'')"
+conv = "document.getElementById('conv').textContent"
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1400})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("#lm:not(.hide)", timeout=8000); pg.click("#lm"); pg.wait_for_selector("#lmadd", timeout=10000)
+    pg.fill("#lmname", "pagebox"); pg.select_option("#lmkind", "ollama"); pg.fill("#lmurl", "http://127.0.0.1:$LMPORT"); pg.click("#lmadd"); pg.wait_for_function(said + "==='Added pagebox.'", timeout=10000)
+    print("ADDED", pg.inner_text("[data-lm='pagebox']").replace("\n", " | "))
+    pg.click("#back"); pg.wait_for_selector("[data-id='$LMT']", timeout=8000); pg.click("[data-id='$LMT']"); pg.wait_for_selector("#lmubtn", timeout=8000)
+    pg.click("#lmubtn"); pg.wait_for_selector("[data-lmu='pagebox'][data-lmm='page-coder:7b']", timeout=10000); pg.click("[data-lmu='pagebox'][data-lmm='page-coder:7b']")
+    pg.wait_for_function(conv + ".includes('now uses page-coder:7b on pagebox')", timeout=8000); print("ON")
+    pg.click("#lmubtn"); pg.wait_for_selector("#lmback", timeout=10000); print("NOW", pg.inner_text("#lmubox p.s").split(".")[0]); pg.click("#lmback")
+    pg.wait_for_function(conv + ".includes(\"now uses the agent's own default model\")", timeout=8000); print("BACK")
+    pg.click("#back"); pg.wait_for_selector("#lm:not(.hide)", timeout=8000); pg.click("#lm"); pg.wait_for_selector("[data-lmrm='pagebox']", timeout=10000); pg.click("[data-lmrm='pagebox']"); pg.click("[data-lmrm='pagebox']")
+    pg.wait_for_function(said + "==='Removed pagebox.'", timeout=10000); print("REMOVED", pg.locator("[data-lm='pagebox']").count()); b.close()
+PY
+python3 "$T/lmpage.py" > "$T/lmpage.txt" 2>&1
+kill $LMPID 2>/dev/null; wait $LMPID 2>/dev/null
+ok "the remote page: local models: a stand-in Ollama added (on this network, running, its models); a thread put on one and back on its agent's own; removed (asked twice)" "grep -q 'ADDED pagebox · Ollama | http://127.0.0.1:$LMPORT · on this network · running .*page-coder:7b, page-chat:3b' '$T/lmpage.txt' && grep -q ON '$T/lmpage.txt' && grep -q 'NOW Now: page-coder:7b on pagebox' '$T/lmpage.txt' && grep -q BACK '$T/lmpage.txt' && grep -q 'REMOVED 0' '$T/lmpage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null
