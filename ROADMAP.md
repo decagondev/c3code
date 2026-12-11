@@ -481,7 +481,7 @@ stages M and N.
 | 146 | v3.10 | *Done.* 145. The board and task batches on the remote page: the backlog, queued, working, needs-you, review and done columns, one project or all; a card added, edited, removed and moved (a backlog card started in its own worktree); a task batch started, stopped and resumed, with its counts | 145 |
 | 147 | v3.11 | *Done.* 146. Races on the remote page: agents raced on a task from a thread, each in its own worktree; every race with its attempts (agent, state, files and lines, time, cost); the judge asked, its pick and why; one kept (merged), the others discarded or left | 146 |
 | 148 | v3.12 | *Done.* 147. Sharing and comments on the remote page: a thread shared (only you, watch, comment, answer approvals, everything but sharing), a comment written (in the thread, not to the agent) and passed to the agent; the server's people listed, added (their link shown once) and removed | 147 |
-| 149 | v3.13 | 148. Handoffs on the remote page: one written from a thread (for whom; the agent writes its four parts, read-only), the handoffs you may read, each read as Markdown, its thread opened, one taken out by its author or the owner | 148 |
+| 149 | v3.13 | *Done.* 148. Handoffs on the remote page: one written from a thread (for whom; the agent writes its four parts, read-only), the handoffs you may read, each read as Markdown, its thread opened, one taken out by its author or the owner | 148 |
 | 150 | v3.14 | 149. Rewind, undo and redo on the remote page: back to before one of your requests (what happens to the files said first, Claude Code's own checkpoints offered), a new thread from there with that request back in the message box; the last turn's files undone, and the undo undone | 149 |
 | 151 | v3.15 | 150. The spec, project memory and worktrees on the remote page: SPEC.md's progress, made, its next item sent; the project's past threads searched, what one found given to the agent; a worktree merged or discarded | 150 |
 | 152 | v3.16 | 151. Plugins on the remote page: the server's plugins and their commands, a broken one with why; a command run in a thread, its trust asked first (what it runs, where), its output in the thread; the plugins loaded again | 151 |
@@ -663,7 +663,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 145. The board and task batches on the remote page | Done (v3.10): the remote page; c3code-server and c3 tui have them. |
 | 146. Races on the remote page | Done (v3.11): the remote page; c3code-server and c3 tui have them. |
 | 147. Sharing and comments on the remote page | Done (v3.12): the remote page; c3code-server and c3 tui have them. |
-| 148. Handoffs on the remote page | Planned (v3.13): the remote page; c3code-server and c3 tui have them. |
+| 148. Handoffs on the remote page | Done (v3.13): the remote page; c3code-server and c3 tui have them. |
 | 149. Rewind, undo and redo on the remote page | Planned (v3.14): the remote page; c3code-server and c3 tui have them. |
 | 150. The spec, project memory and worktrees on the remote page | Planned (v3.15): the remote page; c3code-server and c3 tui have them. |
 | 151. Plugins on the remote page | Planned (v3.16): the remote page; c3code-server and c3 tui have them. |
@@ -3664,6 +3664,8 @@ can't read it there.
 link: each one you may read (title, author, for whom, the date), read as Markdown, its thread opened, taken out (its
 author or the owner; asked twice). Nothing new on the server. Server checks with the page (one written for a teammate
 from the page, listed and read on the teammate's link, taken out by the owner). It ships whole at v3.13.
+
+*148 done at v3.13.* The remote page's "Write a handoff…" (hoAsk, when `can.comment`: `POST /api/handoff` with `for` when given) and "Handoffs" (hoView, for every link: `GET /api/handoffs`, `/api/handoffs/get` as Markdown, its thread opened, `/api/handoffs/remove` asked twice, offered to its author and the owner as `/api/me` says). A server check with the page and a teammate's page, the TUI checks, and the desktop suite.
 
 ## Round 95: rewind, undo and redo on the remote page (written during v2.99's desktop suite, before its work)
 

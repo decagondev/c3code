@@ -3214,6 +3214,28 @@ python3 "$T/shpage.py" > "$T/shpage.txt" 2>&1
 RINTOK=$(sed -n 's/.*[?&]t=\([^&]*\).*/\1/p' "$T/shp_link.txt" 2>/dev/null)
 ok "the remote page: People: a teammate added, their own link shown once; removed (asked twice), their link refused" "grep -q 'ADDED Added Rin. | True' '$T/shpage.txt' && grep -q 'REMOVED False' '$T/shpage.txt' && [ -n '$RINTOK' ] && [ \"\$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer $RINTOK' http://127.0.0.1:$PORT/api/threads)\" = 401 ]"
 ok "the remote page: a thread shared to comment; the teammate comments from their link (no sharing, no sending, no People); the owner passes it to the agent" "grep -q SHARED '$T/shpage.txt' && grep -q 'TEAMMATE 0 0 0' '$T/shpage.txt' && grep -q COMMENTED '$T/shpage.txt' && grep -q PASSED '$T/shpage.txt'"
+# --- handoffs on the remote page (roadmap 148): one written from a thread for a teammate, read on their link, taken out ---
+mkdir -p "$T/hop"
+HOP=$(api /api/new "{\"folder\":\"$T/hop\"}" | num id)
+api /api/send "{\"id\":$HOP,\"text\":\"hello from the handoff check\"}" >/dev/null; wait_idle "$HOP"
+KAITOK=$(api /api/people/add '{"name":"Kai"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
+cat > "$T/hopage.py" <<PY
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 420, "height": 1100})
+    pg.goto("http://127.0.0.1:$PORT/?t=$TOK"); pg.wait_for_selector("[data-id='$HOP']", timeout=8000); pg.click("[data-id='$HOP']"); pg.wait_for_selector("#hobtn", timeout=8000)
+    pg.click("#hobtn"); pg.fill("#hofor", "Kai"); pg.click("#hogo"); pg.wait_for_function("document.getElementById('hosaid').textContent.startsWith('Being written')", timeout=5000); print("ASKED")
+    pg.wait_for_function("document.getElementById('conv').textContent.includes('wrote a handoff for Kai')", timeout=20000); print("WRITTEN")
+    q = b.new_page(viewport={"width": 420, "height": 1100}); q.goto("http://127.0.0.1:$PORT/?t=$KAITOK"); q.wait_for_selector("#ho:not(.hide)", timeout=8000); q.click("#ho"); q.wait_for_selector("[data-hord]", timeout=5000)
+    print("LISTED", q.locator("[data-ho]").count(), q.locator("[data-horm]").count(), q.inner_text("[data-ho] p.s"))
+    q.click("[data-hord]"); q.wait_for_function("document.querySelector('.md h1') && document.querySelector('.md h1').textContent.startsWith('Handoff')", timeout=5000); print("READ")
+    pg.click("#back"); pg.wait_for_selector("#ho:not(.hide)", timeout=8000); pg.click("#ho"); pg.wait_for_selector("[data-horm]", timeout=5000)
+    n = pg.locator("[data-ho]").count(); r = pg.locator("[data-ho]", has_text="Kai").locator("[data-horm]"); r.click(); r = pg.locator("[data-ho]", has_text="Kai").locator("[data-horm]"); r.click()
+    pg.wait_for_function("((document.getElementById('hosaid2')||{}).textContent||'')==='Taken out.'", timeout=5000); print("REMOVED", n - pg.locator("[data-ho]").count()); b.close()
+PY
+python3 "$T/hopage.py" > "$T/hopage.txt" 2>&1
+api /api/people/remove '{"name":"Kai"}' >/dev/null
+ok "the remote page: a handoff written from a thread for Kai; on Kai's link: listed (From owner to Kai), read, not theirs to take out; taken out by the owner" "grep -q ASKED '$T/hopage.txt' && grep -q WRITTEN '$T/hopage.txt' && grep -q 'LISTED 1 0 From owner to Kai' '$T/hopage.txt' && grep -q READ '$T/hopage.txt' && grep -q 'REMOVED 1' '$T/hopage.txt'"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.13: Handoffs on the remote page (round 94, feature 148; plan of record step 149). Feature 148 is done.
+- The remote page now has "Write a handoff…" in a thread, for
+  whoever may comment: for whom (or no one in particular); the
+  agent writes it, read-only, and the thread says when it's
+  ready.
+- And "Handoffs" at the top, for everyone with a link: each one
+  you may read (its title, who wrote it, for whom, the date),
+  read as Markdown, its thread a tap away, taken out by its
+  author or the server's owner (asked twice).
+- Nothing new on c3code-server.
+- Tests: server checks with the page (a teammate's link in a
+  second page); the TUI checks; the desktop suite.
+
 v3.12: Sharing and comments on the remote page (round 93, feature 147; plan of record step 148). Feature 147 is done.
 - The remote page now has "Share…" in a thread you own: only
   you, the team can watch, watch and comment, also answer
