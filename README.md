@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.25: c3 tui catches up (2) (round 106, feature 160; plan of record step 161). Feature 160 is done.
+- In c3 tui's Loops, "b" on a goal that isn't running lists its
+  checkpoints (the turn, the commit, the checks, what it was).
+  The one you choose is gone back to after you're asked: what
+  came after it is dropped. Resume the goal to go on from there.
+- Ctrl+K "Usage limits and sign-in": Claude Code's sign-in as
+  the server sees it (checked again as you ask) and each usage
+  limit an agent has warned of or reached.
+- On the board, "e" on a backlog card changes its text.
+
 v3.24: c3 tui catches up (1) (round 105, feature 159; plan of record step 160). Feature 159 is done.
 - c3 tui's Ctrl+K now has "Merge this worktree into its
   project" and "Discard this worktree…", each asked first; the

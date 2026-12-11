@@ -90,6 +90,7 @@ typedef struct { int entry; char text[400]; } EngRequest;   /* one of your reque
 typedef struct { int id, thread, iteration; char kind[12], state[12], stage[16], why[200];
                  int is_goal, passed, total, milestones, checkpoints; double spent, budget; char name[96], progress[300]; } EngLoop;   /* a loop (work/loop_core); a goal's (work/goal_core): where it stands */
 typedef struct { char kind[10], text[240], agent[24], branch[96]; int col, index, id; } EngCard;
+typedef struct { int n, turn, passed, total; char sha[16], text[200]; } EngCheckpoint;   /* one of a goal's checkpoints (roadmap 160) */
 typedef struct { char plugin[80], title[120], sub[200]; int index; } EngPlugCmd;   /* a plugin's command (work/plugins_core, on the server) */   /* a card: backlog / queued (index), thread (id) */
 typedef struct { char state[10]; int queued, running, done, failed, parallel; } EngBatch;       /* the task batch: none / running / held */
 typedef struct { int thread, files, added, removed, stats, seconds; double cost; char agent[24], state[12]; } EngRacer;   /* one attempt */
@@ -326,6 +327,8 @@ struct Engine {
      * "said" or "message", or its error) */
     int (*act)(Engine *e, const char *path, const char *body, char *said, unsigned cap);
     int (*people)(Engine *e, char names[][40], int max);   /* the server's people (the owner's): how many, -1 couldn't */
+    int (*goal_checkpoints)(Engine *e, int loop, EngCheckpoint *out, int max);   /* a goal's checkpoints (roadmap 160): how many */
+    char *(*health)(Engine *e);   /* Claude Code's sign-in, checked again, and the usage limits agents warned of or reached (roadmap 160): Markdown, a new string; NULL couldn't */
     /* what changed since the last poll (ENG_* bits); *thread: which thread, when it's one */
     int (*poll)(Engine *e, int *thread);
     void (*close)(Engine *e);

@@ -493,7 +493,7 @@ stages M and N.
 | 158 | v3.22 | *Done.* 157. The outline and taking over a desktop's thread on the remote page: a thread's outline (each request, what came of it); a desktop's published thread continued on the server, in a project folder there, with the agent picked, and opened | 157 |
 | 159 | v3.23 | *Done.* 158. A goal's checkpoints and the agents' limits on the remote page: a stopped or paused goal's checkpoints listed (the turn, the checks, what it was), one gone back to (asked twice: what came after is dropped); every usage limit an agent has warned of or reached on the home page, the sign-in checked again | 158 |
 | 160 | v3.24 | *Done.* 159. c3 tui catches up (1): a worktree merged into its project or discarded; the server's people listed, one removed; a handoff removed; a local model endpoint added or removed | 159 |
-| 161 | v3.25 | 160. c3 tui catches up (2): a goal gone back to one of its checkpoints; the usage limits agents have warned of, with Claude Code's sign-in checked again; a backlog card edited | 160 |
+| 161 | v3.25 | *Done.* 160. c3 tui catches up (2): a goal gone back to one of its checkpoints; the usage limits agents have warned of, with Claude Code's sign-in checked again; a backlog card edited | 160 |
 | 162 | v3.26 | 161. Codex without -c: a project's sandbox policy and a local model given to Codex in thread/start (its sandbox, its config), not as -c overrides, which Codex 0.175 deprecates | 161 |
 | 163 | v3.27 | 162. The parsers fuzzed: every text parser (the plain-language checker, the spec, triage, recipes, project notes, a race's verdict, Markdown, the code colouring) and the agents' stream parsers run on random and broken input under the sanitizers, in make test | 162 |
 | 164 | v3.28 | 163. Another account's conversation: Claude Code 2.1.341 stops before going on with a conversation started under another account or API key; c3code says so, and sending again goes on with it under this one (--allow-account-switch), on the desktop and c3code-server | 163 |
@@ -675,7 +675,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 157. The outline and taking over a desktop's thread on the remote page | Done (v3.22): the remote page; c3code-server and c3 tui have them. |
 | 158. A goal's checkpoints and the agents' limits on the remote page | Done (v3.23): the remote page; the server lists a goal's checkpoints. |
 | 159. c3 tui catches up (1) | Done (v3.24): c3 tui; c3code-server and the remote page have them. |
-| 160. c3 tui catches up (2) | Planned (v3.25): c3 tui; c3code-server and the remote page have them. |
+| 160. c3 tui catches up (2) | Done (v3.25): c3 tui; c3code-server and the remote page have them. |
 | 161. Codex without -c | Planned (v3.26): the desktop, c3code-server (so the remote page and c3 tui). |
 | 162. The parsers fuzzed | Planned (v3.27): the portable modules (all of c3code's clients); make test. |
 | 163. Another account's conversation | Planned (v3.28): the desktop, c3code-server (so the remote page and c3 tui). |
@@ -3901,6 +3901,8 @@ words. Ctrl+K "Usage limits and sign-in": Claude Code's sign-in as the server se
 reached, in the document view, the sign-in checked again first. On the board, "e" on a backlog card: its text, to
 change. Nothing new on the server. TUI checks (a goal back at checkpoint 1; the limits shown; a card edited). It ships
 whole at v3.25.
+
+*160 done at v3.25.* c3 tui: the engine's `goal_checkpoints` (from `/api/loops`' `checkpoint_list`) and `health` (`POST /api/agent_health`, as Markdown); Loops' "b" (a palette of the checkpoints, then asked, `/api/loops/back`); Ctrl+K "Usage limits and sign-in" in the document view; the board's "e" (`/api/backlog/edit`). A TUI check, the server checks, and the desktop suite.
 
 ## Round 107: Codex 0.175 and its -c (written during v3.02's desktop suite, before its work)
 

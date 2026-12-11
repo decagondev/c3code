@@ -3434,7 +3434,10 @@ with sync_playwright() as p:
     pg.click("[data-plt='strict']"); pg.wait_for_function(now + ".includes('strict') && " + now + ".includes('own')", timeout=8000); print("THREAD", pg.inner_text("#plsaid"))
     pg.click("[data-plt='project']"); pg.wait_for_function(now + ".includes('as the project')", timeout=8000); print("BACK", pg.inner_text("#plnow").split(" — ")[0])
     pg.click("[data-plp='standard']"); pg.wait_for_function(said + ".includes('language.json')", timeout=8000); print("PROJECT", pg.inner_text("#plnow").split(" — ")[0])
-    pg.click("#plchk"); pg.wait_for_selector("#plscore", timeout=8000); print("CHECKED", pg.inner_text("#plscore"))
+    pg.click("#plchk")
+    try: pg.wait_for_selector("#plscore", timeout=8000)
+    except Exception: print("NOSCORE", pg.evaluate(said), "|", pg.evaluate("(document.getElementById('ctxbox')||{}).innerHTML||''")[:600]); raise
+    print("CHECKED", pg.inner_text("#plscore"))
     pg.click("#plhb"); pg.wait_for_function(said + ".startsWith('The worst sentences go back')", timeout=8000); print("HANDBACK on")
     pg.click("#plhb"); pg.wait_for_function(said + "==='Nothing is handed back.'", timeout=8000); print("HANDBACK off")
     pg.click("#pltry"); pg.fill("#pltask", "make the page trial port configurable"); pg.select_option("#pllv", "light"); pg.click("#plgo")

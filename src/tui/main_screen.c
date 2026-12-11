@@ -14,14 +14,14 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_LINEAR, C_NOTES, C_LIN_IMPORT, C_SP_SAVE, C_BM_LAST, C_BM_LIST, C_LIN_SPEC_SEND, C_LIN_SPEC_ADD, C_LIN_DONE, C_AWAY, C_SEARCH, C_OVERVIEW, C_EXPORT, C_AFTER, C_AFTER_CANCEL, C_RESEND, C_DOCTOR, C_SPEND_CSV, C_XREVIEW, C_XREVIEW_BACK, C_PCTX, C_PCTX_DRAFT, C_HISTORY, C_NEW_LIKE, C_WALK, C_ROUTING, C_PSET, C_SHARE_PAGE, C_REPLAY, C_BP_START, C_BP_LIST, C_GH2LIN, C_LIN2GH, C_TRIAGE, C_RALPH, C_TRIAGE_START, C_TRI_FIX, C_TRI_LABEL, C_WT_MERGE, C_WT_DISCARD, C_PEOPLE, C_HO_REMOVE, C_LOCAL_ADD, C_LOCAL_REMOVE, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_LINEAR, C_NOTES, C_LIN_IMPORT, C_SP_SAVE, C_BM_LAST, C_BM_LIST, C_LIN_SPEC_SEND, C_LIN_SPEC_ADD, C_LIN_DONE, C_AWAY, C_SEARCH, C_OVERVIEW, C_EXPORT, C_AFTER, C_AFTER_CANCEL, C_RESEND, C_DOCTOR, C_SPEND_CSV, C_XREVIEW, C_XREVIEW_BACK, C_PCTX, C_PCTX_DRAFT, C_HISTORY, C_NEW_LIKE, C_WALK, C_ROUTING, C_PSET, C_SHARE_PAGE, C_REPLAY, C_BP_START, C_BP_LIST, C_GH2LIN, C_LIN2GH, C_TRIAGE, C_RALPH, C_TRIAGE_START, C_TRI_FIX, C_TRI_LABEL, C_WT_MERGE, C_WT_DISCARD, C_PEOPLE, C_HO_REMOVE, C_LOCAL_ADD, C_LOCAL_REMOVE, C_HEALTH, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
     { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Another model when Claude's fails\xE2\x80\xA6", C_FALLBACK, -1 }, { "Send to background (what Claude Code runs now)", C_TO_BG, -1 }, { "Claude Code's status", C_CL_STATUS, -1 }, { "Move this thread to another folder\xE2\x80\xA6", C_CD, -1 }, { "Trust the folder Claude Code asked about", C_CD_TRUST, -1 }, { "Work in another repository too\xE2\x80\xA6", C_REPO_ADD, -1 }, { "Remove one of this thread's other repositories\xE2\x80\xA6", C_REPO_REMOVE, -1 }, { "Show or hide the agent's reasoning", C_REASONING, -1 }, { "Check CI for this branch", C_CI, -1 }, { "Ask the agent to fix the failing checks", C_CI_FIX, -1 }, { "Pull requests\xE2\x80\xA6", C_PRS, -1 }, { "Limit this thread's spending\xE2\x80\xA6", C_BUDGET, -1 }, { "Ask the agent to fix the last error", C_FIX, -1 }, { "Cost and cache for this thread", C_INSIGHTS, -1 }, { "What to do next\xE2\x80\xA6", C_NEXT, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
     { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
-    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 }, { "Phone notifications\xE2\x80\xA6", C_NOTIFY, -1 }, { "Linear issues\xE2\x80\xA6", C_LINEAR, -1 }, { "Import Linear issues to the board\xE2\x80\xA6", C_LIN_IMPORT, -1 }, { "Suggest project notes from this thread", C_NOTES, -1 }, { "Save this thread as a prompt\xE2\x80\xA6", C_SP_SAVE, -1 }, { "Bookmark the last reply", C_BM_LAST, -1 }, { "Bookmarks\xE2\x80\xA6", C_BM_LIST, -1 }, { "Send the spec's open items to Linear\xE2\x80\xA6", C_LIN_SPEC_SEND, -1 }, { "Add a Linear issue's sub-issues to the spec\xE2\x80\xA6", C_LIN_SPEC_ADD, -1 }, { "Mark the Linear issue Done", C_LIN_DONE, -1 }, { "What happened while I was away", C_AWAY, -1 }, { "Search inside conversations\xE2\x80\xA6", C_SEARCH, -1 }, { "Changes across projects\xE2\x80\xA6", C_OVERVIEW, -1 }, { "Export this thread to Markdown\xE2\x80\xA6", C_EXPORT, -1 }, { "Send this after another thread's turn\xE2\x80\xA6", C_AFTER, -1 }, { "Cancel the queued message", C_AFTER_CANCEL, -1 }, { "Resend my last message with another model\xE2\x80\xA6", C_RESEND, -1 }, { "Agent doctor", C_DOCTOR, -1 }, { "Export the spending as CSV\xE2\x80\xA6", C_SPEND_CSV, -1 }, { "Ask another agent to review the last turn\xE2\x80\xA6", C_XREVIEW, -1 }, { "Send the review back", C_XREVIEW_BACK, -1 }, { "Project context (AGENTS.md)", C_PCTX, -1 }, { "Have the agent draft AGENTS.md", C_PCTX_DRAFT, -1 }, { "Search your past messages\xE2\x80\xA6", C_HISTORY, -1 }, { "New thread like this one", C_NEW_LIKE, -1 }, { "Ask the agent to walk me through its changes", C_WALK, -1 }, { "Model routing\xE2\x80\xA6", C_ROUTING, -1 }, { "Project settings\xE2\x80\xA6", C_PSET, -1 }, { "Export this thread as a web page\xE2\x80\xA6", C_SHARE_PAGE, -1 }, { "Replay the last turn", C_REPLAY, -1 }, { "Start a background process\xE2\x80\xA6", C_BP_START, -1 }, { "Background processes", C_BP_LIST, -1 }, { "Copy GitHub issues to Linear\xE2\x80\xA6", C_GH2LIN, -1 }, { "Copy a Linear issue to GitHub\xE2\x80\xA6", C_LIN2GH, -1 }, { "Ticket triage results", C_TRIAGE, -1 }, { "Start a Ralph loop\xE2\x80\xA6", C_RALPH, -1 }, { "Triage tickets\xE2\x80\xA6", C_TRIAGE_START, -1 }, { "Fix triaged tickets\xE2\x80\xA6", C_TRI_FIX, -1 }, { "Label triaged tickets on GitHub\xE2\x80\xA6", C_TRI_LABEL, -1 }, { "Merge this worktree into its project", C_WT_MERGE, -1 }, { "Discard this worktree\xE2\x80\xA6", C_WT_DISCARD, -1 }, { "People on this server\xE2\x80\xA6", C_PEOPLE, -1 }, { "Remove a handoff\xE2\x80\xA6", C_HO_REMOVE, -1 }, { "Local models: add an endpoint\xE2\x80\xA6", C_LOCAL_ADD, -1 }, { "Local models: remove an endpoint\xE2\x80\xA6", C_LOCAL_REMOVE, -1 },
+    { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 }, { "Phone notifications\xE2\x80\xA6", C_NOTIFY, -1 }, { "Linear issues\xE2\x80\xA6", C_LINEAR, -1 }, { "Import Linear issues to the board\xE2\x80\xA6", C_LIN_IMPORT, -1 }, { "Suggest project notes from this thread", C_NOTES, -1 }, { "Save this thread as a prompt\xE2\x80\xA6", C_SP_SAVE, -1 }, { "Bookmark the last reply", C_BM_LAST, -1 }, { "Bookmarks\xE2\x80\xA6", C_BM_LIST, -1 }, { "Send the spec's open items to Linear\xE2\x80\xA6", C_LIN_SPEC_SEND, -1 }, { "Add a Linear issue's sub-issues to the spec\xE2\x80\xA6", C_LIN_SPEC_ADD, -1 }, { "Mark the Linear issue Done", C_LIN_DONE, -1 }, { "What happened while I was away", C_AWAY, -1 }, { "Search inside conversations\xE2\x80\xA6", C_SEARCH, -1 }, { "Changes across projects\xE2\x80\xA6", C_OVERVIEW, -1 }, { "Export this thread to Markdown\xE2\x80\xA6", C_EXPORT, -1 }, { "Send this after another thread's turn\xE2\x80\xA6", C_AFTER, -1 }, { "Cancel the queued message", C_AFTER_CANCEL, -1 }, { "Resend my last message with another model\xE2\x80\xA6", C_RESEND, -1 }, { "Agent doctor", C_DOCTOR, -1 }, { "Export the spending as CSV\xE2\x80\xA6", C_SPEND_CSV, -1 }, { "Ask another agent to review the last turn\xE2\x80\xA6", C_XREVIEW, -1 }, { "Send the review back", C_XREVIEW_BACK, -1 }, { "Project context (AGENTS.md)", C_PCTX, -1 }, { "Have the agent draft AGENTS.md", C_PCTX_DRAFT, -1 }, { "Search your past messages\xE2\x80\xA6", C_HISTORY, -1 }, { "New thread like this one", C_NEW_LIKE, -1 }, { "Ask the agent to walk me through its changes", C_WALK, -1 }, { "Model routing\xE2\x80\xA6", C_ROUTING, -1 }, { "Project settings\xE2\x80\xA6", C_PSET, -1 }, { "Export this thread as a web page\xE2\x80\xA6", C_SHARE_PAGE, -1 }, { "Replay the last turn", C_REPLAY, -1 }, { "Start a background process\xE2\x80\xA6", C_BP_START, -1 }, { "Background processes", C_BP_LIST, -1 }, { "Copy GitHub issues to Linear\xE2\x80\xA6", C_GH2LIN, -1 }, { "Copy a Linear issue to GitHub\xE2\x80\xA6", C_LIN2GH, -1 }, { "Ticket triage results", C_TRIAGE, -1 }, { "Start a Ralph loop\xE2\x80\xA6", C_RALPH, -1 }, { "Triage tickets\xE2\x80\xA6", C_TRIAGE_START, -1 }, { "Fix triaged tickets\xE2\x80\xA6", C_TRI_FIX, -1 }, { "Label triaged tickets on GitHub\xE2\x80\xA6", C_TRI_LABEL, -1 }, { "Merge this worktree into its project", C_WT_MERGE, -1 }, { "Discard this worktree\xE2\x80\xA6", C_WT_DISCARD, -1 }, { "People on this server\xE2\x80\xA6", C_PEOPLE, -1 }, { "Remove a handoff\xE2\x80\xA6", C_HO_REMOVE, -1 }, { "Local models: add an endpoint\xE2\x80\xA6", C_LOCAL_ADD, -1 }, { "Local models: remove an endpoint\xE2\x80\xA6", C_LOCAL_REMOVE, -1 }, { "Usage limits and sign-in", C_HEALTH, -1 },
     { "Plain language: check the last reply", C_PL_CHECK, -1 }, { "Plain language: hand back the worst sentences (or not)", C_PL_HANDBACK, -1 },
     { "Plain language: does it help? Try what you typed both ways", C_PL_TRIAL, -1 }, { "Plain language: the trial's report", C_PL_TRIAL_REPORT, -1 },
     { "Review gate: on or off for this project", C_GATE, -1 }, { "Review gate: answer it (commit anyway, send the findings, or neither)\xE2\x80\xA6", C_GATE_ANSWER, -1 },
@@ -124,6 +124,7 @@ struct MainScreen {
     int si_poll, si_tick, si_shown; EngSignin si; char si_body[3200]; Modal si_modal;   /* signing an agent in on the server (roadmap 52b): its link, its code */
     int asking_mem; TextInput memin;   /* a search of the project's past threads (work/memory_rank, on the server) */
     int yn_on; Modal yn; char yn_title[80], yn_body[700], yn_yes[40], yn_path[64], yn_json[600], yn_done[200];   /* one question, then one call (roadmap 159) */
+    EngCheckpoint gcp[64]; PalItem gcp_items[64]; char gcp_labels[64][260]; int ngcp, gcp_loop, card_edit;   /* a goal's checkpoints, to go back to; the backlog card being edited (roadmap 160) */
     char pp_names[64][40]; PalItem pp_items[64]; int npp; char lr_names[16][40]; PalItem lr_items[16]; int nlr;   /* the server's people; local endpoints, to remove */
     EngPlugCmd *pcmd; int npcmd, plug_asking; Modal pg_modal; char pg_q[2400];   /* plugins' commands (on the server), the trust question */
     int asking_flow; TextInput flowin;   /* the commit message for commit + push (+ a pull request): 1 push, 2 pr */
@@ -1193,6 +1194,15 @@ static void run_command(MainScreen *m, int c, int *quit)
         m->pal_mode = 12;
         break;
     }
+    case C_HEALTH: {   /* Claude Code's sign-in, checked again, and the usage limits (roadmap 160), in the document view */
+        if (!m->e->health) { say(m, "That needs c3code-server."); break; }
+        char *md = m->e->health(m->e);
+        if (!md) { say(m, "Couldn't ask the server."); break; }
+        free(m->ctx_md);
+        m->ctx_md = md;
+        m->clines_w = 0; m->cview.top = 0; m->cview.follow = 0; m->ctx_view = 1; m->doc_title = "Usage limits and sign-in";
+        break;
+    }
     case C_PL_CHECK: {   /* the last reply's marks, in the document view */
         if (!m->cur || !m->e->plain_check) { say(m, m->cur ? "This needs c3code-server." : "Open a thread first."); break; }
         char *md = m->e->plain_check(m->e, m->cur);
@@ -2120,6 +2130,24 @@ int ms_key(MainScreen *m, const TermKey *k)
             if (!m->e->loop_act(m->e, m->lp[m->lsel].id, k->ch == 's', err, sizeof err)) say(m, err[0] ? err : "Couldn't.");
             run_command(m, C_LOOPS, &quit);
         } else if (k->key == K_CHAR && !k->mods && k->ch == 'n') { m->loops_view = 0; run_command(m, C_LOOP_START, &quit); }
+        else if (k->key == K_CHAR && !k->mods && k->ch == 'b' && m->lsel < m->nlp && m->lp[m->lsel].is_goal && m->e->goal_checkpoints && m->e->act) {   /* back to a checkpoint (roadmap 160) */
+            const EngLoop *L = &m->lp[m->lsel];
+            if (!strcmp(L->state, "working") || !strcmp(L->state, "starting") || !strcmp(L->state, "checking")) { say(m, "Pause the goal first (p)."); return 1; }
+            m->ngcp = m->e->goal_checkpoints(m->e, L->id, m->gcp, 64);
+            if (!m->ngcp) { say(m, "This goal has no checkpoints yet."); return 1; }
+            m->gcp_loop = L->id;
+            for (int i = 0; i < m->ngcp; i++) {
+                const EngCheckpoint *c = &m->gcp[i];
+                char ck[40] = "";
+                if (c->total > 0) snprintf(ck, sizeof ck, " \xC2\xB7 %d of %d checks", c->passed, c->total);
+                snprintf(m->gcp_labels[i], sizeof m->gcp_labels[i], "%d. Turn %d \xC2\xB7 %.15s%s%s%.180s", c->n, c->turn, c->sha, ck, c->text[0] ? " \xE2\x80\x94 " : "", c->text);
+                m->gcp_items[i] = (PalItem){ m->gcp_labels[i], NULL, i + 1 };
+            }
+            m->loops_view = 0;
+            palette_open(&m->pal, m->gcp_items, m->ngcp);
+            m->pal.title = "Go back to which checkpoint?";
+            m->pal_mode = 64;
+        }
         else if (k->key == K_CHAR && !k->mods && k->ch == 'r' && m->lsel < m->nlp && m->lp[m->lsel].is_goal && m->e->loop_report) {   /* a goal's report, in the document view */
             free(m->ctx_md);
             m->ctx_md = m->e->loop_report(m->e, m->lp[m->lsel].id);
@@ -2395,8 +2423,14 @@ int ms_key(MainScreen *m, const TermKey *k)
         if (k->key == K_ESC) { m->asking_card = m->asking_batch = 0; return 1; }
         if (input_key(in, k) == 2) {
             const char *txt = in->buf ? in->buf : "";
-            int ok = m->asking_card ? m->e->backlog_add(m->e, m->cur, txt, err, sizeof err) : m->e->batch_start(m->e, m->cur, txt, 2, err, sizeof err);
-            if (ok) { say(m, m->asking_card ? "Added to the backlog." : "The batch is running: two tasks at a time."); m->asking_card = m->asking_batch = 0; board_reload(m); }
+            int ok;
+            if (m->asking_card == 2) {   /* the card's new text (roadmap 160) */
+                char js[1400], jt[1300];
+                jstr(jt, sizeof jt, txt);
+                snprintf(js, sizeof js, "{\"index\":%d,\"text\":%s}", m->card_edit, jt);
+                ok = m->e->act(m->e, "/api/backlog/edit", js, err, sizeof err);
+            } else ok = m->asking_card ? m->e->backlog_add(m->e, m->cur, txt, err, sizeof err) : m->e->batch_start(m->e, m->cur, txt, 2, err, sizeof err);
+            if (ok) { say(m, m->asking_card == 2 ? "The card is changed." : m->asking_card ? "Added to the backlog." : "The batch is running: two tasks at a time."); m->asking_card = m->asking_batch = 0; board_reload(m); }
             else say(m, err[0] ? err : "Couldn't do that.");
         }
         return 1;
@@ -2422,6 +2456,10 @@ int ms_key(MainScreen *m, const TermKey *k)
         else if (k->key == K_CHAR && !k->mods && k->ch == 'a') {
             if (!m->cur) say(m, "Open a thread in the project first: its cards go there.");
             else { input_set(&m->cardin, ""); m->asking_card = 1; }
+        } else if (c && k->key == K_CHAR && !k->mods && k->ch == 'e') {   /* a backlog card's text, changed (roadmap 160) */
+            if (strcmp(c->kind, "backlog")) say(m, "Only backlog cards can be edited here.");
+            else if (!m->e->act) say(m, "That needs c3code-server.");
+            else { input_set(&m->cardin, c->text); m->card_edit = c->index; m->asking_card = 2; }
         } else if (c && k->key == K_CHAR && !k->mods && k->ch == 'd') {
             if (strcmp(c->kind, "backlog")) say(m, "Only backlog cards can be removed here.");
             else if (m->e->backlog_remove(m->e, c->index, err, sizeof err)) { say(m, "Removed from the backlog."); board_reload(m); if (m->brow && m->brow >= board_ncol(m, m->bcol)) m->brow--; }
@@ -2957,6 +2995,16 @@ int ms_key(MainScreen *m, const TermKey *k)
             m->pal_mode = 0;
             return 1;
         }
+        if (r >= 1 && m->pal_mode == 64 && r - 1 < m->ngcp) {   /* a checkpoint chosen: asked, then gone back to (roadmap 160) */
+            char q[400], js[80], done[160];
+            const EngCheckpoint *c = &m->gcp[r - 1];
+            snprintf(q, sizeof q, "Go back to checkpoint %d (turn %d, %.15s)? What came after it is dropped. Resume the goal to go on from there.", c->n, c->turn, c->sha);
+            snprintf(js, sizeof js, "{\"loop\":%d,\"checkpoint\":%d}", m->gcp_loop, c->n);
+            snprintf(done, sizeof done, "Back at checkpoint %d: its thread says so.", c->n);
+            yn_ask(m, "Go back to a checkpoint", q, "Go back", "/api/loops/back", js, done);
+            m->pal_mode = 0;
+            return 1;
+        }
         if (r >= 1 && (m->pal_mode == 61 || m->pal_mode == 62 || m->pal_mode == 63)) {   /* someone, a handoff, an endpoint: asked, then removed (roadmap 159) */
             char q[400], js[200], nm[120], done[200];
             if (m->pal_mode == 61 && r - 1 < m->npp) {
@@ -3334,10 +3382,10 @@ static void draw_board(MainScreen *m, Screen *s, int W, int H)   /* six columns,
         }
     }
     status_draw(s, (Rect){ 0, H - 1, W, 1 }, m->status[0] && time(NULL) - m->status_at < 5 ? m->status : "Board",
-                "\xE2\x86\x90\xE2\x86\x92\xE2\x86\x91\xE2\x86\x93 card \xC2\xB7 1-6 move \xC2\xB7 Enter open/start \xC2\xB7 a add \xC2\xB7 d remove \xC2\xB7 b batch \xC2\xB7 s/r stop/resume \xC2\xB7 Esc back", th);
+                "\xE2\x86\x90\xE2\x86\x92\xE2\x86\x91\xE2\x86\x93 card \xC2\xB7 1-6 move \xC2\xB7 Enter open/start \xC2\xB7 a add \xC2\xB7 e edit \xC2\xB7 d remove \xC2\xB7 b batch \xC2\xB7 s/r stop/resume \xC2\xB7 Esc back", th);
     if (m->asking_card || m->asking_batch) {
-        Modal q = { m->asking_card ? "Add a card to the backlog" : "Run a task batch",
-                    m->asking_card ? "The task (it's sent to the agent when you start the card). Enter to add, Esc to cancel"
+        Modal q = { m->asking_card == 2 ? "Edit a backlog card" : m->asking_card ? "Add a card to the backlog" : "Run a task batch",
+                    m->asking_card == 2 ? "The task, changed (it's sent to the agent when you start the card). Enter to save, Esc to cancel" : m->asking_card ? "The task (it's sent to the agent when you start the card). Enter to add, Esc to cancel"
                                    : "The tasks, one per line (Alt+Enter for a new line): each runs as its own thread, two at a time. Enter to start", { "OK" }, 1, 0 };
         modal_draw(&q, s, th);
         int w = W > 80 ? 70 : W - 4, h = m->asking_batch ? 5 : 1;
@@ -3478,7 +3526,7 @@ void ms_draw(MainScreen *m, Screen *s)
             if (i == m->lsel) screen_fill(s, in.x, in.y + i, in.w, 1, ' ', th->sel);
             screen_text(s, in.x + 2, in.y + i, line, st, in.w - 4);
         }
-        status_draw(s, (Rect){ 0, H - 1, W, 1 }, "Loops", "\xE2\x86\x91\xE2\x86\x93 choose \xC2\xB7 p pause/resume \xC2\xB7 s stop \xC2\xB7 r a goal's report \xC2\xB7 n new \xC2\xB7 Esc back", th);
+        status_draw(s, (Rect){ 0, H - 1, W, 1 }, "Loops", "\xE2\x86\x91\xE2\x86\x93 choose \xC2\xB7 p pause/resume \xC2\xB7 s stop \xC2\xB7 r a goal's report \xC2\xB7 b back to a checkpoint \xC2\xB7 n new \xC2\xB7 Esc back", th);
         return;
     }
     if (m->races_view) { draw_races(m, s, W, H); return; }

@@ -2517,6 +2517,61 @@ int main(void)
         if (!(merged && pp_gone && ho_gone && lm_added && lr_gone)) { printf("    (159: wt on %d asked %d merged %d; people listed %d asked %d gone %d; handoff listed %d asked %d gone %d; endpoint asked %d added %d listed %d asked %d gone %d)\n", on, wt_asked, merged, pp_list, pp_asked, pp_gone, ho_list, ho_asked, ho_gone, lm_asked, lm_added, lr_list, lr_asked, lr_gone); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
         check("c3 tui catches up: a worktree merged into its project (asked); a person removed (asked); a handoff removed (asked); an endpoint added, then removed (asked)", merged && pp_gone && ho_gone && lm_added && lr_gone);
     }
+    {   /* c3 tui catches up (roadmap 160): a goal back at a checkpoint; the usage limits and sign-in; a backlog card edited */
+        char gsrv[3000];   /* a goal with a checkpoint: one turn that writes, says GOAL DONE (the server again, writing) */
+        snprintf(gsrv, sizeof gsrv, "printf 'Worked on it.\\nPROGRESS: a part\\nGOAL DONE\\n' > %s/reply.txt; kill $(cat %s/pid); sleep 0.5; FAKE_WRITE=1 FAKE_STREAM_MS=10 FAKE_REPLY_FILE=%s/reply.txt FAKE_CODEX_REPLY_FILE=%s/reply.txt "
+                 "./build/c3code-server --port 8783 --token tk --data %s/data --claude $PWD/build/fake_claude_native --codex $PWD/build/fake_codex_native >> %s/server.txt 2>&1 & echo $! > %s/pid; sleep 1; "
+                 "T=$(curl -s -H 'Authorization: Bearer tk' -d '{\"folder\":\"%s/wtp\"}' http://127.0.0.1:8783/api/new | python3 -c \"import json,sys; print(json.load(sys.stdin)['id'])\") && "
+                 "curl -s -H 'Authorization: Bearer tk' -d \"{\\\"id\\\":$T,\\\"kind\\\":\\\"goal\\\",\\\"name\\\":\\\"Cpgoal\\\",\\\"goal\\\":\\\"make a checkpoint\\\"}\" http://127.0.0.1:8783/api/loops > /dev/null; "
+                 "for i in $(seq 1 80); do curl -s -H 'Authorization: Bearer tk' http://127.0.0.1:8783/api/loops | python3 -c \"import json,sys; sys.exit(0 if [l for l in json.load(sys.stdin)['loops'] if l.get('goal',{}).get('name')=='Cpgoal' and l['state']=='done' and l['goal']['checkpoints']>0] else 1)\" && break; sleep 0.5; done", dir, dir, dir, dir, dir, dir, dir, dir);
+        if (system(gsrv)) {}
+        { struct timespec gap = { 2, 0 }; nanosleep(&gap, NULL); }
+        pump();
+        pl_pty_write(p, "\x0b", 1); wait_for("Commands", 2000);
+        pl_pty_write(p, "loops", 5); wait_for("Loops", 2000);
+        pl_pty_write(p, "\r", 1);
+        int loops = wait_for("b back to a checkpoint", 3000);
+        int found = 0;
+        for (int d = 0; loops && d < 14 && !found; d++) {   /* to the goal: the list's last first, then up */
+            pl_pty_write(p, "b", 1);
+            found = wait_for("Go back to which checkpoint?", 800);
+            if (!found) { char st[2048]; row_text(vt_rows(g_vt) - 1, st, sizeof st); printf("    (160: b: %.150s)\n", st); wait_for("Loops", 500); pl_pty_write(p, "\x1b[A", 3); pump(); }
+        }
+        if (loops && !found) { char row[2048]; printf("    (160: no checkpoints found; the screen:)\n"); for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        pl_pty_write(p, "\r", 1);
+        int cp_asked = found && wait_for("Go back to checkpoint 1", 3000) && screen_has("dropped");
+        pl_pty_write(p, "g", 1);
+        int cp_back = cp_asked && wait_for("Back at checkpoint 1", 4000);
+        if (loops && !found) pl_pty_write(p, "\x1b", 1);   /* (the palette closed Loops: no Esc then) */
+        { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }
+        wait_for("Message", 2000);
+        pl_pty_write(p, "\x0b", 1); wait_for("Commands", 2000);
+        pl_pty_write(p, "usage limits and sign-in", 24); wait_for("Usage limits and sign-in", 2000);
+        pl_pty_write(p, "\r", 1);
+        int lim = wait_for("Claude Code on the server", 4000) && screen_has("Usage limits");
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }
+        wait_for("Message", 2000);
+        pl_pty_write(p, "\x0b", 1); wait_for("Commands", 2000);
+        pl_pty_write(p, "board", 5); wait_for("Board", 2000);
+        pl_pty_write(p, "\r", 1);
+        int board = wait_for("1 Backlog (", 3000);
+        pl_pty_write(p, "a", 1); wait_for("Add a card to the backlog", 2000);
+        pl_pty_write(p, "tidy the readme\r", 16);
+        int added = board && wait_for("Added to the backlog.", 3000);
+        for (int d = 0; d < 6; d++) pl_pty_write(p, "\x1b[D", 3);   /* to the backlog's column */
+        for (int d = 0; d < 20; d++) pl_pty_write(p, "\x1b[B", 3);   /* to the card just added: the column's last */
+        pump();
+        pl_pty_write(p, "e", 1);
+        int e_asked = added && wait_for("Edit a backlog card", 3000);
+        pl_pty_write(p, " twice\r", 7);
+        int edited = e_asked && wait_for("The card is changed.", 3000) && system("curl -s -H 'Authorization: Bearer tk' http://127.0.0.1:8783/api/board | grep -q 'tidy the readme twice'") == 0;
+        pl_pty_write(p, "\x1b", 1);
+        { struct timespec esc_gap = { 0, 500000000L }; nanosleep(&esc_gap, NULL); }
+        wait_for("Message", 2000);
+        if (!(cp_back && lim && edited)) { printf("    (160: loops %d found %d asked %d back %d; limits %d; board %d added %d asked %d edited %d)\n", loops, found, cp_asked, cp_back, lim, board, added, e_asked, edited); char row[2048]; for (int y = 0; y < vt_rows(g_vt); y++) { row_text(y, row, sizeof row); printf("    |%s\n", row); } }
+        check("c3 tui catches up (2): a goal back at checkpoint 1 (asked); the usage limits and sign-in; a backlog card edited", cp_back && lim && edited);
+    }
     pl_pty_write(p, "\x1bOP", 3);   /* F1 */
     check("F1: every key, with today's bindings", wait_for("Keys", 2000) && screen_has("Review the changes") && screen_has("Ctrl+E"));
     pl_pty_write(p, " ", 1);
