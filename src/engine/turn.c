@@ -1617,6 +1617,7 @@ static void claude_line(Turn *t, const char *line)
                 }
                 if (fx[0] && rf && !t->sink.draws_results && t->sink.notice) t->sink.notice(t->sink.ctx, fx);
                 if (t->o_fb_hint[0] && fallback_would_help(ev[i].text) && t->sink.notice) t->sink.notice(t->sink.ctx, t->o_fb_hint);   /* its model failed, and no other is set (roadmap 90b) */
+                if ((rf & AR_ACCOUNT) && t->sink.account_switch) t->sink.account_switch(t->sink.ctx);   /* (its fix said: send again, roadmap 163) */
                 if (rf & AR_GONE) {   /* the conversation is gone: the next message starts a new one (its fix said so) */
                     t->session[0] = 0;
                     if (t->sink.session) t->sink.session(t->sink.ctx, "");

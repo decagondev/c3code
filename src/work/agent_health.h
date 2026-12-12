@@ -32,8 +32,10 @@ int agent_model_words(const char *model, const char *code, const char *error, ch
 /* Claude Code's error result (roadmap 84): its `errors` (Claude Code's own words, one per line) into words, and the fix
  * for its `startup_failure_reason` into fix (empty if c3code has none). Flags: AR_WORDS if there are words, AR_STARTUP
  * if it didn't start (a reason given), AR_GONE if the conversation to resume is gone (`resume_target_not_found`, or
- * before Claude Code 2.1.334 the words "No conversation found with session ID"). 0: not an error result, or nothing said. */
-enum { AR_WORDS = 1, AR_STARTUP = 2, AR_GONE = 4 };
+ * before Claude Code 2.1.334 the words "No conversation found with session ID"), AR_ACCOUNT if it stopped before going on
+ * with another account's or API key's conversation (Claude Code 2.1.341: a reason naming an account, or words naming
+ * --allow-account-switch; roadmap 163). 0: not an error result, or nothing said. */
+enum { AR_WORDS = 1, AR_STARTUP = 2, AR_GONE = 4, AR_ACCOUNT = 8 };
 int agent_result_failure(const cJSON *result, char *words, size_t wcap, char *fix, size_t fcap);
 
 enum { AH_UNKNOWN, AH_FINE, AH_SOON, AH_ENDED, AH_SIGNED_OUT };   /* the sign-in */

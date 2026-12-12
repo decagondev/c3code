@@ -411,8 +411,9 @@ BOOL agent_start(Thread *t)
         agent_cmd_join_settings(cset, sizeof cset, cs2, fast_claude_settings(t->fast_sel));
         AgentCmd ac = { .mode = mode8, .session = t->session.id[0] ? t->session.id : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL,
                         .model = t->model_sel[0] ? t->model_sel : NULL, .effort = t->effort_sel[0] ? t->effort_sel : NULL, .add_dirs = t->extra_dirs,
-                        .mcp_path = mcp8[0] ? mcp8 : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset, .fallback = g_claude_fallback[0] ? g_claude_fallback : NULL };   /* (another model when its fails: roadmap 90) */
+                        .mcp_path = mcp8[0] ? mcp8 : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset, .fallback = g_claude_fallback[0] ? g_claude_fallback : NULL, .allow_switch = t->session.allow_switch };   /* (another model when its fails: roadmap 90) */
         if (!agent_cmd_claude(&ac, a8, sizeof a8) || strlen(a8) >= 1990) { log_c3(t, "error", "Claude's command line would be too long (its folders?), so it wasn't started."); return FALSE; }
+        t->session.allow_switch = 0;   /* (once: roadmap 163) */
         utf8_to_wbuf(a8, args, 2000);
     }
     const wchar_t *bin = k_prov_bin[t->provider];

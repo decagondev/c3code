@@ -496,7 +496,7 @@ stages M and N.
 | 161 | v3.25 | *Done.* 160. c3 tui catches up (2): a goal gone back to one of its checkpoints; the usage limits agents have warned of, with Claude Code's sign-in checked again; a backlog card edited | 160 |
 | 162 | v3.26 | *Done.* 161. Codex without -c: a project's sandbox policy and a local model given to Codex in thread/start (its sandbox, its config), not as -c overrides, which Codex 0.175 deprecates | 161 |
 | 163 | v3.27 | *Done.* 162. The parsers fuzzed: every text parser (the plain-language checker, the spec, triage, recipes, project notes, a race's verdict, Markdown, the code colouring) and the agents' stream parsers run on random and broken input under the sanitizers, in make test | 162 |
-| 164 | v3.28 | 163. Another account's conversation: Claude Code 2.1.341 stops before going on with a conversation started under another account or API key; c3code says so, and sending again goes on with it under this one (--allow-account-switch), on the desktop and c3code-server | 163 |
+| 164 | v3.28 | *Done.* 163. Another account's conversation: Claude Code 2.1.341 stops before going on with a conversation started under another account or API key; c3code says so, and sending again goes on with it under this one (--allow-account-switch), on the desktop and c3code-server | 163 |
 | 165 | v3.29 | 164. The server's requests fuzzed: the HTTP request parser (what anyone reaching the port sends before a token is checked) under the sanitizers in make fuzz, and every API call given bodies and queries of every wrong shape in the server check, the server answering after each | 162 |
 | 166 | v3.30 | 165. An agent that can't be run: Claude Code 2.1.346 exits with status 126 when npm 12 skipped its install script (and a shell says 126 for a file it can't run); c3code says what that means and what fixes it, on the desktop and c3code-server | 32 |
 
@@ -679,7 +679,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 160. c3 tui catches up (2) | Done (v3.25): c3 tui; c3code-server and the remote page have them. |
 | 161. Codex without -c | Done (v3.26): the desktop, c3code-server (so the remote page and c3 tui). |
 | 162. The parsers fuzzed | Done (v3.27): the portable modules (all of c3code's clients); make test. |
-| 163. Another account's conversation | Planned (v3.28): the desktop, c3code-server (so the remote page and c3 tui). |
+| 163. Another account's conversation | Done (v3.28): the desktop, c3code-server (so the remote page and c3 tui). |
 | 164. The server's requests fuzzed | Planned (v3.29): the portable core (core/http, which the desktop's remote threads share); c3code-server's checks. |
 | 165. An agent that can't be run | Planned (v3.30): the portable core (work/agent_health, which the desktop and c3code-server share). |
 
@@ -3978,6 +3978,8 @@ sending again, having read why, is the answer. engine/agent_cmd: `allow_switch` 
 Claude refuses to resume without the flag when its folder says so. Unit tests (the result, by its reason and by its
 words; the command line), a regression test (the desktop: refused, said; sent again, gone on with it), server checks
 (the same on c3code-server), the TUI checks and the desktop suite. It ships whole at v3.28.
+
+*163 done at v3.28.* work/agent_health: `AR_ACCOUNT` (a `startup_failure_reason` naming an account, or words naming --allow-account-switch) and its fix; engine/turn: `TurnSink.account_switch`; the desktop (providers/claude.c, from the result) and c3code-server (`sk_account_switch`) keep `allow_switch` on the thread, and agent_start passes it once (engine/agent_cmd: after `--resume` only). The stand-in Claude's `account_switch` start failure. Unit tests, t163_account_switch, server checks, the TUI checks and the desktop suite.
 
 ## Round 110: the server's requests fuzzed (written during v3.05's desktop suite, before its work)
 

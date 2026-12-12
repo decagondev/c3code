@@ -126,6 +126,7 @@ typedef struct {   /* the front end's side: what happens with each event (any ma
     void (*tasks)(void *ctx, const AtList *l, int ended);       /* its tasks changed (roadmap 44b: work/agent_tasks); ended: the one that just ended, or -1 */
     void (*task_msg)(void *ctx, const char *json);              /* a Codex subagent's start or end as a task message, as Claude Code's are (roadmap 93): for a front end that lists them itself */
     void (*account)(void *ctx, const char *words);              /* which account the agent uses (roadmap 53): "Claude Code is signed in as ...", once a session; set it and Codex is asked */
+    void (*account_switch)(void *ctx);   /* Claude Code stopped before going on with another account's or API key's conversation (roadmap 163): its next start may (sending again is the answer) */
     void (*credential)(void *ctx, long long expires, int signed_out);   /* Claude Code's sign-in (roadmap 53): when it ends (seconds since 1970, from each result; 0: it answered, so it's signed in, no date), or signed out now */
     void (*context)(void *ctx, int ok, const char *json);
     void (*hooks)(void *ctx, int codex, int ok, const char *json);

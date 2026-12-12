@@ -3490,6 +3490,20 @@ with sync_playwright() as p:
 PY
 python3 "$T/gcpage.py" > "$T/gcpage.txt" 2>&1
 ok "the remote page: a goal's checkpoints, one gone back to (asked twice), its thread says so; a limit warned of on the home" "grep -q 'LIMITS Usage limits .*Claude has used 86% of its 5-hour limit' '$T/gcpage.txt' && grep -q 'LIST 2' '$T/gcpage.txt' && grep -q 'ASK Go back to checkpoint 1? What came after it is dropped.' '$T/gcpage.txt' && grep -q 'BACK 1' '$T/gcpage.txt' && grep -q SAID '$T/gcpage.txt' && api /api/loops | python3 -c \"import json,sys; g=[l for l in json.load(sys.stdin)['loops'] if l['id']==$PGL][0]['goal']; sys.exit(0 if g['checkpoints']==1 else 1)\""
+# --- another account's conversation (roadmap 163): Claude Code stops before going on with it; said; sent again, gone on with ---
+mkdir -p "$T/acct"
+ACT=$(api /api/new "{\"folder\":\"$T/acct\"}" | num id)
+api /api/send "{\"id\":$ACT,\"text\":\"account first\"}" >/dev/null; wait_idle $ACT >/dev/null
+kill -TERM $SPID; wait $SPID 2>/dev/null
+echo account_switch > "$T/acct/fake_startup_failure"; : > "$T/acct/fake_claude_args.txt"
+start
+api /api/send "{\"id\":$ACT,\"text\":\"account second\"}" >/dev/null; wait_idle $ACT >/dev/null
+ok "another account's conversation: Claude Code didn't start, its words and what to do said" "said $ACT 'started with another account' && said $ACT 'Send again to go on with it under this account' && grep -q -- '--resume' '$T/acct/fake_claude_args.txt' && ! grep -q -- '--allow-account-switch' '$T/acct/fake_claude_args.txt'"
+api /api/send "{\"id\":$ACT,\"text\":\"account third\"}" >/dev/null; wait_idle $ACT >/dev/null
+NSW=$(grep -c -- '--allow-account-switch' "$T/acct/fake_claude_args.txt")
+kill -TERM $SPID; wait $SPID 2>/dev/null; rm -f "$T/acct/fake_startup_failure"; start
+api /api/send "{\"id\":$ACT,\"text\":\"account fourth\"}" >/dev/null; wait_idle $ACT >/dev/null
+ok "sent again: gone on with it under this account (--allow-account-switch), and only that once" "grep -q -- '--resume .* --allow-account-switch' '$T/acct/fake_claude_args.txt' && [ $NSW -ge 1 ] && [ \$(grep -c -- '--allow-account-switch' '$T/acct/fake_claude_args.txt') = $NSW ] && api '/api/thread?id=$ACT' | python3 -c \"import json,sys; j=json.load(sys.stdin); m=j['markdown']; sys.exit(0 if j['busy'] is False and m.count('Done in') >= 3 and 'account fourth' in m else 1)\""
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

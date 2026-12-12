@@ -144,6 +144,7 @@ typedef struct {
     char mode_before_plan[24];   /* a Codex thread in Plan mode: the mode Implement goes back to (roadmap 80b) */
     char *retry_line;            /* the agent retries an API error: what to say while it does (roadmap 42b), or NULL */
     int session_lost;            /* Claude Code couldn't save its session (a full disk): it can't be resumed (roadmap 43b) */
+    int allow_switch;            /* Claude Code stopped before going on with another account's conversation: its next start goes on with it (--allow-account-switch, once: roadmap 163) */
     int task_failed;             /* a background task failed: it needs you until your next message (roadmap 44b) */
     int mcp_trouble;             /* MCP servers that failed or need signing in, this session (roadmap 45b) */
     char mcp_bad[8][80]; int mcp_bad_st[8], nmcp_bad;   /* which, and how, to fix from here (roadmap 54b) */
@@ -3606,6 +3607,7 @@ static int slocal_plan(HThread *t, const LocalEndpoint **ep, LocalLaunch *ll)
     return 1;
 }
 
+static void sk_account_switch(void *c) { ((HThread *)c)->allow_switch = 1; }   /* another account's conversation: sending again goes on with it (roadmap 163; the fix says so) */
 static int agent_start(HThread *t)
 {
     char args[3000], cmd[6000], errp[1100], err[120];   /* room for the MCP servers, the sandbox, a local model too */
@@ -3645,9 +3647,10 @@ static int agent_start(HThread *t)
         agent_cmd_join_settings(cset, sizeof cset, cs2, fast_claude_settings(t->fast));
         char *probe = smcp(t->folder, mcpp, sizeof mcpp);   /* the project's MCP servers, the team packs' too */
         AgentCmd ac = { .mode = t->mode, .session = t->session[0] ? t->session : NULL, .fork_from = t->fork_from[0] ? t->fork_from : NULL, .fork_at = t->fork_at[0] ? t->fork_at : NULL, .fork_drops = t->fork_drops[0] ? t->fork_drops : NULL, .mcp_path = probe && mcpp[0] ? mcpp : NULL, .sandbox_args = sb.args[0] ? sb.args : NULL, .settings = cset, .add_dirs = t->repos[0] ? t->repos : NULL,   /* (the sandbox's and where it compacts, in its one --settings: roadmap 86; its other repositories, 101) */
-                        .model = t->model[0] ? t->model : NULL, .fallback = g_fallback[0] ? g_fallback : NULL };   /* (another model when its fails: roadmap 90b) */
+                        .model = t->model[0] ? t->model : NULL, .fallback = g_fallback[0] ? g_fallback : NULL, .allow_switch = t->allow_switch };   /* (another model when its fails: roadmap 90b) */
         free(probe);
         if (!agent_cmd_claude(&ac, args, sizeof args)) { add_entry(t, "error", "Claude's command line would be too long, so it wasn't started.", 1); return 0; }
+        t->allow_switch = 0;   /* (once: roadmap 163) */
         snprintf(cmd, sizeof cmd, "\"%s\" %s", g_claude, args);
         setenv("CLAUDE_CODE_STARTUP_FAILURE_RESULTS", "1", 1);   /* why it didn't start, said as a result (roadmap 84b) */
         setenv("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1", 1);   /* its own checkpoints of the files it changes: a rewind without git puts them back (roadmap 71b) */
@@ -3655,7 +3658,7 @@ static int agent_start(HThread *t)
     path_of(errp, sizeof errp, t, ".stderr");
     t->gen = (t->gen + 1) & 0xFFFF;
     t->lines_seen = 0;
-    TurnSink sink = { .ctx = t, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .thought = sk_thought, .tool_error = sk_tool_error,
+    TurnSink sink = { .ctx = t, .account_switch = sk_account_switch, .write = sk_write, .session = sk_session, .text = sk_text, .tool = sk_tool, .thought = sk_thought, .tool_error = sk_tool_error,
                       .approval = sk_approval, .approval_gone = sk_approval_gone, .ask = sk_ask, .ask_gone = sk_ask_gone, .mode = sk_mode, .limit = sk_limit, .retry = sk_retry, .said = sk_said, .tasks = sk_tasks, .mcp = sk_mcp, .turn_done = sk_done, .error = sk_error, .step = sk_step, .plan = sk_plan, .notice = sk_notice, .trace = sk_trace, .account = sk_account, .credential = sk_credential, .switched = sk_switched, .mcp_fix = sk_mcp_fix, .task_output = sk_task_output, .context = sk_context, .hooks = sk_hooks, .permissions = sk_perms, .rewind_files = sk_rewind_files, .changes = sk_changes, .goal = sk_goal, .goal_failed = sk_goal_failed, .agent_turn = sk_agent_turn, .claude_models = sk_claude_models, .turn_ids = sk_turn_ids, .rewind_result = sk_rewind_result, .ext_import = sk_ext_import, .skill_set = sk_skill_set, .steer_failed = sk_steer_failed, .fill = sk_fill, .side = sk_side, .cwd = sk_cwd, .steer_state = sk_steer_state, .fast_state = sk_fast_state, .git = sk_git };
     side_end(t);   /* (a question on the side: the new session starts with none before it, roadmap 87b) */
     turn_free(&t->tn);

@@ -377,6 +377,10 @@ int agent_result_failure(const cJSON *r, char *words, size_t wcap, char *fix, si
     }
     for (size_t i = 0; why && i < sizeof k_start_fix / sizeof *k_start_fix; i++)
         if (!strcmp(why, k_start_fix[i].reason)) { snprintf(fix, fcap, "%s", k_start_fix[i].fix); break; }
+    if ((why && strstr(why, "account")) || has(words, "allow-account-switch")) {   /* another account's or API key's conversation (Claude Code 2.1.341, roadmap 163) */
+        f |= AR_ACCOUNT | AR_STARTUP;
+        snprintf(fix, fcap, "This conversation was started under another account or API key, and Claude Code stops before going on with it under this one. Send again to go on with it under this account, or start a new thread.");
+    }
     if (why && !strcmp(why, "config_file_invalid")) {   /* the file, and the backup it found (to check before it's copied over) */
         const cJSON *ic = cJSON_GetObjectItemCaseSensitive(r, "invalid_config_file");
         const char *p = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ic, "path")), *b = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ic, "backup_path"));

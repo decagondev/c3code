@@ -137,6 +137,7 @@ void on_live_line(Thread *t, const char *line)
             char w[1024], f[8];   /* it didn't start, and said why: its process's end says no more (roadmap 84a); the words whole (with no reason, they're how a conversation it no longer has is known) */
             int rf = agent_result_failure(j, w, sizeof w, f, sizeof f);
             if (rf & AR_STARTUP) t->session.start_failed = rf;
+            if (rf & AR_ACCOUNT) t->session.allow_switch = 1;   /* sending again, having read why, goes on with it (roadmap 163) */
         }
         thread_log_append(t, line);
         ev_publish(EV_RECORDED, t->id, NULL, j);

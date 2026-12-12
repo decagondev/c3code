@@ -18,6 +18,7 @@ typedef struct {
     const char *sandbox_args;  /* the sandbox plan's arguments (work/sandbox_policy), if any */
     const char *settings;      /* Claude: its settings as JSON members (the sandbox's, where it compacts: roadmap 86), given as one --settings */
     const char *fallback;      /* Claude: another model for a turn whose model fails (roadmap 90); not given when it's the model itself */
+    int allow_switch;          /* Claude: go on with a conversation started under another account or API key (--allow-account-switch, roadmap 163); only when resuming */
 } AgentCmd;
 
 int agent_cmd_claude(const AgentCmd *o, char *out, size_t cap);   /* its arguments; 1, or 0 if they wouldn't fit */

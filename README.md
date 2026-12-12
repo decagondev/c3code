@@ -2,6 +2,16 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.28: Another account's conversation (round 109, feature 163; plan of record step 164). Feature 163 is done.
+- Claude Code 2.1.341 stops before going on with a conversation
+  that was started under another account or API key. c3code now
+  says so: Claude Code's own words, and what to do (send again
+  to go on with it under the account you're signed in to now,
+  or start a new thread).
+- Sending again then goes on with it: c3code passes
+  `--allow-account-switch` that once. On the desktop and on
+  c3code-server (so the remote page and c3 tui).
+
 v3.27: The parsers fuzzed (round 108, feature 162; plan of record step 163). Feature 162 is done.
 - `make test` now first runs `make fuzz`: every text parser (the
   plain-language checker, the spec, triage, recipes, project

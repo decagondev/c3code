@@ -478,11 +478,13 @@ int main(void) {
         if (why) { char *e = why + strcspn(why, "\r\n"); *e = 0; }
         const char *rs = cl ? strstr(cl, "--resume ") : NULL;
         if (rs) sscanf(rs + 9 + (rs[9] == '"'), "%79[^ \"]", sid);
-        int resume = why && (!strcmp(why, "resume_target_not_found") || !strcmp(why, "resume_old"));
+        int resume = why && (!strcmp(why, "resume_target_not_found") || !strcmp(why, "resume_old") || !strcmp(why, "account_switch"));
+        if (why && !strcmp(why, "account_switch") && strstr(cl, "--allow-account-switch")) { free(why); why = NULL; }   /* (another account's conversation, gone on with: roadmap 163) */
         if (why && *why && (!resume || sid[0])) {
             char words[600], extra[600] = "", line[2000];
             const char *reason = !strcmp(why, "resume_old") ? NULL : why;
-            if (resume) snprintf(words, sizeof words, "No conversation found with session ID: %s", sid);
+            if (!strcmp(why, "account_switch")) { snprintf(words, sizeof words, "This conversation was started with another account. To continue it with this one, run claude with --allow-account-switch."); reason = "account_switch_unconfirmed"; }   /* (Claude Code 2.1.341, as c3code expects it: roadmap 163) */
+            else if (resume) snprintf(words, sizeof words, "No conversation found with session ID: %s", sid);
             else if (!strcmp(why, "cwd_unavailable")) snprintf(words, sizeof words, "The current directory no longer exists (it was deleted or moved). Start Claude Code from an existing directory.");
             else if (!strcmp(why, "shell_tool_missing")) snprintf(words, sizeof words, "Claude Code on Windows requires git-bash (https://git-scm.com/downloads/win).");
             else if (!strcmp(why, "config_file_invalid")) {

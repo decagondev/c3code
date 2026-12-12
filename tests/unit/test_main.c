@@ -4444,6 +4444,11 @@ static void test_agent_cmd(void)
     }
     AgentCmd f = { .fork_from = "parent-9" };
     CHECK(agent_cmd_claude(&f, out, sizeof out) && strstr(out, "--permission-mode default --resume parent-9 --fork-session") && !strstr(out, "--model"));
+    {   /* another account's conversation, gone on with (roadmap 163): only when resuming */
+        AgentCmd sw = { .session = "sess-7", .allow_switch = 1 }, nw = { .allow_switch = 1 };
+        CHECK(agent_cmd_claude(&sw, out, sizeof out) && strstr(out, "--resume sess-7 --allow-account-switch"));
+        CHECK(agent_cmd_claude(&nw, out, sizeof out) && !strstr(out, "allow-account-switch"));
+    }
     char small[60];
     CHECK(!agent_cmd_claude(&c, small, sizeof small));   /* too long: refused, not cut short */
     AgentCmd x = { .mcp_json = "{\"mcpServers\":{\"docs\":{\"command\":\"docs-mcp\",\"args\":[\"--stdio\",\"say \\\"hi\\\"\"]}}}", .sandbox_args = "-c sandbox_mode=workspace-write" };
@@ -6702,6 +6707,12 @@ static void test_agent_health(void)
         cJSON_Delete(r);
         r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"gone\"],\"startup_failure_reason\":\"resume_target_not_found\"}");
         CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP | AR_GONE));
+        cJSON_Delete(r);
+        r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"This session belongs to another account.\"],\"startup_failure_reason\":\"account_switch_unconfirmed\"}");   /* another account's conversation (2.1.341, roadmap 163): by its reason */
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP | AR_ACCOUNT) && strstr(f, "Send again to go on with it under this account"));
+        cJSON_Delete(r);
+        r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"Run with --allow-account-switch to continue it.\"]}");   /* ...or by its words */
+        CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP | AR_ACCOUNT));
         cJSON_Delete(r);
         r = cJSON_Parse("{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"errors\":[\"Configuration error in /h/.claude.json\",\"more\"],\"startup_failure_reason\":\"config_file_invalid\",\"invalid_config_file\":{\"path\":\"/h/.claude.json\",\"is_global\":true,\"backup_path\":\"/h/b.1\"}}");
         CHECK(agent_result_failure(r, w, sizeof w, f, sizeof f) == (AR_WORDS | AR_STARTUP));
