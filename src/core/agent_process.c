@@ -590,6 +590,8 @@ static char *report_startup_error(Thread *t, int code, const char *err, const wc
         hint = "This Codex build doesn't support this version of Windows or CPU.";
     else if (agent_exit_hint(msg, NULL) && strstr(agent_exit_hint(msg, NULL), "Sign in again"))
         hint = k_prov_signin[t->provider];
+    else if (strstr(msg, "(exit code 126)"))   /* installed but can't be run, whatever its words name (roadmap 165) */
+        hint = agent_exit_hint(msg, NULL);
     else if (strstr(msg, "not logged in") || strstr(msg, "Not logged in") || strstr(msg, "login"))
         hint = k_prov_signin[t->provider];
     else hint = agent_exit_hint(msg, NULL);

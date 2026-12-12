@@ -1051,6 +1051,11 @@ api /api/send "{\"id\":$FT,\"text\":\"again\"}" >/dev/null; wait_idle $FT >/dev/
 ok "an agent that fails to start: said so, with its error, not its stack, and the sign-in to fix it" "said $FT 'Claude failed to start (exit code 1): Invalid API key' && ! api '/api/thread?id=$FT' | grep -q 'cli.js:1:1' && said $FT 'Sign in again: claude auth login'"
 ok "sign-in: signed out, said" "for i in \$(seq 1 40); do api /api/agent_health | grep -q '\"signed_out\"' && break; sleep 0.25; done && api /api/me | grep -q 'isn.t signed in'"
 kill -TERM $SPID; wait $SPID 2>/dev/null
+# --- an agent that can't be run (roadmap 165): Claude Code 2.1.346 exits 126 when npm 12 skipped its install script ---
+export FAKE_FAIL_START="npm skipped the install script of Claude Code. Run: npm rebuild -g @anthropic-ai/claude-code" FAKE_FAIL_CODE=126; start; unset FAKE_FAIL_START FAKE_FAIL_CODE
+api /api/send "{\"id\":$FT,\"text\":\"once more\"}" >/dev/null; wait_idle $FT >/dev/null
+ok "an agent that can't be run: its exit code 126 and its words, and what fixes it" "said $FT 'Claude failed to start (exit code 126): npm skipped the install script' && said $FT 'installed but couldn.t run' && said $FT 'Do what its message says'"
+kill -TERM $SPID; wait $SPID 2>/dev/null
 # --- an agent that is signed out (roadmap 51): a turn that fails because of it says so, with how to sign in ---
 mkdir -p "$T/so"
 export FAKE_SIGNED_OUT=1 FAKE_CODEX_SIGNED_OUT=1; start; unset FAKE_SIGNED_OUT FAKE_CODEX_SIGNED_OUT

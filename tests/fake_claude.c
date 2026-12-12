@@ -462,7 +462,7 @@ int main(void) {
         printf("%s\n", getenv("FAKE_AUTH_JSON") ? getenv("FAKE_AUTH_JSON") : "{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"loginExpiresAt\": null}");
         return 0;
     }
-    if (getenv("FAKE_FAIL_START")) { fprintf(stderr, "%s\n    at main (cli.js:1:1)\n", getenv("FAKE_FAIL_START")); fflush(stderr); return 1; }   /* as claude -p does since 2.1.314 */
+    if (getenv("FAKE_FAIL_START")) { fprintf(stderr, "%s\n    at main (cli.js:1:1)\n", getenv("FAKE_FAIL_START")); fflush(stderr); return getenv("FAKE_FAIL_CODE") ? atoi(getenv("FAKE_FAIL_CODE")) : 1; }   /* (FAKE_FAIL_CODE: 126, an install npm 12 left unfinished: roadmap 165) */   /* as claude -p does since 2.1.314 */
     InitializeCriticalSection(&out_lock);
     {   /* where it compacts, from its --settings (roadmap 86): its window, or auto-compact off */
         const char *cl = GetCommandLineA(), *w = strstr(cl, "autoCompactWindow"), *e = strstr(cl, "autoCompactEnabled");

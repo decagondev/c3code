@@ -256,6 +256,8 @@ const char *agent_exit_hint(const char *m, const char *signin)
         return "The account is out of credit or over its limit for now: check its usage, or wait and send again.";
     if (has_ci(m, "overloaded") || has(m, " 529"))
         return "The service is busy: send again in a minute.";
+    if (has(m, "(exit code 126)"))   /* found but can't be run: Claude Code 2.1.346 when npm 12 skipped its install script, or a shell's (roadmap 165) */
+        return "The agent is installed but couldn't run: its install didn't finish (npm 12 can skip that step) or its file can't be run. Do what its message says, or install it again, then send again.";
     if (has_ci(m, "command not found") || has_ci(m, "is not recognized as an internal or external command") || has(m, "ENOENT"))
         return "The agent isn't installed where c3code looks (or isn't on PATH): check that it runs in a new terminal.";
     return NULL;

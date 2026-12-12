@@ -2,6 +2,14 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.30: An agent that can't be run (round 111, feature 165; plan of record step 166). Feature 165 is done.
+- Claude Code 2.1.346 exits with status 126 when npm 12 skipped
+  its install script (a shell gives the same status for a file
+  it can't run). c3code now says what that means under the
+  failure: the agent is installed but couldn't run; do what its
+  message says, or install it again, then send again. On the
+  desktop and on c3code-server (so the remote page and c3 tui).
+
 v3.29: The server's requests fuzzed (round 110, feature 164; plan of record step 165). Feature 164 is done.
 - `make fuzz` (and so `make test`) now also fuzzes the HTTP
   request parser, which reads what anyone reaching

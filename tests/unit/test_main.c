@@ -6790,6 +6790,16 @@ static void test_agent_health(void)
     CHECK_STR(m, "Claude Code stopped (exit code 1): write failed: ENOSPC: no space left on device, write");
     CHECK(agent_exit_hint(m, NULL) && strstr(agent_exit_hint(m, NULL), "disk is full"));
     free(m);
+    m = agent_exit_message("Claude Code", 0, 126, "npm skipped Claude Code's install script. Run: npm rebuild -g @anthropic-ai/claude-code\n");   /* 2.1.346 under npm 12 (roadmap 165) */
+    CHECK_STR(m, "Claude Code failed to start (exit code 126): npm skipped Claude Code's install script. Run: npm rebuild -g @anthropic-ai/claude-code");
+    CHECK(agent_exit_hint(m, "claude auth login") && strstr(agent_exit_hint(m, "claude auth login"), "installed but couldn't run") && strstr(agent_exit_hint(m, NULL), "npm 12") && strstr(agent_exit_hint(m, NULL), "Do what its message says"));
+    free(m);
+    m = agent_exit_message("Codex", 0, 126, NULL);   /* a file it can't run, said by nothing but its code */
+    CHECK(agent_exit_hint(m, NULL) && strstr(agent_exit_hint(m, NULL), "installed but couldn't run"));
+    free(m);
+    m = agent_exit_message("Codex", 1, 12, "it ended");   /* another code: no such hint */
+    CHECK(!agent_exit_hint(m, NULL));
+    free(m);
     m = agent_exit_message("Claude Code", 0, 1, "Error: Invalid API key \xB7 caf\xE9\n");   /* the console's code page, not UTF-8 */
     CHECK_STR(m, "Claude Code failed to start (exit code 1): Invalid API key \xC2\xB7 caf\xC3\xA9");
     free(m);
