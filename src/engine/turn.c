@@ -113,7 +113,7 @@ void turn_set_options(Turn *t, const TurnOpts *o)
     free(t->cx_config);
     free(t->o_roots);
     t->o_roots = o && o->add_dirs && *o->add_dirs ? dup(o->add_dirs) : NULL;
-    t->cx_config = codex_config(t->mcp_json, t->o_roots);   /* (Codex: its MCP servers in thread/start's config, roadmap 78; its other repositories, 100) */
+    t->cx_config = codex_config_ex(t->mcp_json, t->o_roots, o ? o->cx_extra : NULL);   /* (and the sandbox policy's, a local model's: roadmap 161) */   /* (Codex: its MCP servers in thread/start's config, roadmap 78; its other repositories, 100) */
     t->fast_sel = o && fast_choice_valid(o->fast) ? o->fast : FAST_AGENT;
     fast_tier(t);
     snprintf(t->o_fb_hint, sizeof t->o_fb_hint, "%s", o && o->fallback_hint ? o->fallback_hint : "");

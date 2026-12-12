@@ -1543,8 +1543,8 @@ static void test_local_models(void)
     LocalLaunch ll;
     CHECK(local_launch("claude", ol, "qwen3-coder:30b", &ll, err, sizeof err) && ll.nenv == 6 && !strcmp(ll.name[0], "ANTHROPIC_BASE_URL") && !strcmp(ll.value[0], "http://ollama.lan:11434")
           && !strcmp(ll.value[1], "ollama") && !strcmp(ll.name[2], "ANTHROPIC_API_KEY") && !ll.value[2][0] && !strcmp(ll.name[3], "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC") && !strcmp(ll.value[4], "qwen3-coder:30b"));
-    CHECK(local_launch("codex", gb, "gpt-oss:120b", &ll, err, sizeof err) && strstr(ll.args, "-c \"model_provider='c3local'\"") && strstr(ll.args, "base_url='http://192.168.1.50:8000/v1'")
-          && strstr(ll.args, "wire_api='responses'") && strstr(ll.args, "-c \"model='gpt-oss:120b'\"") && ll.nenv == 1 && !strcmp(ll.value[0], "k1"));
+    CHECK(local_launch("codex", gb, "gpt-oss:120b", &ll, err, sizeof err) && !ll.args[0] && strstr(ll.cx_config, "\"model_provider\":\"c3local\"") && strstr(ll.cx_config, "\"base_url\":\"http://192.168.1.50:8000/v1\"")
+          && strstr(ll.cx_config, "\"wire_api\":\"responses\"") && strstr(ll.cx_config, "\"env_key\":\"C3_LOCAL_API_KEY\"") && !strcmp(ll.cx_model, "gpt-oss:120b") && ll.nenv == 1 && !strcmp(ll.value[0], "k1"));   /* (in thread/start's config, not -c: roadmap 161) */
     CHECK(local_launch("qwen", ol, "m", &ll, err, sizeof err) && !strcmp(ll.value[0], "http://ollama.lan:11434/v1") && !strcmp(ll.value[1], "ollama") && !strcmp(ll.name[2], "OPENAI_MODEL"));
     CHECK(local_launch("goose", ol, "m", &ll, err, sizeof err) && !strcmp(ll.value[0], "ollama") && !strcmp(ll.name[1], "OLLAMA_HOST"));
     CHECK(local_launch("goose", gb, "m", &ll, err, sizeof err) && !strcmp(ll.value[0], "openai") && !strcmp(ll.value[2], "v1/chat/completions"));
@@ -2536,7 +2536,7 @@ static void test_sandbox_policy(void)
     CHECK(!sandbox_parse("{\"network\":\"yes\"}", &p) && !sandbox_parse("[1]", &p));
     sandbox_parse("{\"files\":\"project\",\"network\":false}", &p);
     sandbox_plan(&p, SBA_CODEX, 0, &o);
-    CHECK(o.level == SBX_ENFORCED && strstr(o.args, "sandbox_mode=\"workspace-write\"") && strstr(o.args, "network_access=false") && strstr(o.describe, "no network"));
+    CHECK(o.level == SBX_ENFORCED && !o.args[0] && !strcmp(o.cx_sandbox, "workspace-write") && !strcmp(o.cx_config, "{\"sandbox_workspace_write\":{\"network_access\":false}}") && strstr(o.describe, "no network"));   /* (in thread/start: roadmap 161) */
     sandbox_plan(&p, SBA_CODEX, 1, &o);
     CHECK(o.level == SBX_PARTIAL && strstr(o.describe, "weaker"));   /* Windows: said so */
     sandbox_plan(&p, SBA_CLAUDE, 0, &o);
@@ -2552,7 +2552,7 @@ static void test_sandbox_policy(void)
     CHECK(!o.refuse && strstr(o.settings, "failIfUnavailable"));   /* strict on Linux: Claude fails closed if its sandbox is missing */
     sandbox_parse("{\"files\":\"anywhere\",\"network\":true}", &p);
     sandbox_plan(&p, SBA_CODEX, 0, &o);
-    CHECK(strstr(o.args, "danger-full-access") && o.level == SBX_ENFORCED);
+    CHECK(!strcmp(o.cx_sandbox, "danger-full-access") && strstr(o.cx_config, "\"network_access\":true") && !o.args[0] && o.level == SBX_ENFORCED);
     SandboxPolicy none = { 0 };
     sandbox_plan(&none, SBA_CODEX, 0, &o);
     CHECK(o.level == SBX_NONE && !o.args[0] && strstr(o.describe, "No sandbox policy"));
@@ -4448,6 +4448,14 @@ static void test_agent_cmd(void)
     CHECK(!agent_cmd_claude(&c, small, sizeof small));   /* too long: refused, not cut short */
     AgentCmd x = { .mcp_json = "{\"mcpServers\":{\"docs\":{\"command\":\"docs-mcp\",\"args\":[\"--stdio\",\"say \\\"hi\\\"\"]}}}", .sandbox_args = "-c sandbox_mode=workspace-write" };
     CHECK(agent_cmd_codex(&x, out, sizeof out) && !strcmp(out, "-c sandbox_mode=workspace-write app-server"));   /* (its MCP servers aren't on its command line: in its thread's config, roadmap 78) */
+    {   /* Codex's config with more in it (roadmap 161): the sandbox policy's network beside the other repositories' writable roots; a local model's provider */
+        char *ex = codex_extra_join("{\"sandbox_workspace_write\":{\"network_access\":false}}", "{\"model_provider\":\"c3local\",\"model_providers\":{\"c3local\":{\"name\":\"o\"}}}");
+        char *cfg = codex_config_ex(NULL, "/w/web", ex);
+        CHECK(ex && cfg && !strcmp(cfg, "{\"sandbox_workspace_write\":{\"writable_roots\":[\"/w/web\"],\"network_access\":false},\"model_provider\":\"c3local\",\"model_providers\":{\"c3local\":{\"name\":\"o\"}}}"));
+        free(cfg);
+        free(ex);
+        CHECK(!codex_extra_join(NULL, "") && !codex_config_ex(NULL, NULL, NULL));
+    }
     {   /* a project's MCP servers as Codex's config (roadmap 78): one it runs, whole (env too); one it reaches, its headers as Codex names them */
         char *cfg = codex_mcp_config("{\"mcpServers\":{\"docs\":{\"type\":\"stdio\",\"command\":\"docs-mcp\",\"args\":[\"--stdio\"],\"env\":{\"DOCS_KEY\":\"k1\"},\"cwd\":\"/w\"},"
                                      "\"web\":{\"type\":\"http\",\"url\":\"https://mcp.example.com/mcp\",\"headers\":{\"Authorization\":\"Bearer t\"}},\"bad\":{\"type\":\"stdio\"}}}");

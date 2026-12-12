@@ -70,6 +70,7 @@ typedef struct {   /* how to open the agent's thread (Codex; any may be NULL / 0
     const char *name;          /* the agent's name, for messages ("Grok couldn't sign in: ...") */
     const char *mcp_json;      /* ACP: the project's MCP servers, for the session (as c3code keeps them) */
     const char *add_dirs;      /* Codex: the thread's other repositories, one a line (roadmap 100): writable in its folder sandbox, their skills offered */
+    const char *cx_extra;      /* Codex: more of its thread's config, a JSON object (roadmap 161): the sandbox policy's network, a local model's provider */
     int codex_plan;            /* Codex: the thread is in Plan mode (roadmap 80): its turns say so (collaborationMode), with the sandbox read-only */
     const char *fallback_hint; /* Claude: said after a turn that failed because its model did, when no other model is set (roadmap 90b; the front end's words; NULL: nothing) */
     int fast;                  /* Fast, chosen for the thread (roadmap 89): FAST_AGENT, FAST_ON, FAST_OFF (work/fast_mode.h); Codex: its serviceTier (Claude Code's is in its --settings, which the front end builds) */

@@ -185,15 +185,6 @@ static void env(LocalLaunch *o, const char *n, const char *v)
     o->nenv++;
 }
 
-static void toml_lit(const char *s, char *out, size_t cap)   /* a TOML literal string ('...'): a quote or a newline in it isn't one */
-{
-    size_t k = 0;
-    if (cap < 3) { out[0] = 0; return; }
-    out[k++] = '\'';
-    for (; *s && k + 2 < cap; s++) if (*s != '\'' && *s != '"' && *s != '\n' && *s != '\r') out[k++] = *s;
-    out[k++] = '\'';
-    out[k] = 0;
-}
 
 int local_launch(const char *agent, const LocalEndpoint *e, const char *model, LocalLaunch *o, char *why, size_t cap)
 {
@@ -208,14 +199,18 @@ int local_launch(const char *agent, const LocalEndpoint *e, const char *model, L
         env(o, "ANTHROPIC_API_KEY", "");
         env(o, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
         if (model && *model) { env(o, "ANTHROPIC_MODEL", model); env(o, "ANTHROPIC_SMALL_FAST_MODEL", model); }
-    } else if (!strcmp(a, "codex")) {   /* a model provider of its own (Codex's -c overrides), its key in an environment variable */
-        char nm[100], url[400], md[200];
-        toml_lit(e->name, nm, sizeof nm);
-        toml_lit(v1, url, sizeof url);
-        toml_lit(model && *model ? model : "", md, sizeof md);
-        snprintf(o->args, sizeof o->args, "-c \"model_provider='c3local'\" -c \"model_providers.c3local.name=%s\" -c \"model_providers.c3local.base_url=%s\" "
-                                          "-c \"model_providers.c3local.wire_api='responses'\" -c \"model_providers.c3local.env_key='C3_LOCAL_API_KEY'\" %s%s%s",
-                 nm, url, model && *model ? "-c \"model=" : "", model && *model ? md : "", model && *model ? "\" " : "");
+    } else if (!strcmp(a, "codex")) {   /* a model provider of its own, in its thread's config (thread/start: roadmap 161, not -c), its key in an environment variable */
+        cJSON *c = cJSON_CreateObject(), *pv = cJSON_AddObjectToObject(cJSON_AddObjectToObject(c, "model_providers"), "c3local");
+        cJSON_AddStringToObject(c, "model_provider", "c3local");
+        cJSON_AddStringToObject(pv, "name", e->name);
+        cJSON_AddStringToObject(pv, "base_url", v1);
+        cJSON_AddStringToObject(pv, "wire_api", "responses");
+        cJSON_AddStringToObject(pv, "env_key", "C3_LOCAL_API_KEY");
+        char *j = cJSON_PrintUnformatted(c);
+        snprintf(o->cx_config, sizeof o->cx_config, "%s", j ? j : "");
+        free(j);
+        cJSON_Delete(c);
+        snprintf(o->cx_model, sizeof o->cx_model, "%s", model ? model : "");
         env(o, "C3_LOCAL_API_KEY", key);
     } else if (!strcmp(a, "qwen")) {   /* its OpenAI-compatible mode */
         env(o, "OPENAI_BASE_URL", v1);

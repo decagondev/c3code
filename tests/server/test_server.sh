@@ -133,7 +133,7 @@ ok "sandbox: Claude launched in its sandbox, no unsandboxed escape" "grep -q '\"
 ok "sandbox: the thread says it's enforced" "api /api/threads | python3 -c \"import json,sys; t=[x for x in json.load(sys.stdin) if x['id']==$SBC][0]; sys.exit(0 if t['sandbox']==2 else 1)\" && api '/api/thread?id=$SBC' | grep -q 'Sandboxed: files in the project only'"
 SBX=$(api /api/new "{\"folder\":\"$T/sb\",\"agent\":\"codex\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
 api /api/send "{\"id\":$SBX,\"text\":\"hi\"}" > /dev/null; sleep 2
-ok "sandbox: Codex launched in workspace-write, no network" "grep -q 'sandbox_mode=workspace-write -c sandbox_workspace_write.network_access=false' '$T/sb/fake_codex_args.txt'"   # (the shell takes the quotes; Codex reads the plain word)
+ok "sandbox: Codex in workspace-write, no network, in its thread (not -c: roadmap 161)" "grep 'thread/start' '$T/sb/fake_codex_log.txt' | grep -q '\"sandbox\":\"workspace-write\"' && grep 'thread/start' '$T/sb/fake_codex_log.txt' | grep -q '\"sandbox_workspace_write\":{\"network_access\":false}' && ! grep -q sandbox_mode '$T/sb/fake_codex_args.txt'"
 api /api/approve "{\"id\":$SBX,\"choice\":2}" > /dev/null 2>&1
 SBG=$(api /api/new "{\"folder\":\"$T/sbs\",\"agent\":\"grok\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
 api /api/send "{\"id\":$SBG,\"text\":\"hi\"}" > /dev/null; sleep 1
@@ -562,7 +562,7 @@ api /api/send "{\"id\":$LU,\"text\":\"hi\"}" > /dev/null; wait_idle "$LU"
 ok "local: a policy that names its model puts a thread on it by itself" "api '/api/thread?id=$LU' | grep -q 'keeps it on local models: gpt-oss:20b on o' && grep -q 'ANTHROPIC_MODEL=gpt-oss:20b' '$T/lmu/fake_env.txt'"
 LC=$(api /api/new "{\"folder\":\"$T/lmu\",\"agent\":\"codex\",\"local\":\"o\",\"model\":\"gpt-oss:20b\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
 api /api/send "{\"id\":$LC,\"text\":\"hi codex\"}" > /dev/null; sleep 2
-ok "local: Codex on one: a provider of its own" "grep -q \"model_provider='c3local'\" '$T/lmu/fake_codex_args.txt' && grep -q \"base_url='http://127.0.0.1:$OPORT/v1'\" '$T/lmu/fake_codex_args.txt' && grep -q 'C3_LOCAL_API_KEY=ollama' '$T/lmu/fake_env.txt'"
+ok "local: Codex on one: a provider of its own, in its thread (not -c: roadmap 161)" "grep 'thread/start' '$T/lmu/fake_codex_log.txt' | grep -q '\"model_provider\":\"c3local\"' && grep 'thread/start' '$T/lmu/fake_codex_log.txt' | grep -q '\"base_url\":\"http://127.0.0.1:$OPORT/v1\"' && grep 'thread/start' '$T/lmu/fake_codex_log.txt' | grep -q '\"model\":\"gpt-oss:20b\"' && ! grep -q c3local '$T/lmu/fake_codex_args.txt' && grep -q 'C3_LOCAL_API_KEY=ollama' '$T/lmu/fake_env.txt'"
 LG=$(api /api/new "{\"folder\":\"$T/lmp\",\"agent\":\"gemini\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
 ok "local: Gemini can't use one, said where you pick" "api /api/thread/model '{\"id\":$LG,\"local\":\"o\"}' | grep -q \"Gemini CLI can't use a local model\""
 kill -TERM $SPID; wait $SPID 2>/dev/null

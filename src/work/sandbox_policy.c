@@ -44,9 +44,9 @@ void sandbox_plan(const SandboxPolicy *p, int agent, int windows, SandboxPlan *o
     if (!p->active) { snprintf(o->describe, sizeof o->describe, "No sandbox policy: the agent runs as you, with its own permission prompts."); return; }
     const char *what = p->files_project ? (p->network ? "files in the project only, network allowed" : "files in the project only, no network")
                                         : (p->network ? "files anywhere, network allowed" : "files anywhere, no network");
-    if (agent == SBA_CODEX) {   /* Codex's own sandbox: OS-level on Linux and macOS; its Windows one is weaker on network */
-        snprintf(o->args, sizeof o->args, "-c sandbox_mode=\"%s\" -c sandbox_workspace_write.network_access=%s",
-                 p->files_project ? "workspace-write" : "danger-full-access", p->network ? "true" : "false");
+    if (agent == SBA_CODEX) {   /* Codex's own sandbox: OS-level on Linux and macOS; its Windows one is weaker on network. In thread/start, not as -c (roadmap 161) */
+        snprintf(o->cx_sandbox, sizeof o->cx_sandbox, "%s", p->files_project ? "workspace-write" : "danger-full-access");
+        snprintf(o->cx_config, sizeof o->cx_config, "{\"sandbox_workspace_write\":{\"network_access\":%s}}", p->network ? "true" : "false");
         if (!p->files_project && !p->network) { o->level = SBX_PARTIAL; snprintf(o->describe, sizeof o->describe, "Sandbox: %s; Codex can't block the network while writing anywhere, so it isn't blocked.", what); return; }
         o->level = windows ? SBX_PARTIAL : SBX_ENFORCED;
         snprintf(o->describe, sizeof o->describe, windows ? "Sandbox (partial): %s, by Codex's Windows sandbox (its network blocking is weaker than on Linux or macOS)."

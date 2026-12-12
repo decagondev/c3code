@@ -2,6 +2,21 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.26: Codex without -c (round 107, feature 161; plan of record step 162). Feature 161 is done.
+- Codex 0.175 deprecates its `-c` settings and refuses any but
+  its oldest keys. c3code no longer gives Codex `-c` at all: a
+  project's sandbox policy and a local model now go in the
+  thread's own start (`thread/start`: its sandbox, its config
+  and its model), as its MCP servers and other repositories
+  already did. On the desktop and on c3code-server.
+- A sandbox policy's "files anywhere" now takes effect for Codex
+  (before, the mode's own sandbox won over it); a read-only
+  mode, or Plan mode, stays read-only under any policy.
+- The desktop suite stops a test that hangs after 20 minutes,
+  counts it as failed and goes on (one waited 1 hour 40 minutes
+  while the machine was starved by the checker bug fixed in
+  v3.21).
+
 v3.25: c3 tui catches up (2) (round 106, feature 160; plan of record step 161). Feature 160 is done.
 - In c3 tui's Loops, "b" on a goal that isn't running lists its
   checkpoints (the turn, the commit, the checks, what it was).

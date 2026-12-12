@@ -173,6 +173,7 @@ typedef struct Thread {
     int race_id;                  /* one of the agents in a race (features/race.c) */
     BOOL named;                   /* a feature named it: the first message doesn't rename it */
     char *extra_dirs;             /* other repositories this thread works in, one per line (features/multi_repo.c) */
+    char cx_sbx[24], cx_lmodel[200]; char *cx_extra;   /* Codex: the sandbox policy's sandbox, a local model, and their config (a JSON object), for its thread (roadmap 161) */
     struct { char id[64], desc[120], type[40]; int steps, state; } subs[8];   /* the turn's subagents (features/subagents.c) */
     AtList bg;                    /* Claude's tasks, background ones going on across turns (work/agent_tasks, roadmap 44a) */
     int mcp_trouble;              /* MCP servers that failed or need signing in, this session (roadmap 45a) */

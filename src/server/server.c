@@ -3625,11 +3625,11 @@ static int agent_start(HThread *t)
     }
     if (is_codex(t)) {   /* engine/agent_cmd: the project's MCP servers as -c overrides, the sandbox, app-server */
         char *mj = smcp(t->folder, NULL, 0);   /* the project's MCP servers, the team packs' too */
-        AgentCmd ac = { .mcp_json = mj, .sandbox_args = sb.args[0] ? sb.args : NULL };
+        AgentCmd ac = { .mcp_json = mj };   /* (the sandbox and a local model: in its thread's config, roadmap 161) */
         int ok = agent_cmd_codex(&ac, args, sizeof args);
         free(mj);
         if (!ok) { add_entry(t, "error", "Codex's command line would be too long (its MCP servers?), so it wasn't started.", 1); return 0; }
-        snprintf(cmd, sizeof cmd, "\"%s\" %s%s", g_codex, ll.args, args);   /* a local model: its provider's -c overrides first */
+        snprintf(cmd, sizeof cmd, "\"%s\" %s", g_codex, args);
     }
     else if (!strcmp(t->agent, "grok")) snprintf(cmd, sizeof cmd, "\"%s\" --no-auto-update agent stdio", g_grok);
     else if (!strcmp(t->agent, "opencode")) snprintf(cmd, sizeof cmd, "\"%s\" acp", g_opencode);
@@ -3664,12 +3664,16 @@ static int agent_start(HThread *t)
     turn_init(&t->tn, is_codex(t) ? TK_CODEX : is_acp(t) ? TK_ACP : TK_CLAUDE, t->folder, t->mode, t->session, !strcmp(t->agent, "cursor") ? "cursor_login" : NULL, sink);
     char *mcp = smcp(t->folder, NULL, 0);   /* the project's MCP servers (.mcp.json at the repository's top, as the desktop reads it), the team packs' too */
     char ntop[1024];
-    TurnOpts topts = { .name = agent_name(t), .mcp_json = mcp, .add_dirs = is_codex(t) && t->repos[0] ? t->repos : NULL,   /* (Codex: its writable roots and skills' folders, roadmap 101) */ .agent_changes = !git_toplevel(t->folder, ntop, sizeof ntop),   /* (no git: its changes from itself, roadmap 76b) */ .fork_from = !t->session[0] && t->fork_from[0] ? t->fork_from : NULL,   /* (a rewind the agent remembers, roadmap 67b) */
+    int cx_ro = !strcmp(t->mode, "read-only") || !strcmp(t->mode, "plan");   /* Codex: the sandbox policy's sandbox (not over a read-only mode) and network, a local model, in its thread (roadmap 161) */
+    char *cxe = is_codex(t) ? codex_extra_join(sbgot == 1 ? sb.cx_config : NULL, ll.cx_config) : NULL;
+    TurnOpts topts = { .cx_extra = cxe, .sandbox = is_codex(t) && sbgot == 1 && sb.cx_sandbox[0] && !cx_ro ? sb.cx_sandbox : NULL, .model = is_codex(t) && ll.cx_model[0] ? ll.cx_model : NULL,
+                       .name = agent_name(t), .mcp_json = mcp, .add_dirs = is_codex(t) && t->repos[0] ? t->repos : NULL,   /* (Codex: its writable roots and skills' folders, roadmap 101) */ .agent_changes = !git_toplevel(t->folder, ntop, sizeof ntop),   /* (no git: its changes from itself, roadmap 76b) */ .fork_from = !t->session[0] && t->fork_from[0] ? t->fork_from : NULL,   /* (a rewind the agent remembers, roadmap 67b) */
                        .fork_at = t->fork_at[0] ? t->fork_at : NULL, .revert_before = t->fork_revert[0] ? t->fork_revert : NULL,
                        .codex_plan = is_codex(t) && !strcmp(t->mode, "plan"),   /* (Codex's Plan mode, roadmap 80b) */
                        .fast = !strcmp(t->agent, "claude") || is_codex(t) ? t->fast : FAST_AGENT,   /* (Codex: its tier with each turn, roadmap 89b) */
                        .fallback_hint = !strcmp(t->agent, "claude") && !g_fallback[0] ? "Its model failed. Another model can take a turn whose model fails: \"If the model fails\" beside the model on the remote page, or \"Another model when Claude's fails\" in c3 tui's Ctrl+K." : NULL };   /* (roadmap 90b) */   /* (Codex: its tier with each turn, roadmap 89b) */
     turn_set_options(&t->tn, &topts);
+    free(cxe);
     turn_seed_uuid(&t->tn, t->cl_uuid);
     turn_session_model(&t->tn, t->model, "");   /* what it starts with: a switch in place is from it (roadmap 55b) */
     turn_session_mode(&t->tn, t->mode);   /* (roadmap 57b) */

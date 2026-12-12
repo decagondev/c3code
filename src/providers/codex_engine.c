@@ -183,7 +183,8 @@ static void ce_begin(Thread *t)
     int m = t->mode >= 0 && t->mode < mode_count(PROV_CODEX) ? t->mode : 0;
     wchar_t top_[MAX_PATH];
     char *mcp = mcp_config_read(WT(t->folder));   /* the project's MCP servers: in its thread's config, over stdin (roadmap 78) */
-    TurnOpts o = { .mcp_json = mcp, .add_dirs = t->extra_dirs, .model = t->model_sel[0] ? t->model_sel : NULL, .approval = k_codex_approval[m], .sandbox = k_codex_sandbox[m],
+    const char *sbx = t->cx_sbx[0] && strcmp(k_codex_sandbox[m], "read-only") ? t->cx_sbx : k_codex_sandbox[m];   /* the sandbox policy's, not over a read-only mode (roadmap 161) */
+    TurnOpts o = { .mcp_json = mcp, .add_dirs = t->extra_dirs, .model = t->cx_lmodel[0] ? t->cx_lmodel : t->model_sel[0] ? t->model_sel : NULL, .approval = k_codex_approval[m], .sandbox = sbx, .cx_extra = t->cx_extra,
                    .fork_from = t->fork_from[0] ? t->fork_from : NULL, .daybreak = t->cyber_sel[0] != 0, .name = "Codex", .win_sandbox = 1, .agent_changes = !git_toplevel_w(WT(t->folder), top_), .revert_before = t->fork_from[0] && t->fork_revert[0] ? t->fork_revert : NULL, .codex_plan = m == 4, .fast = t->fast_sel };   /* (the desktop runs on Windows: roadmap 64a) */
     turn_set_options(&t->tn, &o);
     free(mcp);

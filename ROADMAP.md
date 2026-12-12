@@ -494,7 +494,7 @@ stages M and N.
 | 159 | v3.23 | *Done.* 158. A goal's checkpoints and the agents' limits on the remote page: a stopped or paused goal's checkpoints listed (the turn, the checks, what it was), one gone back to (asked twice: what came after is dropped); every usage limit an agent has warned of or reached on the home page, the sign-in checked again | 158 |
 | 160 | v3.24 | *Done.* 159. c3 tui catches up (1): a worktree merged into its project or discarded; the server's people listed, one removed; a handoff removed; a local model endpoint added or removed | 159 |
 | 161 | v3.25 | *Done.* 160. c3 tui catches up (2): a goal gone back to one of its checkpoints; the usage limits agents have warned of, with Claude Code's sign-in checked again; a backlog card edited | 160 |
-| 162 | v3.26 | 161. Codex without -c: a project's sandbox policy and a local model given to Codex in thread/start (its sandbox, its config), not as -c overrides, which Codex 0.175 deprecates | 161 |
+| 162 | v3.26 | *Done.* 161. Codex without -c: a project's sandbox policy and a local model given to Codex in thread/start (its sandbox, its config), not as -c overrides, which Codex 0.175 deprecates | 161 |
 | 163 | v3.27 | 162. The parsers fuzzed: every text parser (the plain-language checker, the spec, triage, recipes, project notes, a race's verdict, Markdown, the code colouring) and the agents' stream parsers run on random and broken input under the sanitizers, in make test | 162 |
 | 164 | v3.28 | 163. Another account's conversation: Claude Code 2.1.341 stops before going on with a conversation started under another account or API key; c3code says so, and sending again goes on with it under this one (--allow-account-switch), on the desktop and c3code-server | 163 |
 | 165 | v3.29 | 164. The server's requests fuzzed: the HTTP request parser (what anyone reaching the port sends before a token is checked) under the sanitizers in make fuzz, and every API call given bodies and queries of every wrong shape in the server check, the server answering after each | 162 |
@@ -676,7 +676,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 158. A goal's checkpoints and the agents' limits on the remote page | Done (v3.23): the remote page; the server lists a goal's checkpoints. |
 | 159. c3 tui catches up (1) | Done (v3.24): c3 tui; c3code-server and the remote page have them. |
 | 160. c3 tui catches up (2) | Done (v3.25): c3 tui; c3code-server and the remote page have them. |
-| 161. Codex without -c | Planned (v3.26): the desktop, c3code-server (so the remote page and c3 tui). |
+| 161. Codex without -c | Done (v3.26): the desktop, c3code-server (so the remote page and c3 tui). |
 | 162. The parsers fuzzed | Planned (v3.27): the portable modules (all of c3code's clients); make test. |
 | 163. Another account's conversation | Planned (v3.28): the desktop, c3code-server (so the remote page and c3 tui). |
 | 164. The server's requests fuzzed | Planned (v3.29): the portable core (core/http, which the desktop's remote threads share); c3code-server's checks. |
@@ -3929,6 +3929,8 @@ setting in its `config`, not as arguments. work/local_models: a local model's pr
 c3code-server too. Unit tests (the plans' JSON), the regression tests for the sandbox and local models (what Codex was
 started with and what `thread/start` carried), server checks, the TUI checks and the desktop suite. It ships whole at
 v3.26.
+
+*161 done at v3.26.* work/sandbox_policy: Codex's plan is `cx_sandbox` and `cx_config` (its network), no arguments; work/local_models: Codex's provider as `cx_config` (JSON, built with cJSON: no TOML quoting) and `cx_model`. engine/agent_cmd: `codex_config_ex` (extra members merged, an object into an object) and `codex_extra_join`; engine/turn: `TurnOpts.cx_extra`. The desktop (agent_start keeps them on the thread for its Codex engine's options) and c3code-server (its turn options) pass the policy's sandbox, not over a read-only mode or Plan mode, and a local model's. tests/regress/run_all.sh: a watchdog stops a test after 20 minutes, a failure said. Unit tests, the regression tests for the sandbox and local models (thread/start's sandbox and config; nothing on the command line), server checks, the TUI checks and the desktop suite.
 
 ## Round 108: the parsers fuzzed (written during v3.02's desktop suite, before its work)
 

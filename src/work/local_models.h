@@ -45,7 +45,7 @@ int local_host_private(const char *url, const char *allow);
 int local_agent_ok(const char *agent, const LocalEndpoint *e, char *why, size_t cap);
 /* how it's pointed at it: environment variables to set when it starts, and arguments (Codex's -c overrides, before its
  * subcommand). Claude's telemetry and other calls home are turned off too. 0: it can't (why) */
-typedef struct { char name[8][48]; char value[8][420]; int nenv; char args[1400]; } LocalLaunch;
+typedef struct { char name[8][48]; char value[8][420]; int nenv; char args[1400]; char cx_config[1400], cx_model[200]; } LocalLaunch;   /* cx_*: Codex's, for thread/start: its config's members as a JSON object, and the model (roadmap 161) */
 int local_launch(const char *agent, const LocalEndpoint *e, const char *model, LocalLaunch *out, char *why, size_t cap);
 
 /* the project's privacy policy, .c3code/privacy.json: {"models": "local-only" | "any", "use": "<endpoint>/<model>",

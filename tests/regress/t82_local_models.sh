@@ -22,7 +22,7 @@ fresh <<J
  {"uid":"l2","title":"Named","folder":"C:\\\\lmu","mode":0,"provider":0,"session":"","model":"","created":$(now),"updated":$(now)},
  {"uid":"l3","title":"Codex local","folder":"C:\\\\proj","mode":0,"provider":1,"session":"","model":"","created":$(now),"updated":$(now)}]}
 J
-rm -f "$W/proj/fake_env.txt" "$W/proj/fake_codex_args.txt"
+rm -f "$W/proj/fake_env.txt" "$W/proj/fake_codex_args.txt" "$W/proj/fake_codex_log.txt"
 launch
 sleep 3; typ "hello"; key Return; sleep 3
 palette "local models: use one"; sleep 2.5
@@ -41,4 +41,4 @@ check "a local-only project: a cloud model refused, with what to do" 'any("keeps
 check "the pick: what Ollama offers, in the thread; on this thread" 'any("- ollama (Ollama): qwen3-coder:30b, gpt-oss:20b" in e.get("text","") for e in log("l1")) and any("This thread now uses qwen3-coder:30b on ollama (http://localhost:11434): nothing leaves your network" in e.get("text","") for e in log("l1")) and [t["local_ep"] for t in j["threads"] if t["uid"]=="l1"] == ["ollama"]'
 check "Claude on it: its Anthropic-compatible endpoint, the model, nothing else sent home" 'all(x in read("'"$L"'/fake_env.txt") for x in ["ANTHROPIC_BASE_URL=http://localhost:11434", "ANTHROPIC_AUTH_TOKEN=ollama", "ANTHROPIC_MODEL=qwen3-coder:30b", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"]) and "--model qwen3-coder:30b" in read("'"$L"'/fake_claude_args.txt") and any("On a local model: qwen3-coder:30b on ollama" in e.get("text","") for e in log("l1"))'
 check "a policy that names its model: the thread goes on it by itself" 'any("keeps it on local models: gpt-oss:20b on ollama" in e.get("text","") for e in log("l2")) and "ANTHROPIC_MODEL=gpt-oss:20b" in read("'"$W"'/lmu/fake_env.txt")'
-check "Codex on a local model: a provider of its own" '"model_provider=\x27c3local\x27" in read("'"$W"'/proj/fake_codex_args.txt") and "base_url=\x27http://localhost:11434/v1\x27" in read("'"$W"'/proj/fake_codex_args.txt") and "C3_LOCAL_API_KEY=ollama" in read("'"$W"'/proj/fake_env.txt")'
+check "Codex on a local model: a provider of its own, in its thread (not -c: roadmap 161)" 'any("thread/start" in l and "\"model_provider\":\"c3local\"" in l and "\"base_url\":\"http://localhost:11434/v1\"" in l and "\"model\":\"gpt-oss:20b\"" in l for l in read("'"$W"'/proj/fake_codex_log.txt").splitlines()) and "c3local" not in read("'"$W"'/proj/fake_codex_args.txt") and "C3_LOCAL_API_KEY=ollama" in read("'"$W"'/proj/fake_env.txt")'

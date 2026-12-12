@@ -386,9 +386,13 @@ BOOL agent_start(Thread *t)
     if (codex) {
         /* JSON-RPC over stdio; resume happens in-protocol (thread/resume) */
         char a8[3000], all[4500];   /* the sandbox (engine/agent_cmd); the project's MCP servers go in its thread's config, over stdin (roadmap 78: providers/codex_engine.c) */
-        AgentCmd ac = { .sandbox_args = sb.args[0] ? sb.args : NULL };
+        AgentCmd ac = { 0 };   /* (the sandbox policy and a local model go in its thread too, not as -c: roadmap 161) */
         int fits = agent_cmd_codex(&ac, a8, sizeof a8);
-        snprintf(all, sizeof all, "%s%s", ll.args, a8);   /* a local model: its provider's -c overrides first */
+        snprintf(all, sizeof all, "%s", a8);
+        snprintf(t->cx_sbx, sizeof t->cx_sbx, "%s", sbgot == 1 ? sb.cx_sandbox : "");
+        snprintf(t->cx_lmodel, sizeof t->cx_lmodel, "%s", ll.cx_model);
+        free(t->cx_extra);
+        t->cx_extra = codex_extra_join(sbgot == 1 ? sb.cx_config : NULL, ll.cx_config);
         if (!fits || strlen(all) >= 1990) { log_c3(t, "error", "Codex's command line would be too long (its MCP servers?), so it wasn't started."); return FALSE; }
         utf8_to_wbuf(all, args, 2000);
     } else if (acp) {

@@ -48,7 +48,30 @@ char *codex_mcp_config(const char *mcp_json)
     return r;
 }
 
-char *codex_config(const char *mcp_json, const char *add_dirs)
+static void json_merge(cJSON *dst, const cJSON *src)   /* src's members into dst; an object into an object, member by member */
+{
+    const cJSON *x;
+    cJSON_ArrayForEach(x, src) {
+        if (!x->string) continue;
+        cJSON *d = cJSON_GetObjectItemCaseSensitive(dst, x->string);
+        if (cJSON_IsObject(d) && cJSON_IsObject(x)) json_merge(d, x);
+        else { cJSON_DeleteItemFromObjectCaseSensitive(dst, x->string); cJSON_AddItemToObject(dst, x->string, cJSON_Duplicate(x, 1)); }
+    }
+}
+
+char *codex_extra_join(const char *a, const char *b)
+{
+    cJSON *o = cJSON_CreateObject();
+    const char *const in[2] = { a, b };
+    for (int k = 0; k < 2; k++) { cJSON *x = in[k] && *in[k] ? cJSON_Parse(in[k]) : NULL; if (cJSON_IsObject(x)) json_merge(o, x); cJSON_Delete(x); }
+    char *r = o->child ? cJSON_PrintUnformatted(o) : NULL;
+    cJSON_Delete(o);
+    return r;
+}
+
+char *codex_config(const char *mcp_json, const char *add_dirs) { return codex_config_ex(mcp_json, add_dirs, NULL); }
+
+char *codex_config_ex(const char *mcp_json, const char *add_dirs, const char *extra)
 {
     char *m = codex_mcp_config(mcp_json);
     cJSON *out = m ? cJSON_Parse(m) : cJSON_CreateObject(), *wr = NULL;
@@ -65,6 +88,9 @@ char *codex_config(const char *mcp_json, const char *add_dirs)
         }
         d = e ? e + 1 : d + n;
     }
+    cJSON *ex = extra && *extra ? cJSON_Parse(extra) : NULL;   /* the sandbox policy's, a local model's (roadmap 161) */
+    if (cJSON_IsObject(ex)) json_merge(out, ex);
+    cJSON_Delete(ex);
     char *r = out->child ? cJSON_PrintUnformatted(out) : NULL;
     cJSON_Delete(out);
     return r;
