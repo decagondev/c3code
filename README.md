@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.27: The parsers fuzzed (round 108, feature 162; plan of record step 163). Feature 162 is done.
+- `make test` now first runs `make fuzz`: every text parser (the
+  plain-language checker, the spec, triage, recipes, project
+  notes, a race's verdict, Markdown, the code colouring) on
+  random text, and the agents' stream parsers (Claude Code's,
+  Codex's, the ACP agents') on broken lines, under
+  AddressSanitizer and UndefinedBehaviorSanitizer, with fixed
+  seeds. A hang (2 seconds on one input) or a crash fails it,
+  and the input is shown.
+- Found nothing besides the checker's loop fixed in v3.21, which
+  it catches.
+
 v3.26: Codex without -c (round 107, feature 161; plan of record step 162). Feature 161 is done.
 - Codex 0.175 deprecates its `-c` settings and refuses any but
   its oldest keys. c3code no longer gives Codex `-c` at all: a

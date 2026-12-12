@@ -55,9 +55,19 @@ layers:
 
 # Unit tests for the portable modules, built and run natively (no Wine): make test
 HOSTCC ?= gcc
-test: $(PORTABLE) $(PORTABLE:.c=.h) $(PLATFORM_POSIX) tests/unit/test_main.c | build
+test: $(PORTABLE) $(PORTABLE:.c=.h) $(PLATFORM_POSIX) tests/unit/test_main.c fuzz | build
 	$(HOSTCC) -std=c11 -Wall -Wextra -Wshadow -Isrc -Ivendor -o build/unit_tests tests/unit/test_main.c $(PORTABLE) $(PLATFORM_POSIX) vendor/cJSON.c vendor/md4c.c -lpthread -lutil
 	./build/unit_tests
+
+# The text parsers and the agents' stream parsers fuzzed, with the sanitizers (roadmap 162): make fuzz (make test runs it first)
+FUZZ_CFLAGS := -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -Wall -Wextra -Isrc -Ivendor
+FUZZ_TEXT := src/work/ste_check.c src/work/plain_lang.c src/work/spec_parse.c src/work/triage_parse.c src/work/recipe_parse.c src/work/project_notes.c src/work/race_core.c src/text/md_html.c src/text/lexer.c
+FUZZ_STREAM := src/providers/claude_stream.c src/providers/codex_rpc.c src/providers/acp_rpc.c src/work/tool_detail.c
+fuzz: | build
+	$(HOSTCC) $(FUZZ_CFLAGS) -o build/fuzz_text tests/fuzz/fuzz_text.c $(FUZZ_TEXT) $(PLATFORM_POSIX) vendor/cJSON.c vendor/md4c.c -lpthread -lutil
+	$(HOSTCC) $(FUZZ_CFLAGS) -o build/fuzz_stream tests/fuzz/fuzz_stream.c $(FUZZ_STREAM) $(PLATFORM_POSIX) vendor/cJSON.c -lpthread -lutil
+	./build/fuzz_text 3000
+	./build/fuzz_stream 3000 tests/fuzz/stream_lines.txt
 
 # The portable modules must not depend on Windows: compile each one natively
 portable-check: | build
@@ -80,4 +90,4 @@ build/vendor.o: vendor/cJSON.c vendor/md4c.c vendor/qrcodegen.c | build
 	$(CC) -O2 -std=c11 -w -c vendor/qrcodegen.c -o build/qrcodegen.o
 	$(CROSS)ld -r build/cjson.o build/md4c.o build/qrcodegen.o -o $@
 
-.PHONY: clean test portable-check layers client tui-test server server-test
+.PHONY: clean test fuzz portable-check layers client tui-test server server-test

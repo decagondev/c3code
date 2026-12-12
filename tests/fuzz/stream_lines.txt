@@ -1,0 +1,552 @@
+{"id":"c-7"}
+{"id":"free_space","name":"Free space","tokens":150000,"kind":"free"}],"totalTokens":815961,"maxTokens":1000000,"percentage":82,"model":"claude-opus-5-5",
+{"id":"mcp_tools_deferred","name":"MCP tools (deferred)","tokens":9410,"isDeferred":true,"kind":"deferred"},{"id":"autocompact_buffer","name":"Autocompact buffer","tokens":33000,"kind":"buffer"},
+{"id":"q-1","result":{"answers":{"db":{"answers":["Postgres"]}}}}
+{"id":"q-1","result":{"answers":{}}}
+{"id":"q-2","result":{"answers":{}}}
+{"id":"q1","method":"account/chatgptAuthTokens/refresh","params":{}}
+{"id":"r9","method":"item/commandExecution/requestApproval","params":{"threadId":"th_side","itemId":"x"}}
+{"id":"srv-1","method":"item/commandExecution/requestApproval","params":{"command":"rm -rf build","reason":"cleans"}}
+{"id":%d,"error":{"code":-32600,"message":"no active turn to steer"}}
+{"id":%d,"error":{"code":-32600,"message":"no changes to review"}}
+{"id":%d,"error":{"code":-32600,"message":"no goal on this thread"}}
+{"id":%d,"error":{"code":-32600,"message":"no rollout found for thread id th_p"}}
+{"id":%d,"error":{"code":-32600,"message":"turn not found"}}
+{"id":%d,"error":{"code":-32601,"message":"method not found"}}
+{"id":%d,"error":{"code":-32603,"message":"bad config"}}
+{"id":%d,"error":{"code":-32603,"message":"config is read-only"}}
+{"id":%d,"error":{"message":"nope"}}
+{"id":%d,"error":{"message":"overloaded"}}
+{"id":%d,"result":{"authorizationUrl":"https://linear.app/oauth?x=1","loginId":"L1"}}
+{"id":%d,"result":{"cleared":true}}
+{"id":%d,"result":{"config":{},"origins":{}}}
+{"id":%d,"result":{"data":[]}}
+{"id":%d,"result":{"data":[{"model":"gpt-5"}]}}
+{"id":%d,"result":{"effectiveEnabled":false}}
+{"id":%d,"result":{"goal":{"threadId":"th_1","objective":"List the files here","status":"active","tokenBudget":100000,"tokensUsed":0,"timeUsedSeconds":0,"createdAt":1,"updatedAt":1}}}
+{"id":%d,"result":{"importId":"i1"}}
+{"id":%d,"result":{"items":[],"connectors":[]}}
+{"id":%d,"result":{"started":true}}
+{"id":%d,"result":{"status":"unsubscribed"}}
+{"id":%d,"result":{"status":"updateRequired"}}
+{"id":%d,"result":{"stopReason":"cancelled"}}
+{"id":%d,"result":{"stopReason":"end_turn"}}
+{"id":%d,"result":{"stopReason":"max_tokens"}}
+{"id":%d,"result":{"terminated":true}}
+{"id":%d,"result":{"thread":{"id":"th1"},"model":"gpt-6-sol","serviceTier":"priority"}}
+{"id":%d,"result":{"thread":{"id":"th_2"},"itemsBackwardsCursor":null,"turnsBackwardsCursor":null}}
+{"id":%d,"result":{"thread":{"id":"th_side","ephemeral":true}}}
+{"id":%d,"result":{"thread":{"id":"th_side"}}}
+{"id":%d,"result":{"thread":{"id":"th_side2"}}}
+{"id":%d,"result":{"turn":{"id":"ts"}}}
+{"id":%d,"result":{"turn":{"id":"turn_7","status":"inProgress"}}}
+{"id":%d,"result":{}}
+{"id":0,"result":{"action":"accept","content":{},"_meta":{"persist":"session"}}}
+{"id":0,"result":{"action":"accept","content":{}}}
+{"id":0,"result":{"action":"decline"}}
+{"id":0,"result":{"answers":{"db":{"answers":["Postgres"]}}}}
+{"id":1,"result":{"agentCapabilities":{"loadSession":true},"authMethods":[{"id":"cursor_login"}]}}
+{"id":1,"result":{"agentCapabilities":{"loadSession":true}}}
+{"id":1,"result":{"agentCapabilities":{"promptCapabilities":{"image":true}}}}
+{"id":1,"result":{"authMethods":[{"id":"cursor_login"}]}}
+{"id":1,"result":{"authMethods":[{"id":"other"}]}}
+{"id":1,"result":{"thread":{"id":"th_p"}}}
+{"id":1,"result":{"userAgent":"c3code/0.164.0"}}
+{"id":1,"result":{"userAgent":"x"}}
+{"id":1,"result":{}}
+{"id":2,"error":{"code":-32600,"message":"login already in progress"}}
+{"id":2,"error":{"code":-32600,"message":"not signed in"}}
+{"id":2,"error":{"message":"gone"}}
+{"id":2,"error":{"message":"no such thread"}}
+{"id":2,"error":{"message":"not logged in"}}
+{"id":2,"error":{"message":"not signed in"}}
+{"id":2,"error":{"message":"token expired."}}
+{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}
+{"id":2,"result":{"account":{"type":"apiKey"}}}
+{"id":2,"result":{"account":{"type":"chatgpt","email":"a@b.c","planType":"pro"}}}
+{"id":2,"result":{"action":"accept","content":{"env":"prod"}}}
+{"id":2,"result":{"action":"decline"}}
+{"id":2,"result":{"sessionId":"s1"}}
+{"id":2,"result":{"sessionId":"s2"}}
+{"id":2,"result":{"sessionId":"s9","modes":{"currentModeId":"ask"}}}
+{"id":2,"result":{"sessionId":"ses_1"}}
+{"id":2,"result":{"sessionId":"ses_k"}}
+{"id":2,"result":{"thread":{"id":"th_1"},"approvalPolicy":"never","sandbox":{"type":"dangerFullAccess"}}}
+{"id":2,"result":{"thread":{"id":"th_1"},"approvalPolicy":"on-request","sandbox":{"type":"readOnly","networkAccess":false}}}
+{"id":2,"result":{"thread":{"id":"th_1"},"approvalPolicy":"on-request","sandbox":{"type":"workspaceWrite","writableRoots":["C:\\proj2"]}}}
+{"id":2,"result":{"thread":{"id":"th_1"},"model":"gpt-5-codex"}}
+{"id":2,"result":{"thread":{"id":"th_1"},"model":"gpt-5.5"}}
+{"id":2,"result":{"thread":{"id":"th_1"}}}
+{"id":2,"result":{"thread":{"id":"th_2","model":"gpt-5-codex"}}}
+{"id":2,"result":{"thread":{"id":"th_2"}}}
+{"id":2,"result":{"thread":{"id":"th_9"}}}
+{"id":2,"result":{"thread":{"id":"th_i"}}}
+{"id":2,"result":{"thread":{"id":"th_p"}}}
+{"id":2,"result":{"thread":{"id":"th_s"}}}
+{"id":2,"result":{"thread":{"id":"th_x"}}}
+{"id":2,"result":{"type":"chatgpt","loginId":"L1","authUrl":"https://auth.openai.com/x"}}
+{"id":2,"result":{"type":"chatgpt","loginId":"L1","authUrl":"https://x"}}
+{"id":2,"result":{"type":"chatgptDeviceCode","loginId":"L2","verificationUrl":"https://auth.openai.com/codex/device","userCode":"ABCD-1234"}}
+{"id":2,"result":{}}
+{"id":2000000099,"error":{"code":-32601,"message":"method not found"}}
+{"id":2000000099,"method":"configRequirements/read","params":{}}
+{"id":2000000099,"result":{"requirements":null}}
+{"id":2000000099,"result":{"requirements":{"allowedApprovalPolicies":["on-request","untrusted"],"allowedSandboxModes":["read-only","workspace-write"]}}}
+{"id":2000000099,"result":{"supportsIndependentSpeedModes":true,"requirements":{"allowedApprovalPolicies":["on-request","untrusted"],"allowedSandboxModes":["read-only","workspace-write"],"allowedWebSearchModes":null}}}
+{"id":3,"a"}
+{"id":3,"result":{"account":{"type":"chatgpt","email":"me@example.com","planType":"plus"}}}
+{"id":3,"result":{"data":[{"cwd":"/w","errors":[],"skills":[{"name":"pdf","description":"Read PDFs","path":"/s/pdf/SKILL.md","scope":"user","enabled":true}]}]}}
+{"id":3,"result":{"sessionId":"ses_1"}}
+{"id":3,"result":{"sessionId":"ses_new"}}
+{"id":3,"result":{"thread":{"id":"th_new"}}}
+{"id":3,"result":{"turn":{"id":"tu_p"}}}
+{"id":3,"result":{"turn":{"id":"turn_1"}}}
+{"id":4,"error":{"message":"rate limited"}}
+{"id":4,"result":{"account":{"type":"chatgpt","email":"me@example.com","planType":"pro"}}}
+{"id":4,"result":{"turn":{"id":"turn_1"}}}
+{"id":4,"result":{}}
+{"id":5,"method":"session/request_permission","params":{"toolCall":{"kind":"execute","title":"t","rawInput":{"command":"npm test"}},
+{"id":5,"result":{"action":"accept","content":{},"_meta":{"persist":"session"}}}
+{"id":5,"result":{"turn":{"id":"tu_2"}}}
+{"id":6,"method":"session/request_permission","params":{"toolCall":{"kind":"edit","title":"Edit app.js"},
+{"id":6,"result":{"action":"accept","content":{}}}
+{"id":7,"method":"item/fileChange/requestApproval","params":{}}
+{"id":7,"result":{"action":"accept","content":{"env":"staging"}}}
+{"id":9,"error":{"message":"no such thread"}}
+{"id":9,"method":"session/request_permission","params":{"toolCall":{"kind":"execute","title":"t","rawInput":{"command":"npm test"}},
+{"jsonrpc":"2.0","id":"q-1","method":"cursor/ask_question","params":{"question":"Which?"}}
+{"jsonrpc":"2.0","id":7,"method":"x/unknown","params":{}}
+{"method":"account/login/completed","params":{"loginId":"L1","success":true,"error":null}}
+{"method":"account/login/completed","params":{"success":false,"error":"Login was cancelled"}}
+{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1764003600},"secondary":{"usedPercent":10,"windowDurationMins":10080}}}}
+{"method":"account/rateLimits/updated","params":{"rateLimits":{}}}
+{"method":"configWarning","params":{"summary":"Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. Details: invalid value for `approval_policy`: `Never` is not in the allowed set [OnRequest, UnlessTrusted] (set by C:\\ProgramData\\OpenAI\\Codex\\requirements.toml)","details":null}}
+{"method":"configWarning","params":{"summary":"Configured value for `permission_profile` is disallowed by requirements; falling back to required value Managed { file_system: Restricted { entries: [] }, network: Restricted }. Details: (set by C:\\ProgramData\\OpenAI\\Codex\\requirements.toml)","details":null}}
+{"method":"configWarning","params":{}}
+{"method":"error","params":{"error":{"message":"Reconnecting... 2/5"},"willRetry":true,"threadId":"t","turnId":"u"}}
+{"method":"externalAgentConfig/import/completed","params":{"importId":"i1","itemTypeResults":[]}}
+{"method":"hook/completed","params":{"threadId":"th_1","turnId":"t","run":{"id":"h","eventName":"preToolUse","handlerType":"command","executionMode":"sync","scope":"turn","sourcePath":"/w/.codex/hooks.json","source":"project","displayOrder":1,"status":"completed","startedAt":1,"entries":[]}}}
+{"method":"hook/started","params":{"threadId":"th_1","turnId":"t","run":{"id":"h","eventName":"preToolUse","handlerType":"command","executionMode":"sync","scope":"turn","sourcePath":"/w/.codex/hooks.json","source":"project","displayOrder":1,"status":"running","statusMessage":"Checking the command","startedAt":1,"entries":[]}}}
+{"method":"initialized"}
+{"method":"item/commandExecution/outputDelta","params":{"threadId":"th_1","turnId":"t","itemId":"cmd1","delta":"> jest\n  PASS  a.test.js\n"}}
+{"method":"item/commandExecution/outputDelta","params":{"threadId":"th_p","itemId":"c2","delta":"listening\n"}}
+{"method":"item/completed","params":{"item":{"id":"it_1","type":"commandExecution","status":"completed","exitCode":0,"aggregatedOutput":"3 passed"}}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"m9","text":"Here it is."}}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"All green."}}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Done."}}}
+{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"cmd1","command":"npm test","status":"completed","aggregatedOutput":"ok","exitCode":0}}}
+{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"i3","aggregatedOutput":"1 failing","exitCode":1}}}
+{"method":"item/completed","params":{"item":{"type":"exitedReviewMode","id":"r1","review":"- app.js:3: the port is read before the config loads."}}}
+{"method":"item/completed","params":{"item":{"type":"imageView","id":"iv_1","path":"/w/shot.png"}}}
+{"method":"item/completed","params":{"item":{"type":"mcpToolCall","id":"mc1","server":"github","tool":"search_issues","status":"completed"}}}
+{"method":"item/completed","params":{"item":{"type":"plan","id":"p1","text":""}}}
+{"method":"item/completed","params":{"item":{"type":"plan","id":"p1","text":"# Add a database\n"}}}
+{"method":"item/completed","params":{"item":{"type":"plan","id":"p1","text":"# Add a database\n\nUse SQLite.\n"},"threadId":"th_1"}}
+{"method":"item/completed","params":{"item":{"type":"reasoning","id":"r1","summary":["**Checking the build script**","**Planning the fix**"],"content":[]}}}
+{"method":"item/completed","params":{"item":{"type":"reasoning","id":"r1","summary":["Check the port first."]}}}
+{"method":"item/completed","params":{"item":{"type":"reasoning","id":"rs_1","summary":[],"content":["Let me look at the files first."]}}}
+{"method":"item/completed","params":{"item":{"type":"reasoning","id":"rs_2","summary":[],"content":["Let me look at the files first."]}}}
+{"method":"item/completed","params":{"threadId":"th_c","item":{"type":"agentMessage","id":"m1","text":"style ok"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"agentMessage","id":"m2","text":"all done"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"agentMessage","id":"m2","text":"the thread's"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"agentMessage","id":"m3","text":"started it"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c1","status":"completed","exitCode":0,"aggregatedOutput":"a"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c2","processId":"4242","status":"failed","exitCode":-1,"aggregatedOutput":"listening\n"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c3","status":"completed","exitCode":0,"aggregatedOutput":"listening\nserved 1 request\n"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c3","status":"failed","exitCode":2,"aggregatedOutput":"x\nport in use\n"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c9","status":"failed","exitCode":-1,"aggregatedOutput":"up\n"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"subAgentActivity","id":"call_0","kind":"started","agentThreadId":"th_c","agentPath":"/root/lint","model":"gpt-5.5"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"subAgentActivity","id":"call_0","kind":"started","agentThreadId":"th_s","agentPath":"/root/slow"}}}
+{"method":"item/completed","params":{"threadId":"th_p","item":{"type":"subAgentActivity","id":"s2","kind":"completed","agentThreadId":"th_c","agentPath":"/root/lint"}}}
+{"method":"item/completed","params":{"threadId":"th_s","item":{"type":"agentMessage","id":"m9","text":"not yet"}}}
+{"method":"item/completed","params":{"threadId":"th_side","item":{"type":"agentMessage","id":"m","text":"Blue."}}}
+{"method":"item/completed","params":{"threadId":"th_side","item":{"type":"agentMessage","id":"m","text":"Four."}}}
+{"method":"item/mcpToolCall/progress","params":{"threadId":"th_1","turnId":"t","itemId":"mc1","message":"Fetched 40 of 120 issues"}}
+{"method":"item/mcpToolCall/progress","params":{"threadId":"th_1","turnId":"t","itemId":"other","message":"not this one"}}
+{"method":"item/reasoning/summaryPartAdded","params":{"threadId":"th_1","turnId":"t","itemId":"r1","summaryIndex":0}}
+{"method":"item/reasoning/summaryPartAdded","params":{"threadId":"th_1","turnId":"t","itemId":"r1","summaryIndex":1}}
+{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"th_1","turnId":"t","itemId":"r1","summaryIndex":0,"delta":"**Checking the "}}
+{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"th_1","turnId":"t","itemId":"r1","summaryIndex":0,"delta":"build script**\n\nThe build fails because"}}
+{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"th_1","turnId":"t","itemId":"r1","summaryIndex":1,"delta":"**Planning the fix**"}}
+{"method":"item/reasoning/textDelta","params":{"threadId":"th_1","turnId":"t","itemId":"rs_1","delta":"**Let me look ","contentIndex":0}}
+{"method":"item/reasoning/textDelta","params":{"threadId":"th_1","turnId":"t","itemId":"rs_1","delta":"at the files** first.","contentIndex":0}}
+{"method":"item/started","params":{"item":{"id":"it_1","type":"commandExecution","command":["npm","test"]}}}
+{"method":"item/started","params":{"item":{"type":"commandExecution","command":["npm","test"]}}}
+{"method":"item/started","params":{"item":{"type":"commandExecution","id":"c1","command":"ls"}}}
+{"method":"item/started","params":{"item":{"type":"commandExecution","id":"cmd1","command":"npm test","cwd":"/w","status":"inProgress"}}}
+{"method":"item/started","params":{"item":{"type":"enteredReviewMode","id":"r0","review":"current changes"}}}
+{"method":"item/started","params":{"item":{"type":"fileChange","id":"i2","changes":[{"path":"a.js","diff":"-a\n+b"}]}}}
+{"method":"item/started","params":{"item":{"type":"imageView","id":"iv_1","path":"/w/shot.png"}}}
+{"method":"item/started","params":{"item":{"type":"mcpToolCall","id":"mc1","server":"github","tool":"search_issues","status":"inProgress","arguments":{}}}}
+{"method":"item/started","params":{"item":{"type":"reasoning","id":"rs_1","summary":[],"content":[]}}}
+{"method":"item/started","params":{"item":{"type":"webSearch","id":"ws_1","query":"sqlite wal mode","action":{"type":"search","query":"sqlite wal mode","queries":null},"results":null},"threadId":"th_1"}}
+{"method":"item/started","params":{"item":{"type":"webSearch","id":"ws_2","query":"https://sqlite.org/wal.html","action":{"type":"openPage","url":"https://sqlite.org/wal.html"}}}}
+{"method":"item/started","params":{"item":{"type":"webSearch","id":"ws_3","query":"'checkpoint' in https://sqlite.org/wal.html","action":{"type":"findInPage","url":"https://sqlite.org/wal.html","pattern":"checkpoint"}}}}
+{"method":"item/started","params":{"item":{"type":"webSearch","id":"ws_4","query":"","action":{"type":"other"}}}}
+{"method":"item/started","params":{"threadId":"th_c","item":{"type":"commandExecution","id":"x","command":"ls"}}}
+{"method":"item/started","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c0","command":"pwd"}}}
+{"method":"item/started","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c1","command":"ls","processId":"11","status":"inProgress"}}}
+{"method":"item/started","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c2","command":"npm run dev","processId":"4242","source":"unifiedExecStartup","status":"inProgress"}}}
+{"method":"item/started","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c3","command":"npm run serve","processId":"43"}}}
+{"method":"item/started","params":{"threadId":"th_p","item":{"type":"commandExecution","id":"c9","command":"npm run dev","processId":"77","status":"inProgress"}}}
+{"method":"item/started","params":{"threadId":"th_side","item":{"type":"commandExecution","id":"x","command":"rg --files"}}}
+{"method":"item/tool/requestUserInput","id":"q-1","params":{"threadId":"th_1","turnId":"tp1","itemId":"c1","questions":[{"id":"db","header":"Database","question":"Which database should the app use?","isOther":true,"options":[{"label":"SQLite (Recommended)","description":"One file."},{"label":"Postgres","description":"A server."}]}],"isBlocking":true}}
+{"method":"item/tool/requestUserInput","id":"q-2","params":{"threadId":"th_1","questions":[{"id":"x","header":"X","question":"X?","options":[{"label":"a","description":""}]}]}}
+{"method":"item/tool/requestUserInput","id":0,"params":{"threadId":"th_1","turnId":"t1","itemId":"c1","questions":[{"id":"db","header":"Database","question":"Which database should the app use?","isOther":true,"isSecret":false,"options":[{"label":"SQLite (Recommended)","description":"One file, no server."},{"label":"Postgres","description":"A server; more to run."}]}],"isBlocking":true,"autoResolutionMs":null}}
+{"method":"item/tool/requestUserInput","id":1,"params":{"threadId":"th_1","questions":[]}}
+{"method":"mcpServer/elicitation/request","id":0,"params":{"threadId":"th_1","turnId":"t1","serverName":"asker","environmentId":null,"mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"deploy","tool_description":"deploys","tool_params":{"target":"web-1","force":true},"tool_params_display":[{"name":"force","value":true,"display_name":"force"},{"name":"target","value":"web-1","display_name":"target"}]},"message":"Allow the asker MCP server to run tool \"deploy\"?","requestedSchema":{"type":"object","properties":{}}}}
+{"method":"mcpServer/elicitation/request","id":1,"params":{"threadId":"th_1","serverName":"asker","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","persist":[],"tool_name":"ls","tool_params":{}},"message":"?","requestedSchema":{"type":"object","properties":{}}}}
+{"method":"mcpServer/elicitation/request","id":2,"params":{"threadId":"th_1","serverName":"asker","mode":"form","_meta":null,"message":"Which environment?","requestedSchema":{"type":"object","properties":{"env":{"type":"string","enum":["staging","prod"]}},"required":["env"]}}}
+{"method":"mcpServer/elicitation/request","id":3,"params":{"threadId":"th_1","serverName":"docs","mode":"url","elicitationId":"el-9","message":"Sign in","url":"https://example.com/auth"}}
+{"method":"mcpServer/elicitation/request","id":5,"params":{"threadId":"th_1","serverName":"asker","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_name":"deploy","tool_params":{}},"message":"?","requestedSchema":{"type":"object","properties":{}}}}
+{"method":"mcpServer/elicitation/request","id":6,"params":{"threadId":"th_1","serverName":"asker","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","persist":[],"tool_name":"deploy","tool_params":{}},"message":"?","requestedSchema":{}}}
+{"method":"mcpServer/elicitation/request","id":7,"params":{"threadId":"th_1","serverName":"asker","mode":"form","_meta":null,"message":"Which environment?","requestedSchema":{"type":"object","properties":{"env":{"type":"string"}}}}}
+{"method":"mcpServer/elicitation/request","id":8,"params":{"threadId":"th_1","serverName":"asker","mode":"form","_meta":null,"message":"Again?","requestedSchema":{}}}
+{"method":"mcpServer/oauthLogin/completed","params":{"name":"linear","success":false,"error":"access_denied"}}
+{"method":"mcpServer/oauthLogin/completed","params":{"name":"linear","success":true,"loginId":"L1"}}
+{"method":"mcpServer/startupStatus/updated","params":{"name":"fs","status":"failed","error":"timed out","threadId":"t"}}
+{"method":"mcpServer/startupStatus/updated","params":{"name":"fs","status":"ready","threadId":"t"}}
+{"method":"mcpServer/startupStatus/updated","params":{"name":"fs","status":"starting","threadId":"t"}}
+{"method":"mcpServer/startupStatus/updated","params":{"name":"other","status":"ready","threadId":"t"}}
+{"method":"model/rerouted","params":{"fromModel":"a","toModel":"b","reason":"highRiskCyberActivity","threadId":"t","turnId":"u"}}
+{"method":"model/safetyBuffering/updated","params":{"threadId":"th_1","turnId":"t","model":"gpt-6.2-sol","reasons":["cyber","\u001b[1mbio\u001b[0m"],"useCases":[],"showBufferingUi":true,"fasterModel":"gpt-6.2-sol-mini"}}
+{"method":"model/safetyBuffering/updated","params":{"threadId":"th_1","turnId":"t","model":"gpt-6.2-sol","reasons":[],"useCases":[],"showBufferingUi":true,"fasterModel":"gpt-6.2-sol-mini"}}
+{"method":"model/safetyBuffering/updated","params":{"threadId":"th_1","turnId":"t","model":"m","reasons":["cyber"],"useCases":[],"showBufferingUi":true}}
+{"method":"model/safetyBuffering/updated","params":{"threadId":"th_1","turnId":"t","model":"m","reasons":[],"useCases":[],"showBufferingUi":false}}
+{"method":"serverRequest/resolved","params":{"threadId":"th_1","requestId":2},"emittedAtMs":1}
+{"method":"serverRequest/resolved","params":{"threadId":"th_1","requestId":8}}
+{"method":"serverRequest/resolved","params":{"threadId":"th_1","requestId":99}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hel"}}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"history"}}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"lo."}}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"new reply"}}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old reply"}}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Look "}}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"first."}}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"config_option_update","configOptions":[{"id":"model"}]}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"current_mode_update","currentModeId":"plan"}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[{"content":"Read","status":"completed"},{"content":"Fix","status":"in_progress"},{"content":"Test","status":"pending"}]}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"tool_call","title":"Run npm test"}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Edit a.js","kind":"edit","content":[{"type":"diff","path":"a.js","newText":"b"}]}}}
+{"method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed"}}}
+{"method":"skills/changed","params":{}}
+{"method":"thread/goal/updated","params":{"threadId":"th_1","turnId":"tg1","goal":{"threadId":"th_1","objective":"List the files here","status":"active","tokenBudget":100000,"tokensUsed":4200,"timeUsedSeconds":20,"createdAt":1,"updatedAt":2}}}
+{"method":"thread/goal/updated","params":{"threadId":"th_1","turnId":"tg1","goal":{"threadId":"th_1","objective":"List the files here","status":"complete","tokenBudget":100000,"tokensUsed":5000,"timeUsedSeconds":30,"createdAt":1,"updatedAt":3}}}
+{"method":"thread/settings/updated","params":{"threadId":"th1","threadSettings":{"serviceTier":"default","model":"gpt-6-sol"}}}
+{"method":"thread/settings/updated","params":{"threadId":"th1","threadSettings":{"serviceTier":"priority"}}}
+{"method":"thread/settings/updated","params":{"threadId":"th1","threadSettings":{"serviceTier":null}}}
+{"method":"thread/tokenUsage/updated","params":{"threadId":"th_1","tokenUsage":{"total":{},"last":{"inputTokens":4000,"cachedInputTokens":3000,"outputTokens":1000}}}}
+{"method":"thread/tokenUsage/updated","params":{"threadId":"th_side","tokenUsage":{"total":{"totalTokens":9}}}}
+{"method":"thread/tokenUsage/updated","params":{"threadId":"th_side","tokenUsage":{"total":{},"last":{"inputTokens":9}}}}
+{"method":"turn/completed","params":{"threadId":"th_c","turn":{"id":"tu_c","status":"completed"}}}
+{"method":"turn/completed","params":{"threadId":"th_g","turn":{"id":"tu_g","status":"completed"}}}
+{"method":"turn/completed","params":{"threadId":"th_p","turn":{"id":"tu","status":"completed"}}}
+{"method":"turn/completed","params":{"threadId":"th_p","turn":{"id":"tu2","status":"completed"}}}
+{"method":"turn/completed","params":{"threadId":"th_p","turn":{"id":"tu3","status":"completed"}}}
+{"method":"turn/completed","params":{"threadId":"th_p","turn":{"id":"tu_p","status":"completed"}}}
+{"method":"turn/completed","params":{"threadId":"th_s","turn":{"id":"tu_s","status":"interrupted"}}}
+{"method":"turn/completed","params":{"threadId":"th_side","turn":{"id":"ts","status":"completed"}}}
+{"method":"turn/completed","params":{"threadId":"th_side2","turn":{"id":"t2","status":"failed","error":{"message":"The model is overloaded"}}}}
+{"method":"turn/completed","params":{"threadId":"th_x","turn":{"id":"tu_x","status":"completed"}}}
+{"method":"turn/completed","params":{"turn":{"id":"t1","status":"completed","items":[]}}}
+{"method":"turn/completed","params":{"turn":{"id":"t1","status":"completed"}}}
+{"method":"turn/completed","params":{"turn":{"id":"t1","status":"failed","error":{"message":"unexpected status 401 Unauthorized: Provided authentication token is expired. auth error code: token_expired"}}}}
+{"method":"turn/completed","params":{"turn":{"id":"t2","status":"completed","items":[]}}}
+{"method":"turn/completed","params":{"turn":{"id":"t2","status":"completed"}}}
+{"method":"turn/completed","params":{"turn":{"id":"tg1","status":"completed","items":[]}}}
+{"method":"turn/completed","params":{"turn":{"id":"tp1","status":"completed","items":[]}}}
+{"method":"turn/completed","params":{"turn":{"id":"tp2","status":"completed","items":[]}}}
+{"method":"turn/completed","params":{"turn":{"id":"tp3","status":"completed","items":[]}}}
+{"method":"turn/completed","params":{"turn":{"id":"turn_9","status":"completed","items":[]}}}
+{"method":"turn/completed","params":{"turn":{"id":"u","status":"completed"}}}
+{"method":"turn/completed","params":{"turn":{"id":"v","status":"completed"}}}
+{"method":"turn/completed","params":{"turn":{"status":"completed"}}}
+{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"quota exceeded"}},"usage":{"totalTokens":4321}}}
+{"method":"turn/completed","params":{"turn":{"status":"interrupted"}}}
+{"method":"turn/diff/updated","params":{"threadId":"th_1","turnId":"t1","diff":"--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"}}
+{"method":"turn/diff/updated","params":{"threadId":"th_1","turnId":"t1","diff":"--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-a\n+b\n+c\n"}}
+{"method":"turn/plan/updated","params":{"threadId":"t","turnId":"u","explanation":"It reads PORT as a string","plan":[{"step":"Read it","status":"completed"},{"step":"Fix it","status":"inProgress"},{"step":"Test it","status":"pending"}]}}
+{"method":"turn/plan/updated","params":{"threadId":"t","turnId":"u","explanation":null,"plan":[{"step":"Read it","status":"inProgress"},{"step":"Fix it","status":"pending"}]}}
+{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"tg1","status":"inProgress"}}}
+{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"tp1","status":"inProgress"}}}
+{"method":"turn/started","params":{"threadId":"th_c","turn":{"id":"tu_c"}}}
+{"method":"turn/started","params":{"threadId":"th_g","turn":{"id":"tu_g"}}}
+{"method":"turn/started","params":{"threadId":"th_s","turn":{"id":"tu_s"}}}
+{"method":"turn/started","params":{"threadId":"th_side","turn":{"id":"ts"}}}
+{"method":"turn/started","params":{"turn":{"id":"turn_9"}}}
+{"method":"warning","params":{"threadId":"th_1","message":"Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. (set by C:\\ProgramData\\OpenAI\\Codex\\requirements.toml)"}}
+{"method":"warning","params":{"threadId":"th_1","message":"Something else"}}
+{"method":"windowsSandbox/setupCompleted","params":{"mode":"elevated","success":true,"error":null}}
+{"method":"windowsSandbox/setupCompleted","params":{"mode":"unelevated","success":false,"error":"blocked by policy"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Back."}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Done: PORT is read from the environment."},{"type":"tool_use","id":"x","name":"Edit","input":{}}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Hello there."}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Looking at app.js. I'll read PORT from the environment instead of hard-coding it. Done."}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Looking"},{"type":"tool_use","id":"a","name":"Read","input":{"file_path":"C:\\p\\app.js"}}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"More."}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Reading it."},
+{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Check the layout first.","signature":"x"},{"type":"redacted_thinking","data":"enc"},{"type":"thinking","thinking":""},{"type":"text","text":"Done."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b","name":"Edit","input":{"file_path":"C:\\p\\app.js","old_string":"const port = 3000;","new_string":"const port = env;\nexport default port;"}},
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"pdf"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Task","input":{"description":"Find it"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"toolu_b","name":"Read","input":{"file_path":"x"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"npm test"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu2","name":"Bash","input":{"command":"sleep 60"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu9","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu_r","name":"Bash","input":{"command":"rm -rf /"}}]}}
+{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"Credit balance is too low"}]},"error":"billing_error","session_id":"s1"}
+{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"Credit balance is too low"}]},"error":"billing_error"}
+{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"Failed to authenticate"}]},"error":"authentication_failed","session_id":"s1"}
+{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"Failed to authenticate: OAuth session expired and could not be refreshed"}]},"error":"authentication_failed","session_id":"s1"}
+{"type":"assistant","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"Half a reply"}]},"error":"max_output_tokens"}
+{"type":"assistant","parent_tool_use_id":"t","message":{"content":[{"type":"text","text":"subagent chatter"}]}}
+{"type":"assistant","parent_tool_use_id":"t1","message":{"content":[{"type":"tool_use","id":"r1","name":"Read","input":{"file_path":"a.js"}}]}}
+{"type":"assistant","parent_tool_use_id":"x","message":{"content":[{"type":"text","text":"I'll do a subagent thing."}]}}
+{"type":"assistant","uuid":"a","message":{"content":[{"type":"text","text":"Done thinking."}]}}
+{"type":"assistant","uuid":"a-1","message":{"content":[{"type":"text","text":"Sure, here is how"}]}}
+{"type":"assistant","uuid":"u-41","session_id":"s-orig","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"one"}]}}
+{"type":"assistant","uuid":"u-sub","session_id":"s-orig","parent_tool_use_id":"tu9","message":{"content":[{"type":"text","text":"a subagent"}]}}
+{"type":"command_lifecycle","command_uuid":"%s","state":"queued"}
+{"type":"command_lifecycle","command_uuid":"%s","state":"started"}
+{"type":"command_lifecycle","command_uuid":"abc","state":"cancelled"}
+{"type":"command_lifecycle","command_uuid":"abc","state":"completed"}
+{"type":"command_lifecycle","command_uuid":"abc","state":"queued"}
+{"type":"command_lifecycle","command_uuid":"abc","state":"started","uuid":"z","session_id":"s"}
+{"type":"command_lifecycle","state":"started"}
+{"type":"control_cancel_request","request_id":"e-3"}
+{"type":"control_cancel_request","request_id":"q-3"}
+{"type":"control_cancel_request","request_id":"r-4"}
+{"type":"control_cancel_request","request_id":"r-4b"}
+{"type":"control_cancel_request","request_id":"r-9"}
+{"type":"control_request","request_id":"c3-context","request":{"subtype":"get_context_usage","detail":"summary"}}
+{"type":"control_request","request_id":"c3-hooks","request":{"subtype":"get_hooks_listing"}}
+{"type":"control_request","request_id":"c3-mcp-auth","request":{"subtype":"mcp_authenticate","serverName":"github"}}
+{"type":"control_request","request_id":"c3-out-bg1","request":{"subtype":"get_task_output","task_id":"bg1"}}
+{"type":"control_request","request_id":"c3-perms","request":{"subtype":"list_permission_rules"}}
+{"type":"control_request","request_id":"c3-rwf-dry","request":{"subtype":"rewind_files","user_message_id":"u-1","dry_run":true}}
+{"type":"control_request","request_id":"c3-set-mode","request":{"subtype":"set_permission_mode","mode":"acceptEdits"}}
+{"type":"control_request","request_id":"c3-set-model","request":{"subtype":"set_model","model":"claude-sonnet-5-5"}}
+{"type":"control_request","request_id":"c3-stop-bg1","request":{"subtype":"stop_task","task_id":"bg1"}}
+{"type":"control_request","request_id":"e-1","request":{"subtype":"elicitation","mcp_server_name":"deploy","message":"Which [1menvironment[0m?","mode":"form",
+{"type":"control_request","request_id":"e-2","request":{"subtype":"elicitation","mcp_server_name":"github","message":"Sign in","mode":"url","url":"https://github.com/login/device","elicitation_id":"x"}}
+{"type":"control_request","request_id":"e-3","request":{"subtype":"elicitation","mcp_server_name":"x","message":"?"}}
+{"type":"control_request","request_id":"e-4","request":{"subtype":"elicitation","mcp_server_name":"x","message":"?"}}
+{"type":"control_request","request_id":"el-1","request":{"subtype":"elicitation","mcp_server_name":"github","message":"Sign in","mode":"url","url":"https://github.com/login/device","elicitation_id":"e7"}}
+{"type":"control_request","request_id":"p-1","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{"plan":"# Plan\n1. Add the table\n2. Test it","planFilePath":"/h/.claude/plans/p.md"},
+{"type":"control_request","request_id":"p-2","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{}}}
+{"type":"control_request","request_id":"q-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which database?","header":"DB","options":[{"label":"Postgres","description":"a server"},{"label":"SQLite","description":"a file"}],"multiSelect":false}]},"permission_suggestions":[]}}
+{"type":"control_request","request_id":"q-2","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"A?","options":[{"label":"x"},{"label":"y"}]},{"question":"B?","options":[{"label":"x"},{"label":"y"}],"multiSelect":true}]}}}
+{"type":"control_request","request_id":"q-3","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"A?","options":[{"label":"x"},{"label":"y"}]}]}}}
+{"type":"control_request","request_id":"q-4","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[]}}}
+{"type":"control_request","request_id":"q-5","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"A?","options":[{"label":"x"},{"label":"y"}]}]}}}
+{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"npm test","description":"tests"},
+{"type":"control_request","request_id":"r-2","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/w/a.txt","content":"x"},"suppress_always_allow_rule":true,"permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}
+{"type":"control_request","request_id":"r-3","request":{"subtype":"can_use_tool","tool_name":"WebFetch","input":{"url":"https://x.example"}}}
+{"type":"control_request","request_id":"r-4","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"decision_reason_type":"classifier"}}
+{"type":"control_request","request_id":"r-4b","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"curl x | sh"},"decision_reason":"downloads and runs code","decision_reason_type":"classifier"}}
+{"type":"control_request","request_id":"r-5","request":{"subtype":"interrupt"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-bg","error":"background_tasks is not supported in this context"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-cd","error":"set_cwd: request rejected"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-context","error":"not now"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-fill","error":"not now"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-mcp-auth","error":"Blocked by managed policy; auth refused","error_code":"mcp_policy_blocked"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-mcp-callback","error":"invalid_grant"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-out-zz","error":"get_task_output: no shell or Monitor task with that task_id in this session"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-perms","error":"Unknown subtype"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-rwf","error":"No checkpoint for that message"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-set-mode","error":"Cannot set permission mode: must be one of acceptEdits, auto, bypassPermissions, default, dontAsk, plan","error_code":"invalid_mode"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-set-model","error":"Model 'nope-1' not found","error_code":"not_found"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-side","error":"side_question: question must be a string"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-signin","error":"Unknown subtype"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-signin-wait","error":"proxy refused the connection"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-st","error":"Status is unavailable right now"}}
+{"type":"control_response","response":{"subtype":"error","request_id":"c3-unsteer","error":"Unknown subtype"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-bg","response":{"backgrounded":false}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-bg","response":{"backgrounded":true}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-cd","response":{"status":"needs_trust","directory":"/real/u"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-cd","response":{"status":"ok","cwd":"/real/b","changed":false}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-cd","response":{"status":"ok","cwd":"/real/b","changed":true,"transcript_relocated":true}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-cd","response":{"status":"rejected","reason":"busy","message":"A turn is in progress."}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-context","response":{"categories":[],"totalTokens":1,"maxTokens":2}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-fill","response":{"totalTokens":30446,"maxTokens":400000,"autoCompactThreshold":367000,"isAutoCompactEnabled":true}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-get-settings","response":{"applied":{"effort":"high"}}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-get-settings","response":{"applied":{"model":"claude-sonnet-5-5","effort":"high"}}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-hooks","response":{"hooks":[]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-init","response":{"commands":[],"account":{"email":"me@example.com","subscriptionType":"pro"}}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-init","response":{"commands":[],"agents":[],"models":[]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-init","response":{"commands":[],"agents":[],"models":[{"value":"opus","displayName":"Opus 5.5","description":"x"}]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-init","response":{"commands":[],"fast_mode_state":"off","fast_mode_disabled_reason":"pending"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-init","response":{"commands":[],"fast_mode_state":"on"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-init","response":{"commands":[{"name":"compact","description":"Clear the conversation\nbut keep a summary","argumentHint":"<instructions>"},{"name":"review-pr","description":"Review a pull request (skill)","argumentHint":"<number>"}],"agents":[],"models":[]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-init","response":{"commands":[{"name":"usage","description":"Show usage","argumentHint":""}]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-mcp-auth","response":{"authUrl":"https://github.com/login/oauth/authorize?x=1","requiresUserAction":true,"callbackExpected":true,"redirectScheme":"localhost","state":"S1","callbackPort":54321}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-mcp-auth","response":{"authUrl":"https://x"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-mcp-reconnect","response":{}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-mcp-status","response":{"mcpServers":[{"name":"db","status":"failed","error":"spawn psql-mcp ENOENT"}]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-mcp-status","response":{"mcpServers":[{"name":"github","status":"connected"}]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-mcp-status","response":{"mcpServers":[{"name":"github","status":"needs-auth"}]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-mcp-toggle","response":{}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-out-bg1","response":{"output":"PASS a\nPASS b\n","total_bytes":20000,"truncated":true}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-perms","response":{"state":{"rules":[]}}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-rwf-chg","response":{"canRewind":true,"filesChanged":["a.js"],"insertions":4,"deletions":0}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-rwf-dry","response":{"canRewind":true,"filesChanged":["a"]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-set-effort"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-set-mode","response":{"mode":"acceptEdits"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-set-model","response":{"model":"claude-sonnet-5-5"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-side","response":{"response":"The word is pelican.","synthetic":false}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-side","response":{"response":null,"synthetic":false}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-signin","response":{"manualUrl":"https://c/a?state=ST1"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-signin","response":{"manualUrl":"https://claude.com/cai/oauth/authorize?code=true&state=ST1&x=1","automaticUrl":"https://a"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-signin","response":{"manualUrl":"https://m","automaticUrl":"https://a"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-signin","response":{"manualUrl":"https://m"}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-signin-code"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-signin-wait","response":{"account":{"email":"me@example.com","subscriptionType":"max"}}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-signin-wait","response":{}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-signin-wait"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-st","response":{"sections":[]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-st","response":{"sections":[{"title":"Session","rows":[{"label":"Version","value":"2.1.336"}]}]}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-stop-bg1","response":{}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-unsteer","response":{"cancelled":false}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-unsteer","response":{"cancelled":true}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-usage","response":{"subscription_type":null,"rate_limits_available":false,"rate_limits":null}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"c3-usage-init","response":{}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"e-1","response":{"action":"accept","content":{"env":"prod"}}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"q-1","response":{"behavior":"allow","updatedInput":{"questions":[{"question":"Which database?"
+{"type":"control_response","response":{"subtype":"success","request_id":"r-1","response":{"behavior":"allow","updatedInput":{"command":"npm test","description":"tests"},"updatedPermissions":[{"type":"addRules"
+{"type":"conversation_reset","new_conversation_id":"c-new","uuid":"c-new","session_id":"old","trigger":"clear"}
+{"type":"conversation_reset","new_conversation_id":"c2","trigger":"plan_mode_exit"}
+{"type":"conversation_reset","new_conversation_id":"s-new","uuid":"s-new","trigger":"clear"}
+{"type":"entry","id":1}
+{"type":"object","properties":{
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","rateLimitType":"five_hour","resetsAt":1764007800,"utilization":0.9},"uuid":"u","session_id":"s"}
+{"type":"result","c3ts":2100}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Configuration error in /h/.claude.json","more"],"startup_failure_reason":"config_file_invalid","invalid_config_file":{"path":"/h/.claude.json","is_global":true,"backup_path":"/h/b.1"}}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: abc"]}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Pinned org"],"startup_failure_reason":"org_pin_mismatch"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["The current directory no longer exists (it was deleted or moved). Start Claude Code from an existing directory."],"startup_failure_reason":"cwd_unavailable"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["gone"],"startup_failure_reason":"resume_target_not_found"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["x [auto_mode_unchecked]"],"permission_denials":[{"tool_name":"Bash","auto_mode_unchecked":"no_verdict"}]}
+{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Resume rejected by --resume-drops-turn: a queued message would be dropped","session_id":"s2"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"total_cost_usd":0,"errors":["No conversation found with session ID: old-1"],"startup_failure_reason":"resume_target_not_found"}
+{"type":"result","subtype":"error_during_execution"}
+{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":1,"errors":["Reached maximum budget ($1)"]}
+{"type":"result","subtype":"error_max_turns","is_error":true,"errors":["Reached maximum number of turns (5)"]}
+{"type":"result","subtype":"error_max_turns"}
+{"type":"result","subtype":"success","fast_mode_state":"off","fast_mode_disabled_reason":"extra_usage_disabled","usage":{"speed":"standard"}}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":5,"total_cost_usd":0,"fast_mode_state":"off","fast_mode_disabled_reason":"pending"}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":5,"total_cost_usd":0,"fast_mode_state":"on","usage":{"speed":"fast"}}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":5,"total_cost_usd":0,"fast_mode_state":"on"}
+{"type":"result","subtype":"success","is_error":false,"permission_denials":[{"tool_name":"Bash","tool_use_id":"a","tool_input":{},"auto_mode_unchecked":"no_verdict"}]}
+{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s","total_cost_usd":0.01}
+{"type":"result","subtype":"success","is_error":false,"result":"ok","credential_expires_at":"2026-12-20T10:00:00.000Z"}
+{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s","total_cost_usd":0}
+{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s1","credential_expires_at":"2026-12-20T10:00:00.000Z"}
+{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s1"}
+{"type":"result","subtype":"success","is_error":false,"result":"ok","total_cost_usd":0}
+{"type":"result","subtype":"success","is_error":false,"result":"ok"}
+{"type":"result","subtype":"success","is_error":false,"result":"one","session_id":"s-orig"}
+{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"s2"}
+{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"s3"}
+{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.1}
+{"type":"result","subtype":"success","is_error":true,"result":"Credit balance is too low","session_id":"s1"}
+{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed","session_id":"s1","total_cost_usd":0}
+{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed","session_id":"s1"}
+{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate: OAuth session expired","session_id":"s1"}
+{"type":"result","subtype":"success","is_error":true,"result":"I tried.","errors":["Auto mode could not check some actions Claude tried, so they did not run: Bash (2 calls), Write. To run them, use another permission mode. [auto_mode_unchecked]"],
+{"type":"result","subtype":"success","is_error":true,"result":"There's an issue with the selected model (m-gone). It may not exist or you may not have access to it.","total_cost_usd":0}
+{"type":"result","subtype":"success","is_error":true,"result":"You've hit your weekly limit.","total_cost_usd":0}
+{"type":"result","subtype":"success","permission_denials":[{"tool_name":"Bash"}]}
+{"type":"result","subtype":"success","total_cost_usd":0.0123,"duration_ms":6100,"is_error":false,"result":"Done."}
+{"type":"result","subtype":"success","total_cost_usd":0.1}
+{"type":"result","subtype":"success","total_cost_usd":0.25,"duration_ms":1500}
+{"type":"result","subtype":"success","total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30}}
+{"type":"result","subtype":"success","total_cost_usd":0}
+{"type":"result","subtype":"success"}
+{"type":"result","subtype":"success_with_notes","is_error":false}
+{"type":"result","total_cost_usd":0.25,"usage":{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":1000},"c3ts":1790000000}
+{"type":"result"}
+{"type":"stream_event","event":{}}
+{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":2000,"error_status":500,"error":"server_error"}
+{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":8000,"error_status":529,"error":"overloaded"}
+{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bg1","task_type":"local_bash","description":"Run the full test suite"}]}
+{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"s1","task_type":"local_agent","description":"Find the auth code"},{"task_id":"b1","task_type":"local_bash","description":"x"}]}
+{"type":"system","subtype":"commands_changed","commands":[{"name":"compact","description":"c","argumentHint":""},{"name":"deploy-staging","description":"Deploy to staging","argumentHint":""},{"name":"review-pr","description":"r","argumentHint":""}]}
+{"type":"system","subtype":"control_request_progress","request_id":"c3-side","status":"started"}
+{"type":"system","subtype":"elicitation_complete","mcp_server_name":"github","elicitation_id":"e7"}
+{"type":"system","subtype":"hook_progress","hook_id":"h1","hook_name":"lint","hook_event":"PostToolUse","stdout":"a.c ok\nb.c: 2 warnings\n","stderr":"","output":"a.c ok\nb.c: 2 warnings\n","uuid":"u","session_id":"s"}
+{"type":"system","subtype":"hook_response","hook_id":"h","hook_name":"check-secrets","hook_event":"PreToolUse","output":"","stdout":"","stderr":"Refusing: .env would be committed\n","exit_code":2,"outcome":"error"}
+{"type":"system","subtype":"hook_response","hook_id":"h1","hook_name":"lint","hook_event":"PostToolUse","outcome":"success","output":"","stdout":"","stderr":"","uuid":"u","session_id":"s"}
+{"type":"system","subtype":"hook_response","hook_name":"fmt","hook_event":"PostToolUse","output":"","stdout":"","stderr":"","exit_code":127,"outcome":"error"}
+{"type":"system","subtype":"hook_response","hook_name":"ok","hook_event":"Stop","output":"","stdout":"","stderr":"","exit_code":0,"outcome":"success"}
+{"type":"system","subtype":"hook_started","hook_id":"h1","hook_name":"lint","hook_event":"PostToolUse","uuid":"u","session_id":"s"}
+{"type":"system","subtype":"informational","content":"Effort lowered to high: your admin caps it","level":"warning"}
+{"type":"system","subtype":"informational","content":"Tip.","level":"suggestion"}
+{"type":"system","subtype":"init","mcp_servers":[{"name":"github","status":"needs-auth"},{"name":"db","status":"failed","error":"spawn psql-mcp ENOENT"},{"name":"docs","status":"connected"},{"name":"old","status":"disabled"}]}
+{"type":"system","subtype":"init","session_id":"abc-123"}
+{"type":"system","subtype":"init","session_id":"s","model":"m","mcp_servers":[{"name":"github","status":"needs-auth"},{"name":"docs","status":"connected"}]}
+{"type":"system","subtype":"init","session_id":"s-1","model":"claude-opus-4-1"}
+{"type":"system","subtype":"init","session_id":"s-1"}
+{"type":"system","subtype":"init","session_id":"s1","mcp_servers":[{"name":"github","status":"needs-auth"},{"name":"db","status":"failed","error":"spawn psql-mcp ENOENT"}]}
+{"type":"system","subtype":"init","slash_commands":["compact","usage","review-pr","exit"],"terminal_slash_commands":["exit"]}
+{"type":"system","subtype":"init","slash_commands":["compact"]}
+{"type":"system","subtype":"init"}
+{"type":"system","subtype":"local_command_output","content":"\u001b[1mUsage\u001b[0m\n5-hour: 42%\r\nWeekly: 10%\n"}
+{"type":"system","subtype":"memory_recall","mode":"select","memories":[{"path":"/home/me/.claude/memory/style.md","scope":"personal"},{"path":"C:\\team\\review-rules.md","scope":"team"}]}
+{"type":"system","subtype":"model_fallback","trigger":"model_not_found","original_model":"claude-nonexistent-9","fallback_model":"claude-sonnet-5-5","content":"Switched to Sonnet 5.5 because claude-nonexistent-9 is not available"}
+{"type":"system","subtype":"model_fallback","trigger":"model_not_found","original_model":"m-gone","fallback_model":"claude-sonnet-5-5","content":"Switched to Sonnet 5.5 because m-gone is not available"}
+{"type":"system","subtype":"model_fallback","trigger":"overloaded","original_model":"claude-opus-5-5","fallback_model":"claude-sonnet-5-5"}
+{"type":"system","subtype":"model_refusal_fallback","direction":"retry","original_model":"a","fallback_model":"b","retracted_message_uuids":["a-1","tr-9"],"content":"x"}
+{"type":"system","subtype":"model_refusal_fallback","direction":"retry","original_model":"a","fallback_model":"b","retracted_message_uuids":["q"],"content":"x"}
+{"type":"system","subtype":"model_refusal_fallback","direction":"revert","original_model":"a","fallback_model":"claude-opus-5-5","content":"x"}
+{"type":"system","subtype":"model_refusal_fallback","trigger":"refusal","direction":"retry","original_model":"claude-opus-5-5","fallback_model":"claude-sonnet-5-5","request_id":null,"api_refusal_explanation":"The request touched a restricted topic","content":"x"}
+{"type":"system","subtype":"model_refusal_no_fallback","original_model":"a","refused_user_message_uuid":"u","content":"x"}
+{"type":"system","subtype":"model_refusal_no_fallback","original_model":"claude-opus-5-5","request_id":null,"api_refusal_category":"cyber","api_refusal_explanation":"\u001b[2mIt asked for working malware\u001b[0m","refused_user_message_uuid":"u-7","content":"x","uuid":"z","session_id":"s"}
+{"type":"system","subtype":"model_refusal_no_fallback","original_model":"m","refused_user_message_uuid":null,"content":"x"}
+{"type":"system","subtype":"notification","key":"k","text":"A rule was skipped","priority":"immediate","uuid":"u","session_id":"s"}
+{"type":"system","subtype":"notification","key":"k","text":"Claude Code 2.1.333 is available","priority":"low","uuid":"u","session_id":"s"}
+{"type":"system","subtype":"notification","key":"k","text":"x","priority":"low","uuid":"u","session_id":"s"}
+{"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"tu_9","decision_reason_type":"classifier","decision_reason":"\u001b[1mIt deletes files\u001b[0m outside the project","message":"Permission denied"}
+{"type":"system","subtype":"permission_denied","tool_name":"Bash","tool_use_id":"tu_r","decision_reason_type":"classifier","decision_reason":"It deletes everything","message":"m"}
+{"type":"system","subtype":"permission_denied","tool_name":"Edit","tool_use_id":"t","decision_reason_type":"rule","message":"Denied by rule Edit(.env)"}
+{"type":"system","subtype":"session_writes_lost","error_code":"ENOSPC","lost":["transcript"]}
+{"type":"system","subtype":"status","permissionMode":"acceptEdits"}
+{"type":"system","subtype":"status","status":"compacting"}
+{"type":"system","subtype":"status","status":null,"permissionMode":"acceptEdits","uuid":"u","session_id":"s1"}
+{"type":"system","subtype":"status","status":null,"permissionMode":"plan","uuid":"u","session_id":"s1"}
+{"type":"system","subtype":"status"}
+{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","output_file":"","summary":"ok"}
+{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed","output_file":"/tmp/b1.out","summary":"212 passed","usage":{"total_tokens":1000,"tool_uses":4,"duration_ms":9000}}
+{"type":"system","subtype":"task_notification","task_id":"bg1","tool_use_id":"tu_bg","status":"stopped","summary":"Stopped","usage":{"total_tokens":0,"tool_uses":1,"duration_ms":900}}
+{"type":"system","subtype":"task_notification","task_id":"early","description":"Before c3code","status":"stopped","output_file":"","summary":""}
+{"type":"system","subtype":"task_notification","task_id":"s1","status":"failed","output_file":"","summary":"It couldn't read the folder."}
+{"type":"system","subtype":"task_progress","task_id":"b1","description":"x","usage":{"total_tokens":900,"tool_uses":3,"duration_ms":4000},"last_tool_name":"Bash"}
+{"type":"system","subtype":"task_started","task_id":"amb","description":"housekeeping","ambient":true}
+{"type":"system","subtype":"task_started","task_id":"b1","description":"Run the tests","is_backgrounded":true}
+{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"tu_1","description":"Run the full\ntest suite","task_type":"local_bash","is_backgrounded":true}
+{"type":"system","subtype":"task_started","task_id":"b2","description":"Watch the build","is_backgrounded":true}
+{"type":"system","subtype":"task_started","task_id":"bg1","tool_use_id":"tu_bg","description":"Run the full test suite","task_type":"local_bash"}
+{"type":"system","subtype":"task_started","task_id":"bgx","tool_use_id":"toolu_9","description":"Run the full test suite","task_type":"local_bash","is_backgrounded":false}
+{"type":"system","subtype":"task_started","task_id":"bgy","tool_use_id":"toolu_8","description":"Watch the logs","task_type":"local_bash","is_backgrounded":true}
+{"type":"system","subtype":"task_started","task_id":"bgz","tool_use_id":"toolu_7","description":"Build it","task_type":"local_bash","is_backgrounded":false}
+{"type":"system","subtype":"task_started","task_id":"s1","description":"Find the auth code","subagent_type":"Explore"}
+{"type":"system","subtype":"task_updated","task_id":"bgx","patch":{"is_backgrounded":true}}
+{"type":"system","subtype":"thinking_tokens","estimated_tokens":1234,"estimated_tokens_delta":1234,"uuid":"u","session_id":"s"}
+{"type":"system","subtype":"thinking_tokens","estimated_tokens":1250000,"estimated_tokens_delta":10,"uuid":"u","session_id":"s"}
+{"type":"system","subtype":"thinking_tokens","estimated_tokens":5,"estimated_tokens_delta":5,"uuid":"u","session_id":"s"}
+{"type":"system","subtype":"vcs_state_changed","kind":"commit","branch":"main","cwd":"/w","uuid":"u","session_id":"s"}
+{"type":"system","subtype":"vcs_state_changed","kind":"merge","cwd":"/w"}
+{"type":"system","subtype":"vcs_state_changed","kind":"push","branch":"main","cwd":"/w"}
+{"type":"thread","id":1}
+{"type":"tool_progress","tool_use_id":"sub1","tool_name":"Read","parent_tool_use_id":"tu0","elapsed_time_seconds":3,"uuid":"u","session_id":"s"}
+{"type":"tool_progress","tool_use_id":"tu1","tool_name":"Bash","parent_tool_use_id":null,"elapsed_time_seconds":12,"uuid":"u","session_id":"s"}
+{"type":"tool_use","id":"c","name":"Bash","input":{"command":"npm test"}}]}}
+{"type":"tool_use","name":"Read","input":{"file_path":"src/app.js"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"2 lines"}]}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"const port = 3000;"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c","content":[{"type":"text","text":"1 passing"}]},{"type":"tool_result","tool_use_id":"b","content":"done"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_a","content":"a b"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_b","content":"nope","is_error":true}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":"ok"}]}}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"tu1","type":"tool_result","content":"[main fc86089] add b","is_error":false}]},"tool_use_result":{"stdout":"[main fc86089] add b","gitOperation":{"commit":{"sha":"fc86089","kind":"committed","branch":"main"},"push":{"branch":"main"}}}}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"tu1","type":"tool_result","content":"ok"}]},"tool_use_result":{"gitOperation":{"commit":{"sha":"fc86089","kind":"committed","branch":"main"},"push":{"branch":"main"}}}}
+{"type":"x"}
