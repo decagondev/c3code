@@ -68,6 +68,8 @@ fuzz: | build
 	$(HOSTCC) $(FUZZ_CFLAGS) -o build/fuzz_stream tests/fuzz/fuzz_stream.c $(FUZZ_STREAM) $(PLATFORM_POSIX) vendor/cJSON.c -lpthread -lutil
 	./build/fuzz_text 3000
 	./build/fuzz_stream 3000 tests/fuzz/stream_lines.txt
+	$(HOSTCC) $(FUZZ_CFLAGS) -o build/fuzz_http tests/fuzz/fuzz_http.c src/core/http.c $(PLATFORM_POSIX) -lpthread -lutil
+	./build/fuzz_http 3000
 
 # The portable modules must not depend on Windows: compile each one natively
 portable-check: | build

@@ -497,7 +497,7 @@ stages M and N.
 | 162 | v3.26 | *Done.* 161. Codex without -c: a project's sandbox policy and a local model given to Codex in thread/start (its sandbox, its config), not as -c overrides, which Codex 0.175 deprecates | 161 |
 | 163 | v3.27 | *Done.* 162. The parsers fuzzed: every text parser (the plain-language checker, the spec, triage, recipes, project notes, a race's verdict, Markdown, the code colouring) and the agents' stream parsers run on random and broken input under the sanitizers, in make test | 162 |
 | 164 | v3.28 | *Done.* 163. Another account's conversation: Claude Code 2.1.341 stops before going on with a conversation started under another account or API key; c3code says so, and sending again goes on with it under this one (--allow-account-switch), on the desktop and c3code-server | 163 |
-| 165 | v3.29 | 164. The server's requests fuzzed: the HTTP request parser (what anyone reaching the port sends before a token is checked) under the sanitizers in make fuzz, and every API call given bodies and queries of every wrong shape in the server check, the server answering after each | 162 |
+| 165 | v3.29 | *Done.* 164. The server's requests fuzzed: the HTTP request parser (what anyone reaching the port sends before a token is checked) under the sanitizers in make fuzz, and every API call given bodies and queries of every wrong shape in the server check, the server answering after each | 162 |
 | 166 | v3.30 | 165. An agent that can't be run: Claude Code 2.1.346 exits with status 126 when npm 12 skipped its install script (and a shell says 126 for a file it can't run); c3code says what that means and what fixes it, on the desktop and c3code-server | 32 |
 
 Release numbers are a guide: a step that turns out bigger can take two releases; the order doesn't change because of it.
@@ -680,7 +680,7 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 161. Codex without -c | Done (v3.26): the desktop, c3code-server (so the remote page and c3 tui). |
 | 162. The parsers fuzzed | Done (v3.27): the portable modules (all of c3code's clients); make test. |
 | 163. Another account's conversation | Done (v3.28): the desktop, c3code-server (so the remote page and c3 tui). |
-| 164. The server's requests fuzzed | Planned (v3.29): the portable core (core/http, which the desktop's remote threads share); c3code-server's checks. |
+| 164. The server's requests fuzzed | Done (v3.29): the portable core (core/http, which the desktop's remote threads share); c3code-server's checks. |
 | 165. An agent that can't be run | Planned (v3.30): the portable core (work/agent_health, which the desktop and c3code-server share). |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
@@ -4003,6 +4003,8 @@ body, no blank line), each cut at every length, through `http_parse`, then `http
 seeds. tests/server/probe_api.py: every API call the server has (read from server.c, so a new one is covered), with
 bodies and queries of every wrong shape; after each, the server must still answer; a failure names the request. A
 block of the server check. It ships whole at v3.29.
+
+*164 done at v3.29.* tests/fuzz/fuzz_http.c (`http_parse` on random requests and every prefix of each, each in a buffer its own size; the query read and decoded; the token compared) in `make fuzz`, three seeds, about 1.2 million inputs in 3 seconds. tests/server/probe_api.py: the server's API calls read from server.c (178 now), each given ten bodies of the wrong shape, ten objects with the fields the server reads set to the wrong types, four queries, and 300 broken requests sent before any token, the server asked after each (about 4,600 requests, two minutes); the server check's last block. Nothing found. Unit tests, the TUI checks and the desktop suite.
 
 ## Round 111: an agent that can't be run (written during v3.27's desktop suite, before its work)
 

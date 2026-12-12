@@ -3504,6 +3504,12 @@ NSW=$(grep -c -- '--allow-account-switch' "$T/acct/fake_claude_args.txt")
 kill -TERM $SPID; wait $SPID 2>/dev/null; rm -f "$T/acct/fake_startup_failure"; start
 api /api/send "{\"id\":$ACT,\"text\":\"account fourth\"}" >/dev/null; wait_idle $ACT >/dev/null
 ok "sent again: gone on with it under this account (--allow-account-switch), and only that once" "grep -q -- '--resume .* --allow-account-switch' '$T/acct/fake_claude_args.txt' && [ $NSW -ge 1 ] && [ \$(grep -c -- '--allow-account-switch' '$T/acct/fake_claude_args.txt') = $NSW ] && api '/api/thread?id=$ACT' | python3 -c \"import json,sys; j=json.load(sys.stdin); m=j['markdown']; sys.exit(0 if j['busy'] is False and m.count('Done in') >= 3 and 'account fourth' in m else 1)\""
+# --- every request of the wrong shape (roadmap 164): each API call given bodies and queries it doesn't expect, broken requests before any token; the server still answers after each (last: it leaves the data folder as the calls left it) ---
+mkdir -p "$T/probe"   # (its own: earlier blocks remove theirs)
+PRT=$(api /api/new "{\"folder\":\"$T/probe\"}" | num id)
+python3 tests/server/probe_api.py $PORT $TOK src/server/server.c $PRT "$T/probe" 1 > "$T/probe.txt" 2>&1
+grep DOWN "$T/probe.txt" | head -3
+ok "every API call, given bodies and queries of every wrong shape, and broken requests before the token: the server answers after each" "grep -qE '^PROBE [0-9]{4,} requests, 1[0-9]{2} calls, 0 down' '$T/probe.txt' && kill -0 $SPID"
 if [ $FAILS -ne 0 ]; then stops; echo "  (how its servers stopped; this test is process $$:)"; sort "$T.stops" 2>/dev/null | uniq -c | sed 's/^/    /'; fi
 rm -f "$T.stops"
 kill -TERM $SPID; wait $SPID 2>/dev/null

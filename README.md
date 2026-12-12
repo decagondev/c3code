@@ -2,6 +2,19 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.29: The server's requests fuzzed (round 110, feature 164; plan of record step 165). Feature 164 is done.
+- `make fuzz` (and so `make test`) now also fuzzes the HTTP
+  request parser, which reads what anyone reaching
+  c3code-server's port sends before the access token is
+  checked: random requests and every part of each, under the
+  sanitizers.
+- The server check now gives every one of c3code-server's API
+  calls bodies and queries of every wrong shape, and sends
+  broken requests before any token; the server must still
+  answer after each. A new call is covered as it's added.
+- Found nothing: no request of the 10,000 tried by hand (under
+  the sanitizers) or the 4,500 in the check stops the server.
+
 v3.28: Another account's conversation (round 109, feature 163; plan of record step 164). Feature 163 is done.
 - Claude Code 2.1.341 stops before going on with a conversation
   that was started under another account or API key. c3code now
