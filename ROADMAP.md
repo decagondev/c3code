@@ -682,6 +682,8 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 163. Another account's conversation | Done (v3.28): the desktop, c3code-server (so the remote page and c3 tui). |
 | 164. The server's requests fuzzed | Done (v3.29): the portable core (core/http, which the desktop's remote threads share); c3code-server's checks. |
 | 165. An agent that can't be run | Done (v3.30): the portable core (work/agent_health, which the desktop and c3code-server share). |
+| 166. Structured findings | Partly done (v3.31): 166a, the portable core. Left: 166b (the desktop), 166c (c3code-server, the remote page, c3 tui). |
+| 167 | v3.31 | *Done.* 166a. A review's findings, the core: work/review_findings, its unit tests and make fuzz | 166 |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -4029,6 +4031,20 @@ Unit tests (the hint, by the code; not for another code), a server check (a star
 fix), the TUI checks and the desktop suite. It ships whole at v3.30.
 
 *165 done at v3.30.* work/agent_health: `agent_exit_hint` says exit code 126 (installed but couldn't run: an install npm 12 left unfinished, or a file that can't be run; do what its message says, or install it again); the desktop says it before its guesses from the words (a message naming a login), c3code-server under the failure. The stand-in Claude's `FAKE_FAIL_CODE`. Unit tests (126 with words and without; another code), a server check (a start that fails with 126), the TUI checks and the desktop suite. (In its desktop suite t143 once missed the next turn's count within its 9 seconds, the first time in 31 runs and nothing v3.30 touched; alone it passed three times of three.)
+
+## Round 112: findings, one shape for every review (written before its work)
+
+The first of the review and pull request rounds (the project board has them: R112 to R118, features 166 to 183).
+c3code's reviews (cross-agent, the review gate, pull requests) answer in prose, which can't be sorted, fixed one at a
+time or followed from one review to the next. So a finding gets a shape first, and the rest builds on it.
+
+**166. Structured findings (M).** work/review_findings (portable): a finding (file and lines, severity, category, title,
+explanation, a replacement, what to ask an agent, a state), the reviewer's prompt, its reply read into findings, saving
+them. A reply that doesn't fit is kept as text, so nothing is lost; a path outside the repository isn't a finding. Unit
+tests and make fuzz. The core first (166a), the desktop's list and diff next (166b), then c3code-server, the remote page
+and c3 tui (166c).
+
+*166a done at v3.31.*
 
 ## Rules against drift
 

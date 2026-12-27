@@ -2,6 +2,17 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.31: A review's findings, the core (round 112, feature 166 slice
+166a; plan of record step 167). Feature 166 is in slices.
+- work/review_findings (portable): one shape for what a review
+  finds (file and lines, severity, category, title, explanation, a
+  replacement, what to ask an agent), the reviewer's prompt, the
+  reply read into findings, and saving them with their states.
+- A reply that isn't only findings, or is cut off, is kept as
+  text beside what could be read.
+- Nothing uses it yet: the desktop is 166b; c3code-server, the
+  remote page and c3 tui are 166c.
+
 v3.30: An agent that can't be run (round 111, feature 165; plan of record step 166). Feature 165 is done.
 - Claude Code 2.1.346 exits with status 126 when npm 12 skipped
   its install script (a shell gives the same status for a file
