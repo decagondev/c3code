@@ -3,6 +3,7 @@
  * says and reads is work/review_gate's (portable, shared with c3code-server); this runs the reviewer and asks. */
 #include "app/c3.h"
 #include "work/review_gate.h"
+#include "work/review_findings.h"
 
 typedef struct { int helper, tid; CommitJob *job; } GatePending;
 static GatePending g_gate[8];
@@ -28,7 +29,12 @@ static void gate_start(Thread *t, CommitJob *j)   /* the commit waits; a read-on
     const char *dm = route_model(sc->provider, ROLE_DEEP);
     if (dm) snprintf(sc->model_sel, sizeof sc->model_sel, "%s", dm);
     char *pr = review_gate_prompt(agents, untracked, diff);   /* work/review_gate */
-    send_text(sc, pr, NULL, NULL);
+    static const char *as = "\nWith CHANGES, give the problems not as that list but as JSON after the first line. ";
+    size_t cap = strlen(pr) + strlen(as) + strlen(rf_reply_shape()) + 1;
+    char *both = malloc(cap);
+    snprintf(both, cap, "%s%s%s", pr, as, rf_reply_shape());
+    send_text(sc, both, NULL, NULL);
+    free(both);
     free(pr);
     free(diff); free(untracked); free(agents);
     g_gate[g_ngate++] = (GatePending){ sc->id, t->id, j };
@@ -57,6 +63,17 @@ static void gate_done(Thread *sc)
     if (!t) { free(j->msg); free(j->before_commit); free(j); free(reply); return; }
     RgVerdict rv;
     review_gate_parse(reply, &rv);   /* work/review_gate: the first line that says APPROVE or CHANGES (agents may narrate before it) */
+    {   /* findings, kept with the thread and said as a list (roadmap 166) */
+        RfReview r;
+        rf_parse(reply, &r);
+        if (r.n && rv.verdict == RG_CHANGES) {
+            free(rv.findings);
+            rv.findings = rf_markdown(&r);
+            rv.nfindings = r.n;
+        }
+        if (r.n || rv.verdict == RG_APPROVE) findings_set(t, &r);
+        rf_free(&r);
+    }
     char *said = review_gate_summary(&rv);
     log_c3(t, "info", said);
     free(said);
@@ -73,7 +90,7 @@ static void gate_done(Thread *sc)
         if (c == RG_COMMIT) { commit_job_start(j); j = NULL; }
         else if (c == RG_SEND) {
             char *fix = review_gate_fix_message(&rv);
-            if (t->session.busy) composer_set(fix); else send_text(t, fix, NULL, NULL);
+            if (t->session.busy) composer_set(fix); else { send_text(t, fix, NULL, NULL); findings_sent(t); }
             free(fix);
         }
     }
