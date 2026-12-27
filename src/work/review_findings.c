@@ -16,6 +16,17 @@ const char *rf_severity_name(int s) { return s >= 0 && s < RF_NSEVERITY ? k_seve
 const char *rf_category_name(int c) { return c >= 0 && c < RF_NCATEGORY ? k_category[c] : k_category[RF_CORRECTNESS]; }
 const char *rf_state_name(int s) { return s >= 0 && s < RF_NSTATE ? k_state[s] : k_state[RF_OPEN]; }
 
+const char *rf_reply_shape(void)
+{
+    return "Reply with only this JSON, with an empty list if you find nothing:\n"
+           "{\"findings\": [{\"file\": \"path in the repository\", \"line\": 1, \"end_line\": 1, "
+           "\"severity\": \"one of critical, major, minor, trivial\", "
+           "\"category\": \"one of security, correctness, data, stability, performance, maintainability\", "
+           "\"title\": \"one line\", \"explanation\": \"what's wrong and why\", "
+           "\"replacement\": \"new text for those lines, only if you're sure; else leave it out\", "
+           "\"fix_prompt\": \"what to ask a coding agent to do\"}]}";
+}
+
 char *rf_prompt(const char *rules, const char *diff)
 {
     size_t dl = diff ? strlen(diff) : 0;
@@ -27,15 +38,9 @@ char *rf_prompt(const char *rules, const char *diff)
     snprintf(o, cap,
         "Review these changes. Look for bugs, security problems, lost or corrupted data, missing error handling and breaks "
         "of the project's rules. Don't change any files.\n\n"
-        "Reply with only this JSON, with an empty list if you find nothing:\n"
-        "{\"findings\": [{\"file\": \"path in the repository\", \"line\": 1, \"end_line\": 1, "
-        "\"severity\": \"one of critical, major, minor, trivial\", "
-        "\"category\": \"one of security, correctness, data, stability, performance, maintainability\", "
-        "\"title\": \"one line\", \"explanation\": \"what's wrong and why\", "
-        "\"replacement\": \"new text for those lines, only if you're sure; else leave it out\", "
-        "\"fix_prompt\": \"what to ask a coding agent to do\"}]}\n\n"
+        "%s\n\n"
         "The project's rules:\n%.*s\n\nThe diff%s:\n%.*s\n",
-        RF_RULES_CAP, rules && *rules ? rules : "(none)",
+        rf_reply_shape(), RF_RULES_CAP, rules && *rules ? rules : "(none)",
         cut ? " (its first 20,000 characters: it's longer; say so if what's cut could matter)" : "",
         (int)dl, diff ? diff : "");
     return o;
@@ -214,6 +219,69 @@ static int order(const void *a, const void *b)
 }
 
 void rf_sort(RfReview *r) { if (r->n > 1) qsort(r->f, (size_t)r->n, sizeof *r->f, order); }
+
+int rf_shows(const RfFinding *f, int severity)
+{
+    if (severity >= RF_EVERY) return 1;
+    return f->severity <= severity && f->state != RF_RESOLVED && f->state != RF_DISMISSED;
+}
+
+void rf_counts(const RfReview *r, char *out, size_t cap)
+{
+    int by[RF_NSEVERITY] = { 0 };
+    for (int i = 0; i < r->n; i++) by[r->f[i].severity]++;
+    if (!r->n) { snprintf(out, cap, "no findings"); return; }
+    size_t n = (size_t)snprintf(out, cap, "%d finding%s (", r->n, r->n == 1 ? "" : "s");
+    const char *sep = "";
+    for (int s = 0; s < RF_NSEVERITY && n < cap; s++) {
+        if (!by[s]) continue;
+        n += (size_t)snprintf(out + n, cap - n, "%s%d %s", sep, by[s], k_severity[s]);
+        sep = ", ";
+    }
+    if (n < cap) snprintf(out + n, cap - n, ")");
+}
+
+char *rf_markdown(const RfReview *r)
+{
+    size_t cap = 64, n = 0;
+    for (int i = 0; i < r->n; i++) cap += strlen(r->f[i].file) + strlen(r->f[i].title) + strlen(r->f[i].explanation) + 128;
+    char *o = malloc(cap);
+    if (!o) return NULL;
+    o[0] = 0;
+    for (int i = 0; i < r->n; i++) {
+        const RfFinding *f = &r->f[i];
+        char at[64] = "";
+        if (f->line && f->end_line > f->line) snprintf(at, sizeof at, ", lines %d-%d", f->line, f->end_line);
+        else if (f->line) snprintf(at, sizeof at, ", line %d", f->line);
+        n += (size_t)snprintf(o + n, cap - n, "%d. [%s, %s] %s%s: %s\n", i + 1, rf_severity_name(f->severity),
+                              rf_category_name(f->category), f->file, at, f->title);
+        if (*f->explanation) n += (size_t)snprintf(o + n, cap - n, "   %s\n", f->explanation);
+    }
+    return o;
+}
+
+int rf_diff_row(const char *diff, int line)
+{
+    if (!diff || line < 1) return -1;
+    const char *p = strncmp(diff, "@@", 2) ? strstr(diff, "\n@@") : diff;
+    int hunks = p != NULL, row = 0, at = 1;
+    if (!p) p = diff;
+    else if (*p == '\n') p++;
+    while (*p) {
+        if (hunks && !strncmp(p, "@@", 2)) {
+            const char *plus = strchr(p, '+');
+            at = plus ? atoi(plus + 1) : 1;
+        } else if (*p != '-' && *p != '\\') {
+            if (at == line) return row;
+            at++;
+        }
+        const char *nl = strchr(p, '\n');
+        if (!nl) break;
+        p = nl + 1;
+        row++;
+    }
+    return -1;
+}
 
 cJSON *rf_to_json(const RfReview *r)
 {

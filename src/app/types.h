@@ -188,6 +188,7 @@ typedef struct Thread {
     char *carry;                  /* context for the next message to the agent (a rewound thread's earlier conversation) */
     Turn tn;                      /* the agent's session on the turn engine (engine/turn), when its provider runs on it */
     cJSON *review;                /* review comments (git/review_notes.c), saved with the thread */
+    cJSON *findings;              /* a review's findings (features/findings.c), saved with the thread */
     char ci_summary[120];         /* the last CI check's result (features/ci_checks.c) */
     char test_summary[40];        /* the last test run after changes (work/project_tests.c) */
     char after_uid[40]; char *after_msg;   /* a message waiting for another thread's turn to end (features/pipeline.c) */
@@ -351,7 +352,7 @@ struct UndoJob { int tid; wchar_t folder[MAX_PATH]; char commit[48], redo[48]; i
 
 typedef struct { char path[512]; char x, y; int add, del; int risk; char risk_why[160]; } RvFile;
 
-enum { RV_REVERT = 1, RV_STAGE, RV_REVERT_ALL, RV_REFRESH, RV_COMMIT, RV_COMMENTS, RV_EDIT };
+enum { RV_REVERT = 1, RV_STAGE, RV_REVERT_ALL, RV_REFRESH, RV_COMMIT, RV_COMMENTS, RV_EDIT, RV_FILTER };
 
 struct CommitJob { int tid; wchar_t folder[MAX_PATH]; char *msg; int action; BOOL stage_all, skip_commit; char out[700]; BOOL ok; char pr_url[300]; char *before_commit;     BOOL pushed;                  /* the push went through (announced as EV_PUSHED) */
 };

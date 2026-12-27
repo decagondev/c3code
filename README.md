@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.32: A review's findings on the desktop (round 112, feature 166
+slice 166b; plan of record step 168). Feature 166 is in slices.
+- Review changes lists a thread's findings under its files, most
+  severe first. Picking one shows its file, highlights its line and
+  says the finding under it. A button filters by severity, and by
+  whether settled ones show; a right-click resolves, dismisses or
+  reopens one. Screen readers read the list.
+- A cross-agent review and the review gate now ask for findings
+  and keep them with the thread. Feedback goes back to the agent as
+  a list. A reply in prose is sent as it was before.
+- c3code-server, the remote page and c3 tui are 166c.
+
 v3.31: A review's findings, the core (round 112, feature 166 slice
 166a; plan of record step 167). Feature 166 is in slices.
 - work/review_findings (portable): one shape for what a review

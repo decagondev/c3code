@@ -264,6 +264,12 @@ void pal_open_with(const char *query);
 void project_menu(int pidx, POINT pt);
 Thread *thread_by_uid(const char *uid);
 void start_review(Thread *t, int provider, const char *ckpt);
+/* features/findings.c */
+struct RfReview;
+char *findings_reply(Thread *t);
+void findings_set(Thread *t, struct RfReview *r);
+void findings_state(Thread *t, int i, int state);
+void findings_sent(Thread *t);
 void review_menu(Thread *t, const char *ckpt, POINT pt);
 void send_review_back(Thread *rv);
 Thread *worktree_thread(const wchar_t *folder, int provider, const wchar_t *name, BOOL quiet);

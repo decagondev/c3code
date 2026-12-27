@@ -1,5 +1,6 @@
 #include "app/c3.h"
 #include "work/cross_review.h"
+#include "work/review_findings.h"
 
 /* this file's own functions */
 static char *review_turn_request(Thread *t, const char *ckpt);
@@ -46,6 +47,13 @@ void start_review(Thread *t, int provider, const char *ckpt)
     char *prompt = xr_request(k_prov_names_a[t->provider], req, diff);   /* (work/cross_review, roadmap 131) */
     free(req);
     free(diff);
+    {   /* and as findings (work/review_findings, roadmap 166) */
+        size_t cap = strlen(prompt) + strlen(rf_reply_shape()) + 4;
+        char *both = malloc(cap);
+        snprintf(both, cap, "%s\n\n%s", prompt, rf_reply_shape());
+        free(prompt);
+        prompt = both;
+    }
     /* the reviewer: same folder, read-only where the agent has such a mode */
     Thread *n = thread_new(WT(t->folder), provider == PROV_CLAUDE ? 2 : provider == PROV_CODEX ? 2 : 0, provider);
     if (!n) { free(prompt); return; }
@@ -90,14 +98,13 @@ void send_review_back(Thread *rv)
     Thread *orig = thread_by_uid(rv->review_of);
     if (!orig) { wcscpy(g_flash, L"The original thread is gone"); g_flash_tick = GetTickCount(); return; }
     if (orig->session.busy) { wcscpy(g_flash, L"That thread is working: send the feedback when it's done"); g_flash_tick = GetTickCount(); return; }
-    int n = 0;
-    char *storage = NULL, **v = log_lines(rv, &n, &storage);
-    int from = n - 1;
-    while (from > 0 && !line_is_user(v[from])) from--;
-    char *fb = n ? reply_text(v, from, n) : NULL;
-    free(v);
-    free(storage);
+    char *fb = findings_reply(rv);
     if (!fb || !*fb) { free(fb); return; }
+    RfReview r;
+    rf_parse(fb, &r);
+    if (r.n) { free(fb); fb = rf_markdown(&r); findings_sent(orig); }
+    else if (!r.text) { rf_free(&r); free(fb); wcscpy(g_flash, L"The review found nothing to send"); g_flash_tick = GetTickCount(); return; }
+    rf_free(&r);
     char *msg = xr_feedback(k_prov_names_a[rv->provider], fb);   /* (work/cross_review, roadmap 131) */
     free(fb);
     thread_select(orig);

@@ -185,6 +185,7 @@ void save_index(void)
         if (t->board_stage) cJSON_AddNumberToObject(o, "board", t->board_stage);
         if (t->nbm) { cJSON *bm = cJSON_AddArrayToObject(o, "bookmarks"); for (int k = 0; k < t->nbm; k++) cJSON_AddItemToArray(bm, cJSON_CreateNumber(t->bookmarks[k])); }
         if (cJSON_GetArraySize(t->review)) cJSON_AddItemToObject(o, "review", cJSON_Duplicate(t->review, 1));   /* git/review_notes.c */
+        if (t->findings) cJSON_AddItemToObject(o, "findings", cJSON_Duplicate(t->findings, 1));   /* features/findings.c */
         if (t->budget > 0) cJSON_AddNumberToObject(o, "budget", t->budget);
         if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);
         if (t->pub_id) { cJSON *pb = cJSON_AddObjectToObject(o, "published"); cJSON_AddStringToObject(pb, "host", t->pub_host); cJSON_AddNumberToObject(pb, "port", t->pub_port);
@@ -308,6 +309,7 @@ void load_index(void)
         { const cJSON *lb = cJSON_GetObjectItemCaseSensitive(o, "label"); t->label = cJSON_IsNumber(lb) && lb->valueint > 0 && lb->valueint < 6 ? lb->valueint : 0; }
         { const cJSON *bm; t->nbm = 0; cJSON_ArrayForEach(bm, cJSON_GetObjectItemCaseSensitive(o, "bookmarks")) if (cJSON_IsNumber(bm) && t->nbm < 64) t->bookmarks[t->nbm++] = bm->valueint; }
         { const cJSON *rv = cJSON_GetObjectItemCaseSensitive(o, "review"); if (cJSON_IsArray(rv)) t->review = cJSON_Duplicate(rv, 1); }
+        { const cJSON *fd = cJSON_GetObjectItemCaseSensitive(o, "findings"); if (cJSON_IsObject(fd)) t->findings = cJSON_Duplicate(fd, 1); }
         { double bg = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "budget")); t->budget = bg == bg && bg > 0 ? bg : 0; }
         if (jstr(o, "linear")) snprintf(t->linear_id, sizeof t->linear_id, "%s", jstr(o, "linear"));
         { const cJSON *rm = cJSON_GetObjectItemCaseSensitive(o, "remote");
