@@ -32,27 +32,14 @@ void findings_set(Thread *t, RfReview *r)
     if (g_reviewwin && g_review_tid == t->id) review_reload();
 }
 
-static void set_state(cJSON *f, int state)
-{
-    cJSON_DeleteItemFromObjectCaseSensitive(f, "state");
-    cJSON_AddStringToObject(f, "state", rf_state_name(state));
-}
-
 void findings_state(Thread *t, int i, int state)
 {
-    cJSON *f = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(t->findings, "findings"), i);
-    if (!f) return;
-    set_state(f, state);
-    save_index();
+    if (rf_json_set_state(t->findings, i, state)) save_index();
 }
 
 void findings_sent(Thread *t)   /* the open ones have gone to the agent */
 {
-    cJSON *f;
-    cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(t->findings, "findings")) {
-        const char *s = jstr(f, "state");
-        if (s && !strcmp(s, rf_state_name(RF_OPEN))) set_state(f, RF_SENT);
-    }
+    rf_json_sent(t->findings);
     save_index();
 }
 

@@ -14,12 +14,12 @@
 #include <time.h>
 
 enum { F_SIDEBAR, F_COMPOSER, F_CONVERSATION };
-enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_LINEAR, C_NOTES, C_LIN_IMPORT, C_SP_SAVE, C_BM_LAST, C_BM_LIST, C_LIN_SPEC_SEND, C_LIN_SPEC_ADD, C_LIN_DONE, C_AWAY, C_SEARCH, C_OVERVIEW, C_EXPORT, C_AFTER, C_AFTER_CANCEL, C_RESEND, C_DOCTOR, C_SPEND_CSV, C_XREVIEW, C_XREVIEW_BACK, C_PCTX, C_PCTX_DRAFT, C_HISTORY, C_NEW_LIKE, C_WALK, C_ROUTING, C_PSET, C_SHARE_PAGE, C_REPLAY, C_BP_START, C_BP_LIST, C_GH2LIN, C_LIN2GH, C_TRIAGE, C_RALPH, C_TRIAGE_START, C_TRI_FIX, C_TRI_LABEL, C_WT_MERGE, C_WT_DISCARD, C_PEOPLE, C_HO_REMOVE, C_LOCAL_ADD, C_LOCAL_REMOVE, C_HEALTH, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
+enum { C_NEW = 1, C_STOP, C_SIDEBAR, C_THEME, C_NEXT_WAITING, C_APPROVAL, C_QUIT, C_REVIEW, C_SPENDING, C_HELP, C_REWIND, C_CONTEXT, C_OUTLINE, C_INTENT, C_UNDO, C_REDO, C_LOOPS, C_LOOP_START, C_RACES, C_RACE_START, C_BOARD, C_SPEC, C_SPEC_NEXT, C_SPEC_LOOP, C_MEM_SEARCH, C_MEM_GIVE, C_PUSH, C_PR, C_PLUGINS, C_PLUGINS_RELOAD, C_SHARE, C_COMMENT, C_COMMENT_SEND, C_PERSON_ADD, C_TAKEOVER, C_PACK_ADD, C_PACKS, C_PACK_UPDATE, C_PACK_RULES, C_PACK_REMOVE, C_HANDOFF, C_HANDOFFS, C_TEAM, C_GOAL, C_LOCAL, C_TRACES, C_TX, C_TV, C_TL, C_PL_THREAD, C_PL_PROJECT, C_PL_TIGHTEN, C_PL_CHECK, C_PL_HANDBACK, C_PL_TRIAL, C_PL_TRIAL_REPORT, C_GATE, C_GATE_ANSWER, C_AGENT_CMDS, C_SIGNIN_CLAUDE, C_SIGNIN_CODEX, C_STOP_TASK, C_USE_MODEL, C_MCP_FIX, C_MODE, C_TASK_OUT, C_HOOKS, C_PERMS, C_SETUP, C_SKILLS, C_CODEX_REVIEW, C_CODEX_GOAL, C_CODEX_GOAL_ACT, C_FORGET_RULE, C_COMPACT, C_SIDE, C_UNSTEER, C_FAST, C_FALLBACK, C_TO_BG, C_CL_STATUS, C_CD, C_CD_TRUST, C_REPO_ADD, C_REPO_REMOVE, C_REASONING, C_CI, C_CI_FIX, C_PRS, C_BUDGET, C_FIX, C_INSIGHTS, C_NEXT, C_SHARPEN, C_UNSHARPEN, C_TESTS, C_AUTOS, C_NOTIFY, C_LINEAR, C_NOTES, C_LIN_IMPORT, C_SP_SAVE, C_BM_LAST, C_BM_LIST, C_LIN_SPEC_SEND, C_LIN_SPEC_ADD, C_LIN_DONE, C_AWAY, C_SEARCH, C_OVERVIEW, C_EXPORT, C_AFTER, C_AFTER_CANCEL, C_RESEND, C_DOCTOR, C_SPEND_CSV, C_XREVIEW, C_XREVIEW_BACK, C_PCTX, C_PCTX_DRAFT, C_HISTORY, C_NEW_LIKE, C_WALK, C_ROUTING, C_PSET, C_SHARE_PAGE, C_REPLAY, C_BP_START, C_BP_LIST, C_GH2LIN, C_LIN2GH, C_TRIAGE, C_RALPH, C_TRIAGE_START, C_TRI_FIX, C_TRI_LABEL, C_WT_MERGE, C_WT_DISCARD, C_PEOPLE, C_HO_REMOVE, C_LOCAL_ADD, C_LOCAL_REMOVE, C_HEALTH, C_FINDINGS, C_SUGGEST = 200, C_PLUGIN = 300 };   /* (room for the commands before them) */   /* C_PLUGIN + i: a plugin's command */
 static const struct { const char *label; int cmd, action; } k_cmd_defs[] = {   /* the palette: hints from the keymap */
     { "New thread", C_NEW, A_NEW }, { "Stop this turn", C_STOP, A_STOP }, { "Answer the approval", C_APPROVAL, A_APPROVAL },
     { "The agent's own commands and skills\xE2\x80\xA6", C_AGENT_CMDS, -1 }, { "Sign in to Claude Code (on the server)\xE2\x80\xA6", C_SIGNIN_CLAUDE, -1 }, { "Sign in to Codex (on the server)\xE2\x80\xA6", C_SIGNIN_CODEX, -1 }, { "Stop a background task\xE2\x80\xA6", C_STOP_TASK, -1 }, { "Use another model on this thread\xE2\x80\xA6", C_USE_MODEL, -1 }, { "Fix an MCP server\xE2\x80\xA6", C_MCP_FIX, -1 }, { "Switch this thread's mode\xE2\x80\xA6", C_MODE, -1 }, { "Show a background task's output\xE2\x80\xA6", C_TASK_OUT, -1 }, { "Which hooks run here?", C_HOOKS, -1 }, { "What may the agent do here?", C_PERMS, -1 }, { "Forget a rule Claude Code keeps\xE2\x80\xA6", C_FORGET_RULE, -1 }, { "Where Claude Code compacts\xE2\x80\xA6", C_COMPACT, -1 }, { "Ask on the side\xE2\x80\xA6", C_SIDE, -1 }, { "Take back the message sent while it works", C_UNSTEER, -1 }, { "Turn Fast on or off", C_FAST, -1 }, { "Another model when Claude's fails\xE2\x80\xA6", C_FALLBACK, -1 }, { "Send to background (what Claude Code runs now)", C_TO_BG, -1 }, { "Claude Code's status", C_CL_STATUS, -1 }, { "Move this thread to another folder\xE2\x80\xA6", C_CD, -1 }, { "Trust the folder Claude Code asked about", C_CD_TRUST, -1 }, { "Work in another repository too\xE2\x80\xA6", C_REPO_ADD, -1 }, { "Remove one of this thread's other repositories\xE2\x80\xA6", C_REPO_REMOVE, -1 }, { "Show or hide the agent's reasoning", C_REASONING, -1 }, { "Check CI for this branch", C_CI, -1 }, { "Ask the agent to fix the failing checks", C_CI_FIX, -1 }, { "Pull requests\xE2\x80\xA6", C_PRS, -1 }, { "Limit this thread's spending\xE2\x80\xA6", C_BUDGET, -1 }, { "Ask the agent to fix the last error", C_FIX, -1 }, { "Cost and cache for this thread", C_INSIGHTS, -1 }, { "What to do next\xE2\x80\xA6", C_NEXT, -1 }, { "Set Codex up like Claude Code\xE2\x80\xA6", C_SETUP, -1 }, { "Turn a Codex skill off or on\xE2\x80\xA6", C_SKILLS, -1 }, { "Have Codex review the changes\xE2\x80\xA6", C_CODEX_REVIEW, -1 }, { "Give Codex a goal\xE2\x80\xA6", C_CODEX_GOAL, -1 }, { "Pause, resume or clear Codex's goal\xE2\x80\xA6", C_CODEX_GOAL_ACT, -1 },
     { "Next thread that needs you", C_NEXT_WAITING, A_NEXT_WAITING }, { "Show or hide the threads", C_SIDEBAR, A_SIDEBAR },
-    { "Review the changes", C_REVIEW, A_REVIEW }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
+    { "Review the changes", C_REVIEW, A_REVIEW }, { "Review findings\xE2\x80\xA6", C_FINDINGS, -1 }, { "What's in the context?", C_CONTEXT, -1 }, { "Outline of this thread", C_OUTLINE, -1 }, { "Undo the last turn\xE2\x80\xA6", C_UNDO, -1 }, { "Redo the undo", C_REDO, -1 },
     { "Loops", C_LOOPS, -1 }, { "Start a loop on this thread\xE2\x80\xA6", C_LOOP_START, -1 }, { "Work toward a goal\xE2\x80\xA6", C_GOAL, -1 }, { "Local models: use one on this thread\xE2\x80\xA6", C_LOCAL, -1 }, { "Traces\xE2\x80\xA6", C_TRACES, -1 }, { "Trace export: send them to\xE2\x80\xA6", C_TX, -1 }, { "Traces: the viewer", C_TV, -1 }, { "Traces: run a tracing tool locally\xE2\x80\xA6", C_TL, -1 },
     { "Plain language: for this thread\xE2\x80\xA6", C_PL_THREAD, -1 }, { "Plain language: for this project\xE2\x80\xA6", C_PL_PROJECT, -1 }, { "Tighten this to plain language (STE)", C_PL_TIGHTEN, -1 }, { "Sharpen this prompt: a clear brief", C_SHARPEN, -1 }, { "Restore my original prompt", C_UNSHARPEN, -1 }, { "Set the test command\xE2\x80\xA6", C_TESTS, -1 }, { "Automations", C_AUTOS, -1 }, { "Phone notifications\xE2\x80\xA6", C_NOTIFY, -1 }, { "Linear issues\xE2\x80\xA6", C_LINEAR, -1 }, { "Import Linear issues to the board\xE2\x80\xA6", C_LIN_IMPORT, -1 }, { "Suggest project notes from this thread", C_NOTES, -1 }, { "Save this thread as a prompt\xE2\x80\xA6", C_SP_SAVE, -1 }, { "Bookmark the last reply", C_BM_LAST, -1 }, { "Bookmarks\xE2\x80\xA6", C_BM_LIST, -1 }, { "Send the spec's open items to Linear\xE2\x80\xA6", C_LIN_SPEC_SEND, -1 }, { "Add a Linear issue's sub-issues to the spec\xE2\x80\xA6", C_LIN_SPEC_ADD, -1 }, { "Mark the Linear issue Done", C_LIN_DONE, -1 }, { "What happened while I was away", C_AWAY, -1 }, { "Search inside conversations\xE2\x80\xA6", C_SEARCH, -1 }, { "Changes across projects\xE2\x80\xA6", C_OVERVIEW, -1 }, { "Export this thread to Markdown\xE2\x80\xA6", C_EXPORT, -1 }, { "Send this after another thread's turn\xE2\x80\xA6", C_AFTER, -1 }, { "Cancel the queued message", C_AFTER_CANCEL, -1 }, { "Resend my last message with another model\xE2\x80\xA6", C_RESEND, -1 }, { "Agent doctor", C_DOCTOR, -1 }, { "Export the spending as CSV\xE2\x80\xA6", C_SPEND_CSV, -1 }, { "Ask another agent to review the last turn\xE2\x80\xA6", C_XREVIEW, -1 }, { "Send the review back", C_XREVIEW_BACK, -1 }, { "Project context (AGENTS.md)", C_PCTX, -1 }, { "Have the agent draft AGENTS.md", C_PCTX_DRAFT, -1 }, { "Search your past messages\xE2\x80\xA6", C_HISTORY, -1 }, { "New thread like this one", C_NEW_LIKE, -1 }, { "Ask the agent to walk me through its changes", C_WALK, -1 }, { "Model routing\xE2\x80\xA6", C_ROUTING, -1 }, { "Project settings\xE2\x80\xA6", C_PSET, -1 }, { "Export this thread as a web page\xE2\x80\xA6", C_SHARE_PAGE, -1 }, { "Replay the last turn", C_REPLAY, -1 }, { "Start a background process\xE2\x80\xA6", C_BP_START, -1 }, { "Background processes", C_BP_LIST, -1 }, { "Copy GitHub issues to Linear\xE2\x80\xA6", C_GH2LIN, -1 }, { "Copy a Linear issue to GitHub\xE2\x80\xA6", C_LIN2GH, -1 }, { "Ticket triage results", C_TRIAGE, -1 }, { "Start a Ralph loop\xE2\x80\xA6", C_RALPH, -1 }, { "Triage tickets\xE2\x80\xA6", C_TRIAGE_START, -1 }, { "Fix triaged tickets\xE2\x80\xA6", C_TRI_FIX, -1 }, { "Label triaged tickets on GitHub\xE2\x80\xA6", C_TRI_LABEL, -1 }, { "Merge this worktree into its project", C_WT_MERGE, -1 }, { "Discard this worktree\xE2\x80\xA6", C_WT_DISCARD, -1 }, { "People on this server\xE2\x80\xA6", C_PEOPLE, -1 }, { "Remove a handoff\xE2\x80\xA6", C_HO_REMOVE, -1 }, { "Local models: add an endpoint\xE2\x80\xA6", C_LOCAL_ADD, -1 }, { "Local models: remove an endpoint\xE2\x80\xA6", C_LOCAL_REMOVE, -1 }, { "Usage limits and sign-in", C_HEALTH, -1 },
     { "Plain language: check the last reply", C_PL_CHECK, -1 }, { "Plain language: hand back the worst sentences (or not)", C_PL_HANDBACK, -1 },
@@ -64,6 +64,7 @@ struct MainScreen {
     EngChange *chg; ListItem rli[256]; char rright[256][40]; ListView rlv;
     char *diff; TLines dlines; TextView dview; TextInput commitmsg; Modal confirm; char confirm_body[700];
     int spending; EngSpending sp; int sp_ok;   /* the spending view */
+    RfReview rf; int rf_sev, rf_sel; PalItem fnd_items[RF_MAX + 1]; char fnd_label[RF_MAX][160], fnd_detail[RF_MAX][200];   /* findings (roadmap 166c): the filter, the one picked (-1) */
     int explaining; TLines elines; int elines_w; char *explain_md;   /* the review's right pane: the explanation, not the diff */
     Keymap km; PalItem cmds[160 + 40]; int help; char sugg[3][220]; int ncmds;
     Intent intent; char intent_label[340];   /* a request in plain words (work/intent), pinned first in the palette */
@@ -384,6 +385,34 @@ static void ask_send(MainScreen *m, const char *action)
     memset(m->ask_val, 0, sizeof m->ask_val);
 }
 
+static const RfFinding *picked(const MainScreen *m) { return m->rf_sel >= 0 && m->rf_sel < m->rf.n ? &m->rf.f[m->rf_sel] : NULL; }
+
+static void wrapped_add(TLines *ls, const char *text, Style st)   /* at 72 columns, by words (the view doesn't wrap) */
+{
+    while (*text) {
+        size_t n = strcspn(text, "\n"), take = n;
+        if (take > 72) { take = 72; while (take > 20 && text[take] != ' ') take--; if (take == 20) take = 72; while (take && ((unsigned char)text[take] & 0xC0) == 0x80) take--; }
+        tline_add(tlines_new_line(ls), text, take, st);
+        text += take;
+        if (*text == ' ' || *text == '\n') text++;
+    }
+}
+
+static void finding_add(MainScreen *m, const RfFinding *f)   /* the picked finding, said */
+{
+    char where[700];
+    if (f->line) snprintf(where, sizeof where, "%s:%d \xC2\xB7 %s, %s \xC2\xB7 %s", f->file, f->line, rf_severity_name(f->severity), rf_category_name(f->category), rf_state_name(f->state));
+    else snprintf(where, sizeof where, "%s \xC2\xB7 %s, %s \xC2\xB7 %s", f->file, rf_severity_name(f->severity), rf_category_name(f->category), rf_state_name(f->state));
+    wrapped_add(&m->dlines, f->title, m->th->heading);
+    tlines_add_text(&m->dlines, where, m->th->dim);
+    wrapped_add(&m->dlines, f->explanation, m->th->text);
+    if (f->replacement) {
+        tlines_add_text(&m->dlines, *f->replacement ? "Suggested replacement:" : "Suggested: delete these lines.", m->th->dim);
+        if (*f->replacement) tlines_add_text(&m->dlines, f->replacement, m->th->code);
+    }
+    tlines_add_text(&m->dlines, "d dismiss \xC2\xB7 s resolve \xC2\xB7 o reopen", m->th->dim);
+}
+
 static void diff_load(MainScreen *m)   /* the selected file's diff, coloured line by line */
 {
     free(m->diff);
@@ -391,8 +420,17 @@ static void diff_load(MainScreen *m)   /* the selected file's diff, coloured lin
     tlines_clear(&m->dlines);
     m->dview.top = 0;
     m->dview.follow = 0;
+    const RfFinding *pick = picked(m);
+    int here = pick && m->nchg > 0 && m->rlv.sel < m->nchg && !strcmp(pick->file, m->chg[m->rlv.sel].path);
+    if (pick && !here) {
+        finding_add(m, pick);
+        tlines_add_text(&m->dlines, "This file has no uncommitted changes.", m->th->dim);
+        return;
+    }
     if (m->nchg <= 0 || m->rlv.sel >= m->nchg) return;
     m->diff = m->e->diff(m->e, m->cur, m->chg[m->rlv.sel].path);
+    int at = here ? rf_diff_row(m->diff, pick->line) : -1, row = 0, hunk = -1;   /* rows from the first "@@" */
+    if (here && at < 0) finding_add(m, pick);
     for (const char *p = m->diff ? m->diff : ""; *p; ) {
         const char *nl = strchr(p, '\n');
         size_t n = nl ? (size_t)(nl - p) : strlen(p);
@@ -402,14 +440,29 @@ static void diff_load(MainScreen *m)   /* the selected file's diff, coloured lin
         else if (n && p[0] == '-') st = m->th->err;
         else if (n >= 2 && !strncmp(p, "@@", 2)) st = m->th->accent;
         else if (n >= 5 && (!strncmp(p, "diff ", 5) || !strncmp(p, "index", 5) || !strncmp(p, "new f", 5))) st = m->th->dim;
+        if (hunk < 0 && n >= 2 && !strncmp(p, "@@", 2)) hunk = row;
+        int lit = at >= 0 && (hunk >= 0 ? row - hunk == at : !strstr(m->diff, "@@") && row == at);
+        if (lit) { st.bg = m->th->sel.bg; m->dview.top = m->dlines.n > 5 ? m->dlines.n - 5 : 0; }
         tline_add(tlines_new_line(&m->dlines), p, n, st);
+        if (lit) finding_add(m, pick);
+        row++;
         if (!nl) break;
         p = nl + 1;
     }
 }
 
+static int findings_load(MainScreen *m)
+{
+    char err[200] = "";
+    rf_free(&m->rf);
+    int n = m->e->findings && m->cur ? m->e->findings(m->e, m->cur, -1, NULL, &m->rf, err, sizeof err) : -1;
+    if (m->rf_sel >= m->rf.n) m->rf_sel = -1;
+    return n;
+}
+
 static void review_load(MainScreen *m)   /* the folder's changes, from the engine */
 {
+    if (m->rf_sel >= 0) findings_load(m);
     free(m->chg);
     m->chg = NULL;
     m->nchg = m->cur ? m->e->changes(m->e, m->cur, &m->chg) : -1;
@@ -427,9 +480,43 @@ static void review_load(MainScreen *m)   /* the folder's changes, from the engin
     diff_load(m);
 }
 
+static void findings_list(MainScreen *m)   /* by severity, as filtered; the last item changes the filter */
+{
+    static const char *const names[RF_EVERY + 1] = { "Show: critical only", "Show: critical and major", "Show: without trivial", "Show: all open", "Show: settled too" };
+    if (!m->cur || !m->e->findings) { say(m, m->cur ? "That needs c3code-server." : "Open a thread first."); return; }
+    if (findings_load(m) <= 0) { say(m, "No findings here: ask for a review first."); return; }
+    int k = 0;
+    for (int i = 0; i < m->rf.n && i < RF_MAX; i++) {
+        const RfFinding *f = &m->rf.f[i];
+        if (!rf_shows(f, m->rf_sev)) continue;
+        snprintf(m->fnd_label[k], sizeof m->fnd_label[k], "%s: %.130s", rf_severity_name(f->severity), f->title);
+        snprintf(m->fnd_detail[k], sizeof m->fnd_detail[k], "%.150s:%d \xC2\xB7 %s", f->file, f->line, rf_state_name(f->state));
+        m->fnd_items[k] = (PalItem){ m->fnd_label[k], m->fnd_detail[k], i + 1 };
+        k++;
+    }
+    m->fnd_items[k++] = (PalItem){ names[m->rf_sev], "choose to change", RF_MAX + 1 };
+    palette_open(&m->pal, m->fnd_items, k);
+    m->pal.title = "Review findings";
+    m->pal_mode = 70;
+}
+
+static void finding_show(MainScreen *m, int i)   /* its file, its line */
+{
+    m->rf_sel = i;
+    m->review = 1;
+    m->explaining = 0;
+    m->rlv.sel = 0;
+    review_load(m);
+    const RfFinding *f = picked(m);
+    for (int k = 0; f && k < m->nchg && k < m->rlv.n; k++)
+        if (!strcmp(f->file, m->chg[k].path)) { m->rlv.sel = k; break; }
+    diff_load(m);
+}
+
 static void open_thread(MainScreen *m, int id)
 {
     if (id == m->cur && m->md) return;
+    m->rf_sel = -1;
     m->cur = id;
     m->view.follow = 1;
     m->appr_for = 0;
@@ -446,6 +533,8 @@ MainScreen *ms_new(Engine *e, const Theme *th, const char *folder)
     snprintf(m->folder_default, sizeof m->folder_default, "%s", folder ? folder : ".");
     m->focus = F_COMPOSER;
     m->sidebar = 1;
+    m->rf_sel = -1;
+    m->rf_sev = RF_TRIVIAL;
     m->race_tick[0] = m->race_tick[1] = 1;   /* Claude and Codex, as the desktop starts */
     m->view.lines = &m->lines;
     m->view.follow = 1;
@@ -462,6 +551,7 @@ void ms_free(MainScreen *m)
 {
     if (!m) return;
     free(m->md);
+    rf_free(&m->rf);
     tlines_clear(&m->lines);
     input_free(&m->in);
     input_free(&m->folder);
@@ -2045,7 +2135,8 @@ static void run_command(MainScreen *m, int c, int *quit)
     }
     case C_SPENDING: m->sp_ok = m->e->spending && m->e->spending(m->e, &m->sp); m->spending = 1;
         m->plans_ok = m->e->plans && m->e->plans(m->e, m->plans, sizeof m->plans, &m->plans_asking); m->plans_tick = 0; break;   /* (asked: they answer in a moment, roadmap 58b) */
-    case C_REVIEW: if (m->cur) { m->review = 1; m->rlv.sel = 0; review_load(m); } else say(m, "Open a thread first."); break;
+    case C_REVIEW: if (m->cur) { m->review = 1; m->rlv.sel = 0; m->rf_sel = -1; review_load(m); } else say(m, "Open a thread first."); break;
+    case C_FINDINGS: findings_list(m); break;
     }
 }
 
@@ -2794,6 +2885,12 @@ int ms_key(MainScreen *m, const TermKey *k)
             say(m, "Your past message is in the message box: edit it, or Enter to send.");
             return 1;
         }
+        if (r >= 1 && m->pal_mode == 70) {   /* a finding, or the filter (roadmap 166c) */
+            m->pal_mode = 0;
+            if (r == RF_MAX + 1) { m->rf_sev = m->rf_sev == RF_CRITICAL ? RF_EVERY : m->rf_sev - 1; findings_list(m); }
+            else finding_show(m, r - 1);
+            return 1;
+        }
         if (r >= 1 && m->pal_mode == 56 && r <= 9) {   /* the reviewing agent (roadmap 131) */
             static const char *const ids[9] = { "claude", "codex", "grok", "opencode", "cursor", "gemini", "qwen", "goose", "copilot" };
             m->pal_mode = 0;
@@ -3149,8 +3246,16 @@ int ms_key(MainScreen *m, const TermKey *k)
         }
         Rect fr = { m->r_side.w, 0, 1, screen_rows_hint(m) };
         if (k->key == K_ESC || act == A_REVIEW) { m->review = 0; return 1; }
-        if (k->key == K_UP || k->key == K_DOWN || k->key == K_HOME || k->key == K_END) { int s0 = m->rlv.sel; list_key(&m->rlv, k, fr); if (m->rlv.sel != s0) diff_load(m); return 1; }
+        if (k->key == K_UP || k->key == K_DOWN || k->key == K_HOME || k->key == K_END) { int s0 = m->rlv.sel; list_key(&m->rlv, k, fr); if (m->rlv.sel != s0) { m->rf_sel = -1; diff_load(m); } return 1; }
         if (k->key == K_PGUP || k->key == K_PGDN || k->key == K_MOUSE) { textview_key(&m->dview, k, box_inner(m->r_conv)); return 1; }
+        if (k->key == K_CHAR && !k->mods && k->ch == 'f') { findings_list(m); return 1; }   /* (roadmap 166c) */
+        if (k->key == K_CHAR && !k->mods && picked(m) && (k->ch == 'd' || k->ch == 's' || k->ch == 'o')) {   /* dismiss, resolve, reopen it */
+            rf_free(&m->rf);
+            if (m->e->findings(m->e, m->cur, m->rf_sel, k->ch == 'd' ? "dismissed" : k->ch == 's' ? "resolved" : "open", &m->rf, err, sizeof err) < 0)
+                say(m, err[0] ? err : "Couldn't ask the server.");
+            diff_load(m);
+            return 1;
+        }
         if (k->key == K_CHAR && !k->mods && k->ch == 'r' && m->nchg > 0) {
             snprintf(m->confirm_body, sizeof m->confirm_body, "Put %s back as it was in the last commit? %s", m->chg[m->rlv.sel].path,
                      m->chg[m->rlv.sel].untracked ? "It's new, so it will be deleted." : "Its changes will be lost.");
@@ -3553,7 +3658,7 @@ void ms_draw(MainScreen *m, Screen *s)
         draw_review(m, s, sw, W, H);
         char left[200];
         snprintf(left, sizeof left, "%s", m->status[0] && time(NULL) - m->status_at < 5 ? m->status : "Review");
-        status_draw(s, (Rect){ 0, H - 1, W, 1 }, left, "\xE2\x86\x91\xE2\x86\x93 files \xC2\xB7 e explain \xC2\xB7 r revert \xC2\xB7 c commit \xC2\xB7 PgUp/PgDn scroll \xC2\xB7 Esc back", m->th);
+        status_draw(s, (Rect){ 0, H - 1, W, 1 }, left, "\xE2\x86\x91\xE2\x86\x93 files \xC2\xB7 f findings \xC2\xB7 e explain \xC2\xB7 r revert \xC2\xB7 c commit \xC2\xB7 PgUp/PgDn scroll \xC2\xB7 Esc back", m->th);
         if (m->pal.open) palette_draw(&m->pal, s, m->th);
         return;
     }

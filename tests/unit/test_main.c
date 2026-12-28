@@ -2095,6 +2095,68 @@ static void fk_close(Engine *e) { (void)e; }
 
 static void typeit(MainScreen *m, const char *s) { for (; *s; s++) { TermKey k = key_(K_CHAR, (uint32_t)*s, 0); ms_key(m, &k); } }
 
+static int g_fk_fset = -1, g_fk_fstate = -1;
+static int fk_findings(Engine *e, int id, int set, const char *state, RfReview *out, char *err, unsigned cap)
+{
+    (void)e; (void)id; (void)err; (void)cap;
+    rf_parse("{\"findings\":[{\"file\":\"app.js\",\"line\":2,\"severity\":\"major\",\"title\":\"Shout less\",\"explanation\":\"Capitals are loud.\"},"
+             "{\"file\":\"gone.c\",\"line\":9,\"severity\":\"trivial\",\"title\":\"A far nit\"}]}", out);
+    if (set >= 0) { g_fk_fset = set; g_fk_fstate = rf_state_of(state); }
+    if (g_fk_fset >= 0 && g_fk_fset < out->n) out->f[g_fk_fset].state = g_fk_fstate;
+    return out->n;
+}
+
+/* c3 tui's review findings (roadmap 166c): listed by severity, filtered, each on its line in the diff */
+static void test_tui_findings(void)
+{
+    g_fk[0] = (EngThread){ 1, "Fix login", "Claude", "", "/w", 0, 0, 0, 2, "", "", "", 1, "" };
+    Engine fe = { .threads = fk_threads, .markdown = fk_markdown, .approval = fk_approval, .changes = fk_changes, .diff = fk_diff, .findings = fk_findings, .poll = fk_poll, .close = fk_close };
+    int was = g_fk_nchg;
+    g_fk_nchg = 2;
+    MainScreen *m = ms_new(&fe, theme_get("dark"), "/w");
+    Screen *s = screen_new(110, 30);
+    screen_clear(s, STYLE_PLAIN); ms_draw(m, s);
+    TermKey k = key_(K_CHAR, 'r', KM_CTRL); ms_key(m, &k);
+    screen_clear(s, STYLE_PLAIN); ms_draw(m, s);
+    char *d = screen_dump(s);
+    CHECK(strstr(d, "f findings"));
+    free(d);
+    k = key_(K_CHAR, 'f', 0); ms_key(m, &k);
+    screen_clear(s, STYLE_PLAIN); ms_draw(m, s);
+    d = screen_dump(s);
+    CHECK(strstr(d, "major: Shout less") && strstr(d, "app.js:2") && strstr(d, "trivial: A far nit") && strstr(d, "all open"));
+    CHECK(strstr(d, "major: Shout less") < strstr(d, "trivial: A far nit"));
+    free(d);
+    k = key_(K_ENTER, 0, 0); ms_key(m, &k);   /* the first: its file, its line */
+    screen_clear(s, STYLE_PLAIN); ms_draw(m, s);
+    d = screen_dump(s);
+    CHECK(strstr(d, "Shout less") && strstr(d, "Capitals are loud.") && strstr(d, "app.js:2 \xC2\xB7 major, correctness \xC2\xB7 open"));
+    int lit = 0;
+    for (int y = 0; y < 30; y++) for (int x = 0; x + 3 < 110; x++)
+        if (screen_char(s, x, y) == '+' && screen_char(s, x + 1, y) == 'T' && screen_style(s, x, y).bg == theme_get("dark")->sel.bg) lit = 1;
+    CHECK(lit);   /* line 2 of the file, highlighted */
+    free(d);
+    k = key_(K_CHAR, 'd', 0); ms_key(m, &k);
+    CHECK(g_fk_fset == 0 && g_fk_fstate == RF_DISMISSED);
+    screen_clear(s, STYLE_PLAIN); ms_draw(m, s);
+    d = screen_dump(s);
+    CHECK(strstr(d, "correctness \xC2\xB7 dismissed"));
+    free(d);
+    k = key_(K_CHAR, 'f', 0); ms_key(m, &k);
+    screen_clear(s, STYLE_PLAIN); ms_draw(m, s);
+    d = screen_dump(s);
+    CHECK(!strstr(d, "major: Shout less") && strstr(d, "trivial: A far nit"));   /* the dismissed one is filtered out */
+    free(d);
+    k = key_(K_ENTER, 0, 0); ms_key(m, &k);   /* a file with no changes: said all the same */
+    screen_clear(s, STYLE_PLAIN); ms_draw(m, s);
+    d = screen_dump(s);
+    CHECK(strstr(d, "A far nit") && strstr(d, "no uncommitted changes"));
+    free(d);
+    screen_free(s);
+    ms_free(m);
+    g_fk_nchg = was;
+}
+
 static void test_main_screen(void)
 {
     g_fk[0] = (EngThread){ 1, "Fix login", "Claude", "", "/w", 0, 0, 0, 2, "", "", "", 1, "" };
@@ -3177,6 +3239,27 @@ static void test_review_findings(void)
     rf_free(&r);
     CHECK(rf_parse("", &r) == 0 && !r.text);
     CHECK(rf_parse(NULL, &r) == 0 && !r.text);
+}
+
+static void test_findings_kept(void)
+{
+    /* the prompt a review is sent, with the shape asked for; the gate says where it goes */
+    char *p = rf_prompt_also("Review this.", 0), *g = rf_prompt_also("Review this.", 1);
+    CHECK(!strncmp(p, "Review this.\n\n", 14) && strstr(p, "{\"findings\"") && !strstr(p, "after the first line"));
+    CHECK(strstr(g, "after the first line") && strstr(g, "{\"findings\""));
+    free(p); free(g);
+    /* the saved findings' states: one set, the open ones sent */
+    RfReview r;
+    rf_parse("{\"findings\":[{\"file\":\"a\",\"title\":\"one\"},{\"file\":\"b\",\"title\":\"two\"},{\"file\":\"c\",\"title\":\"three\"}]}", &r);
+    cJSON *j = rf_to_json(&r);
+    rf_free(&r);
+    CHECK(rf_state_of("resolved") == RF_RESOLVED && rf_state_of("nope") == -1 && rf_state_of(NULL) == -1);
+    CHECK(rf_json_set_state(j, 1, RF_DISMISSED) && !rf_json_set_state(j, 3, RF_OPEN) && !rf_json_set_state(j, -1, RF_OPEN) && !rf_json_set_state(NULL, 0, RF_OPEN));
+    rf_json_sent(j);
+    rf_json_sent(NULL);
+    CHECK(rf_from_json(j, &r) && r.n == 3 && r.f[0].state == RF_SENT && r.f[1].state == RF_DISMISSED && r.f[2].state == RF_SENT);
+    rf_free(&r);
+    cJSON_Delete(j);
 }
 
 static void test_findings_shown(void)
@@ -7628,7 +7711,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "textutil", test_textutil }, { "placeholders", test_placeholders }, { "recipe_parse", test_recipes },
         { "loop_rules", test_loop_rules }, { "triage_parse", test_triage }, { "board_rules", test_board_rules },
-        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "sharpen_brief", test_sharpen_brief }, { "linear_spec", test_linear_spec }, { "away_digest", test_away_digest }, { "convo_search", test_convo_search }, { "share_page", test_share_page }, { "shortstat", test_shortstat }, { "agent_doctor", test_agent_doctor }, { "cross_review", test_cross_review }, { "project_context", test_project_context }, { "walk_prompt", test_walk_prompt }, { "sp_from_thread", test_sp_from_thread }, { "project_notes", test_project_notes }, { "automations_shared", test_automations_shared }, { "push_words", test_push_words }, { "done_command", test_done_command }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "review_findings", test_review_findings }, { "findings_shown", test_findings_shown }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_commands", test_codex_commands }, { "codex_reqs", test_codex_reqs }, { "codex_roots", test_codex_roots }, { "extra_repos", test_extra_repos }, { "saved_prompts", test_saved_prompts }, { "ci_checks", test_ci_checks }, { "unchecked", test_unchecked }, { "pull_reqs", test_pull_reqs }, { "thread_budget", test_thread_budget }, { "next_steps", test_next_steps }, { "usage_report", test_usage_report }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
+        { "lexer", test_lexer }, { "insights_calc", test_insights }, { "sharpen_brief", test_sharpen_brief }, { "linear_spec", test_linear_spec }, { "away_digest", test_away_digest }, { "convo_search", test_convo_search }, { "share_page", test_share_page }, { "shortstat", test_shortstat }, { "agent_doctor", test_agent_doctor }, { "cross_review", test_cross_review }, { "project_context", test_project_context }, { "walk_prompt", test_walk_prompt }, { "sp_from_thread", test_sp_from_thread }, { "project_notes", test_project_notes }, { "automations_shared", test_automations_shared }, { "push_words", test_push_words }, { "done_command", test_done_command }, { "git_core", test_git_core }, { "platform", test_platform }, { "events", test_events }, { "turn_steps", test_turn_steps }, { "md_html", test_md_html }, { "push_req", test_push_req }, { "usage_line", test_usage_line }, { "update_check", test_update_check }, { "sha256", test_sha256 }, { "keyring", test_keyring }, { "plugin_manifest", test_plugin_manifest }, { "plugins_core", test_plugins_core }, { "share_core", test_share_core }, { "mirror_core", test_mirror_core }, { "handoff_core", test_handoff_core }, { "team_core", test_team_core }, { "sched_core", test_sched_core }, { "team_race", test_team_race }, { "goal_core", test_goal_core }, { "local_models", test_local_models }, { "trace", test_trace }, { "trace_export", test_trace_export }, { "trace_view", test_trace_view }, { "trace_local", test_trace_local }, { "plain_lang", test_plain_lang }, { "ste_check", test_ste_check }, { "plain_trial", test_plain_trial }, { "review_gate", test_review_gate }, { "review_findings", test_review_findings }, { "findings_shown", test_findings_shown }, { "findings_kept", test_findings_kept }, { "agent_health", test_agent_health }, { "agent_account", test_agent_account }, { "agent_signin", test_agent_signin }, { "agent_limits", test_agent_limits }, { "agent_say", test_agent_say }, { "setup_warnings", test_setup_warnings }, { "hooks_list", test_hooks_list }, { "steer", test_steer }, { "unsteer", test_unsteer }, { "fast", test_fast }, { "agent_git", test_agent_git }, { "win_sandbox", test_win_sandbox }, { "perm_rules", test_perm_rules }, { "running_now", test_running_now }, { "claude_models", test_claude_models }, { "rewind_remembered", test_rewind_remembered }, { "ext_import", test_ext_import }, { "skill_set", test_skill_set }, { "codex_review", test_codex_review }, { "turn_changes", test_turn_changes }, { "codex_goal", test_codex_goal }, { "codex_mcp_ask", test_codex_mcp_ask }, { "codex_plan_mode", test_codex_plan_mode }, { "codex_web_steps", test_codex_web_steps }, { "tool_detail", test_tool_detail }, { "settings_edit", test_settings_edit }, { "rewind_files", test_rewind_files }, { "agent_tasks", test_agent_tasks }, { "stop_task", test_stop_task }, { "send_background", test_send_background }, { "claude_status", test_claude_status }, { "claude_cd", test_claude_cd }, { "codex_subagents", test_codex_subagents }, { "codex_commands", test_codex_commands }, { "codex_reqs", test_codex_reqs }, { "codex_roots", test_codex_roots }, { "extra_repos", test_extra_repos }, { "saved_prompts", test_saved_prompts }, { "ci_checks", test_ci_checks }, { "unchecked", test_unchecked }, { "pull_reqs", test_pull_reqs }, { "thread_budget", test_thread_budget }, { "next_steps", test_next_steps }, { "usage_report", test_usage_report }, { "codex_side", test_codex_side }, { "mcp_fix", test_mcp_fix }, { "model_in_place", test_model_in_place }, { "mode_in_place", test_mode_in_place }, { "side_question", test_side_question }, { "task_output", test_task_output }, { "context_claude", test_context_claude }, { "plan_usage", test_plan_usage }, { "mcp_status", test_mcp_status }, { "codex_plan", test_codex_plan }, { "agent_commands", test_agent_commands }, { "mcp_ask", test_mcp_ask }, { "pack_core", test_pack_core }, { "sse_hub", test_sse_hub }, { "wcwidth", test_wcwidth }, { "tui_keys", test_keys }, { "tui_screen", test_screen }, { "fuzzy", test_fuzzy }, { "tui_contrast", test_contrast_theme }, { "tui_widgets", test_widgets }, { "tui_md_term", test_md_term }, { "tui_main_screen", test_main_screen }, { "tui_findings", test_tui_findings }, { "review_core", test_review_core }, { "tui_keymap", test_keymap }, { "done_checks", test_done_checks }, { "explain", test_explain }, { "rewind", test_rewind }, { "sandbox_policy", test_sandbox_policy }, { "context_report", test_context_report }, { "onboarding", test_onboarding }, { "focus", test_focus }, { "outline", test_outline }, { "intent", test_intent }, { "turn_engine", test_turn_engine }, { "agent_cmd", test_agent_cmd }, { "turn_summary", test_turn_summary }, { "loop_core", test_loop_core }, { "race_core", test_race_core }, { "board_core", test_board_core }, { "worktrees", test_worktrees }, { "automations", test_automations }, { "http", test_http }, { "claude_stream", test_claude_stream }, { "codex_rpc", test_codex_rpc }, { "acp_rpc", test_acp_rpc }, { "vt", test_vt }, { "pty", test_pty }, { "risk", test_risk }, { "spec", test_spec }, { "http_client", test_http_client }, { "memory", test_memory }, { "linear", test_linear },
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         int before = g_failed;

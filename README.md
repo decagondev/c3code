@@ -2,6 +2,18 @@
 
 A native Win32 front-end for Claude Code and Codex, written in C.
 
+v3.33: A review's findings on the remote page and c3 tui (round 112,
+feature 166 slice 166c; plan of record step 169). Feature 166 is done.
+- c3code-server asks its cross-agent reviews and review gate for
+  findings, keeps them with the thread, and sends feedback back as
+  a list.
+- The remote page's Review changes lists them, filtered, each on its
+  highlighted line, with Resolve, Dismiss and Reopen.
+- c3 tui: f in the review (or Ctrl+K > Review findings) lists them;
+  d, s and o dismiss, resolve and reopen the one shown.
+- GET and POST /api/findings; /api/diff takes &line= and says which
+  row shows it.
+
 v3.32: A review's findings on the desktop (round 112, feature 166
 slice 166b; plan of record step 168). Feature 166 is in slices.
 - Review changes lists a thread's findings under its files, most

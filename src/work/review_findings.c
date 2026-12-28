@@ -27,6 +27,40 @@ const char *rf_reply_shape(void)
            "\"fix_prompt\": \"what to ask a coding agent to do\"}]}";
 }
 
+char *rf_prompt_also(const char *prompt, int gate)
+{
+    const char *as = gate ? "With CHANGES, give the problems not as that list but as JSON after the first line. " : "";
+    size_t cap = strlen(prompt) + strlen(as) + strlen(rf_reply_shape()) + 3;
+    char *p = malloc(cap);
+    if (p) snprintf(p, cap, "%s\n\n%s%s", prompt, as, rf_reply_shape());
+    return p;
+}
+
+int rf_state_of(const char *name)
+{
+    for (int i = 0; name && i < RF_NSTATE; i++) if (!strcmp(name, k_state[i])) return i;
+    return -1;
+}
+
+int rf_json_set_state(cJSON *saved, int i, int state)
+{
+    cJSON *f = i < 0 ? NULL : cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(saved, "findings"), i);
+    if (!f) return 0;
+    cJSON_DeleteItemFromObjectCaseSensitive(f, "state");
+    cJSON_AddStringToObject(f, "state", rf_state_name(state));
+    return 1;
+}
+
+void rf_json_sent(cJSON *saved)
+{
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(saved, "findings"), *f;
+    int i = 0;
+    cJSON_ArrayForEach(f, list) {
+        if (rf_state_of(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "state"))) == RF_OPEN) rf_json_set_state(saved, i, RF_SENT);
+        i++;
+    }
+}
+
 char *rf_prompt(const char *rules, const char *diff)
 {
     size_t dl = diff ? strlen(diff) : 0;

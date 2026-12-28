@@ -48,9 +48,7 @@ void start_review(Thread *t, int provider, const char *ckpt)
     free(req);
     free(diff);
     {   /* and as findings (work/review_findings, roadmap 166) */
-        size_t cap = strlen(prompt) + strlen(rf_reply_shape()) + 4;
-        char *both = malloc(cap);
-        snprintf(both, cap, "%s\n\n%s", prompt, rf_reply_shape());
+        char *both = rf_prompt_also(prompt, 0);
         free(prompt);
         prompt = both;
     }

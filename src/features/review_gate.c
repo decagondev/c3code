@@ -29,10 +29,7 @@ static void gate_start(Thread *t, CommitJob *j)   /* the commit waits; a read-on
     const char *dm = route_model(sc->provider, ROLE_DEEP);
     if (dm) snprintf(sc->model_sel, sizeof sc->model_sel, "%s", dm);
     char *pr = review_gate_prompt(agents, untracked, diff);   /* work/review_gate */
-    static const char *as = "\nWith CHANGES, give the problems not as that list but as JSON after the first line. ";
-    size_t cap = strlen(pr) + strlen(as) + strlen(rf_reply_shape()) + 1;
-    char *both = malloc(cap);
-    snprintf(both, cap, "%s%s%s", pr, as, rf_reply_shape());
+    char *both = rf_prompt_also(pr, 1);   /* (findings, roadmap 166) */
     send_text(sc, both, NULL, NULL);
     free(both);
     free(pr);
