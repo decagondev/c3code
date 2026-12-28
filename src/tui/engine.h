@@ -7,6 +7,8 @@
 #ifndef C3_TUI_ENGINE_H
 #define C3_TUI_ENGINE_H
 
+#include "work/review_findings.h"
+
 typedef struct {
     int id;
     char title[200], agent[32], model[80], folder[512];
@@ -310,6 +312,9 @@ struct Engine {
      * NULL); 1 on, 0 off, -1 couldn't (err). Answering: "commit", "send" or "neither" */
     int (*review_gate)(Engine *e, int id, int on, char *state, unsigned statecap, char **findings, char *err, unsigned cap);
     int (*review_gate_answer)(Engine *e, int id, const char *choice, char *err, unsigned cap);
+    /* a review's findings (roadmap 166c): the thread's, into out (free with rf_free); set >= 0 puts that one in state
+     * ("open", "resolved", "dismissed") first. How many; -1 couldn't (err) */
+    int (*findings)(Engine *e, int id, int set, const char *state, RfReview *out, char *err, unsigned cap);
     int (*trace_local_act)(Engine *e, const char *action, const char *tool, const char *url, const char *public_key, const char *key, const char *key_env, char *msg, unsigned cap);
     int (*races)(Engine *e, EngRace **out);          /* every race, newest first (a new array); how many */
     int (*race_start)(Engine *e, int id, const char *task, const char *const *agents, int n, char *err, unsigned errcap);   /* its id, or 0 */

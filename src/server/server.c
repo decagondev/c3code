@@ -40,6 +40,7 @@
 #include "work/convo_search.h"
 #include "work/agent_doctor.h"
 #include "work/cross_review.h"
+#include "work/review_findings.h"
 #include "work/share_page.h"
 #include "work/turn_steps.h"
 #include "work/triage_parse.h"
@@ -174,6 +175,7 @@ typedef struct {
     int gate_state, gate_verdict; char *gate_findings; void *gate_flow;   /* (that thread) 0 none, 1 reviewing, 2 waiting for you; the verdict, its findings; the commit that waits (an SFlow) */
     char model[96];              /* the model you chose ("" the agent's default) */
     char review_of[24];          /* a cross-agent review (roadmap 131): the thread it reviews ("" none) */
+    cJSON *findings;             /* a review's findings (work/review_findings, roadmap 166), saved with the thread */
     char **rp_lines; int rp_n, rp_cap; size_t rp_bytes;   /* the last turn's steps, as work/turn_steps reads them (roadmap 138): Claude Code's tool_use / tool_result lines; Codex's and the others' as c3's tool events */
     int setup_running; char *setup_msg[4]; int nsetup_msg;   /* a new worktree being set up (roadmap 135): what was sent meanwhile waits for it */
     char model_back[96]; int model_back_set;   /* "Resend with" (roadmap 128): the thread's own model, to go back to when this turn ends */
@@ -318,6 +320,7 @@ static void save_index(void)
         if (t->linear_id[0]) cJSON_AddStringToObject(o, "linear", t->linear_id);   /* (roadmap 116) */
         if (t->model_back_set) cJSON_AddStringToObject(o, "model_back", t->model_back);   /* (roadmap 128) */
         if (t->review_of[0]) cJSON_AddStringToObject(o, "review_of", t->review_of);   /* (roadmap 131) */
+        if (t->findings) cJSON_AddItemToObject(o, "findings", cJSON_Duplicate(t->findings, 1));   /* (roadmap 166) */
         if (t->after_msg) { cJSON *af = cJSON_AddObjectToObject(o, "after"); cJSON_AddStringToObject(af, "uid", t->after_uid); cJSON_AddStringToObject(af, "text", t->after_msg); if (t->after_go) cJSON_AddBoolToObject(af, "go", 1); }   /* (roadmap 127) */
         if (t->nbm) cJSON_AddItemToObject(o, "bookmarks", cJSON_CreateIntArray(t->bm, t->nbm));   /* (roadmap 121) */
         if (t->aside) cJSON_AddBoolToObject(o, "aside", 1);
@@ -405,6 +408,7 @@ static void load_all(void)
         GS("repos", t->repos); t->repos_told = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "repos_told"));   /* (roadmap 101) */
         { const char *li = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "linear")); if (li) snprintf(t->linear_id, sizeof t->linear_id, "%s", li); }
         { const char *ro = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "review_of")); if (ro) snprintf(t->review_of, sizeof t->review_of, "%s", ro); }   /* (roadmap 131) */
+        { const cJSON *fd = cJSON_GetObjectItemCaseSensitive(o, "findings"); if (cJSON_IsObject(fd)) t->findings = cJSON_Duplicate(fd, 1); }   /* (roadmap 166) */
         { const char *mb = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "model_back")); if (mb) { snprintf(t->model_back, sizeof t->model_back, "%s", mb); t->model_back_set = 1; } }   /* (roadmap 128: back at the next turn's end) */
         { const cJSON *af = cJSON_GetObjectItemCaseSensitive(o, "after"); const char *au = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(af, "uid")), *ax = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(af, "text"));
           if (au && ax) { snprintf(t->after_uid, sizeof t->after_uid, "%s", au); t->after_msg = strdup(ax); t->after_go = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(af, "go")); } }   /* (roadmap 127) */
@@ -2391,6 +2395,34 @@ static void sgate_set(const HThread *t, int on)
     sgate_save();
 }
 
+/* a review's findings (roadmap 166): a new review's replace the thread's; the thread says how many */
+static void sfindings_set(HThread *t, RfReview *r)
+{
+    rf_sort(r);
+    cJSON_Delete(t->findings);
+    t->findings = rf_to_json(r);
+    char counts[120], m[240];
+    rf_counts(r, counts, sizeof counts);
+    snprintf(m, sizeof m, "Review: %s%s", counts, r->n ? ". Review changes lists them." : "");
+    add_entry(t, "info", m, 1);
+    t->ev_known = 0;
+    save_index();
+}
+
+static void sfindings_reviewed(HThread *rv)   /* a cross-agent review's turn is over: what it found goes to the thread it reviewed */
+{
+    HThread *orig = NULL;
+    for (int k = 0; k < g_nt; k++) if (!strcmp(g_t[k]->uid, rv->review_of)) orig = g_t[k];
+    char *rep = orig ? last_reply(rv) : NULL;
+    if (rep && *rep) {
+        RfReview r;
+        rf_parse(rep, &r);
+        if (r.n || !r.text) sfindings_set(orig, &r);   /* (prose alone leaves the earlier ones) */
+        rf_free(&r);
+    }
+    free(rep);
+}
+
 static int sgate_start(HThread *t, SFlow *f)   /* 1: the commit waits for the review; 0: nothing to review, or no reviewer (it goes on) */
 {
     int code;
@@ -2405,7 +2437,8 @@ static int sgate_start(HThread *t, SFlow *f)   /* 1: the commit waits for the re
     int local_only = privacy_load(t->folder, &pp) == 1 && pp.local_only;
     const char *ag = sexe_found(g_claude) && !t->local_ep[0] && !local_only ? "claude" : t->agent;   /* Claude reviews, read-only, when it's here; else the thread's agent, on its model */
     HThread *sc = thread_new(t->folder, !strcmp(ag, "claude") ? "plan" : NULL, ag);
-    char *pr = sc ? review_gate_prompt(agents, untracked, diff) : NULL;
+    char *bare = sc ? review_gate_prompt(agents, untracked, diff) : NULL, *pr = bare ? rf_prompt_also(bare, 1) : NULL;   /* (and as findings) */
+    free(bare);
     free(diff); free(untracked); free(agents);
     if (sc) {
         sc->judge_of = -1;   /* a helper: not listed, not saved */
@@ -2439,6 +2472,17 @@ static void sgate_done(HThread *sc)   /* the reviewer answered */
     char *rep = last_reply(sc);
     RgVerdict v;
     review_gate_parse(rep, &v);
+    {   /* findings, kept with the thread and said as a list (roadmap 166) */
+        RfReview r;
+        rf_parse(rep, &r);
+        if (r.n && v.verdict == RG_CHANGES) {
+            free(v.findings);
+            v.findings = rf_markdown(&r);
+            v.nfindings = r.n;
+        }
+        if (r.n || v.verdict == RG_APPROVE) sfindings_set(t, &r);
+        rf_free(&r);
+    }
     free(rep);
     char *said = review_gate_summary(&v);
     add_entry(t, "info", said, 1);
@@ -2474,7 +2518,7 @@ static int sgate_answer(HThread *t, int choice, char *err, size_t cap)
     else {
         sflow_free(f);
         t->committing = 0;
-        if (choice == RG_SEND) { char *fix = review_gate_fix_message(&v); thread_send(t, fix); free(fix); }
+        if (choice == RG_SEND) { char *fix = review_gate_fix_message(&v); if (thread_send(t, fix)) rf_json_sent(t->findings); free(fix); }
     }
     free(t->gate_findings);
     t->gate_findings = NULL;
@@ -3233,6 +3277,7 @@ static void sk_done(void *c, int failed, const char *why, double cost, double se
     if (t->judge_of > 0) srace_judge_done(t);   /* a race's judge answered */
     if (t->handoff_of > 0) shandoff_done(t);   /* a handoff's writer answered */
     if (t->gate_of > 0) sgate_done(t);   /* the review gate's reviewer answered */
+    if (t->review_of[0]) sfindings_reviewed(t);   /* a cross-agent review: its findings */
     if (t->tighten_of > 0) stighten_done(t);   /* a request, tightened to the plain-language rules */
     else if (!t->judge_of && !t->team_planner && !t->team_judge) ste_after_turn(t, failed);   /* the checker, on its reply */
     if (t->team_planner) steam_plan_done(t);   /* an agent team's planner answered */
@@ -8024,6 +8069,7 @@ static void api_main(void *arg)
                 for (int k = ck; k >= 0; k--) if (!strcmp(t->e[k].role, "user")) { task = t->e[k].text; break; }
                 char *prompt = xr_request(agent_name(t), task, diff);
                 free(diff);
+                if (prompt) { char *both = rf_prompt_also(prompt, 0); free(prompt); prompt = both; }   /* (and as findings) */
                 HThread *n = prompt ? thread_new(t->folder, !strcmp(ag, "claude") ? "plan" : !strcmp(ag, "codex") ? "read-only" : NULL, ag) : NULL;
                 if (!n) { free(prompt); j->resp = err_reply(500, "couldn't open the review thread", &j->resp_len); }
                 else {
@@ -8061,14 +8107,27 @@ static void api_main(void *arg)
             size_t o2 = 0;
             for (int k = lu + 1; fb && k < t->ne; k++) if (!strcmp(t->e[k].role, "assistant")) { size_t n2 = strlen(t->e[k].text); if (o2) { memcpy(fb + o2, "\n\n", 2); o2 += 2; } memcpy(fb + o2, t->e[k].text, n2); o2 += n2; }
             if (fb) fb[o2] = 0;
-            char *msg = fb ? xr_feedback(agent_name(t), fb) : NULL;
-            free(fb);
-            orig->done_rounds = 0; orig->task_failed = 0;
-            int sent = msg && thread_send(orig, msg);
-            free(msg);
-            cJSON *o = cJSON_CreateObject();
-            cJSON_AddNumberToObject(o, "thread", orig->id);
-            j->resp = sent ? reply(200, o, &j->resp_len) : (cJSON_Delete(o), err_reply(500, "couldn't reach the agent", &j->resp_len));
+            int found = 0, none = 0;   /* findings go as a list; prose goes as it was said */
+            if (fb) {
+                RfReview rv;
+                rf_parse(fb, &rv);
+                found = rv.n;
+                none = !rv.n && !rv.text;
+                if (rv.n) { free(fb); fb = rf_markdown(&rv); }
+                rf_free(&rv);
+            }
+            if (none) { free(fb); j->resp = err_reply(409, "The review found nothing to send.", &j->resp_len); }
+            else {
+                char *msg = fb ? xr_feedback(agent_name(t), fb) : NULL;
+                free(fb);
+                orig->done_rounds = 0; orig->task_failed = 0;
+                int sent = msg && thread_send(orig, msg);
+                free(msg);
+                if (sent && found) { rf_json_sent(orig->findings); save_index(); }
+                cJSON *o = cJSON_CreateObject();
+                cJSON_AddNumberToObject(o, "thread", orig->id);
+                j->resp = sent ? reply(200, o, &j->resp_len) : (cJSON_Delete(o), err_reply(500, "couldn't reach the agent", &j->resp_len));
+            }
         }
     } else if (!strcmp(r->method, "POST") && !strcmp(r->path, "/api/resend")) {   /* your last message again, with another model for that turn only (roadmap 128) */
         const char *mo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "model"));
@@ -8982,7 +9041,27 @@ static void api_main(void *arg)
         char path[600];
         char *d = http_query_get(r->query, "path", path, sizeof path) ? review_diff(t->folder, path) : NULL;
         if (!d) j->resp = err_reply(400, "no diff for that path", &j->resp_len);
-        else { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "diff", d); free(d); j->resp = reply(200, o, &j->resp_len); }
+        else {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "diff", d);
+            char line[16];   /* &line=N: which row of this diff shows that line, -1 none (roadmap 166) */
+            if (http_query_get(r->query, "line", line, sizeof line)) cJSON_AddNumberToObject(o, "row", rf_diff_row(d, atoi(line)));
+            free(d);
+            j->resp = reply(200, o, &j->resp_len);
+        }
+    } else if (!strcmp(r->path, "/api/findings")) {   /* a review's findings (roadmap 166): GET the list; POST {"id", "index", "state"} */
+        const cJSON *i = in ? cJSON_GetObjectItemCaseSensitive(in, "index") : NULL;
+        int st = rf_state_of(in ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "state")) : NULL);
+        int post = !strcmp(r->method, "POST");
+        if (post && st != RF_OPEN && st != RF_RESOLVED && st != RF_DISMISSED) j->resp = err_reply(400, "state: open, resolved or dismissed", &j->resp_len);
+        else if (post && (!cJSON_IsNumber(i) || !rf_json_set_state(t->findings, i->valueint, st))) j->resp = err_reply(404, "no such finding", &j->resp_len);
+        else {
+            if (post) save_index();
+            const cJSON *list = cJSON_GetObjectItemCaseSensitive(t->findings, "findings");
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddItemToObject(o, "findings", list ? cJSON_Duplicate(list, 1) : cJSON_CreateArray());
+            j->resp = reply(200, o, &j->resp_len);
+        }
     } else if (!strcmp(r->path, "/api/review_gate")) {   /* the review gate: its switch for the thread's project (the owner's), and where it stands */
         char top[1024];
         const cJSON *on = in ? cJSON_GetObjectItemCaseSensitive(in, "on") : NULL;

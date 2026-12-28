@@ -55,6 +55,14 @@ char *rf_markdown(const RfReview *r);
  * rows are the file's lines). -1: not shown. */
 int rf_diff_row(const char *diff, int line);
 
+/* A review's prompt with the findings' shape asked for too (a new string); gate: the review gate's, whose verdict
+ * stays on the first line. */
+char *rf_prompt_also(const char *prompt, int gate);
+/* The states of saved findings (rf_to_json's object; NULL is nothing): the state named (-1: none), one set by its
+ * place (1 if there), and the open ones marked sent. */
+int rf_state_of(const char *name);
+int rf_json_set_state(cJSON *saved, int i, int state);
+void rf_json_sent(cJSON *saved);
 /* For saving with a thread: a new object, and back (1 if it was one). */
 cJSON *rf_to_json(const RfReview *r);
 int rf_from_json(const cJSON *j, RfReview *r);

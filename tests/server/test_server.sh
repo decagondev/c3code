@@ -702,6 +702,16 @@ api /api/commit "{\"id\":$GT,\"action\":\"commit\",\"message\":\"Two\"}" > /dev/
 ok "gate: approved: committed, nothing asked" "gate_said 'Review gate: approved; committing' && for i in \$(seq 1 40); do [ \$(gate_commits) = 3 ] && break; sleep 0.25; done && [ \$(gate_commits) = 3 ] && ! api '/api/thread?id=$GT' | grep -q '\"review_gate\"'"
 echo v3 > "$T/gate/a.txt"; wait_idle $GT >/dev/null
 ok "gate: the review panel's commit (chosen files' message) is reviewed first too" "api /api/commit '{\"id\":$GT,\"message\":\"Three\"}' | grep -q '\"review\":true' && for i in \$(seq 1 60); do [ \$(gate_commits) = 4 ] && break; sleep 0.25; done && (cd '$T/gate' && git log -1 --format=%s) | grep -q Three"
+# findings (roadmap 166): the gate's reply as JSON is kept with the thread, said as a list, shown by its line
+printf 'CHANGES\n{"findings":[{"file":"a.txt","line":1,"severity":"trivial","title":"Name it"},{"file":"a.txt","line":1,"severity":"critical","category":"data","title":"Not a version","explanation":"v1 is not one."}]}\n' > "$T/gate/fake_gate.txt"
+echo v9 > "$T/gate/a.txt"
+api /api/commit "{\"id\":$GT,\"action\":\"commit\",\"message\":\"Nine\"}" >/dev/null
+for i in $(seq 1 80); do api "/api/review_gate?id=$GT" | grep -q '"waiting"' && break; sleep 0.25; done
+ok "findings: the gate's are kept, the most severe first, open, and said" "api '/api/findings?id=$GT' | python3 -c \"import json,sys; f=json.load(sys.stdin)['findings']; sys.exit(0 if [(x['severity'],x['state'],x['title']) for x in f]==[('critical','open','Not a version'),('trivial','open','Name it')] else 1)\" && gate_said 'Review: 2 findings (1 critical, 1 trivial)' && gate_said 'critical, data\\] a.txt, line 1'"
+ok "findings: the diff says which row shows a line" "api '/api/diff?id=$GT&path=a.txt&line=1' | python3 -c \"import json,sys; o=json.load(sys.stdin); sys.exit(0 if o['diff'].split(chr(10))[o['diff'].split(chr(10)).index([l for l in o['diff'].split(chr(10)) if l.startswith('@@')][0])+o['row']]=='+v9' else 1)\""
+ok "findings: one dismissed; a state or a place that isn't, refused" "api /api/findings '{\"id\":$GT,\"index\":1,\"state\":\"dismissed\"}' | grep -q '\"dismissed\"' && api /api/findings '{\"id\":$GT,\"index\":0,\"state\":\"sent\"}' | grep -q 'open, resolved or dismissed' && api /api/findings '{\"id\":$GT,\"index\":7,\"state\":\"open\"}' | grep -q 'no such finding'"
+api /api/review_gate/answer "{\"id\":$GT,\"choice\":\"send\"}" >/dev/null; sleep 1; wait_idle $GT >/dev/null
+ok "findings: sent to the agent: the open ones say so, the dismissed one stays" "api '/api/findings?id=$GT' | python3 -c \"import json,sys; f=json.load(sys.stdin)['findings']; sys.exit(0 if [x['state'] for x in f]==['sent','dismissed'] else 1)\""
 ok "gate: off again" "api /api/review_gate '{\"id\":$GT,\"on\":false}' | grep -q '\"on\":false' && ! grep -q '$T/gate' '$T/data/review_gate.json'"
 # --- what a restart keeps (roadmap 29): the review gate's question, the other loops, races, plain trials; held, said ---
 tid_by() { api /api/threads | python3 -c "import json,sys; m=[t['id'] for t in json.load(sys.stdin) if t['folder']==sys.argv[1]]; print(m[0] if m else 0)" "$1"; }
@@ -2801,6 +2811,7 @@ for i in $(seq 1 60); do api "/api/thread?id=$RV" | grep -q '"approval"' && api 
 ok "cross review: a read-only Codex thread, named for it, on whose it is; sent the task and the turn's diff in the desktop's words; said in the thread" "api \"/api/thread?id=$RV\" | python3 -c \"import json,sys; t=json.load(sys.stdin); m=t['markdown']; sys.exit(0 if t['title']=='Review: make the port configurable' and t['review_of']['thread']==$XR and t.get('mode')=='read-only' and 'another coding agent (Claude) just made' in m and 'make the port configurable' in m and 'diff --git' in m else 1)\" && said $XR 'Codex reviews this turn.s changes, read-only'"
 api /api/crossreview/back "{\"id\":$RV}" >/dev/null; sleep 1; wait_idle $XR >/dev/null
 ok "cross review: sent back: the thread it reviewed gets the feedback, to fix" "INL 'Codex reviewed your last changes. Their feedback:' 'len(L)==1'"
+ok "findings: a review is asked for them; prose leaves the thread with none" "api \"/api/thread?id=$RV\" | grep -q 'Reply with only this JSON' && api '/api/findings?id=$XR' | grep -q '\"findings\":\[\]'"
 cat > "$T/xrpage.py" <<PY
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:

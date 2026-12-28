@@ -682,9 +682,10 @@ Updated with every release. *Partly done* always says exactly what's left.
 | 163. Another account's conversation | Done (v3.28): the desktop, c3code-server (so the remote page and c3 tui). |
 | 164. The server's requests fuzzed | Done (v3.29): the portable core (core/http, which the desktop's remote threads share); c3code-server's checks. |
 | 165. An agent that can't be run | Done (v3.30): the portable core (work/agent_health, which the desktop and c3code-server share). |
-| 166. Structured findings | Partly done (v3.32): 166a, the portable core; 166b, the desktop. Left: 166c (c3code-server, the remote page, c3 tui). |
+| 166. Structured findings | Done (v3.33): 166a, the portable core; 166b, the desktop; 166c, c3code-server, the remote page, c3 tui. |
 | 167 | v3.31 | *Done.* 166a. A review's findings, the core: work/review_findings, its unit tests and make fuzz | 166 |
 | 168 | v3.32 | *Done.* 166b. Findings on the desktop: a list by severity in Review changes, filtered, each on its line in the diff; the cross-agent review and the review gate produce them | 167 |
+| 169 | v3.33 | *Done.* 166c. Findings on c3code-server, the remote page and c3 tui; feature 166 is done | 168 |
 
 **The plan of record is complete (v1.44):** every step of it is done, stages J to P. What's known and open, carried over: the review gate asks with a desktop dialog (it isn't on c3code-server or in c3 tui); on the server, races, loops other than goals, and plain trials live while it runs (goals and agent teams are kept); the TUI test's rewind check failed intermittently before v1.11 and hasn't since (its evidence trap stays armed). *Since: the review gate everywhere at v1.46 (28), what a restart keeps at v1.47 (29), screen readers at v1.48-v1.49 (30), the rewind check closed at v1.50 (31): round 4 is complete. What was still open (the terminal's grid for screen readers; trying them on Windows) is round 5's 34 and 35, written at v1.50, below.* The next round's plan starts here, written down before its work does (rule 1 below). *Written at v1.44: round 4, below.*
 
@@ -4045,7 +4046,7 @@ them. A reply that doesn't fit is kept as text, so nothing is lost; a path outsi
 tests and make fuzz. The core first (166a), the desktop's list and diff next (166b), then c3code-server, the remote page
 and c3 tui (166c).
 
-*166a done at v3.31.* *166b done at v3.32.*
+*166a done at v3.31.* *166b done at v3.32.* *166c done at v3.33.*
 
 ## Rules against drift
 
